@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The solver's rapid property and a transfer that frees a name, 2026-11-30 (specs.md §19, §27)
+
+- **Found by `fuzz.yml`**, failing each night since 2026-11-27 on `main` (seed 17810863495253759439): `TestPlanPropertiesRapid`'s "a second plan adds nothing". Two cache disks with the mirror: a file `p` resident on one wants its mirror on the other, where the folder `p` of a file `p/r` leaving the cache stands. The first plan transfers `p/r`; the next plan, which no longer has `p/r` there, gives `p` its mirror on that disk.
+- **The solver is right, the property too strict**: placement waits for the transfer to be made rather than count on it, as it does for a pending copy canceled. `checkStable` already let the plans that follow a cancel come to rest; a transfer frees a name the same way, and now counts too (`frees`). No production code changed.
+- **Tests**: `TestPlanPropertiesTransferFreesAName` pins the night's seed, seen failing before the fix; the property is `planProperties`, shared with `TestPlanPropertiesRapid`. Checked: `go test ./internal/solver`, then `-rapid.seed=0 -rapid.checks=30000`, a fresh seed, passing; vet, gofmt, golangci-lint.
+
 ## The CI's TLC in two halves that run at once, 2026-11-28 (specs.md §27)
 
 - **Found on pull request #31**: the `tla` job was cancelled at its 60 minutes (run 46131774868), its last instances still running on a slower runner. The whole set had taken 37 minutes on GitHub on 2026-11-27, and 43 min 46 s on this machine since observation 4's instances. The maintainer had planned the split once it passed 45 minutes (2026-11-25).

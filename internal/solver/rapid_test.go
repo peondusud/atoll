@@ -138,7 +138,21 @@ func drawInput(t *rapid.T) Input {
 // the order of the input, and plans that come to rest.
 func TestPlanPropertiesRapid(t *testing.T) {
 	reach := map[string]int{}
-	checkRapid(t, 0x5DEECE66D, 2000, func(t *rapid.T) {
+	checkRapid(t, 0x5DEECE66D, 2000, func(t *rapid.T) { planProperties(t, reach) })
+	checkReach(t, reach, "replicate", "refresh", "transfer", "surplus", "cancel")
+}
+
+// TestPlanPropertiesTransferFreesAName: the case fuzz.yml drew on 2026-11-27 (seed 17810863495253759439). Two cache
+// disks with the mirror; a file p resident on one, which wants its mirror on the other, where the folder p of a file
+// p/r leaving the cache stands. The first plan transfers p/r, which frees the name p there, and the next plan gives it
+// p's mirror: the plans come to rest, as after a pending copy canceled.
+func TestPlanPropertiesTransferFreesAName(t *testing.T) {
+	checkRapid(t, 17810863495253759439, 1, func(t *rapid.T) { planProperties(t, map[string]int{}) })
+}
+
+// planProperties is TestPlanPropertiesRapid's property, on one pool rapid draws.
+func planProperties(t *rapid.T, reach map[string]int) {
+	{
 		in := drawInput(t)
 		plan, err := MakePlan(in)
 		if err != nil {
@@ -167,8 +181,7 @@ func TestPlanPropertiesRapid(t *testing.T) {
 			t.Fatalf("the order of the input changed the plan\n%+v\n%+v", plan, same)
 		}
 		checkStable(t, 0, in, plan)
-	})
-	checkReach(t, reach, "replicate", "refresh", "transfer", "surplus", "cancel")
+	}
 }
 
 // checkReach checks that the cases drawn from the test's own seed reach what they are meant to test, as that seed
