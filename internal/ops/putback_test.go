@@ -128,6 +128,34 @@ func TestARenameThatTookAnotherFilePutsItBack(t *testing.T) {
 	}
 }
 
+// A move without RENAME_NOREPLACE whose source's name took another file once the link was made and durable keeps that
+// file at its name and drops the link: a replacement since the look must not lose its name for what was linked, and
+// nothing moved, ErrGone. A disk that fails that unlink is the disk lost, the link kept (specs.md §17.1).
+func TestALinkWhoseSourceTookAnotherFileGoes(t *testing.T) {
+	const saved = "a file saved at a"
+	for _, fails := range []bool{false, true} {
+		mount := newMount(t)
+		put(t, mount, "media/a", "film")
+		row := rowAt(t, mount, "a")
+		op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: row.FileKey.String}
+		hook := onceAfter("link", "stat", func() { save(t, mount, "media/a", saved) }, asNTFS3G)
+		_, _, err := openAt(t, mount, func(call, name string) error {
+			if fails && call == "unlink" && name == "b" {
+				return syscall.EIO
+			}
+			return hook(call, name)
+		}).RenameFile(op, row)
+		switch {
+		case !holding(mount, "media/a", saved):
+			t.Errorf("failing %v: the file saved is not at its name", fails)
+		case !fails && (!errors.Is(err, ErrGone) || !absent(mount, "media/b")):
+			t.Errorf("%v; the link there: %v", err, !absent(mount, "media/b"))
+		case fails && (!errors.Is(err, ErrDiskLost) || !holding(mount, "media/b", "film")):
+			t.Errorf("the unlink failing: %v; the link there: %v", err, !absent(mount, "media/b"))
+		}
+	}
+}
+
 // A folder's rename that took what a program put at its name right before it, a folder, as a tool that rotates one makes,
 // or a file, puts it back, without replacing anything: synced at its name, both folders given their times back, then
 // synced, with nothing said; the folder journaled stays where the program left it (specs.md §15.12, Folders, §17.2;

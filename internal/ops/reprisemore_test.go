@@ -1,6 +1,8 @@
 package ops
 
 import (
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -9,7 +11,9 @@ import (
 	"github.com/peondusud/atoll/internal/catalog"
 )
 
-// The reprise of a folder made like another, and of extended attributes given (specs.md §17.2, §17.4).
+// The reprise of a folder made like another, of extended attributes given, of a disk's operations among others', of a
+// name that disagrees with its file's record and of a purge of chunks; what the names left of a file record (specs.md
+// §16.1, §17.1, §17.2, §17.4).
 
 // A folder made below the root like another, its inode journaled, then stopped before it took that one's mode and
 // owner, takes them at the reprise, while it holds nothing, and is recorded as it is then: a private folder of someone's
@@ -72,5 +76,92 @@ func TestTheRepriseOfExtendedAttributesGiven(t *testing.T) {
 		if warned != edited {
 			t.Errorf("edited %v: warned %v", edited, warned)
 		}
+	}
+}
+
+// The reprise of a disk resolves its own operations alone, wherever another disk's come in the list it is given.
+func TestTheRepriseOfADiskLeavesAnothersOperations(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
+	op := p.beginTrash("Films/a", p.copyRow("Films/a"))
+	other := Op{ID: op.ID + 100, Disk: "t2", Kind: catalog.OpTrash, Path: "Films/a", Path2: "2026-01-01/101/Films/a", FileKey: op.FileKey}
+	if _, err := p.disk(nil).Recover(t.Context(), p.db, []Op{other, *op}, repriseNow, retention); err != nil || p.opState(op.ID) != "undone" {
+		t.Errorf("%v, the operation %s", err, p.opState(op.ID))
+	}
+}
+
+// A name a reprise drops that its driver answers with ENOENT while a look still finds it, as ntfs3 does once a device
+// failed between the syncs of a move's two folders, is a name and its file's record that disagree: the operation stays
+// planned, counted, for a repair of the volume to settle (specs.md §17.2).
+func TestARepriseCountsTheNamesThatDisagree(t *testing.T) {
+	p := newPool(t, func(mount string) {
+		put(t, mount, "media/Films/a", "film")
+		put(t, mount, "media/Films/other", "x")
+	})
+	row := p.copyRow("Films/a")
+	op := p.beginTrash("Films/a", row)
+	if _, err := p.disk((&killedBefore{after: "link", call: "unlink", driver: asNTFS3G}).fail).ToTrash(op, row); !errors.Is(err, errKilled) {
+		t.Fatalf("not killed with both names: %v", err)
+	}
+	planned, err := catalog.PlannedOps(t.Context(), p.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.disk(func(call, name string) error {
+		if call == "unlink" && name == "a" {
+			return syscall.ENOENT
+		}
+		return nil
+	}).Recover(t.Context(), p.db, planned, repriseNow, retention)
+	if !errors.Is(err, ErrNamesDisagree) || out.Disagree != 1 || p.opState(op.ID) != "planned" {
+		t.Errorf("%v, %d disagree, the operation %s", err, out.Disagree, p.opState(op.ID))
+	}
+	if !holding(p.mount, "media/Films/a", "film") || !holding(p.mount, "Atoll/trash/2026-01-01/1/Films/a", "film") {
+		t.Error("a name went")
+	}
+}
+
+// A purge of the chunks a repair left in the trash, which nobody else writes, goes on at the reprise and ends, whatever
+// it removed before: the chunks gone, the entry with them (specs.md §16.1, §17).
+func TestTheRepriseOfAPurgeOfChunks(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
+	repair, _ := p.rotted([]byte("fi1m"), []int64{0})
+	d := p.disk(nil)
+	st := statAt(t, p.mount, "media/Films/a")
+	if err := d.SaveChunk(repair, 0, []byte("fi1m"), &st); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.LeaveRepair(t.Context(), p.db, repair, repriseNow); err != nil {
+		t.Fatal(err)
+	}
+	entry, ok, err := catalog.TrashEntryOfOp(t.Context(), p.db, "Films/a", repair.ID)
+	if err != nil || !ok {
+		t.Fatalf("no entry: %v", err)
+	}
+	op, err := catalog.BeginFromTrash(t.Context(), p.db, catalog.OpUnlink, &entry, repriseNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.recover(); err != nil || p.opState(op.ID) != "done" {
+		t.Fatalf("%v, the operation %s", err, p.opState(op.ID))
+	}
+	if !absent(p.mount, "Atoll/trash/"+entry.TrashPath) || p.count("SELECT count(*) FROM trash") != 0 {
+		t.Error("the chunks, or their entry, stay")
+	}
+}
+
+// What the names of a file that stay record once one goes comes from the first of them still there, past those gone.
+func TestTheNamesLeftOfAFileAreLookedForPastThoseGone(t *testing.T) {
+	p := newPool(t, func(mount string) {
+		put(t, mount, "media/Films/a", "film")
+		link(t, mount, "media/Films/a", "media/Films/b")
+	})
+	key := keyAt(t, p.mount, "media/Films/a")
+	if err := os.Remove(filepath.Join(p.mount, "media", "Films", "a")); err != nil {
+		t.Fatal(err)
+	}
+	links, err := p.disk(nil).LinksLeft(t.Context(), p.db, key, sql.NullInt64{})
+	st := statAt(t, p.mount, "media/Films/b")
+	if err != nil || links == nil || links.Nlink != 1 || links.CtimeNS != TimeOf(st.Ctime).Int64 {
+		t.Errorf("%+v, %v", links, err)
 	}
 }

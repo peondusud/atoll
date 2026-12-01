@@ -437,6 +437,33 @@ func TestTheRepriseOfASwapLosesNothingWhereverItFails(t *testing.T) {
 	}
 }
 
+// On a disk without RENAME_NOREPLACE, as ntfs-3g refuses it, the reprise puts the copy a swap left in tmp/ at its
+// target by a link, then the unlink of its name in tmp/, the file known by its inode, and both renames finish (specs.md
+// §15.12, A cycle, §17.1).
+func TestTheRepriseOfASwapPlacesWhatTmpHoldsByALink(t *testing.T) {
+	p := swapPool(t, "d/a", "b")
+	a, b, _, _ := p.beginSwap("d/a", "b")
+	if err := os.MkdirAll(filepath.Join(p.mount, "Atoll", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p.move("media/b", filepath.Join("Atoll", "tmp", fmt.Sprintf("%d.part", b.ID)))
+	p.move("media/d/a", "media/b")
+	planned, err := catalog.PlannedOps(t.Context(), p.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := false
+	if _, err := p.ntfsDisk(func(call, name string) error {
+		linked = linked || call == "link" && name == "a"
+		return asNTFS3G(call, name)
+	}).Recover(t.Context(), p.db, planned, repriseNow, retention); err != nil || !linked {
+		t.Fatalf("%v, linked %v", err, linked)
+	}
+	if p.read("media/d/a") != swapB || p.read("media/b") != swapA || len(p.parked()) != 0 || p.opState(a.ID) != "done" || p.opState(b.ID) != "done" {
+		t.Errorf("d/a holds %q, b %q, tmp/ %q, the renames %s and %s", p.read("media/d/a"), p.read("media/b"), p.parked(), p.opState(a.ID), p.opState(b.ID))
+	}
+}
+
 // Before it resolves anything, the reprise makes durable each file a swap left in tmp/ under a rename it is given, then
 // tmp/: a look there that fails for one rename is said, and leaves that rename to its own reprise, and the others' are
 // made durable all the same, tmp/ first of every folder (specs.md §17.1, §17.2).

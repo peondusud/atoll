@@ -81,3 +81,22 @@ func TestOwnFilesWalkPastWhatIsNotAsked(t *testing.T) {
 		}
 	}
 }
+
+// The journal names where each operation put a file: what is no longer there, as the target of a rename undone, is
+// passed for the next name, a move of it to the trash since (specs.md §15.5).
+func TestOwnFilesLookPastAPlaceTheFileLeft(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
+	key := p.copyRow("Films/a").FileKey.String
+	rename, err := catalog.BeginRename(t.Context(), p.db, "t1", "Films/a", "Films/b", key, repriseNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.Undo(t.Context(), p.db, rename, false, repriseNow); err != nil {
+		t.Fatal(err)
+	}
+	p.trashed("Films/a")
+	out, err := p.disk(nil).OwnFiles(t.Context(), p.db, map[string]bool{key: true}, watch.Unbounded)
+	if err != nil || len(out[key]) != 1 {
+		t.Errorf("%+v, %v", out, err)
+	}
+}

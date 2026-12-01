@@ -532,3 +532,47 @@ func TestTheLinksFolderGoesOnceEmpty(t *testing.T) {
 		})
 	}
 }
+
+// A links folder found open to other accounts is closed before a link is made in it, and a link made there serves:
+// a link reaches a file whatever the folders above it in the root forbid (specs.md §17).
+func TestTheLinksFolderFoundOpenIsClosedBeforeALink(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	mustMkdir(t, filepath.Join(mount, "Atoll", "links"))
+	if err := os.Chmod(filepath.Join(mount, "Atoll", "links"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := openAt(t, mount, nil)
+	folder, err := d.OpenLinks(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	if got := statAt(t, mount, "Atoll/links").Mode & 0o777; got != 0o700 {
+		t.Errorf("the links folder is %o", got)
+	}
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpLink, Path: "Films/a", Link: 42, FileKey: keyAt(t, mount, "media/Films/a")}
+	if _, err := d.MakeLink(op, folder); err != nil || !sameFile(t, mount, "media/Films/a", "Atoll/links/42") {
+		t.Errorf("no link made: %v", err)
+	}
+}
+
+// A copy's name that took another file between the look and the link leaves no link of the guard to that file while
+// it has its name in the root: ErrGone, and the links folder as it was (specs.md §17).
+func TestALinkToTheFileThatTookTheCopysNameGoes(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpLink, Path: "Films/a", Link: 42, FileKey: keyAt(t, mount, "media/Films/a")}
+	d := openAt(t, mount, once("link", func() { save(t, mount, "media/Films/a", "a file saved at a") }, nil))
+	folder, err := d.OpenLinks(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	if _, err := d.MakeLink(op, folder); !errors.Is(err, ErrGone) {
+		t.Errorf("the link gave %v, want the copy gone", err)
+	}
+	if !absent(mount, "Atoll/links/42") || !holding(mount, "media/Films/a", "a file saved at a") || statAt(t, mount, "media/Films/a").Nlink != 1 {
+		t.Error("a link to the file saved stays")
+	}
+}
