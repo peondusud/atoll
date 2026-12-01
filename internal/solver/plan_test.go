@@ -932,15 +932,18 @@ func checkStable(t reporter, round int, in Input, plan Plan) {
 	if err != nil {
 		t.Fatalf("round %d: %v", round, err)
 	}
-	if !cancels(plan) {
-		// With nothing canceled, the plan is at rest at once: its jobs, made pending copies, are all it wanted.
+	if !frees(plan) {
+		// With nothing canceled or transferred, the plan is at rest at once: its jobs, made pending copies, are all it
+		// wanted.
 		if len(second.Jobs) > 0 {
 			t.Errorf("round %d: a second plan adds %+v to %+v", round, second.Jobs, plan.Jobs)
 		}
 		return
 	}
-	// A pending copy canceled goes with the plan, and frees a name, a path or room that another file may take at the
-	// next plan: the plans that follow must come to rest, with no copy canceled for want of room twice.
+	// A pending copy canceled goes with the plan, and a copy transferred off the cache goes with its job (specs.md §19):
+	// each frees a name, a path or room that another file may take at the next plan, as the folder of a file leaving
+	// the cache that another file's mirror wants there (fuzz.yml, 2026-11-27). The plans that follow must come to rest,
+	// with no copy canceled for want of room twice.
 	next := in
 	for range 10 {
 		next = applied(next, plan, true)
@@ -956,6 +959,12 @@ func checkStable(t reporter, round int, in Input, plan Plan) {
 
 func cancels(plan Plan) bool {
 	return slices.ContainsFunc(plan.Results, func(r Result) bool { return len(r.Cancel) > 0 })
+}
+
+// frees says whether a plan takes a copy away when it is applied: a pending copy it cancels, or a copy it transfers
+// off the cache.
+func frees(plan Plan) bool {
+	return cancels(plan) || slices.ContainsFunc(plan.Jobs, func(j Job) bool { return j.Kind == JobTransfer })
 }
 
 // applied gives the input of the plan that follows one: its jobs made pending copies, and, with drop, the pending

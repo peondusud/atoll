@@ -109,8 +109,14 @@ func TestADueFileWaitsForTheWindow(t *testing.T) {
 	if len(out.Operations) != 0 || !b.exists("c", "media/a") {
 		t.Fatalf("operations %+v", out.Operations)
 	}
-	// The daemon wakes when the window opens, three hours on, with no event to wake it.
-	opens := time.Now().UTC().Truncate(time.Hour).Add(3 * time.Hour)
+	// The daemon wakes when the window opens, with no event to wake it: at windowClosed's start, the next after the
+	// bench's time. Taken from the hour the window was set with, not the clock now, which a long run (the race
+	// detector's, 2026-11-30) may have moved past an hour since.
+	at := time.Unix(0, b.now).UTC()
+	opens := time.Date(at.Year(), at.Month(), at.Day(), (hour+3)%24, 0, 0, 0, time.UTC)
+	if !opens.After(at) {
+		opens = opens.Add(24 * time.Hour)
+	}
 	if out.Waiting != 1 || !out.NextDue.Valid || out.NextDue.Int64 != opens.UnixNano() {
 		t.Errorf("waiting %d, next due %v, want %s", out.Waiting, out.NextDue, opens)
 	}
