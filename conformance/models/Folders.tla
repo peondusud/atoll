@@ -4,8 +4,9 @@
    renamed directly on one disk, whose copies, and the files below it that only other disks hold, follow it: the
    decision of the folder, its entries, a job for each other disk, and the job run there as one operation; files
    renamed in a chain, one freeing another's name, and in a cycle, which only an exchange of two names in one step
-   (renameat2 with RENAME_EXCHANGE) gets round; with Atoll killed between any two steps, the power cut, a disk lost
-   and mounted again, and a user acting on any disk at any moment.
+   (renameat2 with RENAME_EXCHANGE) gets round, or on a disk whose driver cannot exchange them, as no NTFS driver can,
+   a swap through <workdir>/tmp/ in three steps (the maintainer, 2026-12-01); with Atoll killed between any two steps,
+   the power cut, a disk lost and mounted again, and a user acting on any disk at any moment.
 
    What it keeps: folder names below the root (D, E, F) and file names in a folder (x, y); on each disk the folders at
    the root and the files in each folder, by object (an inode with its creation time), as the kernel shows them and as
@@ -26,13 +27,19 @@
    as Rename.tla's with its missing parent made in one step; and, once a round moves nothing, the copies left
    path-taken whose targets lead round a cycle, the first of them by place and the copy at its target exchanged
    (jobs.exchange, ops.Disk.ExchangeFiles): both journaled, the look right before at both names, the exchange, the look
-   after at both, the sync of both folders and the two commits.
+   after at both, the sync of both folders and the two commits. On a disk outside ExDisks the same two renames, then
+   the swap through <workdir>/tmp/ (ops.Disk.SwapThroughTmp): the copy at the first one's target parked in tmp/ under
+   its own rename's id, the first moved to its target, the parked one to the first one's place, each move looked at
+   right before and after, its names synced one folder at a time, tmp/ a folder of its own; a user's change found by a
+   look put back at once, both renames undone; and the reprise of a rename that finds its copy in tmp/ placing it at
+   one of its names first (ops.Disk.unpark).
 
    What it leaves out: the file's content beyond a version (edits, modifications and conflicts are Replication.tla's),
-   the trash (a copy gone has its row go: Kept), refused names, NTFS and its names (a disk outside ExDisks only lacks
-   the exchange), folders below folders, a folder's mode (Rename.tla's), Atoll's own empty folders (Rename.tla's),
-   the guards and the debounce (everything is due), the link variant of a move (Rename.tla's), a copy moved to two
-   targets by two disks, more than two disks, and the time of folders. *)
+   the trash (a copy gone has its row go: Kept), refused names, NTFS's names and collisions (a disk outside ExDisks only
+   lacks the exchange, and swaps through tmp/), folders below folders, a folder's mode (Rename.tla's), Atoll's own empty
+   folders (Rename.tla's), the guards and the debounce (everything is due), the link variant of a move (Rename.tla's),
+   the making of tmp/ (it is there), a copy moved to two targets by two disks, more than two disks, and the time of
+   folders. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS
@@ -42,7 +49,7 @@ CONSTANTS
     StartPath,  \* [1..NFiles -> path, or None for no file at the start]
     StartOn,    \* [1..NFiles -> SUBSET Disks]: the disks that hold each file at the start
     StartDirs,  \* [Disks -> SUBSET 1..NFolders]: the folders on each disk at the start
-    ExDisks,    \* the disks whose driver exchanges two names (ext4, XFS, btrfs; not NTFS)
+    ExDisks,    \* the disks whose driver exchanges two names (ext4, XFS, btrfs); the others swap through tmp/ (NTFS)
     MaxUser,    \* how many times a user acts
     MaxCrash,   \* how many times Atoll is killed
     MaxCut,     \* how many power cuts
@@ -87,7 +94,8 @@ Idle == [ph |-> "idle"]
 NoSess == [d \in Disks |-> 0]
 
 VARIABLES
-    objs,    \* files and folders: [kind, d, ver, dver (files: content now, after a power cut), kids, dkids (folders), by]
+    objs,    \* files and folders: [kind, d, ver, dver (files: content now, after a power cut), kids, dkids (folders), by,
+             \* pk, dpk (files: the operation whose name in <workdir>/tmp/ holds it, now and after a power cut, 0 for none)]
     root,    \* [Disks -> [FNames -> folder or 0]]: the folders at the root, as the kernel shows them
     droot,   \* the same, as a power cut leaves them
     dstat,   \* [Disks -> {"up", "gone"}]
@@ -121,12 +129,18 @@ Lose(d) == /\ sess' = [sess EXCEPT ![d] = 0]
            /\ cdisk' = [cdisk EXCEPT ![d] = "missing"]
 Flag(g, name, cond) == IF cond THEN [g EXCEPT !.flags = @ \cup {name}] ELSE g
 
-(* What a name holds on a disk, as the kernel shows it: a folder at the root for <<F, 0>>, a file for a path. *)
-At(d, nm) == IF nm[2] = 0 THEN root[d][nm[1]]
-             ELSE IF root[d][nm[1]] = 0 THEN 0 ELSE objs[root[d][nm[1]]].kids[nm[2]]
+(* What a name holds on a disk, as the kernel shows it: a folder at the root for <<F, 0>>, a file for a path; AtIn
+   the same of other objects than the current ones. *)
+AtIn(os, d, nm) == IF nm[2] = 0 THEN root[d][nm[1]]
+                   ELSE IF root[d][nm[1]] = 0 THEN 0 ELSE os[root[d][nm[1]]].kids[nm[2]]
+At(d, nm) == AtIn(objs, d, nm)
 (* The same, as a power cut would leave it. *)
 DAt(d, p) == IF droot[d][p[1]] = 0 THEN 0 ELSE objs[droot[d][p[1]]].dkids[p[2]]
-Held(v) == \E d \in Disks, p \in Paths : DAt(d, p) # 0 /\ objs[DAt(d, p)].dver = v
+(* A version is held durably at a path of a disk, or in a disk's <workdir>/tmp/, where a swap parks a copy. *)
+Held(v) == \/ \E d \in Disks, p \in Paths : DAt(d, p) # 0 /\ objs[DAt(d, p)].dver = v
+           \/ \E x \in DOMAIN objs : objs[x].kind = "file" /\ objs[x].dpk # 0 /\ objs[x].dver = v
+(* What <workdir>/tmp/ of a disk holds under an operation's id, as the kernel shows it: 0 for nothing. *)
+ParkIn(os, d, o) == LET xs == {x \in DOMAIN os : os[x].d = d /\ os[x].pk = o} IN IF xs = {} THEN 0 ELSE CHOOSE x \in xs : TRUE
 
 Place(f, d) == IF cc[f][d].old # None THEN cc[f][d].old ELSE cf[f].path
 Ok2(f, d) == cc[f][d].st = "ok"
@@ -136,8 +150,11 @@ PlannedAt(d, p) == \E o \in Planned(d) : \E nm \in {ops[o].p, ops[o].q} : nm = p
 Free(S) == CHOOSE g \in S : \A h \in S : g <= h
 
 SyncDir(os, o) == IF o = 0 THEN os ELSE [os EXCEPT ![o].dkids = os[o].kids]
+(* <workdir>/tmp/ of a disk synced: what it holds, and what it no longer holds, durable. *)
+SyncPark(os, d) == [o \in DOMAIN os |-> IF os[o].d = d THEN [os[o] EXCEPT !.dpk = os[o].pk] ELSE os[o]]
 (* A user acts durably, with what came before on that disk. *)
-DiskSynced(os, d) == [o \in DOMAIN os |-> IF os[o].d = d THEN [os[o] EXCEPT !.dver = os[o].ver, !.dkids = os[o].kids] ELSE os[o]]
+DiskSynced(os, d) == [o \in DOMAIN os |-> IF os[o].d = d THEN [os[o] EXCEPT !.dver = os[o].ver, !.dkids = os[o].kids, !.dpk = os[o].pk]
+                                          ELSE os[o]]
 
 (* The file at p goes to q, on one disk whose folders of both exist; and two names exchanged. *)
 MoveName(os, d, p, q) ==
@@ -167,10 +184,11 @@ Init ==
                  THEN LET d == (o - 1) \div NFolders + 1
                           F == ((o - 1) % NFolders) + 1
                           k == [n \in Names |-> StartAt(d, <<F, n>>)]
-                      IN [kind |-> "dir", d |-> d, ver |-> 0, dver |-> 0, kids |-> k, dkids |-> k, by |-> "user"]
+                      IN [kind |-> "dir", d |-> d, ver |-> 0, dver |-> 0, kids |-> k, dkids |-> k, by |-> "user", pk |-> 0, dpk |-> 0]
                  ELSE LET f == (o - 2 * NFolders - 1) \div 2 + 1
                           d == ((o - 2 * NFolders - 1) % 2) + 1
-                      IN [kind |-> "file", d |-> d, ver |-> f, dver |-> f, kids |-> NoKids, dkids |-> NoKids, by |-> "user"]]
+                      IN [kind |-> "file", d |-> d, ver |-> f, dver |-> f, kids |-> NoKids, dkids |-> NoKids, by |-> "user",
+                          pk |-> 0, dpk |-> 0]]
     /\ root = [d \in Disks |-> [F \in FNames |-> IF F \in StartDirs[d] THEN DirObj(d, F) ELSE 0]]
     /\ droot = root
     /\ dstat = [d \in Disks |-> "up"]
@@ -202,9 +220,10 @@ Init ==
 UserDoG(d, objs1, root1, gone, newv, moved, fm) ==
     LET objs2 == DiskSynced(objs1, d)
         droot2 == [droot EXCEPT ![d] = root1[d]]
-        held(v) == \E e \in Disks, p \in Paths :
-                       LET fo == droot2[e][p[1]] IN
-                       fo # 0 /\ objs2[fo].dkids[p[2]] # 0 /\ objs2[objs2[fo].dkids[p[2]]].dver = v
+        held(v) == \/ \E e \in Disks, p \in Paths :
+                          LET fo == droot2[e][p[1]] IN
+                          fo # 0 /\ objs2[fo].dkids[p[2]] # 0 /\ objs2[objs2[fo].dkids[p[2]]].dver = v
+                   \/ \E x \in DOMAIN objs2 : objs2[x].kind = "file" /\ objs2[x].dpk # 0 /\ objs2[x].dver = v
     IN /\ objs' = objs2 /\ root' = root1 /\ droot' = droot2
        /\ nver' = IF newv = 0 THEN nver ELSE newv
        /\ cnt' = [cnt EXCEPT !.user = @ + 1]
@@ -216,8 +235,8 @@ UserDoG(d, objs1, root1, gone, newv, moved, fm) ==
 UserDo(d, objs1, root1, gone, newv, moved) == UserDoG(d, objs1, root1, gone, newv, moved, ghost.fmap)
 
 Allowed(a) == a \in UserActs /\ cnt.user < MaxUser
-NewDir(d) == [kind |-> "dir", d |-> d, ver |-> 0, dver |-> 0, kids |-> NoKids, dkids |-> NoKids, by |-> "user"]
-NewFile(d, v) == [kind |-> "file", d |-> d, ver |-> v, dver |-> v, kids |-> NoKids, dkids |-> NoKids, by |-> "user"]
+NewDir(d) == [kind |-> "dir", d |-> d, ver |-> 0, dver |-> 0, kids |-> NoKids, dkids |-> NoKids, by |-> "user", pk |-> 0, dpk |-> 0]
+NewFile(d, v) == [kind |-> "file", d |-> d, ver |-> v, dver |-> v, kids |-> NoKids, dkids |-> NoKids, by |-> "user", pk |-> 0, dpk |-> 0]
 FilesIn(o, G) == {<<objs[o].kids[n], <<G, n>>>> : n \in {m \in Names : objs[o].kids[m] # 0}}
 
 (* §15.3, §15.12: mv D E on one disk, with all it holds. *)
@@ -286,7 +305,8 @@ Return(d) ==
     /\ dstat' = [dstat EXCEPT ![d] = "up"]
     /\ mgen' = [mgen EXCEPT ![d] = @ + 1]
     /\ root' = [root EXCEPT ![d] = droot[d]]
-    /\ objs' = [o \in DOMAIN objs |-> IF objs[o].d = d THEN [objs[o] EXCEPT !.ver = objs[o].dver, !.kids = objs[o].dkids] ELSE objs[o]]
+    /\ objs' = [o \in DOMAIN objs |-> IF objs[o].d = d THEN [objs[o] EXCEPT !.ver = objs[o].dver, !.kids = objs[o].dkids, !.pk = objs[o].dpk]
+                                      ELSE objs[o]]
     /\ UNCHANGED <<droot, cat, pc, sess, cnt, nver, ghost>>
 
 Crash ==
@@ -298,7 +318,7 @@ Crash ==
 PowerCut ==
     /\ cnt.cut < MaxCut
     /\ root' = droot
-    /\ objs' = [o \in DOMAIN objs |-> [objs[o] EXCEPT !.ver = objs[o].dver, !.kids = objs[o].dkids]]
+    /\ objs' = [o \in DOMAIN objs |-> [objs[o] EXCEPT !.ver = objs[o].dver, !.kids = objs[o].dkids, !.pk = objs[o].dpk]]
     /\ pc' = Idle /\ sess' = NoSess
     /\ cnt' = [cnt EXCEPT !.cut = @ + 1]
     /\ UNCHANGED <<droot, dstat, mgen, cat, nver, ghost>>
@@ -349,22 +369,55 @@ PassStart ==
     /\ pc = Idle
     /\ cdisk' = [d \in Disks |-> IF Up(d) THEN "online" ELSE "missing"]
     /\ sess' = [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
-    /\ pc' = [ph |-> "reprise", d |-> NextIn(0, {d \in Disks : Up(d)})]
+    /\ pc' = [ph |-> "reprise", d |-> NextIn(0, {d \in Disks : Up(d)}), tried |-> {}]
     /\ UNCHANGED <<disk, cf, cc, ce, fj, moves, ops, nextOp, cnt, nver, ghost>>
 
-(* §17.2, ops.Disk.recoverRename: the way to the target synced, then both names looked at, a file by the identity of
-   §15.1, a folder by its inode; the target holding it finishes, the source's name going if it holds it too, and the
-   folders synced; anything else is undone, both folders synced. Names and commit in one step. A folder's finishes as
-   FinishFolderRename(op, 0) does: its rows as a reprise moves them, its entries, and the job of that disk at that
-   old name dropped. *)
+(* §17.2, ops.Disk.unpark: what a swap through tmp/ left there under a file's rename, put at one of its names before
+   the table, synced there and in tmp/. The copy, by its inode: where a name of the rename leads to it too, as a power
+   cut between the syncs of a step's two folders leaves it, the name in tmp/ goes; otherwise it goes to its target when
+   that is free, or to the name it left when that is free, a name whose folder is gone being no free one. Another file
+   there, which only the swap's first step brings, from the name the copy left, goes back to that name when it is free,
+   and is left as it is when the copy is still there. Otherwise it stays (Stuck), the operation planned. *)
+DropPark == <<0, 1>>    \* no path: the name in tmp/ goes
+UnparkTo(os, d, o) ==
+    LET op == ops[o]
+        x == ParkIn(os, d, o)
+        free(nm) == root[d][nm[1]] # 0 /\ AtIn(os, d, nm) = 0
+    IN IF x = 0 THEN None
+       ELSE IF x = op.key /\ (AtIn(os, d, op.p) = x \/ AtIn(os, d, op.q) = x) THEN DropPark
+       ELSE IF x = op.key /\ free(op.q) THEN op.q
+       ELSE IF free(op.p) THEN op.p
+       ELSE None
+LeftInPark(os, d, o) == LET x == ParkIn(os, d, o) IN x # 0 /\ x # ops[o].key /\ AtIn(os, d, ops[o].p) = ops[o].key
+Stuck(os, d, o) == ParkIn(os, d, o) # 0 /\ UnparkTo(os, d, o) = None /\ ~LeftInPark(os, d, o)
+Unparked(os, d, o) ==
+    LET x == ParkIn(os, d, o)
+        to == UnparkTo(os, d, o)
+    IN IF x = 0 \/ to = None \/ ops[o].p[2] = 0 THEN os
+       ELSE IF to = DropPark THEN SyncPark([os EXCEPT ![x].pk = 0], d)
+       ELSE SyncPark(SyncDir([os EXCEPT ![root[d][to[1]]].kids[to[2]] = x, ![x].pk = 0], root[d][to[1]]), d)
+
+(* §17.2, ops.Disk.recoverRename: the way to the target synced, then a copy in tmp/ placed (Unparked), then both
+   names looked at, a file by the identity of §15.1, a folder by its inode; the target holding it finishes, the
+   source's name going if it holds it too, and the folders synced; anything else is undone, both folders synced; a copy
+   left in tmp/ with neither name to go to keeps the operation planned. Names and commit in one step. A folder's
+   finishes as FinishFolderRename(op, 0) does: its rows as a reprise moves them, its entries, and the job of that disk at
+   that old name dropped. *)
 Fin(d, o) == At(d, ops[o].q) = ops[o].key
+(* ops.Disk.parksDurable, swapNames.parkDurable: before the table syncs any folder, what tmp/ holds is made durable,
+   tmp/ synced, when it holds anything: the table's sync of the folder a parked copy left must not come first. *)
+ParksDurable(os, d) == IF \E x \in DOMAIN os : os[x].d = d /\ os[x].pk # 0 THEN SyncPark(os, d) ELSE os
 Resolved(d, o) ==
     LET op == ops[o]
-        fin == Fin(d, o)
-        both == At(d, op.q) = op.key /\ At(d, op.p) = op.key
-        objs1 == IF op.p[2] # 0 /\ both THEN [objs EXCEPT ![root[d][op.p[1]]].kids[op.p[2]] = 0] ELSE objs
+        os0 == Unparked(ParksDurable(objs, d), d, o)
+        stuck == op.p[2] # 0 /\ Stuck(objs, d, o)
+        fin == ~stuck /\ AtIn(os0, d, op.q) = op.key
+        both == AtIn(os0, d, op.q) = op.key /\ AtIn(os0, d, op.p) = op.key
+        objs1 == IF op.p[2] # 0 /\ both THEN [os0 EXCEPT ![root[d][op.p[1]]].kids[op.p[2]] = 0] ELSE os0
         objs2 == IF op.p[2] = 0 THEN objs1 ELSE SyncDir(SyncDir(objs1, root[d][op.q[1]]), root[d][op.p[1]])
-    IN [fin |-> fin, objs |-> objs2]
+    IN [fin |-> fin, stuck |-> stuck, objs |-> objs2,
+        \* a file the swap's first step took that is no copy, left in tmp/: a name Atoll gave it (invariant 15)
+        stray |-> stuck /\ ParkIn(objs, d, o) # op.key]
 
 ResolveRows(d, o, fin) ==
     LET op == ops[o] IN
@@ -374,21 +427,24 @@ ResolveRows(d, o, fin) ==
           fj |-> [fj EXCEPT ![d] = {j \in @ : j[1] # op.p[1]}]]
 
 RepOp ==
-    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ Ok(pc.d) /\ Planned(pc.d) # {}
+    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ Ok(pc.d) /\ Planned(pc.d) \ pc.tried # {}
     /\ LET d == pc.d
-           o == Min(Planned(d))
+           o == Min(Planned(d) \ pc.tried)
            r == Resolved(d, o)
            rows == ResolveRows(d, o, r.fin)
        IN /\ objs' = r.objs
           /\ droot' = [droot EXCEPT ![d] = root[d]]
-          /\ ops' = [ops EXCEPT ![o].st = IF r.fin THEN "done" ELSE "undone"]
+          /\ ops' = [ops EXCEPT ![o].st = IF r.stuck THEN "planned" ELSE IF r.fin THEN "done" ELSE "undone"]
           /\ cc' = rows.cc /\ ce' = rows.ce /\ fj' = rows.fj
-    /\ UNCHANGED <<root, dstat, mgen, cf, moves, cdisk, nextOp, pc, sess, cnt, nver, ghost>>
+          \* one that stays planned is not taken again by this reprise
+          /\ pc' = IF r.stuck THEN [pc EXCEPT !.tried = @ \cup {o}] ELSE pc
+          /\ ghost' = Flag(ghost, "name-altered", r.stray)
+    /\ UNCHANGED <<root, dstat, mgen, cf, moves, cdisk, nextOp, sess, cnt, nver>>
 
 RepNext ==
-    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ (~Ok(pc.d) \/ Planned(pc.d) = {})
+    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ (~Ok(pc.d) \/ Planned(pc.d) \ pc.tried = {})
     /\ IF Ok(pc.d) THEN UNCHANGED <<sess, cdisk>> ELSE Lose(pc.d)
-    /\ pc' = [ph |-> "reprise", d |-> NextIn(pc.d, Session)]
+    /\ pc' = [ph |-> "reprise", d |-> NextIn(pc.d, Session), tried |-> {}]
     /\ UNCHANGED <<disk, cf, cc, ce, fj, moves, ops, nextOp, cnt, nver, ghost>>
 
 RepEnd ==
@@ -756,8 +812,8 @@ Leads(d, S, start, f, n) ==
          nx # {} /\ LET g == CHOOSE g \in nx : TRUE IN g = start \/ Leads(d, S, start, g, n - 1)
 Cyclic(d, S) == {f \in S : Leads(d, S, f, f, Cardinality(S))}
 
-(* The end of a round: another when this one moved anything; otherwise the exchange of a cycle where the driver
-   can, its first operation journaled; otherwise the next disk. *)
+(* The end of a round: another when this one moved anything; otherwise the exchange of a cycle, in one step where the
+   driver can, through tmp/ where it cannot, its first operation journaled; otherwise the next disk. *)
 RoundEnd ==
     /\ pc.ph = "round" /\ Ok(pc.d)
     /\ {f \in Behind(pc.d) \ pc.done : ~BelowJob(pc.d, f)} = {}
@@ -768,11 +824,13 @@ RoundEnd ==
        IN IF pc.moved
           THEN /\ pc' = [ph |-> "round", d |-> d, done |-> {}, moved |-> FALSE, stuck |-> {}]
                /\ UNCHANGED <<ops, nextOp>>
-          ELSE IF d \in ExDisks /\ C # {} /\ nextOp + 1 <= MaxOps
+          \* through tmp/, one swap at a time on a disk: one left planned holds the others back (jobs.swapOne)
+          ELSE IF C # {} /\ nextOp + 1 <= MaxOps /\ (d \notin ExDisks => Planned(d) = {})
           THEN /\ ops' = [ops EXCEPT ![nextOp] = [k |-> "rename", d |-> d, p |-> Place(a, d), q |-> cf[a].path,
                                                   key |-> cc[a][d].obj, st |-> "planned"]]
                /\ nextOp' = nextOp + 1
-               /\ pc' = [ph |-> "xstep", d |-> d, a |-> a, b |-> b, oa |-> nextOp, ob |-> 0, s |-> "ja", mv |-> <<0, 0>>]
+               /\ pc' = [ph |-> "xstep", d |-> d, a |-> a, b |-> b, oa |-> nextOp, ob |-> 0, s |-> "ja", mv |-> <<0, 0>>,
+                         tmp |-> d \notin ExDisks]
           ELSE /\ pc' = NextDisk(d) /\ UNCHANGED <<ops, nextOp>>
     /\ UNCHANGED <<disk, cf, cc, ce, fj, moves, cdisk, sess, cnt, nver, ghost>>
 
@@ -918,7 +976,12 @@ XResolved ==
         Bo == ops[pc.ob]
         planned(o) == o # 0 /\ ops[o].st = "planned"
         finA2 == planned(pc.oa) /\ Fin(d, pc.oa)
-        finB == planned(pc.ob) /\ Fin(d, pc.ob)
+        \* b's copy in tmp/ first put at one of its names, once a is resolved, which moves nothing here (ops.Disk.unpark),
+        \* tmp/ made durable before anything else is synced (swapNames.parkDurable)
+        os0 == ParksDurable(objs, d)
+        os1 == IF planned(pc.ob) THEN Unparked(os0, d, pc.ob) ELSE os0
+        stuckB == planned(pc.ob) /\ Stuck(objs, d, pc.ob)
+        finB == planned(pc.ob) /\ ~stuckB /\ AtIn(os1, d, Bo.q) = Bo.key
         cc1 == IF finA2 THEN RenameRows(d, A) ELSE cc
         cc2 == IF finB THEN [f \in FileIds |-> [e \in Disks |->
                    IF e = d /\ cc1[f][e].st = "ok" /\ cc1[f][e].obj = Bo.key
@@ -927,21 +990,25 @@ XResolved ==
                    ELSE cc1[f][e]]]
                ELSE cc1
         dirs == {root[d][A.p[1]], root[d][A.q[1]]} \ {0}
-    IN [cc |-> cc2, finA |-> finA2, finB |-> finB,
-        objs |-> [o \in DOMAIN objs |-> IF o \in dirs THEN [objs[o] EXCEPT !.dkids = objs[o].kids] ELSE objs[o]]]
+    IN [cc |-> cc2, finA |-> finA2, finB |-> finB, stuckB |-> stuckB, os |-> os1,
+        objs |-> [o \in DOMAIN os1 |-> IF o \in dirs THEN [os1[o] EXCEPT !.dkids = os1[o].kids] ELSE os1[o]]]
 
 XResolve ==
     LET r == XResolved
         d == pc.d
         set(o, fin) == IF o # 0 /\ ops[o].st = "planned" THEN IF fin THEN "done" ELSE "undone" ELSE ops[o].st
-        \* what the exchange moved that is no copy of it, left at the name the exchange gave it
-        stray == /\ pc.mv # <<0, 0>>
-                 /\ \/ (pc.mv[1] # 0 /\ pc.mv[1] # ops[pc.oa].key /\ At(d, PB) = pc.mv[1])
-                    \/ (pc.mv[2] # 0 /\ pc.mv[2] # ops[pc.ob].key /\ At(d, PA) = pc.mv[2])
+        \* what the exchange moved that is no copy of it, left at the name the exchange gave it; through tmp/, what the
+        \* second step brought to b's place, or what the first step brought to tmp/, that is no copy and stays there
+        stray == IF ~pc.tmp
+                 THEN /\ pc.mv # <<0, 0>>
+                      /\ \/ (pc.mv[1] # 0 /\ pc.mv[1] # ops[pc.oa].key /\ At(d, PB) = pc.mv[1])
+                         \/ (pc.mv[2] # 0 /\ pc.mv[2] # ops[pc.ob].key /\ At(d, PA) = pc.mv[2])
+                 ELSE \/ (pc.mv[1] # 0 /\ pc.mv[1] # ops[pc.oa].key /\ AtIn(r.os, d, PB) = pc.mv[1])
+                      \/ (pc.mv[2] # 0 /\ pc.mv[2] # ops[pc.ob].key /\ ParkIn(r.os, d, pc.ob) = pc.mv[2])
     IN /\ objs' = r.objs
        /\ droot' = [droot EXCEPT ![d] = root[d]]
        /\ ops' = [o \in OpIds |-> IF o = pc.oa THEN [ops[o] EXCEPT !.st = set(o, r.finA)]
-                                  ELSE IF o = pc.ob THEN [ops[o] EXCEPT !.st = set(o, r.finB)]
+                                  ELSE IF o = pc.ob /\ ~r.stuckB THEN [ops[o] EXCEPT !.st = set(o, r.finB)]
                                   ELSE ops[o]]
        /\ cc' = r.cc
        /\ ghost' = Flag(ghost, "name-altered", stray)
@@ -959,7 +1026,7 @@ XLook ==
    found there goes back, by a second exchange, synced, and both renames are undone (ops.Disk.exchangeBack,
    ErrExchangedBack); what stops that is the table's. *)
 XSwap ==
-    /\ pc.ph = "xstep" /\ pc.s = "looked" /\ Ok(pc.d)
+    /\ pc.ph = "xstep" /\ ~pc.tmp /\ pc.s = "looked" /\ Ok(pc.d)
     /\ LET d == pc.d IN
        IF At(d, PA) = 0 \/ At(d, PB) = 0
        THEN XResolve
@@ -989,9 +1056,122 @@ XAfter ==
 
 XSync ==
     /\ pc.ph = "xstep" /\ pc.s = "after" /\ Ok(pc.d)
-    /\ objs' = SyncDir(SyncDir(objs, root[pc.d][PA[1]]), root[pc.d][PB[1]])
+    /\ objs' = LET os == SyncDir(SyncDir(objs, root[pc.d][PA[1]]), root[pc.d][PB[1]]) IN
+               IF pc.tmp THEN SyncPark(os, pc.d) ELSE os
     /\ pc' = [pc EXCEPT !.s = "synced"]
     /\ UNCHANGED <<root, droot, dstat, mgen, cat, sess, cnt, nver, ghost>>
+
+(* The swap through tmp/ (§15.12, A cycle; ops.Disk.SwapThroughTmp), on a disk outside ExDisks, once XLook found each
+   name holding its copy: b's copy to tmp/, under b's own id; a's copy to b's place; b's copy to a's place; then XSync,
+   which also syncs tmp/, and the two commits. Each move moves what the name holds then, and fails with ENOENT when it
+   holds nothing or EEXIST when its new name is taken, moving nothing. A look after it that finds no copy, or a look
+   right before the second step that finds a's copy gone, puts things back at once, as the exchange is exchanged back
+   (flaw 13): what the move brought goes back to the name it left when that is free, b's copy back from tmp/ to b's
+   place when that is free, all synced, and both renames are undone. Whatever else stops it is resolved at once by the
+   table, b's copy in tmp/ placed first (XResolve). pc.mv: what the second step moved, and what the first did. *)
+ParkBack(os, d) ==
+    LET x == ParkIn(os, d, pc.ob)
+    IN SyncPark(SyncDir(SyncDir([os EXCEPT ![root[d][PB[1]]].kids[PB[2]] = x, ![x].pk = 0], root[d][PB[1]]),
+                        root[d][PA[1]]), d)
+BackFree(os, d) == root[d][PB[1]] # 0 /\ AtIn(os, d, PB) = 0
+PutBack(os, d) ==
+    /\ objs' = os
+    /\ droot' = [droot EXCEPT ![d] = root[d]]
+    /\ ops' = [ops EXCEPT ![pc.oa].st = "undone", ![pc.ob].st = "undone"]
+    /\ pc' = NextDisk(d)
+    /\ UNCHANGED <<cc, ghost>>
+
+TPark ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "looked" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           x == At(d, PB)
+       IN IF x = 0
+          THEN XResolve
+          ELSE /\ objs' = [objs EXCEPT ![root[d][PB[1]]].kids[PB[2]] = 0, ![x].pk = pc.ob]
+               /\ pc' = [pc EXCEPT !.s = "parked", !.mv = <<0, x>>]
+               /\ UNCHANGED <<droot, cc, ops, ghost>>
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+TParkAfter ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "parked" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           x == ParkIn(objs, d, pc.ob)
+       IN IF x = ops[pc.ob].key
+          THEN /\ pc' = [pc EXCEPT !.s = "parklooked"] /\ UNCHANGED <<objs, droot, cc, ops, ghost>>
+          ELSE IF x # 0 /\ BackFree(objs, d)
+          THEN PutBack(ParkBack(objs, d), d)
+          ELSE XResolve
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+(* The copy synced in tmp/, then tmp/, then the folder it left. *)
+TParkSync ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s \in {"parklooked", "parksynced"} /\ Ok(pc.d)
+    /\ objs' = IF pc.s = "parklooked" THEN SyncPark(objs, pc.d) ELSE SyncDir(objs, root[pc.d][PB[1]])
+    /\ pc' = [pc EXCEPT !.s = IF pc.s = "parklooked" THEN "parksynced" ELSE "step2"]
+    /\ UNCHANGED <<root, droot, dstat, mgen, cat, sess, cnt, nver, ghost>>
+
+(* The look right before the second step: a's copy still at its place, else b's goes back. *)
+TLook2 ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "step2" /\ Ok(pc.d)
+    /\ LET d == pc.d IN
+       IF At(d, PA) = ops[pc.oa].key
+       THEN /\ pc' = [pc EXCEPT !.s = "looked2"] /\ UNCHANGED <<objs, droot, cc, ops, ghost>>
+       ELSE IF BackFree(objs, d)
+       THEN PutBack(ParkBack(objs, d), d)
+       ELSE XResolve
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+TMove2 ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "looked2" /\ Ok(pc.d)
+    /\ LET d == pc.d IN
+       IF At(d, PA) = 0
+       THEN IF BackFree(objs, d) THEN PutBack(ParkBack(objs, d), d) ELSE XResolve
+       ELSE IF At(d, PB) # 0
+       THEN XResolve
+       ELSE /\ objs' = MoveName(objs, d, PA, PB)
+            /\ pc' = [pc EXCEPT !.s = "moved2", !.mv = <<At(d, PA), pc.mv[2]>>]
+            /\ UNCHANGED <<droot, cc, ops, ghost>>
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+TMove2After ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "moved2" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           \* what the move took from a's place that is no copy of it, back there while that is free, then b's copy
+           back == At(d, PB) = pc.mv[1] /\ pc.mv[1] # ops[pc.oa].key /\ At(d, PA) = 0 /\ root[d][PA[1]] # 0
+       IN IF At(d, PB) = ops[pc.oa].key
+          THEN /\ pc' = [pc EXCEPT !.s = "moved2looked"] /\ UNCHANGED <<objs, droot, cc, ops, ghost>>
+          ELSE IF back
+          THEN PutBack(ParkBack(SyncDir(MoveName(objs, d, PB, PA), root[d][PA[1]]), d), d)
+          ELSE XResolve
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+(* a's copy synced at b's place: that folder, then the one it left. *)
+TMove2Sync ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s \in {"moved2looked", "moved2synced"} /\ Ok(pc.d)
+    /\ objs' = SyncDir(objs, root[pc.d][IF pc.s = "moved2looked" THEN PB[1] ELSE PA[1]])
+    /\ pc' = [pc EXCEPT !.s = IF pc.s = "moved2looked" THEN "moved2synced" ELSE "step3"]
+    /\ UNCHANGED <<root, droot, dstat, mgen, cat, sess, cnt, nver, ghost>>
+
+(* The third step: b's copy from tmp/ to a's place; a name taken there since, or its folder gone, is the table's. *)
+TUnpark ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "step3" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           x == ParkIn(objs, d, pc.ob)
+       IN IF x = 0 \/ At(d, PA) # 0 \/ root[d][PA[1]] = 0
+          THEN XResolve
+          ELSE /\ objs' = [objs EXCEPT ![root[d][PA[1]]].kids[PA[2]] = x, ![x].pk = 0]
+               /\ pc' = [pc EXCEPT !.s = "unparked"]
+               /\ UNCHANGED <<droot, cc, ops, ghost>>
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
+
+(* The look after: b's copy at a's place; a file a user saved there right after the move is the table's, as nothing a
+   user wrote goes to tmp/. *)
+TUnparkAfter ==
+    /\ pc.ph = "xstep" /\ pc.tmp /\ pc.s = "unparked" /\ Ok(pc.d)
+    /\ IF At(pc.d, PA) = ops[pc.ob].key
+       THEN /\ pc' = [pc EXCEPT !.s = "after"] /\ UNCHANGED <<objs, droot, cc, ops, ghost>>
+       ELSE XResolve
+    /\ UNCHANGED <<root, dstat, mgen, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
 
 XCommitA ==
     /\ pc.ph = "xstep" /\ pc.s = "synced"
@@ -1009,7 +1189,8 @@ XCommitB ==
     /\ LET op == ops[pc.ob] IN
        /\ ops' = [ops EXCEPT ![pc.ob].st = "done"]
        /\ cc' = RenameRows(pc.d, op)
-       /\ ghost' = Flag(ghost, "inv7", ~(At(pc.d, op.q) = op.key => DAt(pc.d, op.q) = op.key))
+       \* through tmp/, the copy durably out of it too
+       /\ ghost' = Flag(ghost, "inv7", ~(At(pc.d, op.q) = op.key => DAt(pc.d, op.q) = op.key) \/ objs[op.key].dpk # 0)
     /\ pc' = [ph |-> "round", d |-> pc.d, done |-> {}, moved |-> FALSE, stuck |-> {}]
     /\ UNCHANGED <<disk, cf, ce, fj, moves, cdisk, nextOp, sess, cnt, nver>>
 
@@ -1023,6 +1204,7 @@ Atoll ==
     \/ FJPick \/ FJLook \/ FJMove \/ FJAfter \/ FJSync \/ FJCommit
     \/ RoundEnd \/ RPick \/ RLook \/ RMove \/ RAfter \/ RSync \/ RCommit
     \/ XJournalB \/ XLook \/ XSwap \/ XAfter \/ XSync \/ XCommitA \/ XCommitB
+    \/ TPark \/ TParkAfter \/ TParkSync \/ TLook2 \/ TMove2 \/ TMove2After \/ TMove2Sync \/ TUnpark \/ TUnparkAfter
 
 Next == Atoll \/ World
 
