@@ -1,10 +1,14 @@
 package ops
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -121,5 +125,76 @@ func TestARenameThatTookAnotherFilePutsItBack(t *testing.T) {
 				t.Errorf("the file saved is not at %s alone", tc.at)
 			}
 		})
+	}
+}
+
+// A folder's rename that took what a program put at its name right before it, a folder, as a tool that rotates one makes,
+// or a file, puts it back, without replacing anything: synced at its name, both folders given their times back, then
+// synced, with nothing said; the folder journaled stays where the program left it (specs.md §15.12, Folders, §17.2;
+// conformance/models/README.md, flaw 14). So too on a disk without RENAME_NOREPLACE, where a folder goes back by a look and
+// a plain rename, as it has no link.
+func TestAFolderRenameThatTookAnotherPutsItBack(t *testing.T) {
+	for _, driver := range []struct {
+		name string
+		fail func(call, name string) error
+	}{{"ext4", nil}, {"ntfs-3g", asNTFS3G}} {
+		for _, folder := range []bool{true, false} {
+			t.Run(driver.name+map[bool]string{true: ", a folder", false: ", a file"}[folder], func(t *testing.T) {
+				var logged bytes.Buffer
+				old := slog.Default()
+				slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+				defer slog.SetDefault(old)
+				mount := newMount(t)
+				put(t, mount, "media/d/f", "film")
+				media := filepath.Join(mount, "media")
+				op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "d", Path2: "e", FileKey: keyAt(t, mount, "media/d")}
+				setMtimeAt(t, media, time.Unix(1000, 0))
+				rotated := false
+				var calls []string
+				err := openAt(t, mount, func(call, name string) error {
+					if !rotated && call == "rename" && name == "e" {
+						rotated = true
+						if err := os.Rename(filepath.Join(media, "d"), filepath.Join(media, "d.old")); err != nil {
+							t.Fatal(err)
+						}
+						if folder {
+							put(t, mount, "media/d/new", "a new folder's")
+						} else {
+							put(t, mount, "media/d", "a file")
+						}
+					}
+					calls = append(calls, call+" "+name)
+					if driver.fail != nil {
+						return driver.fail(call, name)
+					}
+					return nil
+				}).RenameFolder(op)
+				if !errors.Is(err, ErrGone) {
+					t.Fatalf("the rename gave %v, want the folder gone", err)
+				}
+				back := map[bool]string{true: "media/d/new", false: "media/d"}[folder]
+				if !holding(mount, back, map[bool]string{true: "a new folder's", false: "a file"}[folder]) || !absent(mount, "media/e") ||
+					!holding(mount, "media/d.old/f", "film") {
+					t.Error("what the rename took is not back at its name alone, or the folder journaled moved")
+				}
+				if got := statAt(t, mount, "media").Mtime.Sec; got != 1000 {
+					t.Errorf("the folder has the time %d", got)
+				}
+				last := max(slices.Index(calls, "rename d"), slices.Index(calls, "plainrename d"), slices.Index(calls, "unlink e"))
+				var after []string
+				for _, call := range calls[last+1:] {
+					switch strings.Fields(call)[0] {
+					case "syncentry", "setmtime", "sync":
+						after = append(after, call)
+					}
+				}
+				if want := []string{"syncentry d", "setmtime media", "setmtime media", "sync media", "sync media"}; last < 0 || !slices.Equal(after, want) {
+					t.Errorf("after the put back: %q, want %q", after, want)
+				}
+				if logged.Len() != 0 {
+					t.Errorf("said: %s", logged.String())
+				}
+			})
+		}
 	}
 }
