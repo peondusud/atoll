@@ -1,0 +1,114 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §9, §14.2, §15.12",
+  "description": "A disk missing when a new catalog was made, whose tmp/ holds a name of an old catalog's operation, as the copy a swap through tmp/ leaves there while neither of its names is free: once the disk is back and a command that writes opens it, the catalog's operations start past that name before any is journaled there, so that no new operation meets it, and the cleaning of tmp/ never takes it for a part of its own (the maintainer, 2026-12-01). The file stays as it is.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        },
+        {
+          "path": "Atoll/tmp/1.part",
+          "text": "the copy a swap left in tmp/"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "unmount",
+      "disk": "t2"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0)",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "mount",
+      "disk": "t2"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp/1.part",
+          "text": "the copy a swap left in tmp/"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, kind, disk_id, CAST(path2 AS TEXT), state FROM ops ORDER BY id",
+      "rows": [
+        [
+          2,
+          "create",
+          "t2",
+          "2.part",
+          "done"
+        ]
+      ]
+    }
+  ]
+}

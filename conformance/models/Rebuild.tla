@@ -23,10 +23,11 @@
    waits while the view holds the copy open (§19, §21.2), the purge of an entry its retention passed, the cleaning of the
    parts of tmp/ that operations over name (§14.2).
 
-   atoll catalog rebuild --yes (§9, §25) holds the catalog's lock from its start to its end, so that the daemon, running
-   or not, waits for it: its new catalog started past the highest id the trash and tmp/ of each disk its check confirms
-   name; each such disk's trash listed again, each entry of the reason unknown; each such disk read whole, a row for each
-   copy, then the copies by hash: one version, the file ok; two, a conflict, every version kept; then the swap, the old
+   atoll catalog rebuild --yes (§9, §25) holds the catalog's lock from its start to its end, so that the daemon,
+   running or not, waits for it: its new catalog started past the highest id the trash and tmp/ of each disk its check
+   confirms name, and past those a disk missing then names in its tmp/ once a command that writes opens it back; each
+   such disk's trash listed again, each entry of the reason unknown; each such disk read whole, a row for each copy,
+   then the copies by hash: one version, the file ok; two, a conflict, every version kept; then the swap, the old
    catalog kept, never removed. What the old catalog planned, held, rejected or knew of a disk missing is lost with it.
    Atoll's own view (atoll mount, §21.2) is a process of its own: it opens the catalog once, as it starts, presents
    from it the copies it knows, and journals in it what it holds open, never taking the catalog's lock. A rebuild and
@@ -96,10 +97,13 @@ vars == <<w, cats, gen, kept, rb, pc, vw, ghost>>
 
 NoRow == [on |-> FALSE, v |-> 0, ct |-> 0]
 NoOp == [k |-> "none", d |-> 0, id |-> 0, v |-> 0, why |-> "none"]
+\* What an operation over names in tmp/, as its cleaning reads it: a create's part, on its own disk alone
+\* (catalog.PartStates); the catalog's over holds these.
+Named(o) == IF o.k = "create" THEN {[d |-> o.d, id |-> o.id]} ELSE {}
 Empty(next) == [row |-> [d \in Disks |-> NoRow], fv |-> 0, st |-> "none", del |-> 0, op |-> NoOp, over |-> {},
                 trash |-> {}, holds |-> {}, next |-> next, held |-> 0, rej |-> FALSE, counted |-> {}]
 Cat0 == [Empty(2) EXCEPT !.row = [d \in Disks |-> IF d \in AtStart THEN [on |-> TRUE, v |-> 1, ct |-> 1] ELSE NoRow],
-                         !.fv = 1, !.st = "ok", !.over = {1}, !.counted = Disks,
+                         !.fv = 1, !.st = "ok", !.counted = Disks,
                          !.trash = {[d |-> d, id |-> 1, why |-> "surplus"] : d \in TrashAt}]
 
 Init ==
@@ -287,10 +291,10 @@ Journal(k, d, v, why) ==
 \* there already, one an earlier catalog's operation left, makes it undone at once, io-error.
 JCreate(d) ==
     /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Cat.st = "ok" /\ Cat.del = 0 /\ Cat.held = 0
-    /\ d \in Data /\ Writable(d) /\ ~Cat.row[d].on /\ w.at[d] = 0
+    /\ d \in Data /\ Writable(d) /\ d \in Cat.counted /\ ~Cat.row[d].on /\ w.at[d] = 0
     /\ \E s \in Disks : w.up[s] /\ InSync(Cat, s)
     /\ IF \E p \in w.tmp[d] : p.id = Cat.next
-       THEN /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.next = @ + 1, !.over = @ \cup {Cat.next}]]
+       THEN /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.next = @ + 1, !.over = @ \cup {[d |-> d, id |-> Cat.next]}]]
             /\ UNCHANGED <<w, pc>>
        ELSE /\ Journal("create", d, Cat.fv, "none")
             /\ w' = [w EXCEPT !.tmp[d] = @ \cup {[id |-> Cat.next, v |-> Cat.fv, g |-> gen]}]
@@ -324,7 +328,7 @@ Act ==
             IF w.at[d] = 0 /\ \E p \in w.tmp[d] : p.id = o.id
             THEN /\ w' = [w EXCEPT !.at[d] = o.v, !.ct[d] = @ + 1, !.tmp[d] = {p \in @ : p.id # o.id}]
                  /\ pc' = "commit" /\ UNCHANGED <<cats, vw>>
-            ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup {o.id}]]
+            ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]]
                  /\ pc' = "idle" /\ UNCHANGED <<w, vw>>
        ELSE \* the copy looked at right before it moves (§17.1): as its row says, or the move is undone
             IF Unchanged(Cat, d) /\ ~\E e \in w.tr[d] : e.id = o.id
@@ -332,7 +336,7 @@ Act ==
                  /\ vw' = FdMoved(d, o.id)
                  /\ pc' = IF o.k = "xfer" THEN "purge" ELSE "commit"
                  /\ UNCHANGED cats
-            ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup {o.id}]]
+            ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]]
                  /\ pc' = "idle" /\ UNCHANGED <<w, vw>>
     /\ UNCHANGED <<gen, kept, rb, ghost>>
 \* The transfer's purge at once of the copy it moved (§19).
@@ -343,7 +347,7 @@ XPurge ==
     /\ pc' = "commit"
     /\ UNCHANGED <<cats, gen, kept, rb, ghost>>
 Done(c, o) ==
-    [c EXCEPT !.op = NoOp, !.over = @ \cup {o.id},
+    [c EXCEPT !.op = NoOp, !.over = @ \cup Named(o),
               !.row[o.d] = IF o.k = "create" THEN [on |-> TRUE, v |-> o.v, ct |-> w.ct[o.d]] ELSE NoRow,
               !.trash = IF o.k = "trash" THEN @ \cup {[d |-> o.d, id |-> o.id, why |-> o.why]} ELSE @]
 Commit ==
@@ -367,15 +371,15 @@ Reprise ==
        CASE o.k = "create" ->
               IF (~\E p \in w.tmp[d] : p.id = o.id) /\ w.at[d] = o.v
               THEN /\ cats' = [cats EXCEPT ![gen] = Done(Cat, o)] /\ UNCHANGED <<w, vw>>
-              ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup {o.id}]] /\ UNCHANGED <<w, vw>>
+              ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]] /\ UNCHANGED <<w, vw>>
          [] o.k = "trash" ->
-              /\ cats' = [cats EXCEPT ![gen] = IF moved THEN Done(Cat, o) ELSE [@ EXCEPT !.op = NoOp, !.over = @ \cup {o.id}]]
+              /\ cats' = [cats EXCEPT ![gen] = IF moved THEN Done(Cat, o) ELSE [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]]
               /\ UNCHANGED <<w, vw>>
          [] o.k = "xfer" ->
               /\ w' = [w EXCEPT !.tr[d] = {e \in @ : e.id # o.id}]
               /\ vw' = FdPurged(d, o.id)
               /\ cats' = [cats EXCEPT ![gen] = IF moved \/ w.at[d] = 0 THEN Done(Cat, o)
-                                               ELSE [@ EXCEPT !.op = NoOp, !.over = @ \cup {o.id}]]
+                                               ELSE [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]]
     /\ UNCHANGED <<gen, kept, rb, pc, ghost>>
 
 \* The purge of an entry the catalog knows whose retention passed (§17.3): from the disk, then from the catalog.
@@ -388,14 +392,21 @@ Purge(d) ==
          /\ vw' = FdPurged(d, t.id)
     /\ UNCHANGED <<gen, kept, rb, pc, ghost>>
 
-\* tmp/ cleaned (§14.2): a part that an operation over names, on its disk, goes; any other stays.
+\* tmp/ cleaned (§14.2): a part that an operation create over names, of its disk, goes; any other stays.
 Clean(d) ==
-    /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Writable(d)
-    /\ \E p \in w.tmp[d] : p.id \in Cat.over
-    /\ w' = [w EXCEPT !.tmp[d] = {p \in @ : p.id \notin Cat.over}]
-    \* of a disk whose names the catalog's ids started past: a disk missing then is the limit its warning says
-    /\ Flag(IF d \in Cat.counted /\ \E p \in w.tmp[d] : p.id \in Cat.over /\ p.g # gen THEN {"part-of-another"} ELSE {})
+    /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Writable(d) /\ d \in Cat.counted
+    /\ \E p \in w.tmp[d] : [d |-> d, id |-> p.id] \in Cat.over
+    /\ w' = [w EXCEPT !.tmp[d] = {p \in @ : [d |-> d, id |-> p.id] \notin Cat.over}]
+    /\ Flag(IF \E p \in w.tmp[d] : [d |-> d, id |-> p.id] \in Cat.over /\ p.g # gen THEN {"part-of-another"} ELSE {})
     /\ UNCHANGED <<cats, gen, kept, rb, pc, vw>>
+\* A command that writes opens a disk before it makes or cleans a part there: the catalog's operations start past the
+\* highest id its tmp/ names, a disk missing as the catalog was made among them, once back (§9; the maintainer,
+\* 2026-12-01). Before, that disk's parts were a limit, a warning of the rebuild's.
+Count(d) ==
+    /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Writable(d) /\ d \notin Cat.counted
+    /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.next = Max({@} \cup {p.id + 1 : p \in w.tmp[d]}),
+                                               !.counted = @ \cup {d}]]
+    /\ UNCHANGED <<w, gen, kept, rb, pc, vw, ghost>>
 
 -----------------------------------------------------------------------------
 (* atoll catalog rebuild --yes (§9, §25): under the catalog's lock, which the daemon's step under way, if any, lets go
@@ -440,7 +451,7 @@ UserNext == \/ \E d \in Disks : Edit(d) \/ Delete(d)
             \/ VOpen \/ VWrite \/ VClose \/ VStop \/ VStart \/ Reject
 WorldNext == \E d \in Disks : Lose(d) \/ Back(d) \/ ReadOnly(d) \/ Tick(d)
 AtollNext == \/ Pass \/ FileGone \/ Act \/ XPurge \/ Commit \/ Reprise \/ JXfer
-             \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d)
+             \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d) \/ Count(d)
 RebuildNext == RbStart \/ RbSwap \/ \E d \in Disks : RbList(d) \/ RbScan(d)
 Next == UserNext \/ WorldNext \/ AtollNext \/ RebuildNext \/ Kill
 
@@ -465,7 +476,7 @@ RebuiltConflict == "rebuilt-one" \notin ghost.flags
 \* Invariant 4: a pass decides nothing from a disk its check does not confirm.
 MissingNotEmpty == "missing-read" \notin ghost.flags
 \* §9, §14.2: what a catalog's operation left in tmp/ is never cleaned by another catalog, which knows nothing of it: a
-\* new catalog's operations start past every id the disks name.
+\* new catalog's operations start past every id the disks name, a disk missing as it was made once that disk is back.
 PartsKept == "part-of-another" \notin ghost.flags
 \* §9: every catalog a rebuild set aside is kept.
 OldKept == kept = 1..(gen - 1)
