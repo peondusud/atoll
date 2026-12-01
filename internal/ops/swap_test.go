@@ -263,7 +263,7 @@ func TestASwapPutBackSyncsTheNameBeforeTmp(t *testing.T) {
 // The reprise of a rename finds what its swap left in tmp/ (specs.md §17.2): the copy goes to its target when that is
 // free, or back to the name it left; another file goes back to the name the copy left, waits while that holds
 // another, and is left as it is when the copy is still there, as nothing of the swap's is then in tmp/; with both names
-// taken, the copy waits, ErrParked, its rename planned; the folder of its target gone, the name it left is tried.
+// taken, the copy waits, ErrWaitsInTmp, its rename planned; the folder of its target gone, the name it left is tried.
 func TestTheRepriseOfASwapFindsTmp(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -295,7 +295,7 @@ func TestTheRepriseOfASwapFindsTmp(t *testing.T) {
 				p.move("media/b", park)
 				p.write("media/b", "a user's new file")
 			},
-			a: swapA, b: "a user's new file", parked: swapB, stateA: "undone", stateB: "planned", err: ErrParked,
+			a: swapA, b: "a user's new file", parked: swapB, stateA: "undone", stateB: "planned", err: ErrWaitsInTmp,
 		},
 		{
 			name: "parked, the first copy and its folder removed: back", pa: "d/a", pb: "b",
@@ -324,7 +324,7 @@ func TestTheRepriseOfASwapFindsTmp(t *testing.T) {
 				p.move("media/b", park)
 				p.write("media/b", "another, made at b")
 			},
-			a: swapA, b: "another, made at b", parked: "a file saved at b", stateA: "undone", stateB: "planned", err: ErrParked,
+			a: swapA, b: "another, made at b", parked: "a file saved at b", stateA: "undone", stateB: "planned", err: ErrWaitsInTmp,
 		},
 		{
 			name: "another file there, the copy still at the name it left: left as it is", pa: "a", pb: "b",

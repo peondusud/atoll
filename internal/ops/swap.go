@@ -17,10 +17,10 @@ import (
 // which only b names: the operations of a create name theirs by their own ids, and none comes back (§9). So the reprise
 // of a rename finds there what its swap left, and puts it at one of its names before resolving it by the table.
 
-// ErrParked says that the copy a swap parked in <workdir>/tmp/ waits there, as both names it may go to hold another
+// ErrWaitsInTmp says that the copy a swap parked in <workdir>/tmp/ waits there, as both names it may go to hold another
 // file, which nothing may replace: its rename stays planned, and each reprise tries again, until one of the names is
 // free (specs.md §15.12, Limits).
-var ErrParked = errors.New("the copy a swap parked in tmp/ waits there: both its names hold another file")
+var ErrWaitsInTmp = errors.New("the copy a swap parked in tmp/ waits there: both its names hold another file")
 
 // errHalfMade says that a swap through tmp/ stopped between its steps, for the table of §17.2 to resolve both renames:
 // what moved is not said by ErrPathTaken or ErrGone, which a caller reads as nothing moved.
@@ -349,9 +349,9 @@ func (d *Disk) parksDurable(list []Op) error {
 // resolved by the table of §17.2 (specs.md §15.12, A cycle, §17.2). The copy, by the identity its row gives: when a
 // name besides tmp/ leads to it too, the link of a step stopped before its unlink, the name in tmp/ goes; otherwise it
 // goes to its target when that is free, and the rename finishes, or else to the name it left when that is free, and the
-// rename is undone; with both names taken it stays, ErrParked, the operation planned. Another file there, which only
+// rename is undone; with both names taken it stays, ErrWaitsInTmp, the operation planned. Another file there, which only
 // the first step brings, from the name the copy left, a file a program saved there right before, goes back to that
-// name when it is free, and waits there while that name holds another file, ErrParked; with the copy still at that
+// name when it is free, and waits there while that name holds another file, ErrWaitsInTmp; with the copy still at that
 // name, it is no swap's, and stays as it is. Each move is made without replacing anything, on an NTFS disk after the
 // listing of its folder, synced at its new name, then its folder, whose time is restored, then tmp/. A name taken since
 // the look, or its folder gone, leaves the next name to try. Nothing there: nothing to do.
@@ -410,7 +410,7 @@ func (d *Disk) unpark(op *Op, row *catalog.KnownCopy, src, dst []string) error {
 		slog.Warn("a file in tmp/ at a rename's name is no copy it moved, and stays", "disk", d.ID, "op", op.ID)
 		return nil
 	}
-	return fmt.Errorf("%w: operation %d, %s", ErrParked, op.ID, layout.PartName(op.ID))
+	return fmt.Errorf("%w: operation %d, %s", ErrWaitsInTmp, op.ID, layout.PartName(op.ID))
 }
 
 // moveParked moves what tmp/ holds at a swap's name to a logical path, without replacing anything, and makes it durable
