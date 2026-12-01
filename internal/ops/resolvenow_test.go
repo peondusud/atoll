@@ -55,18 +55,24 @@ func TestAMoveToTheTrashIsResolvedAtOnce(t *testing.T) {
 					t.Errorf("%v, finished %v, the operation %s", err, finished, p.opState(op.ID))
 				}
 			})
-			// A copy whose row went meanwhile has its inode alone to go by, as one no pass recorded (specs.md §17.2).
-			t.Run("ResolveNow, its row gone", func(t *testing.T) {
-				p := newPool(t, film)
-				op, _ := p.movedToTrash(tc.after, tc.call)
-				if _, err := p.db.ExecContext(t.Context(), "DELETE FROM copies"); err != nil {
-					t.Fatal(err)
-				}
-				finished, err := p.disk(nil).ResolveNow(t.Context(), p.db, op, repriseNow, retention)
-				if err != nil || finished != tc.moved || p.opState(op.ID) != state || !at(p) {
-					t.Errorf("%v, finished %v, the operation %s", err, finished, p.opState(op.ID))
-				}
-			})
+			// A copy whose row went meanwhile, or that the row at its place no longer speaks of, another inode there, has
+			// its inode alone to go by, as one no pass recorded (specs.md §17.2).
+			for _, row := range []struct{ name, query string }{
+				{"its row gone", "DELETE FROM copies"},
+				{"its row another file's", "UPDATE copies SET file_key = '999999999', size = size + 1"},
+			} {
+				t.Run("ResolveNow, "+row.name, func(t *testing.T) {
+					p := newPool(t, film)
+					op, _ := p.movedToTrash(tc.after, tc.call)
+					if _, err := p.db.ExecContext(t.Context(), row.query); err != nil {
+						t.Fatal(err)
+					}
+					finished, err := p.disk(nil).ResolveNow(t.Context(), p.db, op, repriseNow, retention)
+					if err != nil || finished != tc.moved || p.opState(op.ID) != state || !at(p) {
+						t.Errorf("%v, finished %v, the operation %s", err, finished, p.opState(op.ID))
+					}
+				})
+			}
 			// A copy no row records, as the view leaves one on a full disk (specs.md §21.2): what the move compared it
 			// with goes in its place.
 			t.Run("ResolveTrashNow", func(t *testing.T) {

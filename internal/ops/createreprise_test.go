@@ -155,27 +155,34 @@ func TestTheRepriseOfACopyMade(t *testing.T) {
 	}
 	var op *Op
 	var job *catalog.ReplicateJob
-	reprise(t, repriseCase{name: "a job's copy", prepare: film,
-		start: func(p *pool) (*Op, func(d *Disk) error) {
-			job = p.toCopy()
-			var err error
-			if op, err = catalog.BeginCreate(p.t.Context(), p.db, job, repriseNow); err != nil {
-				p.t.Fatal(err)
-			}
-			return op, p.copyRun(op, "film", copyHow{job: job})
-		},
-		done: func(p *pool) bool {
-			state, key, _ := p.copyAt("Films/a")
-			return holding(p.mount, "media/Films/a", "film") && absent(p.mount, "Atoll/tmp/"+op.Path2) && state == "ok" &&
-				key == keyAt(p.t, p.mount, "media/Films/a") && p.count("SELECT count(*) FROM jobs") == 0
-		},
-		undone: func(p *pool) bool {
-			state, part := p.jobPart(job.ID)
-			copyState, _, _ := p.copyAt("Films/a")
-			kept := part == op.Path2 && !absent(p.mount, "Atoll/tmp/"+op.Path2) || part == "" && absent(p.mount, "Atoll/tmp/"+op.Path2)
-			return absent(p.mount, "media/Films/a") && state == catalog.JobQueued && kept && copyState == "pending"
-		},
-	})
+	// Without RENAME_NOREPLACE, a kill between the link and the unlink leaves the copy at both its names: the part's
+	// goes, and the copy is done.
+	for _, driver := range []struct {
+		name string
+		fail func(call, name string) error
+	}{{"ext4", nil}, {"ntfs-3g", asNTFS3G}} {
+		reprise(t, repriseCase{name: "a job's copy, " + driver.name, driver: driver.fail, prepare: film,
+			start: func(p *pool) (*Op, func(d *Disk) error) {
+				job = p.toCopy()
+				var err error
+				if op, err = catalog.BeginCreate(p.t.Context(), p.db, job, repriseNow); err != nil {
+					p.t.Fatal(err)
+				}
+				return op, p.copyRun(op, "film", copyHow{job: job})
+			},
+			done: func(p *pool) bool {
+				state, key, _ := p.copyAt("Films/a")
+				return holding(p.mount, "media/Films/a", "film") && absent(p.mount, "Atoll/tmp/"+op.Path2) && state == "ok" &&
+					key == keyAt(p.t, p.mount, "media/Films/a") && p.count("SELECT count(*) FROM jobs") == 0
+			},
+			undone: func(p *pool) bool {
+				state, part := p.jobPart(job.ID)
+				copyState, _, _ := p.copyAt("Films/a")
+				kept := part == op.Path2 && !absent(p.mount, "Atoll/tmp/"+op.Path2) || part == "" && absent(p.mount, "Atoll/tmp/"+op.Path2)
+				return absent(p.mount, "media/Films/a") && state == catalog.JobQueued && kept && copyState == "pending"
+			},
+		})
+	}
 	for _, tc := range []struct {
 		name  string
 		begin func(p *pool) *Op

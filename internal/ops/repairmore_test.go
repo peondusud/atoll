@@ -348,3 +348,98 @@ func TestARepairWhoseWritesWereAllDoneFinishes(t *testing.T) {
 		})
 	}
 }
+
+// twoChunks are a copy of two chunks that hold different bytes, as it was and once its first chunk rotted.
+var twoChunks = struct{ good, bad []byte }{
+	append(bytes.Repeat([]byte("a"), integrity.ChunkSize), "xyz"...),
+	append(bytes.Repeat([]byte("b"), integrity.ChunkSize), "xyz"...),
+}
+
+// firstReadFails fails the first read of the copy at Films/a, its first chunk, and lets the others through.
+func firstReadFails() func(call, name string) error {
+	failed := false
+	return func(call, name string) error {
+		if call == "readback" && name == "a" && !failed {
+			failed = true
+			return syscall.EIO
+		}
+		return nil
+	}
+}
+
+// The reprise reads every chunk of a copy past one that cannot be read, which says nothing of the others: a bad chunk
+// saved as nothing still unreadable, the second chunk as its hash says, and the repair ends with nothing written; so
+// once the disk confirms, for a bad chunk with nothing saved (specs.md §16.1, invariant 4).
+func TestTheRepriseReadsPastAChunkThatCannotBeRead(t *testing.T) {
+	for _, saved := range []bool{true, false} {
+		p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", string(twoChunks.good)) })
+		op, _ := p.rotted(twoChunks.bad, []int64{0})
+		if saved {
+			st := statAt(t, p.mount, "media/Films/a")
+			if err := p.disk(nil).SaveChunk(op, 0, nil, &st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		planned, err := catalog.PlannedOps(t.Context(), p.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := p.disk(firstReadFails()).Recover(t.Context(), p.db, planned, repriseNow, retention)
+		if err != nil || len(out.Unreadable) != map[bool]int{true: 0, false: 1}[saved] {
+			t.Fatalf("saved %v: %v, %+v", saved, err, out.Unreadable)
+		}
+		if !saved {
+			if _, err := p.disk(firstReadFails()).ResolveRepairConfirmed(t.Context(), p.db, op, repriseNow, "", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state := map[bool]string{true: "done", false: "undone"}[saved]; p.opState(op.ID) != state || p.stopped(op) != stoppedByReprise ||
+			!holding(p.mount, "media/Films/a", string(twoChunks.bad)) {
+			t.Errorf("saved %v: the operation %s, stopped for %q", saved, p.opState(op.ID), p.stopped(op))
+		}
+	}
+}
+
+// A reprise goes on past a repair it cannot read a chunk of, which waits for its disk to be confirmed: the operations
+// after it are resolved all the same (specs.md §16.1, §17.2).
+func TestARepriseGoesPastARepairItCannotRead(t *testing.T) {
+	p := newPool(t, func(mount string) {
+		put(t, mount, "media/Films/a", "film")
+		put(t, mount, "media/Films/b", "another")
+	})
+	repair, _ := p.rotted([]byte("fi1m"), []int64{0})
+	trash := p.beginTrash("Films/b", p.copyRow("Films/b"))
+	out, err := p.disk(func(call, name string) error {
+		if call == "readback" && name == "a" {
+			return syscall.EIO
+		}
+		return nil
+	}).Recover(t.Context(), p.db, []Op{*repair, *trash}, repriseNow, retention)
+	if err != nil || len(out.Unreadable) != 1 || p.opState(repair.ID) != "planned" || p.opState(trash.ID) != "undone" {
+		t.Errorf("%v, %d unreadable, the repair %s, the move %s", err, len(out.Unreadable), p.opState(repair.ID), p.opState(trash.ID))
+	}
+}
+
+// To the run that wrote to a copy, a change time that moved is its own doing, but a chunk it did not find bad that
+// changed is someone else's write all the same: the copy is left as it is, its time not set back (specs.md §16.1).
+func TestARepairThatWroteLeavesAnotherChunkChanged(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", string(twoChunks.good)) })
+	op, row := p.rotted(twoChunks.bad, []int64{0})
+	d := p.disk(nil)
+	f, st, err := d.OpenRepair(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SaveChunk(op, 0, twoChunks.bad[:integrity.ChunkSize], &st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("xyw"), integrity.ChunkSize); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	before := statAt(t, p.mount, "media/Films/a").Mtime
+	finished, err := d.ResolveRepair(t.Context(), p.db, op, repriseNow, "", true)
+	if err != nil || finished || p.opState(op.ID) != "done" || p.stopped(op) != stoppedByChange || statAt(t, p.mount, "media/Films/a").Mtime != before {
+		t.Errorf("%v, finished %v, the operation %s, stopped for %q", err, finished, p.opState(op.ID), p.stopped(op))
+	}
+}

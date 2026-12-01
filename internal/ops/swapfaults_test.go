@@ -647,8 +647,40 @@ func TestTheRepriseOfASwapMakesTmpDurableFirstWhateverComesBefore(t *testing.T) 
 	p.resolvedSwap("past another disk's operation", a, b)
 }
 
-// A part of a copy is no swap's: the reprise of the copy looks at its target first, and makes nothing of tmp/ durable
-// before it (specs.md §14.2, §17.2).
+// A swap stopped once its third step moved b's copy out of tmp/ leaves nothing there under its renames, and the reprise
+// makes nothing of tmp/ durable: that would make the copy's name there gone for good before its new one is durable
+// (specs.md §17.1, §17.2). So too when the look at one of those names fails, which is said, and leaves that rename to
+// its own reprise.
+func TestTheRepriseOfASwapPastItsThirdStepLeavesTmp(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		p := swapPool(t, "d/a", "b")
+		a, b, _, _ := p.beginSwap("d/a", "b")
+		if err := os.MkdirAll(filepath.Join(p.mount, "Atoll", "tmp"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		park := filepath.Join("Atoll", "tmp", fmt.Sprintf("%d.part", b.ID))
+		p.move("media/b", park)
+		p.move("media/d/a", "media/b")
+		p.move(park, "media/d/a")
+		var synced []string
+		_, err := p.ntfsDisk(func(call, name string) error {
+			switch {
+			case refused && call == "stat" && name == fmt.Sprintf("%d.part", a.ID):
+				return syscall.EACCES
+			case call == "sync":
+				synced = append(synced, name)
+			}
+			return nil
+		}).Recover(t.Context(), p.db, []Op{*a, *b}, repriseNow, retention)
+		if slices.Contains(synced, "tmp") || refused != (err != nil) || p.opState(b.ID) != "done" {
+			t.Errorf("refused %v: %v, the folders synced %q, the second rename %s", refused, err, synced, p.opState(b.ID))
+		}
+		p.resolvedSwap(fmt.Sprintf("past its third step, refused %v", refused), a, b)
+	}
+}
+
+// A part of a copy is no swap's: the reprise of the copy makes nothing of tmp/ durable before it syncs the way to its
+// target, then the folder of its part, before it looks at either (specs.md §14.2, §17.2).
 func TestTheRepriseOfACopyMakesNothingOfTmpDurableFirst(t *testing.T) {
 	p := newPool(t, func(mount string) {
 		put(t, mount, "media/Films/a", "film")
@@ -676,8 +708,9 @@ func TestTheRepriseOfACopyMakesNothingOfTmpDurableFirst(t *testing.T) {
 	}).Recover(t.Context(), p.db, []Op{*op}, repriseNow, retention); err != nil || p.opState(op.ID) != "undone" {
 		t.Fatalf("%v, the operation %s", err, p.opState(op.ID))
 	}
-	if len(synced) < 2 || synced[0] != "syncentry a" || synced[1] != "sync Films" {
-		t.Errorf("synced, in order: %q; want the copy's target first", synced)
+	// The way to the copy's target, then the folder of its part, before either is looked at.
+	if want := []string{"syncentry a", "sync Films", "sync media", "sync ", "sync tmp"}; len(synced) < len(want) || !slices.Equal(synced[:len(want)], want) {
+		t.Errorf("synced, in order: %q; want %q first", synced, want)
 	}
 }
 
