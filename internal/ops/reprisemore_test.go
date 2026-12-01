@@ -165,3 +165,22 @@ func TestTheNamesLeftOfAFileAreLookedForPastThoseGone(t *testing.T) {
 		t.Errorf("%+v, %v", links, err)
 	}
 }
+
+// The undoing of a rename touches nothing of the trash, whatever its target reads as there: its second path is a
+// logical path, and the folders of the trash are for the operations that move to it (specs.md §17.1).
+func TestTheUndoingOfARenameLeavesTheTrash(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
+	if err := os.MkdirAll(filepath.Join(p.mount, "Atoll", "trash", "2026-01-01", "9"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	op, err := catalog.BeginRename(t.Context(), p.db, "t1", "Films/a", "2026-01-01/9/a", p.copyRow("Films/a").FileKey.String, repriseNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.disk(nil).Undo(t.Context(), p.db, op, false, repriseNow); err != nil || p.opState(op.ID) != "undone" {
+		t.Fatalf("%v, the operation %s", err, p.opState(op.ID))
+	}
+	if absent(p.mount, "Atoll/trash/2026-01-01/9") {
+		t.Error("a folder of the trash went")
+	}
+}

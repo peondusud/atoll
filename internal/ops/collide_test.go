@@ -162,6 +162,8 @@ func TestTheLooksOnNTFSSeeTheKeys(t *testing.T) {
 		{"Films", "Other", true},
 		{"films/X", "films/x", false},
 		{"films/X", "films/y", true},
+		// From another folder, its own name is no name it leaves in this one.
+		{"films/X", "x", true},
 		{"Films2/A.MKV", "a", true},
 	} {
 		if _, _, err := d.LookAt(tc.path, tc.from); errors.Is(err, ErrNameCollides) != tc.collides || err != nil && !tc.collides {

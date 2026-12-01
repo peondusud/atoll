@@ -14,7 +14,8 @@ import (
 // What Atoll's own view sent to the trash for a deletion is a user's deletion, through the view, never an interrupted
 // operation of Atoll's: a walk of the trash, which the journal cannot answer for once it holds something the journal
 // does not name, leaves it out, at the top of its operation's folder as below it; what a move of Atoll's own goes on to
-// be found (specs.md §21.2).
+// be found, and so does a file below a folder that names no operation, whatever the view journaled without one, as a
+// symlink it deleted (specs.md §21.2).
 func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	p := newPool(t, func(mount string) {
 		put(t, mount, "media/a", "deleted at the top")
@@ -38,8 +39,12 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	}
 	keys["Films/c"] = p.copyRow("Films/c").FileKey.String
 	p.trashed("Films/c")
+	if err := catalog.BeginViewOp(t.Context(), p.db, &catalog.ViewOp{Kind: catalog.ViewUnlink, Disk: "t1", Path: "a symlink", AtNS: repriseNow}); err != nil {
+		t.Fatal(err)
+	}
 	// Something no operation of the journal names: the trash is walked.
-	put(t, p.mount, "Atoll/trash/2026-01-01/99/x", "a stranger")
+	put(t, p.mount, "Atoll/trash/2026-01-01/notes/x", "a stranger")
+	keys["notes"] = keyAt(t, p.mount, "Atoll/trash/2026-01-01/notes/x")
 	asked := map[string]bool{}
 	for _, key := range keys {
 		asked[key] = true
@@ -48,8 +53,8 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out[keys["a"]]) != 0 || len(out[keys["Films/b"]]) != 0 || len(out[keys["Films/c"]]) != 1 {
-		t.Errorf("found %d, %d and %d", len(out[keys["a"]]), len(out[keys["Films/b"]]), len(out[keys["Films/c"]]))
+	if len(out[keys["a"]]) != 0 || len(out[keys["Films/b"]]) != 0 || len(out[keys["Films/c"]]) != 1 || len(out[keys["notes"]]) != 1 {
+		t.Errorf("found %d, %d, %d and %d", len(out[keys["a"]]), len(out[keys["Films/b"]]), len(out[keys["Films/c"]]), len(out[keys["notes"]]))
 	}
 }
 
