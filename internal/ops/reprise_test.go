@@ -730,6 +730,11 @@ func TestARepriseLosesNothingWhereverItFails(t *testing.T) {
 		{"ntfs-3g, moved, then edited", asNTFS3G, func(d func(string, string) error) func(string, string) error {
 			return (&killer{driver: d}).fail
 		}, func(p *pool) { writeInPlace(p.t, filepath.Join(p.mount, filepath.FromSlash(trashed)), "film, edited") }, "film, edited", "undone", "media/Films/a", "rename"},
+		// Both names there, then the copy edited through them: the trash's name goes, the copy stays at its path, synced
+		// there with both folders, and the move is undone. The looks and syncs before that are the first case's.
+		{"ntfs-3g, both names, then edited", asNTFS3G, func(d func(string, string) error) func(string, string) error {
+			return (&killedBefore{after: "link", call: "unlink", driver: d}).fail
+		}, func(p *pool) { writeInPlace(p.t, filepath.Join(p.mount, "media", "Films", "a"), "film, edited") }, "film, edited", "undone", "media/Films/a", "unlink"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			kept := func(p *pool) bool {
