@@ -398,3 +398,49 @@ func TestCleanTrashGoesDownToTheDate(t *testing.T) {
 
 // keyNone records no key, for a test of a step that needs no operation.
 func keyNone(string) error { return nil }
+
+// A folder of the trash is looked at to make one like it: a folder is one to be like, anything else at its name or
+// nothing there none, and a look the disk fails says so (invariant 4).
+func TestTheLookAtAFolderOfTheTrash(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "Atoll/trash/2026-01-01/7/Films/a", "film")
+	d := openAt(t, mount, nil)
+	if st, err := d.TrashFolderInfo("2026-01-01/7/Films"); err != nil || st == nil || st.Ino != statAt(t, mount, "Atoll/trash/2026-01-01/7/Films").Ino {
+		t.Errorf("a folder: %+v, %v", st, err)
+	}
+	for _, path := range []string{"2026-01-01/7/Films/a", "2026-01-01/7/Gone"} {
+		if st, err := d.TrashFolderInfo(path); err != nil || st != nil {
+			t.Errorf("%s: %+v, %v", path, st, err)
+		}
+	}
+	if st, err := openAt(t, mount, (&failingOn{call: "stat", name: "Films"}).fail).TrashFolderInfo("2026-01-01/7/Films"); !errors.Is(err, ErrDiskLost) || st != nil {
+		t.Errorf("a look that fails: %+v, %v", st, err)
+	}
+}
+
+// A look is of the file a row speaks of by the identity of §15.1, and only when it is a file: a folder that would answer
+// for it by its numbers is not, nor another file (specs.md §15.1). Untouched, it is what the row says; edited, it is not
+// (§15.10).
+func TestALookIsOfTheFileARowSpeaksOf(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	row := rowAt(t, mount, "Films/a")
+	st := statAt(t, mount, "media/Films/a")
+	if !IsSameFile(row, &st) || !IsUntouched(row, &st) {
+		t.Error("the copy its row was written from")
+	}
+	folder := st
+	folder.Kind = fsx.KindDir
+	if IsSameFile(row, &folder) {
+		t.Error("a folder with the copy's numbers")
+	}
+	writeInPlace(t, filepath.Join(mount, "media", "Films", "a"), "film, edited")
+	if edited := statAt(t, mount, "media/Films/a"); IsUntouched(row, &edited) {
+		t.Error("the copy edited in place")
+	}
+	put(t, mount, "media/Films/b", "film")
+	other := statAt(t, mount, "media/Films/b")
+	if IsSameFile(row, &other) {
+		t.Error("another file")
+	}
+}
