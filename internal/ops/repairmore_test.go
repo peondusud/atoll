@@ -293,4 +293,58 @@ func TestARepairResolvedAtOnce(t *testing.T) {
 				p.count("SELECT size FROM trash WHERE op_id = ?", op.ID))
 		}
 	})
+	// A repair journaled without what it found and the time to set back, as an earlier version journaled one, says
+	// nothing of the copy: one that holds what its hashes say again, someone's write, is left as it is, never finished
+	// with a time set back to nothing.
+	t.Run("its event without the time to set back", func(t *testing.T) {
+		p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", string(good)) })
+		op, _ := p.rotted(bad, []int64{0})
+		writeInPlace(t, filepath.Join(p.mount, "media", "Films", "a"), string(good))
+		if _, err := p.db.ExecContext(t.Context(), "UPDATE events SET data = json_remove(data, '$.mtime_ns') WHERE kind = ?", catalog.EventRepair); err != nil {
+			t.Fatal(err)
+		}
+		written := statAt(t, p.mount, "media/Films/a").Mtime
+		finished, err := p.disk(nil).ResolveRepair(t.Context(), p.db, op, repriseNow, "", false)
+		if err != nil || finished || p.opState(op.ID) != "undone" || p.stopped(op) != stoppedByChange || statAt(t, p.mount, "media/Films/a").Mtime != written {
+			t.Errorf("%v, finished %v, the operation %s, stopped for %q", err, finished, p.opState(op.ID), p.stopped(op))
+		}
+	})
+}
+
+// A repair whose writes were all done finishes at its reprise, each chunk read from its own offset and counted from the
+// copy's size: a copy exactly one chunk long, and one of two whose chunks hold different bytes, the first rotted, the
+// second as its hash says (specs.md §16.1).
+func TestARepairWhoseWritesWereAllDoneFinishes(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		good, bad []byte
+	}{
+		{"one chunk exactly", bytes.Repeat([]byte("a"), integrity.ChunkSize), bytes.Repeat([]byte("b"), integrity.ChunkSize)},
+		{"two chunks", append(bytes.Repeat([]byte("a"), integrity.ChunkSize), "xyz"...), append(bytes.Repeat([]byte("b"), integrity.ChunkSize), "xyz"...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", string(tc.good)) })
+			op, row := p.rotted(tc.bad, []int64{0})
+			d := p.disk(nil)
+			f, st, err := d.OpenRepair(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.SaveChunk(op, 0, tc.bad[:integrity.ChunkSize], &st); err != nil {
+				t.Fatal(err)
+			}
+			sum := integrity.ChunkSum(tc.good[:integrity.ChunkSize])
+			if _, err := d.WriteChunk(f, 0, tc.good[:integrity.ChunkSize], sum[:]); err != nil {
+				t.Fatal(err)
+			}
+			_ = f.Close()
+			finished, err := p.disk(nil).ResolveRepair(t.Context(), p.db, op, repriseNow, "", false)
+			if err != nil || !finished || p.opState(op.ID) != "done" || !holding(p.mount, "media/Films/a", string(tc.good)) {
+				t.Errorf("%v, finished %v, the operation %s", err, finished, p.opState(op.ID))
+			}
+			if got := TimeOf(statAt(t, p.mount, "media/Films/a").Mtime).Int64; got != row.MtimeNS.Int64 {
+				t.Errorf("the copy's time %d, its row's %d", got, row.MtimeNS.Int64)
+			}
+		})
+	}
 }

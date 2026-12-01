@@ -122,6 +122,32 @@ func TestAFolderWithItsModeIsLeftAsItIs(t *testing.T) {
 			t.Errorf("the folder is %o", got)
 		}
 	})
+	// One the reprise finds with the mode its event holds is recorded as it is: not even listed, which a disk that fails
+	// it would make the disk lost.
+	t.Run("a folder the reprise finds with its mode", func(t *testing.T) {
+		old := syscall.Umask(0o022)
+		defer syscall.Umask(old)
+		p := newPool(t, nil)
+		op, err := catalog.BeginMkdir(t.Context(), p.db, "t1", "New", LikeOf(nil), repriseNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(p.mount, "media", "New"), FolderMode); err != nil {
+			t.Fatal(err)
+		}
+		made := statAt(t, p.mount, "media/New")
+		if err := catalog.SetCreateKey(t.Context(), p.db, op, keyOf(&made)); err != nil {
+			t.Fatal(err)
+		}
+		planned, err := catalog.PlannedOps(t.Context(), p.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := &failingOn{call: "names", name: "New"}
+		if _, err := p.disk(listed.fail).Recover(t.Context(), p.db, planned, repriseNow, retention); err != nil || p.opState(op.ID) != "done" || listed.calls != 0 {
+			t.Errorf("%v, the operation %s, listed %d times", err, p.opState(op.ID), listed.calls)
+		}
+	})
 }
 
 // A source looked at again is the file read only when each of its inode, size, modification time and change time is

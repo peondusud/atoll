@@ -184,3 +184,37 @@ func TestTheUndoingOfARenameLeavesTheTrash(t *testing.T) {
 		t.Error("a folder of the trash went")
 	}
 }
+
+// A folder made below the root, its inode journaled, then gone and another made at its name before the reprise, is
+// someone else's there: the operation is undone with a warning, and that folder is left as it is (specs.md §17.2,
+// §17.4).
+func TestTheRepriseOfAFolderMadeFindsAnother(t *testing.T) {
+	p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
+	op, err := catalog.BeginMkdir(t.Context(), p.db, "t1", "Films/New", LikeOf(nil), repriseNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(p.mount, "media", "Films", "New")
+	if err := os.Mkdir(full, FolderMode); err != nil {
+		t.Fatal(err)
+	}
+	made := statAt(t, p.mount, "media/Films/New")
+	if err := catalog.SetCreateKey(t.Context(), p.db, op, keyOf(&made)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(full, full+".was"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(full, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.recover(); err != nil || p.opState(op.ID) != "undone" {
+		t.Fatalf("%v, the operation %s", err, p.opState(op.ID))
+	}
+	if got := p.count("SELECT count(*) FROM events WHERE kind = 'op-undone' AND json_extract(data, '$.op') = ?", op.ID); got != 1 {
+		t.Errorf("%d warnings", got)
+	}
+	if got := statAt(t, p.mount, "media/Films/New").Mode & 0o777; got != 0o700 {
+		t.Errorf("the other folder is %o", got)
+	}
+}
