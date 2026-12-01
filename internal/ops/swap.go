@@ -265,12 +265,19 @@ func (s *swapNames) parkBack() bool {
 	return s.settleBack()
 }
 
-// settleBack makes what a swap put back durable: each name, tmp/, and both folders, given their times back.
+// settleBack makes what a swap put back durable: each name and its folder, then tmp/, which the copy left, so that its
+// name back is durable before the one it leaves is gone for good (§17.1), and both folders given their times back.
 func (s *swapNames) settleBack() bool {
 	d := s.d
 	err := syncEntry(s.dirB, s.nameB)
 	if err == nil {
+		err = s.dirB.Sync()
+	}
+	if err == nil {
 		err = syncEntryIfThere(s.dirA, s.nameA)
+	}
+	if err == nil {
+		err = s.dirA.Sync()
 	}
 	if err == nil {
 		err = s.tmp.Sync()

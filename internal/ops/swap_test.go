@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 
@@ -218,6 +219,44 @@ func TestASwapStoppedAfterItsFirstMoveMakesTmpDurable(t *testing.T) {
 	}
 	if len(synced) == 0 || synced[0] != "tmp" {
 		t.Errorf("the folders synced once the copy moved: %q; want tmp/ first", synced)
+	}
+}
+
+// A file saved at a's name before the second step goes back there, and b's copy back from tmp/ to b's name, whose
+// folder is synced before tmp/ is: the name the copy came back to is durable before the one it left is gone for good
+// (specs.md §17.1). Both renames are then to be undone.
+func TestASwapPutBackSyncsTheNameBeforeTmp(t *testing.T) {
+	p := swapPool(t, "d/a", "b")
+	a, b, rowA, rowB := p.beginSwap("d/a", "b")
+	park := fmt.Sprintf("%d.part", b.ID)
+	var synced []string
+	back, unparked := false, false
+	_, _, _, _, err := p.disk(func(call, name string) error {
+		switch {
+		case call == "rename" && name == "b" && !back:
+			// The second step: a program saves a file at d/a right before it.
+			p.write("media/d/a.new", "a file saved at d/a")
+			p.move("media/d/a.new", "media/d/a")
+		case call == "rename" && name == "a":
+			// What the second step brought to b goes back to d/a.
+			back = true
+		case call == "rename" && name == "b" && back:
+			// Then b's copy leaves tmp/ for b.
+			unparked = true
+		case unparked && call == "sync":
+			synced = append(synced, name)
+		}
+		return nil
+	}).SwapThroughTmp(a, b, rowA, rowB)
+	if !errors.Is(err, ErrExchangedBack) {
+		t.Fatalf("the swap gave %v, want the put back", err)
+	}
+	if p.read("media/b") != swapB || p.read("media/d/a") != "a file saved at d/a" || p.read(filepath.Join("Atoll", "tmp", park)) != "" {
+		t.Errorf("b holds %q, d/a %q, tmp/ %q", p.read("media/b"), p.read("media/d/a"), p.read(filepath.Join("Atoll", "tmp", park)))
+	}
+	media, tmp := slices.Index(synced, "media"), slices.Index(synced, "tmp")
+	if media < 0 || tmp < 0 || tmp < media {
+		t.Errorf("the folders synced once things went back, in order: %q; want media/ before tmp/", synced)
 	}
 }
 
