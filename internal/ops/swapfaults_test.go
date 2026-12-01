@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -422,6 +423,7 @@ func TestTheRepriseOfASwapLosesNothingWhereverItFails(t *testing.T) {
 			t.Errorf("%s: a copy is lost, a's at %q and b's at %q (%v)", where, copyA, copyB, err)
 			continue
 		}
+		sync := syncs[strings.Fields(call)[0]]
 		switch state := p.opState(b.ID); {
 		case err == nil && state != "done":
 			t.Errorf("%s: no error, and the rename is %s", where, state)
@@ -429,6 +431,11 @@ func TestTheRepriseOfASwapLosesNothingWhereverItFails(t *testing.T) {
 			t.Errorf("%s: %v, and the rename is %s", where, err, state)
 		case err != nil && !errors.Is(err, inject) && !errors.Is(err, ErrWaitsInTmp):
 			t.Errorf("%s: the cause is lost: %v", where, err)
+		case err == nil && sync:
+			t.Errorf("%s: no error", where)
+		case err != nil && !sync && i <= durable:
+			// A refusal while tmp/ is made durable first leaves that name to the rename's own reprise, which goes on.
+			t.Errorf("%s: %v, the reprise stopped", where, err)
 		}
 		p.resolvedSwap(where, a, b)
 		if p.opState(a.ID) != "done" || p.opState(b.ID) != "done" {
@@ -549,4 +556,159 @@ func TestTheRepriseOfASwapStoppedBetweenALinkAndItsUnlink(t *testing.T) {
 			p.resolvedSwap(tc.name, a, b)
 		})
 	}
+}
+
+// What a swap through tmp/ puts back, b's copy from tmp/ to its own name once a's copy went from its name before the
+// second step, is durable before it says so: a disk that fails any step of that, the copy at its name, its folder, a's
+// name, its folder, tmp/, both folders' times, is never said put back, and the table of §17.2 resolves both renames,
+// nothing lost (specs.md §15.12, A cycle, §17.1).
+func TestASwapPutBackThatFailsGoesToTheTable(t *testing.T) {
+	run := func(at int) (*pool, *Op, *Op, []string, error) {
+		p := swapPool(t, "d/a", "b")
+		a, b, rowA, rowB := p.beginSwap("d/a", "b")
+		park := fmt.Sprintf("%d.part", b.ID)
+		parked, deleted, back := false, false, false
+		var settle []string
+		_, _, _, _, err := p.ntfsDisk(func(call, name string) error {
+			switch {
+			case call == "rename" && name == park:
+				parked = true
+			case parked && !deleted && call == "stat" && name == "a":
+				deleted = true
+				if err := os.Remove(filepath.Join(p.mount, "media", "d", "a")); err != nil {
+					p.t.Fatal(err)
+				}
+			case deleted && !back && call == "rename" && name == "b":
+				back = true
+			case back:
+				if settle = append(settle, call+" "+name); len(settle) == at {
+					return syscall.EIO
+				}
+			}
+			return nil
+		}).SwapThroughTmp(a, b, rowA, rowB)
+		return p, a, b, settle, err
+	}
+	p, a, b, settle, err := run(0)
+	if !errors.Is(err, ErrExchangedBack) || p.read("media/b") != swapB {
+		t.Fatalf("nothing failing: %v, b holds %q", err, p.read("media/b"))
+	}
+	p.resolvedPutBack("nothing failing", a, b)
+	for i, call := range settle {
+		// A look at a's name that fails says nothing: the sync of what is there tells.
+		if strings.HasPrefix(call, "stat ") {
+			continue
+		}
+		where := fmt.Sprintf("call %d of %d (%s) of the put back failing", i+1, len(settle), call)
+		p, a, b, _, err := run(i + 1)
+		if errors.Is(err, ErrExchangedBack) || err == nil {
+			t.Errorf("%s: %v, said put back", where, err)
+		}
+		p.resolvedPutBack(where, a, b)
+	}
+}
+
+// resolvedPutBack checks that a reprise resolved a swap of d/a and b put back once a's copy went: both renames undone,
+// b's copy at b, nothing at a nor in tmp/.
+func (p *pool) resolvedPutBack(where string, a, b *Op) {
+	p.t.Helper()
+	if _, err := p.recover(); err != nil {
+		p.t.Errorf("%s: the reprise: %v", where, err)
+		return
+	}
+	if p.read("media/b") != swapB || p.read("media/d/a") != "" || len(p.parked()) != 0 || p.opState(a.ID) != "undone" || p.opState(b.ID) != "undone" {
+		p.t.Errorf("%s: b holds %q, d/a %q, tmp/ %q, the renames %s and %s", where, p.read("media/b"), p.read("media/d/a"), p.parked(), p.opState(a.ID),
+			p.opState(b.ID))
+	}
+}
+
+// The reprise makes durable first what a swap left in tmp/ under the renames it is given, past an operation of another
+// disk and past a rename whose name in tmp/ holds nothing, whatever their order (specs.md §17.1, §17.2).
+func TestTheRepriseOfASwapMakesTmpDurableFirstWhateverComesBefore(t *testing.T) {
+	p := swapPool(t, "d/a", "b")
+	a, b, _, _ := p.beginSwap("d/a", "b")
+	if err := os.MkdirAll(filepath.Join(p.mount, "Atoll", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p.move("media/b", filepath.Join("Atoll", "tmp", fmt.Sprintf("%d.part", b.ID)))
+	other := Op{ID: b.ID + 100, Disk: "t2", Kind: catalog.OpRename, Path: "x", Path2: "y", FileKey: "1"}
+	var synced []string
+	if _, err := p.ntfsDisk(func(call, name string) error {
+		if call == "sync" {
+			synced = append(synced, name)
+		}
+		return nil
+	}).Recover(t.Context(), p.db, []Op{other, *a, *b}, repriseNow, retention); err != nil {
+		t.Fatal(err)
+	}
+	if len(synced) == 0 || synced[0] != "tmp" {
+		t.Errorf("the folders synced, in order: %q; want tmp/ first", synced)
+	}
+	p.resolvedSwap("past another disk's operation", a, b)
+}
+
+// A part of a copy is no swap's: the reprise of the copy looks at its target first, and makes nothing of tmp/ durable
+// before it (specs.md §14.2, §17.2).
+func TestTheRepriseOfACopyMakesNothingOfTmpDurableFirst(t *testing.T) {
+	p := newPool(t, func(mount string) {
+		put(t, mount, "media/Films/a", "film")
+		put(t, mount, "media/Films/other", "x")
+	})
+	job := p.toCopy()
+	op, err := catalog.BeginCreate(t.Context(), p.db, job, repriseNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := p.disk(nil).MakePart(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SetCreateKey(t.Context(), p.db, op, keyOf(&part.Stat)); err != nil {
+		t.Fatal(err)
+	}
+	_ = part.Close()
+	var synced []string
+	if _, err := p.disk(func(call, name string) error {
+		if call == "sync" || call == "syncentry" {
+			synced = append(synced, call+" "+name)
+		}
+		return nil
+	}).Recover(t.Context(), p.db, []Op{*op}, repriseNow, retention); err != nil || p.opState(op.ID) != "undone" {
+		t.Fatalf("%v, the operation %s", err, p.opState(op.ID))
+	}
+	if len(synced) < 2 || synced[0] != "syncentry a" || synced[1] != "sync Films" {
+		t.Errorf("synced, in order: %q; want the copy's target first", synced)
+	}
+}
+
+// What the reprise moves from tmp/ to a name of its rename is durable before the rename is resolved: the file at its new
+// name, then that folder, given back the time it had, then tmp/ (specs.md §17.1, §17.2).
+func TestTheRepriseOfASwapMakesWhatItPlacesDurable(t *testing.T) {
+	p := swapPool(t, "d/a", "b")
+	a, b, _, _ := p.beginSwap("d/a", "b")
+	if err := os.MkdirAll(filepath.Join(p.mount, "Atoll", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p.move("media/b", filepath.Join("Atoll", "tmp", fmt.Sprintf("%d.part", b.ID)))
+	p.move("media/d/a", "media/b")
+	setMtimeAt(t, filepath.Join(p.mount, "media", "d"), time.Unix(1000, 0))
+	var calls []string
+	if _, err := p.ntfsDisk(func(call, name string) error {
+		switch call {
+		case "rename", "syncentry", "setmtime", "sync":
+			calls = append(calls, call+" "+name)
+		}
+		return nil
+	}).Recover(t.Context(), p.db, []Op{*b}, repriseNow, retention); err != nil || p.opState(b.ID) != "done" {
+		t.Fatalf("%v, the rename %s", err, p.opState(b.ID))
+	}
+	moved := slices.Index(calls, "rename a")
+	if want := []string{"rename a", "syncentry a", "setmtime d", "sync d", "sync tmp"}; moved < 0 || len(calls) < moved+len(want) ||
+		!slices.Equal(calls[moved:moved+len(want)], want) {
+		t.Errorf("the reprise made %q; want %q", calls, want)
+	}
+	if got := statAt(t, p.mount, "media/d").Mtime.Sec; got != 1000 {
+		t.Errorf("the folder has the time %d", got)
+	}
+	p.resolvedSwap("placed", a, b)
 }

@@ -327,6 +327,18 @@ func TestTheRepriseOfASwapFindsTmp(t *testing.T) {
 			a: swapA, b: "another, made at b", parked: "a file saved at b", stateA: "undone", stateB: "planned", err: ErrWaitsInTmp,
 		},
 		{
+			name: "another file there, both names free: back to the name the copy left", pa: "a", pb: "b",
+			arrange: func(p *pool, park string) {
+				p.write("media/b.new", "a file saved at b")
+				p.move("media/b.new", "media/b")
+				p.move("media/b", park)
+				if err := os.Remove(filepath.Join(p.mount, "media", "a")); err != nil {
+					p.t.Fatal(err)
+				}
+			},
+			a: "", b: "a file saved at b", stateA: "undone", stateB: "undone",
+		},
+		{
 			name: "another file there, the copy still at the name it left: left as it is", pa: "a", pb: "b",
 			arrange: func(p *pool, park string) { p.write(park, "what an older catalog left") },
 			a:       swapA, b: swapB, parked: "what an older catalog left", stateA: "undone", stateB: "undone",

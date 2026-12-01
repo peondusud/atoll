@@ -1161,6 +1161,14 @@ func TestTheRepriseOfAMetadataChangeTheUserChangedAgain(t *testing.T) {
 		}
 		return op, func(d *Disk) error { _, err := d.SetOwner(row, 1000, 1001); return err }
 	}
+	setMode := func(p *pool) (*Op, func(d *Disk) error) {
+		row := p.copyRow("Films/a")
+		op, err := catalog.BeginChmod(p.t.Context(), p.db, "t1", "Films/a", row.FileKey.String, 0o600, repriseNow)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		return op, func(d *Disk) error { _, err := d.SetMode(row, 0o600); return err }
+	}
 	full := func(p *pool) string { return filepath.Join(p.mount, "media", "Films", "a") }
 	for _, tc := range []struct {
 		name  string
@@ -1184,6 +1192,8 @@ func TestTheRepriseOfAMetadataChangeTheUserChangedAgain(t *testing.T) {
 				p.t.Fatal(err)
 			}
 		}, true},
+		{"its mode set, then edited to another size", setMode, func(p *pool) { writeInPlace(p.t, full(p), "a longer film") }, false},
+		{"its owner set, then edited to another size", setOwner, func(p *pool) { writeInPlace(p.t, full(p), "a longer film") }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.root && os.Getuid() != 0 {
