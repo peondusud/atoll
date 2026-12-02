@@ -1,0 +1,207 @@
+package jobs
+
+import (
+	"testing"
+
+	"github.com/peondusud/atoll/internal/trash"
+	"github.com/peondusud/atoll/internal/watch"
+)
+
+// The limits the fix of flaws 1 and 2 left on 2026-11-19 (DONE.md, "The two flaws TLC found, fixed"; TODO.md, "After
+// the two flaws TLC found"), looked at again on 2026-12-02: what each does on today's code.
+
+// filesLine says each file with its copies, by path then disk: path:disk/state/created_by, and @ where a copy sits
+// while it has not followed its file's rename.
+func (b *bench) filesLine() string {
+	b.t.Helper()
+	return b.text(`SELECT COALESCE(group_concat(line, ' '), '') FROM (
+		SELECT CAST(f.lpath AS TEXT) || ':' || c.disk_id || '/' || c.state || '/' || c.created_by || COALESCE('@' || CAST(c.old_lpath AS TEXT), '') AS line
+		FROM files f JOIN copies c ON c.file_id = f.id ORDER BY f.lpath, c.disk_id)`)
+}
+
+// jobsLine says each job, by id: kind:target/state.
+func (b *bench) jobsLine() string {
+	b.t.Helper()
+	return b.text(`SELECT COALESCE(group_concat(line, ' '), '') FROM (
+		SELECT kind || ':' || COALESCE(dst_disk, '') || '/' || state AS line FROM jobs ORDER BY id)`)
+}
+
+// holding says which disks hold a name under media/, by id.
+func (b *bench) holding(path string) string {
+	b.t.Helper()
+	out := ""
+	for _, id := range []string{"t1", "t2", "t3"} {
+		if _, ok := b.dirs[id]; ok && b.exists(id, "media/"+path) {
+			out += id + " "
+		}
+	}
+	return out
+}
+
+// awayThenReadOnly leaves the copy of a on t2 at its name, its operation planned and its job running, as the disk was
+// lost after the rename, then brings t2 back read-only, as ext4's errors=remount-ro or a hibernated NTFS volume brings
+// it: a pass and a scan can walk it, and no reprise can write to it.
+func (b *bench) awayThenReadOnly() {
+	b.t.Helper()
+	b.awayWithAJobRunning(leftPlanned[1].leave)
+	delete(b.gone, b.dirs["t2"])
+	b.ro[b.dirs["t2"]] = true
+}
+
+// The control of TestAScanLeavesARunningJobForItsReprise: with no scan, a file whose copy's job runs, its disk back
+// read-only, waits for its decisions as on a disk away (TestAFileWithAJobRunningWaitsForItsDeletion): the user deleted
+// its other copy, and once the disk can be written the reprise finishes the copy, which the deletion then reaches.
+func TestAFileWithAJobRunningOnAReadOnlyDiskWaitsForItsDeletion(t *testing.T) {
+	b := replicatePool(t)
+	b.awayThenReadOnly()
+	b.remove("t1", "a")
+	for range 3 {
+		if out := b.settle(); len(out.Decisions) != 0 {
+			t.Fatalf("decided with a job running: %+v", out.Decisions)
+		}
+	}
+	b.running()
+	delete(b.ro, b.dirs["t2"])
+	b.settle()
+	b.now += settleNS
+	b.settle()
+	if got := b.filesLine(); got != "" {
+		t.Errorf("the files are %s", got)
+	}
+	if got := b.holding("a"); got != "" {
+		t.Errorf("a is on %s", got)
+	}
+	if got := b.count("SELECT count(*) FROM trash WHERE disk_id = 't2' AND reason = 'deleted'"); got != 1 {
+		t.Errorf("%d copies in the trash of t2", got)
+	}
+}
+
+// What atoll conflicts resolve does to a job whose operation is left planned, its part not yet at its name, on a disk
+// it can read and not write: the look finds nothing at the path, and the pending copy is dropped as a copy gone
+// (DropCopy, specs.md §15.7), though §14.1 says that nothing but the reprise takes a running job's pending copy away.
+// The job runs on without it, and its file's decisions still wait for it. Once the disk can be written, the reprise
+// undoes the operation, the part still in tmp/, and queues the job again: it makes the version kept when it reads that
+// one, and goes when its source went to the trash, the plan then copying the version kept. Nothing is lost either way:
+// what this documents is a pending copy dropped under a running job, with no harm found (TODO.md, the second limit of
+// the fix of flaws 1 and 2, 2026-11-19).
+func TestAResolveDropsThePendingCopyOfAJobLeftPlanned(t *testing.T) {
+	for _, tc := range []struct {
+		keep, files, text string
+		holding           string
+	}{
+		{"t1", "a:t1/ok/user a:t2/ok/atoll", "content", "t1 t2 "},
+		{"t3", "a:t1/ok/atoll a:t3/ok/user", "another version", "t1 t3 "},
+	} {
+		t.Run("keep "+tc.keep, func(t *testing.T) {
+			b := newBench(t, "t1", "t2", "t3")
+			b.write("t1", "a", "content")
+			b.scan(false)
+			b.replicateStopping("a", "verified")
+			if got := b.jobsLine(); got != "replicate:t2/running" {
+				t.Fatalf("the jobs are %s", got)
+			}
+			b.ro[b.dirs["t2"]] = true
+			b.write("t3", "a", "another version")
+			if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Disk: "t3"}); err != nil {
+				t.Fatal(err)
+			}
+			b.now += 60_000_000_000
+			if got := b.text("SELECT state FROM files"); got != "conflict" {
+				t.Fatalf("the file is %s", got)
+			}
+			sum, outcomes := b.resolve("a", tc.keep)
+			if !sum.Resolved || outcomes["t2"] != trash.OutcomeGone {
+				t.Errorf("resolved %v, outcomes %v", sum.Resolved, outcomes)
+			}
+			if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't2'"); got != 0 {
+				t.Errorf("%d rows on t2: the pending copy stayed", got)
+			}
+			if got := b.jobsLine(); got != "replicate:t2/running" {
+				t.Errorf("after the resolve the jobs are %s", got)
+			}
+			delete(b.ro, b.dirs["t2"])
+			b.settle()
+			b.now += settleNS
+			b.settle()
+			if got := b.filesLine(); got != tc.files {
+				t.Errorf("the files are %s", got)
+			}
+			if got := b.holding("a"); got != tc.holding {
+				t.Errorf("a is on %s", got)
+			}
+			for _, id := range []string{"t1", "t2", "t3"} {
+				if b.exists(id, "media/a") && b.read(id, "a") != tc.text {
+					t.Errorf("%s holds %q", id, b.read(id, "a"))
+				}
+			}
+			if got := b.jobsLine() + b.text("SELECT COALESCE(group_concat(id), '') FROM ops WHERE state = 'planned'"); got != "" {
+				t.Errorf("left: %s", got)
+			}
+		})
+	}
+}
+
+// atoll trash restore --to records the copy it makes from the look after its syncs, a restored copy, the user's and
+// unverified (specs.md §17.4), where a copy's job records what its part was when verified, and of the look right after
+// the rename only the change time (§14.2, flaw 1). A write into the copy between its rename and that look, the width
+// of three syncs, or while Atoll is down before a reprise, is taken for the copy: no look reads it as an edit, so it
+// reaches no other copy, and Atoll's own view may present another; the next --full reads it against the file's hash,
+// and the file is a conflict, both versions kept. Unverified, it is never taken for corruption, which a repair would
+// put back: nothing is lost (TODO.md, the second limit of the fix of flaws 1 and 2, 2026-11-19).
+func TestARestoreToTakesAWriteBeforeItsLookForTheCopy(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	s, err := trash.Open(t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pruned []trash.PruneItem
+	if _, err := s.Prune(t.Context(), func(i *trash.PruneItem) error { pruned = append(pruned, *i); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if len(pruned) != 1 || pruned[0].Disk != "t3" || pruned[0].Outcome != trash.OutcomeTrashed {
+		t.Fatalf("%+v", pruned)
+	}
+	// t1's copy goes behind Atoll's back, and the entry of t3's trash is restored there; the user writes into it once
+	// it has its name, before the restore's syncs and its look.
+	b.remove("t1", "a")
+	b.at["moved"] = func() { b.write("t1", "a", "y") }
+	s, err = trash.Open(t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outcomes []string
+	if _, err := s.RestoreTo(t.Context(), "a", "t1", func(i *trash.EntryItem) error { outcomes = append(outcomes, i.Outcome); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if len(outcomes) != 1 || outcomes[0] != trash.OutcomeRestored || b.read("t1", "a") != "y" {
+		t.Fatalf("%v; t1 holds %q", outcomes, b.read("t1", "a"))
+	}
+	if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't1' AND created_by = 'user' AND verified_ns IS NULL AND mtime_ns = ?", b.mtimeOf("t1", "a")); got != 1 {
+		t.Errorf("t1's row is not the look after the write: %s", b.filesLine())
+	}
+	if out := b.settle(); len(out.Decisions) != 0 || len(out.Operations) != 0 {
+		t.Errorf("the write read as a change: %+v, %+v", out.Decisions, out.Operations)
+	}
+	if b.read("t2", "a") != "x" {
+		t.Errorf("t2 holds %q", b.read("t2", "a"))
+	}
+	b.scan(true)
+	if got := b.text("SELECT state FROM files"); got != "conflict" {
+		t.Errorf("the file is %s", got)
+	}
+	if b.read("t1", "a") != "y" || b.read("t2", "a") != "x" {
+		t.Errorf("t1 holds %q, t2 %q", b.read("t1", "a"), b.read("t2", "a"))
+	}
+}
