@@ -54,6 +54,43 @@ func outcomesOf(items []ResolveItem) string {
 	return out
 }
 
+// The pending copy of a job that runs, its operation left planned on a disk the run can read and not write, is as a
+// copy on a disk that cannot be reached, whatever is at its name: it stays, disk-unavailable, and so does the conflict;
+// kept, nothing moves, in a dry run as with --yes (specs.md §14.1, §15.7, the maintainer's remedy, 2026-12-02). The
+// resolve took it in hand: it brought the row to what it found there, kept it and sent the user's copies to the trash,
+// or dropped it as a copy gone.
+func TestAResolutionLeavesThePendingCopyOfAJobThatRuns(t *testing.T) {
+	b := conflicted(t)
+	b.exec("UPDATE copies SET state = 'pending', size = NULL, mtime_ns = NULL, ctime_ns = NULL, file_key = NULL, created_by = 'atoll' WHERE disk_id = 't2' AND file_id = (SELECT id FROM files WHERE lpath = x'63')")
+	b.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state) SELECT 'replicate', id, 't1', 't2', 'running' FROM files WHERE lpath = x'63'")
+	b.exec("INSERT INTO ops(disk_id, kind, path, path2, started_ns, state) VALUES ('t2', 'create', x'63', x'392e70617274', 1, 'planned')")
+	b.ro[b.dirs["t2"]] = true
+	pending := func() string {
+		t.Helper()
+		return b.text("SELECT state || ' ' || COALESCE(size, -1) || ' ' || (SELECT state FROM jobs) FROM copies WHERE disk_id = 't2' AND file_id = (SELECT id FROM files WHERE lpath = x'63')")
+	}
+	items, summary := b.resolved("t2", true)
+	if got := outcomesOf(items); got != "t2:disk-unavailable t1:not-moved t3:not-moved " || summary.Resolved || summary.Stayed != 3 {
+		t.Errorf("t2 kept: %s, %+v", got, summary)
+	}
+	if b.read("t1", "c") != "one" || b.read("t3", "c") != "three" || b.count("SELECT count(*) FROM trash") != 0 {
+		t.Error("a copy moved, the copy kept being a pending copy")
+	}
+	for _, apply := range []bool{false, true} {
+		items, summary = b.resolved("t1", apply)
+		want := map[bool]string{false: "t1:kept t2:disk-unavailable t3:to-trash ", true: "t1:kept t2:disk-unavailable t3:trashed "}[apply]
+		if got := outcomesOf(items); got != want || summary.Resolved || summary.Stayed != 1 {
+			t.Errorf("t1 kept, applied %v: %s, %+v", apply, got, summary)
+		}
+		if got := pending(); got != "pending -1 running" {
+			t.Errorf("applied %v: the pending copy is %s", apply, got)
+		}
+	}
+	if got := b.text("SELECT state FROM files WHERE lpath = x'63'"); got != "conflict" {
+		t.Errorf("the file is %s", got)
+	}
+}
+
 // What resolve refuses, it refuses before it looks at a disk or journals anything (specs.md §15.7).
 func TestAResolutionRefusedLooksAtNoDisk(t *testing.T) {
 	b := conflicted(t)

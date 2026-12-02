@@ -34,32 +34,40 @@ type SeenCopy struct {
 	Nlink                  int64
 }
 
+// notRunningPending leaves out the pending copy of a job that runs, its operation left planned: only that operation's
+// reprise can say what stands at its name, and nothing else takes the job's pending copy away (specs.md §14.1, §15.7;
+// the maintainer, 2026-12-02). It reads the copy's file_id and disk_id from the row c.
+const notRunningPending = "NOT (c.state = 'pending' AND " + runningThere + ")"
+
 // RefreshCopy records what a copy of a file in conflict holds now, as a walk would for another file: a walk leaves
-// the copies of a file in conflict as they were found (specs.md §15.4, §15.7). What it was verified against goes.
+// the copies of a file in conflict as they were found (specs.md §15.4, §15.7). What it was verified against goes. The
+// pending copy of a job that runs is no copy to refresh.
 func RefreshCopy(ctx context.Context, db *sql.DB, fileID int64, disk string, seen *SeenCopy) error {
-	res, err := db.ExecContext(ctx, `UPDATE copies SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL,
-		gone_ns = NULL, gone_kind = NULL WHERE file_id = ? AND disk_id = ? AND EXISTS(SELECT 1 FROM files WHERE id = ? AND state = 'conflict')`,
+	res, err := db.ExecContext(ctx, `UPDATE copies AS c SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL,
+		gone_ns = NULL, gone_kind = NULL WHERE c.file_id = ? AND c.disk_id = ? AND EXISTS(SELECT 1 FROM files WHERE id = ? AND state = 'conflict')
+		AND `+notRunningPending,
 		seen.Size, seen.MtimeNS, seen.CtimeNS, seen.BtimeNS, seen.FileKey, seen.Nlink, fileID, disk, fileID)
 	if err != nil {
 		return fmt.Errorf("copy: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return fmt.Errorf("copy on %s: not one of a file in conflict", disk)
+		return fmt.Errorf("copy on %s: not one of a file in conflict, or the pending copy of a job that runs", disk)
 	}
 	return nil
 }
 
 // DropCopy removes the row of a copy of a file in conflict that is no longer on its disk, never the last one: what it
-// held went with it, and nothing is left to send to the trash (specs.md §15.7).
+// held went with it, and nothing is left to send to the trash (specs.md §15.7). The pending copy of a job that runs
+// stays, as nothing is on its disk of it for the resolve to find.
 func DropCopy(ctx context.Context, db *sql.DB, fileID int64, disk string) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM copies WHERE file_id = ?1 AND disk_id = ?2
+	res, err := db.ExecContext(ctx, `DELETE FROM copies AS c WHERE c.file_id = ?1 AND c.disk_id = ?2
 		AND EXISTS(SELECT 1 FROM files WHERE id = ?1 AND state = 'conflict')
-		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = ?1 AND o.disk_id <> ?2)`, fileID, disk)
+		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = ?1 AND o.disk_id <> ?2) AND `+notRunningPending, fileID, disk)
 	if err != nil {
 		return fmt.Errorf("copy: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return fmt.Errorf("copy on %s: not one of a file in conflict, or its last", disk)
+		return fmt.Errorf("copy on %s: not one of a file in conflict, its last, or the pending copy of a job that runs", disk)
 	}
 	return nil
 }

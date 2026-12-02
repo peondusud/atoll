@@ -76,27 +76,36 @@ func TestAFileWithAJobRunningOnAReadOnlyDiskWaitsForItsDeletion(t *testing.T) {
 	}
 }
 
-// What atoll conflicts resolve does to a job whose operation is left planned, its part not yet at its name, on a disk
-// it can read and not write: the look finds nothing at the path, and the pending copy is dropped as a copy gone
-// (DropCopy, specs.md §15.7), though §14.1 says that nothing but the reprise takes a running job's pending copy away.
-// The job runs on without it, and its file's decisions still wait for it. Once the disk can be written, the reprise
-// undoes the operation, the part still in tmp/, and queues the job again: it makes the version kept when it reads that
-// one, and goes when its source went to the trash, the plan then copying the version kept. Nothing is lost either way:
-// what this documents is a pending copy dropped under a running job, with no harm found (TODO.md, the second limit of
-// the fix of flaws 1 and 2, 2026-11-19).
-func TestAResolveDropsThePendingCopyOfAJobLeftPlanned(t *testing.T) {
+// The second limit of the fix of flaws 1 and 2 for atoll conflicts resolve (TODO.md, 2026-11-19): a job whose operation
+// is left planned on a disk the resolve can read and not write. Its part not yet at its name, the look found nothing at
+// the path and dropped the pending copy as a copy gone (DropCopy); at its name, the look brought the pending copy's row
+// to what is there (RefreshCopy). Either way the resolve took the running job's pending copy in hand, where specs.md
+// §14.1 leaves it to the reprise. Such a copy is now as one on a disk that cannot be reached: it stays, reported
+// disk-unavailable, and so does the conflict, until a resolve once the reprise has said what stands there (specs.md
+// §15.7, the maintainer's remedy, 2026-12-02); kept, nothing moves. Once the disk can be written and a pass has run its
+// reprise, the resolve run again ends the conflict: the copy the job made there is one like any, or the job undone left
+// none, and the version kept is copied again. A copy kept that the reprise undid is no longer there to keep, and both
+// versions stay.
+func TestAResolveLeavesThePendingCopyOfAJobLeftPlanned(t *testing.T) {
+	const kept, other = "content", "another version"
 	for _, tc := range []struct {
-		keep, files, text string
-		holding           string
+		point, keep string
+		files       string
+		holds       map[string]string
 	}{
-		{"t1", "a:t1/ok/user a:t2/ok/atoll", "content", "t1 t2 "},
-		{"t3", "a:t1/ok/atoll a:t3/ok/user", "another version", "t1 t3 "},
+		{"verified", "t1", "a:t1/ok/user a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
+		{"verified", "t3", "a:t1/ok/atoll a:t3/ok/user", map[string]string{"t1": other, "t3": other}},
+		{"verified", "t2", "a:t1/ok/user a:t3/ok/user", map[string]string{"t1": kept, "t3": other}},
+		{"source-synced", "t1", "a:t1/ok/user a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
+		{"source-synced", "t3", "a:t1/ok/atoll a:t3/ok/user", map[string]string{"t1": other, "t3": other}},
+		{"source-synced", "t2", "a:t1/ok/atoll a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
 	} {
-		t.Run("keep "+tc.keep, func(t *testing.T) {
+		point, keep := tc.point, tc.keep
+		t.Run(point+", keep "+keep, func(t *testing.T) {
 			b := newBench(t, "t1", "t2", "t3")
 			b.write("t1", "a", "content")
 			b.scan(false)
-			b.replicateStopping("a", "verified")
+			b.replicateStopping("a", point)
 			if got := b.jobsLine(); got != "replicate:t2/running" {
 				t.Fatalf("the jobs are %s", got)
 			}
@@ -109,29 +118,37 @@ func TestAResolveDropsThePendingCopyOfAJobLeftPlanned(t *testing.T) {
 			if got := b.text("SELECT state FROM files"); got != "conflict" {
 				t.Fatalf("the file is %s", got)
 			}
-			sum, outcomes := b.resolve("a", tc.keep)
-			if !sum.Resolved || outcomes["t2"] != trash.OutcomeGone {
+			sum, outcomes := b.resolve("a", keep)
+			if sum.Resolved || outcomes["t2"] != trash.OutcomeDiskUnavailable {
 				t.Errorf("resolved %v, outcomes %v", sum.Resolved, outcomes)
 			}
-			if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't2'"); got != 0 {
-				t.Errorf("%d rows on t2: the pending copy stayed", got)
+			if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't2' AND state = 'pending' AND size IS NULL AND file_key IS NULL"); got != 1 {
+				t.Errorf("the pending copy is not as it was: %s", b.filesLine())
 			}
-			if got := b.jobsLine(); got != "replicate:t2/running" {
-				t.Errorf("after the resolve the jobs are %s", got)
+			if got := b.jobsLine() + " " + b.text("SELECT state FROM files"); got != "replicate:t2/running conflict" {
+				t.Errorf("after the resolve: %s", got)
 			}
 			delete(b.ro, b.dirs["t2"])
 			b.settle()
+			state := "conflict"
+			if b.count("SELECT count(*) FROM copies WHERE disk_id = ?", keep) == 1 {
+				if sum, outcomes = b.resolve("a", keep); !sum.Resolved {
+					t.Errorf("run again, not resolved: %v", outcomes)
+				}
+				state = "ok"
+			}
 			b.now += settleNS
 			b.settle()
-			if got := b.filesLine(); got != tc.files {
-				t.Errorf("the files are %s", got)
-			}
-			if got := b.holding("a"); got != tc.holding {
-				t.Errorf("a is on %s", got)
+			if got := b.filesLine() + " " + b.text("SELECT state FROM files"); got != tc.files+" "+state {
+				t.Errorf("at the end: %s", got)
 			}
 			for _, id := range []string{"t1", "t2", "t3"} {
-				if b.exists(id, "media/a") && b.read(id, "a") != tc.text {
-					t.Errorf("%s holds %q", id, b.read(id, "a"))
+				if got := ""; b.exists(id, "media/a") {
+					if got = b.read(id, "a"); got != tc.holds[id] {
+						t.Errorf("%s holds %q", id, got)
+					}
+				} else if tc.holds[id] != "" {
+					t.Errorf("%s holds nothing", id)
 				}
 			}
 			if got := b.jobsLine() + b.text("SELECT COALESCE(group_concat(id), '') FROM ops WHERE state = 'planned'"); got != "" {
