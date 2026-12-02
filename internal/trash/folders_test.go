@@ -86,6 +86,22 @@ func TestAtollsEmptyFoldersGoHoweverDeep(t *testing.T) {
 	}
 }
 
+// A folder of Atoll's is looked at only once the folder below it that Atoll emptied went: one whose emptied folder
+// stays, though the catalog holds nothing of that folder, is not, and nothing is journaled for it (specs.md §17.5).
+func TestAFolderWhoseEmptiedFolderStaysIsNotLookedAt(t *testing.T) {
+	b := newBench(t)
+	b.addFiles("d/e/x")
+	b.own("t3", "d")
+	b.exec("DELETE FROM entries WHERE disk_id = 't3' AND lpath = x'642f65'")
+	b.prune()
+	if !b.there("t3", "d/e") || b.there("t3", "d/e/x") {
+		t.Fatal("the prune did not leave d/e empty on t3")
+	}
+	if got := b.count("SELECT count(*) FROM ops WHERE kind = 'rmdir'"); got != 0 {
+		t.Errorf("%d folders journaled", got)
+	}
+}
+
 // A folder the catalog still holds something of the disk below stays, empty as the disk may show it: the next walk
 // says what became of it, and only then is it Atoll's to remove (specs.md §17.5).
 func TestAFolderTheCatalogHoldsSomethingBelowStays(t *testing.T) {

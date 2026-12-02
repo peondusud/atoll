@@ -64,6 +64,31 @@ func statOf(t *testing.T, path string) fsx.Stat {
 	return st
 }
 
+// More copies than one batch journals: each batch in its turn, so that every copy gets its link, done, and the guard
+// ends (specs.md §17, §26).
+func TestTheGuardLinksMoreThanOneBatch(t *testing.T) {
+	b := newBench(t)
+	for i := range linkBatch + 1 {
+		b.write("t3", "many/"+strconv.Itoa(i), "m")
+	}
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	if items, lost := b.guarded("t3", true); len(items) != 0 || lost {
+		t.Fatalf("%+v, lost %v", items, lost)
+	}
+	entries, err := os.ReadDir(filepath.Join(b.dirs["t3"], "Atoll", "links"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := linkBatch + 2
+	if len(entries) != links || b.count("SELECT count(*) FROM ops WHERE kind = 'link' AND state = 'done'") != links ||
+		b.count("SELECT count(*) FROM ops WHERE kind = 'link'") != links {
+		t.Errorf("%d links, %d journaled, %d done", len(entries), b.count("SELECT count(*) FROM ops WHERE kind = 'link'"),
+			b.count("SELECT count(*) FROM ops WHERE kind = 'link' AND state = 'done'"))
+	}
+}
+
 // TestTheGuardLinksEachCopy: a link at links/<file id>, to the copy's own inode, journaled; the folder private; the
 // copy's row still what the disk holds, as the link moved its change time; and nothing more at the next run.
 func TestTheGuardLinksEachCopy(t *testing.T) {

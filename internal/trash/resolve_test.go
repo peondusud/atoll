@@ -91,6 +91,27 @@ func TestAResolutionLeavesThePendingCopyOfAJobThatRuns(t *testing.T) {
 	}
 }
 
+// The pending copy of a job that does not run is looked at as any copy: what is at its name goes to the trash, as
+// another version would, and a name that holds nothing is a copy gone; the conflict is resolved (specs.md §15.7).
+func TestAResolutionLooksAtThePendingCopyOfAJobThatWaits(t *testing.T) {
+	for _, there := range []bool{true, false} {
+		b := conflicted(t)
+		b.exec("UPDATE copies SET state = 'pending', size = NULL, mtime_ns = NULL, ctime_ns = NULL, file_key = NULL, created_by = 'atoll' WHERE disk_id = 't2' AND file_id = (SELECT id FROM files WHERE lpath = x'63')")
+		b.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state) SELECT 'replicate', id, 't1', 't2', 'queued' FROM files WHERE lpath = x'63'")
+		want := "t1:kept t2:trashed t3:trashed "
+		if !there {
+			if err := os.Remove(filepath.Join(b.dirs["t2"], "media", "c")); err != nil {
+				t.Fatal(err)
+			}
+			want = "t1:kept t2:gone t3:trashed "
+		}
+		items, summary := b.resolved("t1", true)
+		if got := outcomesOf(items); got != want || !summary.Resolved {
+			t.Errorf("at its name %v: %s, %+v", there, got, summary)
+		}
+	}
+}
+
 // What resolve refuses, it refuses before it looks at a disk or journals anything (specs.md §15.7).
 func TestAResolutionRefusedLooksAtNoDisk(t *testing.T) {
 	b := conflicted(t)

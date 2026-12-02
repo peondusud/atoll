@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -105,6 +106,72 @@ func TestARestoreToAnNTFSDiskOfANameItRefuses(t *testing.T) {
 	}
 	if b.createState() != "" || b.count("SELECT count(*) FROM trash") != 2 {
 		t.Error("something was journaled, or left the trash")
+	}
+}
+
+// The target's names in the catalog count as its own: a name it holds on an NTFS disk, gone from the disk behind
+// Atoll's back, still keeps a path with its key from being copied there, until a look finds it gone (specs.md §15.7).
+func TestARestoreToCollidesWithANameOnlyTheCatalogHolds(t *testing.T) {
+	b := newBenchOf(t, "ntfs3")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "c", "z")
+	}
+	b.write("t3", "C", "w")
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(b.dirs["t3"], "media", "C")); err != nil {
+		t.Fatal(err)
+	}
+	s := b.opened()
+	f, err := catalog.FileAt(t.Context(), b.db, "c")
+	if err != nil || f == nil {
+		t.Fatalf("%v", err)
+	}
+	if outcome, err := s.Send(t.Context(), f, copyOn(f, "t1"), "deleted"); err != nil || outcome != OutcomeTrashed {
+		t.Fatalf("%s, %v", outcome, err)
+	}
+	s.Close()
+	if outcomes, _ := b.restoredTo("c", "t3", true); len(outcomes) != 1 || outcomes[0] != OutcomeNameCollision {
+		t.Errorf("%v", outcomes)
+	}
+	if b.createState() != "" || b.count("SELECT count(*) FROM trash") != 1 {
+		t.Error("something was journaled, or left the trash")
+	}
+}
+
+// A target that cannot be written to, or a trash that cannot be read, leaves an entry unavailable whatever its name:
+// that the target refuses the name is said once both disks can be reached (specs.md §17.4).
+func TestARestoreToADiskThatCannotTakeItIsUnavailableWhateverItsName(t *testing.T) {
+	b := newBenchOf(t, "ntfs3")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "x:y", "z")
+	}
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := b.opened()
+	f, err := catalog.FileAt(t.Context(), b.db, "x:y")
+	if err != nil || f == nil {
+		t.Fatalf("%v", err)
+	}
+	if outcome, err := s.Send(t.Context(), f, copyOn(f, "t1"), "deleted"); err != nil || outcome != OutcomeTrashed {
+		t.Fatalf("%s, %v", outcome, err)
+	}
+	s.Close()
+	b.ro[b.dirs["t3"]] = true
+	if outcomes, _ := b.restoredTo("x:y", "t3", true); len(outcomes) != 1 || outcomes[0] != outcomeUnavailable {
+		t.Errorf("the target read-only: %v", outcomes)
+	}
+	delete(b.ro, b.dirs["t3"])
+	// The configuration marks the disk of the trash failed: its check finds it so, and nothing reads it.
+	b.config.Disks[0].State = config.DiskFailed
+	if outcomes, _ := b.restoredTo("x:y", "t3", true); len(outcomes) != 1 || outcomes[0] != outcomeUnavailable {
+		t.Errorf("the trash cannot be read: %v", outcomes)
+	}
+	b.config.Disks[0].State = ""
+	if outcomes, _ := b.restoredTo("x:y", "t3", true); len(outcomes) != 1 || outcomes[0] != OutcomeNameRefused {
+		t.Errorf("both reached: %v", outcomes)
 	}
 }
 
