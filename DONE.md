@@ -2,6 +2,68 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `trash`' mutation gate, 2026-12-02 (specs.md §27)
+
+`trash`' gate, 93 and 90 since 2026-11-22, held by a few mutants: on `d8c0e1d` its efficacy had fallen under it before tests brought it back (2026-11-28, below). As for `ops` on 2026-12-01: tests only, and the list of equivalents. No code of the program changed, as no mutant looked at showed a bug. On `beta`: `734fe1a`, and this entry's.
+
+- **The baseline**, gremlins on `0e0cc97` (8 workers, 1 hour 1 minute): 729 mutants, 608 killed, 54 lived, 62 not covered, 5 timed out; 91.84 % and 91.44 %. With its 13 named equivalents left out, **93.68 %**, 4 lived mutants over the gate, and the coverage 11 over its own. The 41 that lived, not named: `trash.go` 16, `restoreto.go` 11, `linkguard.go` 6, `repair.go` 5, `folders.go` 2 and `conflicts.go` 1.
+- **Tests** (`internal/trash/`), each of a behavior a mutant that lived said no test checked:
+  - `reprisegoeson_test.go`, the reprise at a session's start:
+    - it goes on past a disk it leaves: one mounted read-only (`trash.go:310:4`), or one lost in its reprise, the names that disagree there keeping their count (`322:39`);
+    - it goes on past a repair with a chunk that cannot be read, whether its disk confirms or not (`354:5`, `356:74`);
+    - a change it made stays a change past such a repair (`383:26`);
+    - a move to the trash it finishes is a change.
+
+    Kill -9 is a panic at a checkpoint (`prunedUntil`).
+  - `othermarker_test.go`: a disk whose marker names another pool takes nothing, when the confirmation that opens it finds that marker:
+    - no copy restored to it (`restoreto.go:55:30`, `55:49`);
+    - no folder removed (`folders.go:142:19`);
+    - no link of the guard removed when the guard is turned off (`linkguard.go:53:33`).
+  - `retire_test.go`:
+    - `Retire` answers for the copy on the disk it is asked of, whatever surplus copy comes before it (`trash.go:705:4`);
+    - a prune keeps the level the last look recorded (`653:35`).
+  - `restore_test.go` and `restoreto_faults_test.go`:
+    - a restore collides, on NTFS, with a name only the catalog holds (`trash.go:1150:31`, `1150:51`);
+    - so does a restore to another disk (`restoreto.go:340:29`, `340:49`, `77:64`, and `78:10`, `345:72`, `346:10`, not covered before);
+    - a target that cannot be written to, or a trash that cannot be read, leaves an entry unavailable whatever its name (`restoreto.go:35:19`, `41:35`).
+  - `resolve_test.go`: a resolution looks at the pending copy of a job that waits (`conflicts.go:109:63`).
+  - `folders_test.go`: a folder whose emptied folder stays, with no row in the catalog, is not looked at (`folders.go:81:44`).
+  - `linkguard_test.go`: the guard links more than one batch, 1,002 links in 1.4 s. `linkguard.go:246:43` now times out, as its loop no longer moves on.
+- **Named**, 20 more, each argued in `test/ci/mutation-equivalents.txt`:
+  - `trash.go` 7:
+    - a `break` in a switch's case;
+    - an id counter that only moves forward;
+    - a look that fails either way;
+    - a transfer whose trashed outcome always comes with its operation (twice);
+    - a line that only warns;
+    - a purge's last link.
+  - `restoreto.go` 4:
+    - no handle only for a disk that cannot be written to;
+    - two tests of a lost disk that say the same;
+    - a last turn of a loop with no byte;
+    - a slot that is always there.
+  - `linkguard.go` 4:
+    - no handle only for a disk that cannot be written to;
+    - an empty list warned of;
+    - a disk lost whose handle is closed;
+    - a last batch that is empty.
+  - `repair.go` 5:
+    - two lines that only warn;
+    - two errors `stopRepair` does not tell apart;
+    - a confirmation that fails only for a disk whose handle is closed.
+- **One named that was not an equivalent**: `restoreto.go:55:30` (`dst == nil || (src == nil && !s.writable(to)) || …`), named in `734fe1a` as `!s.readableSource` covered what it changed. The measure found it killed. A disk whose marker names another pool gets a handle at its confirmation, and a state it cannot be written to in: the mutant goes on and restores to it. `othermarker_test.go` kills it, which was checked by hand ("t1 holds "x""). The entry is taken out of the list.
+- **The result**, gremlins on `734fe1a` (8 workers, 1 hour 6 minutes): 631 killed, 33 lived, 59 not covered, 6 timed out; 95.03 % and 91.84 %. The 33 that live are all named equivalents: **100.00 %**.
+- **Left**: of the 59 not covered, 56 are the conditions of a switch's cases, which gremlins counts as reached by no test. The 3 others are in the purge:
+  - the count of what stayed (`trash.go:1524:18`);
+  - an expired entry the reprise of the same run sent to the trash (`1547:5`);
+  - a row gone between its listing and its read, which only a race gives (`1580:5`).
+- **Found beside**: `collides` (`trash.go:1149`) and `collidesOn` (`restoreto.go:339`) are the same function, left as they are, since this work changes no code of the program.
+- **Checked**:
+  - gofmt, `go vet`, and golangci-lint (0 issues);
+  - `go test -race ./internal/trash/` (446 s, no race);
+  - the gate (`test/ci/mutation-gate.sh`) on both runs' logs.
+- **The gate raised** (`test/ci/gates.txt`), as the maintainer chose on 2026-12-02: `mutation ./internal/trash 99 91`, from 93 and 90. It leaves 6 lived and 6 not covered of margin; 100 would leave none.
+
 ## The low-battery loop-device test, made robust, 2026-12-02 (test/loopdev/ups_test.go)
 
 `TestALowBatteryWritesOutRealDisks` failed once in the local CI's qemu job on `465318a`, on Linux 6.12 only. It writes 8 MiB on an ext4 and an XFS loop device through the page cache, sets the UPS's battery low, and waits until each device has written the film, from its counters. The daemon had logged its `syncfs`, but `/dev/loop1` never reached the count; run alone five times on that kernel, the test passed each time. No code of Atoll changed: the test alone.

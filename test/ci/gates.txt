@@ -25,9 +25,11 @@ mutation ./internal/value 95 85
 # other files (93.89 with two more mutants those tests kill, checked by hand). ops raised on 2026-12-01, as the
 # maintainer chose, by the tests of its margin (DONE.md): gremlins on 4d3cc13, 98.94 and 85.03 with its 11 named
 # equivalents left out; the coverage one under its measure rounded down, as 85 would leave no mutant of margin, 84
-# leaving 17, and the efficacy 13.
+# leaving 17, and the efficacy 13. trash raised on 2026-12-02, as the maintainer chose, by the tests of its margin
+# (DONE.md): gremlins on 734fe1a, 100.00 and 91.84 with its 33 named equivalents left out; the efficacy one under its
+# measure rounded down, as 100 would leave no mutant of margin, 99 leaving 6, and the coverage 6.
 mutation ./internal/ops 98 84
-mutation ./internal/trash 93 90
+mutation ./internal/trash 99 91
 mutation ./internal/watch 93 80
 # jobs, each week in 14 parts by test, its four sweeps of a whole pass left out, merged into one score (jobs-score), at
 # its first measure rounded down (the maintainer, 2026-11-23): run 45195450459 on a68c6de, 82.61 % and 88.61 %. Raised
