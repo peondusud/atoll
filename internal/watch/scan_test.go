@@ -659,6 +659,43 @@ func TestAFolderAtAPlannedNameIsNotRenamed(t *testing.T) {
 	}
 }
 
+// atoll scan records nothing at or below a name an operation left planned on that disk, as a pass gives it no row:
+// only that operation's reprise can say what is there, and a scan resolves nothing (specs.md §15.10, §17.2). It took the
+// copy a job had left at its name for a user's new copy, which dropped the job and its pending copy, and with them the
+// wait of the file's decisions (the maintainer's remedy, 2026-12-02). Nor does it report a copy at such a name absent,
+// as the operation may have moved it; what no operation names it records and reports as before.
+func TestAScanRecordsNothingAtANameLeftPlanned(t *testing.T) {
+	b := newBench(t, "t1")
+	b.write("t1", "a", "x")
+	b.write("t1", "d/e", "x")
+	b.scan(Options{})
+	for _, op := range []struct{ kind, path string }{{"create", "b"}, {"trash", "a"}, {"rename", "f"}} {
+		if _, err := b.db.ExecContext(t.Context(), "INSERT INTO ops(disk_id, kind, path, started_ns, state) VALUES ('t1', ?, ?, 1, 'planned')", op.kind, []byte(op.path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.write("t1", "b", "y")
+	b.write("t1", "c", "z")
+	b.write("t1", "f/g", "w")
+	if err := os.Remove(filepath.Join(b.dirs["t1"], "media", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(b.dirs["t1"], "media", "d", "e")); err != nil {
+		t.Fatal(err)
+	}
+	r := b.scan(Options{}).Disks[0]
+	if !slices.Equal(r.Absent, []string{"d/e"}) {
+		t.Errorf("absent: %q", r.Absent)
+	}
+	var paths string
+	if err := b.db.QueryRowContext(t.Context(), "SELECT group_concat(p, ' ') FROM (SELECT CAST(lpath AS TEXT) AS p FROM files ORDER BY lpath)").Scan(&paths); err != nil {
+		t.Fatal(err)
+	}
+	if paths != "a c d/e" {
+		t.Errorf("the files are %s", paths)
+	}
+}
+
 // bindOf makes a folder look like a bind mount of another, on a mount of its own or not.
 type bindOf struct {
 	fsx.Dir

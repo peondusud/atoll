@@ -708,6 +708,26 @@ func PlannedOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	return list, nil
 }
 
+// PlannedNamesOn gives the logical paths of the operations left planned on a disk, which are only left on a disk the
+// reprise could not write to. Only a reprise can tell where those stand, and what a walk finds there is no user's doing:
+// a pass's look and a scan give it no row (specs.md §15.10, §15.12). What the link guard does leaves the root as it is.
+func PlannedNamesOn(list []Op, disk string) []string {
+	var paths []string
+	for i := range list {
+		op := &list[i]
+		if op.Disk != disk || op.Link != 0 {
+			continue
+		}
+		switch op.Kind {
+		case OpRename:
+			paths = append(paths, op.Path, op.Path2)
+		case OpTrash, OpRestore, OpMkdir, OpRmdir, OpCreate, OpUtimens, OpChmod, OpChown, OpXattr:
+			paths = append(paths, op.Path)
+		}
+	}
+	return paths
+}
+
 // plannedAtSQL looks among the operations left planned only, which their index holds.
 const plannedAtSQL = "SELECT EXISTS(SELECT 1 FROM ops WHERE state = 'planned' AND disk_id = ?1 AND path = ?2)"
 

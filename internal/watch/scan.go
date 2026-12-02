@@ -113,6 +113,12 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 	if err != nil {
 		return nil, err
 	}
+	// What an operation left planned names, only its reprise can tell of, which a scan does not run: it gets no row, as
+	// in a pass, and a copy there is not absent (specs.md §15.10, §17.2).
+	planned, err := catalog.PlannedOps(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
 		d := &c.Disks[i]
@@ -121,7 +127,8 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 			continue
 		}
 		// Confirmed as a pass's look is, and every time, as a scan records what it found (specs.md §10, §15.10).
-		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true})
+		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID)}
+		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
 		}

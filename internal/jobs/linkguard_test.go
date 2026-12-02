@@ -17,7 +17,7 @@ func TestPlannedOnLeavesTheGuardOut(t *testing.T) {
 		{Disk: "t1", Kind: catalog.OpTrash, Path: "b"},
 		{Disk: "t2", Kind: catalog.OpTrash, Path: "e"},
 	}
-	if got := plannedOn(list, "t1"); !slices.Equal(got, []string{"b"}) {
+	if got := catalog.PlannedNamesOn(list, "t1"); !slices.Equal(got, []string{"b"}) {
 		t.Errorf("%q", got)
 	}
 }

@@ -309,12 +309,27 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 		return fmt.Errorf("prepare: %w", err)
 	}
 	defer func() { _ = dropJob.Close() }()
+	// But for a pending copy whose job is running: what is at its path may be the copy that job left there, which only
+	// the reprise of its operation can tell, and nothing else takes the job away (specs.md §14.1). atoll scan took it for
+	// a user's new copy, which dropped the job, and the decisions it held went on (the maintainer, 2026-12-02).
+	held, err := tx.PrepareContext(ctx, "SELECT EXISTS(SELECT 1 FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ? AND state = 'running')")
+	if err != nil {
+		return fmt.Errorf("prepare: %w", err)
+	}
+	defer func() { _ = held.Close() }()
 	for i := range copies {
 		c := &copies[i]
 		var id, size int64
 		err := find.QueryRowContext(ctx, []byte(c.Path)).Scan(&id, &size)
 		switch {
 		case err == nil:
+			var running bool
+			if err := held.QueryRowContext(ctx, id, disk).Scan(&running); err != nil {
+				return fmt.Errorf("%q: job: %w", c.Path, err)
+			}
+			if running {
+				continue
+			}
 			if size != c.Size {
 				if _, err := conflict.ExecContext(ctx, nowNS, id); err != nil {
 					return fmt.Errorf("%q: conflict: %w", c.Path, err)

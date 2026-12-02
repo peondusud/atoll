@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a717.2, \u00a729.4",
-  "description": "The move happened: until a command that writes resolves it, the entry is not listed and a scan reports the copy absent. Then the operation finishes, and there is nothing left to do.",
+  "description": "The move happened: until a command that writes resolves it, the entry is not listed, and a scan reports nothing of the copy, as only the reprise can say where it is. Then the operation finishes, and there is nothing left to do.",
   "disks": [
     {
       "id": "t1",
@@ -189,11 +189,7 @@
             "known": 0,
             "hashed": 0,
             "changed": [],
-            "absent": [
-              {
-                "path": "a"
-              }
-            ],
+            "absent": [],
             "moved": [],
             "path_taken": [],
             "unreadable": [],

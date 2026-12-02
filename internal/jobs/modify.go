@@ -421,7 +421,7 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		if p.rows[d.ID], err = catalog.CopyCount(ctx, db, d.ID); err != nil {
 			return nil, nil, fmt.Errorf("catalog: %w", err)
 		}
-		p.planned[d.ID] = plannedOn(planned, d.ID)
+		p.planned[d.ID] = catalog.PlannedNamesOn(planned, d.ID)
 	}
 	if err := p.readModifyGuards(ctx); err != nil {
 		return nil, nil, err

@@ -281,3 +281,52 @@ func TestARenameReachesACopyMadeWhileItsClockRuns(t *testing.T) {
 		})
 	}
 }
+
+// The second limit of the fix of flaws 1 and 2 (TODO.md, 2026-11-19). atoll scan, which resolves nothing, walked a disk
+// where a copy is left planned at its name, back read-only or before it goes away again, and recorded Atoll's copy as a
+// user's new copy: the pending copy and its running job went with it, where specs.md §14.1 keeps them for the reprise.
+// The file's decisions then waited for nothing: the user deleted its other copy, and as Atoll's copy, then a user copy
+// never read, was no peer, the decision was Kept; back and writable, the reprise finished the copy with no job, and the
+// plan copied the file again: the file the user deleted was back on both disks. A scan now records nothing a name left
+// planned holds, as a pass does, and no walk takes a running job away (the maintainer's remedy, 2026-12-02): the
+// deletion waits for the reprise, and then reaches the copy, to the trash.
+func TestAScanLeavesARunningJobForItsReprise(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		then func(b *bench)
+	}{
+		{"read-only", func(*bench) {}},
+		{"away again", func(b *bench) {
+			delete(b.ro, b.dirs["t2"])
+			b.gone[b.dirs["t2"]] = true
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := replicatePool(t)
+			b.awayThenReadOnly()
+			b.scan(false)
+			if got := b.jobsLine() + " " + b.filesLine(); got != "replicate:t2/running a:t1/ok/user a:t2/pending/atoll" {
+				t.Errorf("after the scan: %s", got)
+			}
+			tc.then(b)
+			b.remove("t1", "a")
+			for range 3 {
+				b.settle()
+			}
+			delete(b.ro, b.dirs["t2"])
+			delete(b.gone, b.dirs["t2"])
+			b.settle()
+			b.now += settleNS
+			b.settle()
+			if got := b.filesLine(); got != "" {
+				t.Errorf("the file the user deleted is back: %s", got)
+			}
+			if got := b.holding("a"); got != "" {
+				t.Errorf("a is on %s", got)
+			}
+			if got := b.count("SELECT count(*) FROM trash WHERE disk_id = 't2' AND reason = 'deleted'"); got != 1 {
+				t.Errorf("%d copies in the trash of t2", got)
+			}
+		})
+	}
+}

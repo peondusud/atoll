@@ -96,7 +96,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "03a1b9a3e007272e33de38b686379c8f3e3e1f468f3643de97fd18faac3a4c4d"
+      "sha256": "4ff0644470f288c92b0807689b92cec0cfba7f59b13c6c1ca1f411657725deec"
     },
     {
       "section": "15.12",
@@ -121,7 +121,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "4730b948ec02b0b758e0cf8e2830c0acf618dbadaf0eb5276643555a1df80f97"
+      "sha256": "ac29ead6000822696fc090096bf6a71e61e1d0bc033b54bf9cc6a1f705bc2fed"
     },
     {
       "section": "17.1",
@@ -131,7 +131,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "8e585f655eaab81b9e384a06b1edc3122cfb2f2891f74d1b72343cfad1ee1eaf"
+      "sha256": "fd26a00656e6d16799af5538bcdc5ae4210afa786d55fba71d1256bfe3203090"
     },
     {
       "section": "17.3",

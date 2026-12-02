@@ -466,7 +466,7 @@ func (p *pass) look(ctx context.Context) error {
 		}
 		// A dry run confirms nothing, and asks only whether this session still holds the disk: a look at its own
 		// folders may have lost it.
-		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(plannedOn(planned, d.ID), p.viewPlannedOn(d.ID)...)}
+		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), p.viewPlannedOn(d.ID)...)}
 		p.planned[d.ID] = look.Planned
 		p.plannedRenames[d.ID] = renamesOn(planned, d.ID)
 		looking, asked := toWalk[d.ID]
@@ -629,9 +629,6 @@ func firstRefused(names []string) (int64, []string) {
 	return int64(len(names)), first[:min(len(first), RefusedShown)]
 }
 
-// plannedOn gives the logical paths of the operations left planned on a disk, which are only left on a
-// disk the reprise could not write to. Only a reprise can tell where those stand, and what a walk finds
-// there is no user's doing.
 // renamesOn gives the old and new names of the renames of ops left planned on a disk.
 func renamesOn(list []catalog.Op, disk string) []string {
 	var paths []string
@@ -662,24 +659,6 @@ func (p *pass) belowAPlannedRename(f *catalog.FileRow) bool {
 		}
 	}
 	return false
-}
-
-func plannedOn(list []catalog.Op, disk string) []string {
-	var paths []string
-	for i := range list {
-		op := &list[i]
-		// What the link guard does leaves the root as it is.
-		if op.Disk != disk || op.Link != 0 {
-			continue
-		}
-		switch op.Kind {
-		case catalog.OpRename:
-			paths = append(paths, op.Path, op.Path2)
-		case catalog.OpTrash, catalog.OpRestore, catalog.OpMkdir, catalog.OpRmdir, catalog.OpCreate, catalog.OpUtimens, catalog.OpChmod, catalog.OpChown, catalog.OpXattr:
-			paths = append(paths, op.Path)
-		}
-	}
-	return paths
 }
 
 // cleanJobs forgets what a rejection said of a copy no longer behind, however it caught up: a later
