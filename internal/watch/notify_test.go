@@ -285,6 +285,11 @@ func TestFanotifyAtTheEdges(t *testing.T) {
 	if got := records[0].infos; len(got[0].handle) != 0 || string(got[1].handle) != "root" || got[1].name != "name" {
 		t.Errorf("%+v", got)
 	}
+	// An info of its header alone, of a kind not read, ends the event as well as any.
+	if records, err := parseFanotify(fanEvent(fanCreate, 1, fanHandle(infoDFIDName, "root", "a"), bare)); err != nil ||
+		len(records) != 1 || len(records[0].infos) != 1 {
+		t.Errorf("an info of its header alone, last: %+v, %v", records, err)
+	}
 	good := fanEvent(fanCreate, 1, fanHandle(infoDFIDName, "root", "a"))
 	if _, err := parseFanotify(append(append([]byte{}, good...), good[:5]...)); !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), ": 5 bytes left") {
 		t.Errorf("a second event of five bytes: %v", err)

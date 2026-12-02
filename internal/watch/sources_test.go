@@ -348,6 +348,15 @@ func TestWhatProcessesWereIsBounded(t *testing.T) {
 	if len(w.origins) != 1 {
 		t.Errorf("%d processes known", len(w.origins))
 	}
+	// 1024 known are kept, and the next one with them.
+	w.origins = map[int]originSeen{}
+	for i := range 1024 {
+		w.origins[1<<22+i] = originSeen{origin: OriginAtoll, atNS: 1}
+	}
+	w.origin(1)
+	if len(w.origins) != 1025 {
+		t.Errorf("%d processes known, of 1024 and one more", len(w.origins))
+	}
 }
 
 // A folder that arrives is opened from the root one name at a time: never through a link, and never on another mount

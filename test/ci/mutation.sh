@@ -23,8 +23,10 @@
 # package with no gate only measured; 1 when gremlins failed on one or one fell under its gate; 2 for a wrong argument.
 set -u
 
-# Released 2025-12-05 (Apache-2.0); a development tool, never a dependency of the module.
-gremlins_version=v0.6.0
+# Released 2026-12-01 (Apache-2.0), taken the next day as the maintainer chose, before the 14 days a new version waits;
+# a development tool, never a dependency of the module. It counts the condition of a switch's case reached when the
+# coverage shows its clause's body ran, or a later clause's: v0.6.0 counted every such condition not covered.
+gremlins_version=v0.7.0
 pure_core="./internal/glob ./internal/value ./internal/names ./internal/rules ./internal/config ./internal/integrity ./internal/solver"
 # Every operator gremlins has, those it leaves off by default included.
 operators="--invert-assignments --invert-bitwise --invert-bwassign --invert-logical --invert-loopctrl --remove-self-assignments"
@@ -71,12 +73,12 @@ out=bin/mutation
 mkdir -p "$out" || exit 1
 workers=${WORKERS:-$(nproc)}
 GOBIN=$(pwd)/$out go install "github.com/go-gremlins/gremlins/cmd/gremlins@$gremlins_version" || exit 1
-# Each test run with one CPU, through GOFLAGS, never gremlins' --test-cpu: v0.6.0 hands that to go test as the single
-# argument "-cpu N", a flag go test does not know, which it passes with the package after it to a test binary of the
-# folder it runs in, the module's root. Every run then failed before a test started, and every mutant was counted
+# Each test run with one CPU, through GOFLAGS, never gremlins' --test-cpu: v0.6.0 handed that to go test as the single
+# argument "-cpu N", a flag go test does not know, which it passed with the package after it to a test binary of the
+# folder it ran in, the module's root. Every run then failed before a test started, and every mutant was counted
 # killed. -count=1 too: gremlins gives each mutant its timeout from its first run of the tests, and a result go test
 # took from its cache, as for a package whose code and tests are those of a run before, timed out mutants the tests
-# kill.
+# kill. v0.7.0 passes both rightly itself; GOFLAGS keeps them whatever gremlins does.
 export GOFLAGS="${GOFLAGS:+$GOFLAGS }-cpu=1 -count=1"
 # MUTATION_SKIP, a regexp of test names with no space, as go test's -skip reads it, leaves those tests out of every run,
 # the map of a package of by_test included: jobs' sweeps of a whole pass, which reach most of its mutants and take more

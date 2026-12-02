@@ -42,6 +42,20 @@ func (d *orderly) Info() (fsx.Stat, error) {
 	return d.Dir.Info() //nolint:wrapcheck // a test double
 }
 
+func (d *orderly) Stat(name string) (fsx.Stat, error) {
+	if err := d.fail("stat", name, d.opens[name]); err != nil {
+		return fsx.Stat{}, err
+	}
+	return d.Dir.Stat(name) //nolint:wrapcheck // a test double
+}
+
+func (d *orderly) ReadLink(name string) (string, error) {
+	if err := d.fail("readlink", name, d.opens[name]); err != nil {
+		return "", err
+	}
+	return d.Dir.ReadLink(name) //nolint:wrapcheck // a test double
+}
+
 func (d *orderly) OpenDir(name string) (fsx.Dir, error) {
 	d.opens[name]++
 	if err := d.fail("opendir", name, d.opens[name]); err != nil {
