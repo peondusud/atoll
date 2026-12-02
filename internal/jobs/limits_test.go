@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/trash"
@@ -8,7 +9,7 @@ import (
 )
 
 // The limits the fix of flaws 1 and 2 left on 2026-11-19 (DONE.md, "The two flaws TLC found, fixed"; TODO.md, "After
-// the two flaws TLC found"), looked at again on 2026-12-02: what each does on today's code.
+// the two flaws TLC found"), looked at again on 2026-12-02 and remedied as the maintainer chose that day.
 
 // filesLine says each file with its copies, by path then disk: path:disk/state/created_by, and @ where a copy sits
 // while it has not followed its file's rename.
@@ -158,14 +159,13 @@ func TestAResolveLeavesThePendingCopyOfAJobLeftPlanned(t *testing.T) {
 	}
 }
 
-// atoll trash restore --to records the copy it makes from the look after its syncs, a restored copy, the user's and
-// unverified (specs.md §17.4), where a copy's job records what its part was when verified, and of the look right after
-// the rename only the change time (§14.2, flaw 1). A write into the copy between its rename and that look, the width
-// of three syncs, or while Atoll is down before a reprise, is taken for the copy: no look reads it as an edit, so it
-// reaches no other copy, and Atoll's own view may present another; the next --full reads it against the file's hash,
-// and the file is a conflict, both versions kept. Unverified, it is never taken for corruption, which a repair would
-// put back: nothing is lost (TODO.md, the second limit of the fix of flaws 1 and 2, 2026-11-19).
-func TestARestoreToTakesAWriteBeforeItsLookForTheCopy(t *testing.T) {
+// The limit of the fix of flaws 1 and 2 for atoll trash restore --to (TODO.md, 2026-11-19). It recorded the copy it
+// makes from the look after its syncs, where a copy's job takes the change time of the look right after the rename
+// (specs.md §14.2, flaw 1): a write into the copy between the two, the width of three syncs, was taken for the copy, so
+// that no look read it as an edit, it reached no other copy, and the next --full made the file a conflict. The copy is
+// now recorded from the look right after its rename (specs.md §17.4, the maintainer's remedy, 2026-12-02): such a write
+// reads as an edit at the next look, a modification, and reaches the other copy, whose version before goes to the trash.
+func TestARestoreToReadsAWriteAfterItsRenameAsAnEdit(t *testing.T) {
 	b := newBench(t, "t1", "t2", "t3")
 	for _, id := range []string{"t1", "t2", "t3"} {
 		b.write(id, "a", "x")
@@ -187,9 +187,9 @@ func TestARestoreToTakesAWriteBeforeItsLookForTheCopy(t *testing.T) {
 		t.Fatalf("%+v", pruned)
 	}
 	// t1's copy goes behind Atoll's back, and the entry of t3's trash is restored there; the user writes into it once
-	// it has its name, before the restore's syncs and its look.
+	// it has its name, before the restore's syncs, until its change time moves, as it may not within a clock tick.
 	b.remove("t1", "a")
-	b.at["moved"] = func() { b.write("t1", "a", "y") }
+	b.at["moved"] = func() { b.changeAgain("t1", "a", "y") }
 	s, err = trash.Open(t.Context(), b.db, b.config, b, true)
 	if err != nil {
 		t.Fatal(err)
@@ -205,20 +205,25 @@ func TestARestoreToTakesAWriteBeforeItsLookForTheCopy(t *testing.T) {
 	if len(outcomes) != 1 || outcomes[0] != trash.OutcomeRestored || b.read("t1", "a") != "y" {
 		t.Fatalf("%v; t1 holds %q", outcomes, b.read("t1", "a"))
 	}
-	if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't1' AND created_by = 'user' AND verified_ns IS NULL AND mtime_ns = ?", b.mtimeOf("t1", "a")); got != 1 {
-		t.Errorf("t1's row is not the look after the write: %s", b.filesLine())
+	if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't1' AND created_by = 'user' AND verified_ns IS NULL AND ctime_ns <> ?", b.ctimeOf("t1", "a")); got != 1 {
+		t.Errorf("t1's row is the look after the write: %s", b.filesLine())
 	}
-	if out := b.settle(); len(out.Decisions) != 0 || len(out.Operations) != 0 {
-		t.Errorf("the write read as a change: %+v, %+v", out.Decisions, out.Operations)
+	b.now = b.ctimeOf("t1", "a") + settleNS
+	out := b.pass()
+	if !slices.Contains(out.Decisions, Decision{Path: "a", Kind: "modified"}) {
+		t.Errorf("the write did not read as a modification: %+v, %+v", out.Decisions, out.Operations)
 	}
-	if b.read("t2", "a") != "x" {
+	if b.read("t2", "a") != "y" {
 		t.Errorf("t2 holds %q", b.read("t2", "a"))
 	}
+	if got := b.count("SELECT count(*) FROM trash WHERE disk_id = 't2' AND reason = 'overwritten'"); got != 1 {
+		t.Errorf("%d versions before in t2's trash", got)
+	}
 	b.scan(true)
-	if got := b.text("SELECT state FROM files"); got != "conflict" {
+	if got := b.text("SELECT state FROM files"); got != "ok" {
 		t.Errorf("the file is %s", got)
 	}
-	if b.read("t1", "a") != "y" || b.read("t2", "a") != "x" {
+	if b.read("t1", "a") != "y" || b.read("t2", "a") != "y" {
 		t.Errorf("t1 holds %q, t2 %q", b.read("t1", "a"), b.read("t2", "a"))
 	}
 }
