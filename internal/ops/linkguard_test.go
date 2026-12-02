@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -440,5 +441,138 @@ func TestALinkRemovedIsForgottenAlone(t *testing.T) {
 	}
 	if st, _, err := d.StatRoot("Films/a"); err != nil || st.Nlink != 1 {
 		t.Errorf("the links 41 and 43 left: %d names, %v", st.Nlink, err)
+	}
+}
+
+// A link the guard sends to the trash lands in folders that take the times of those they stand for, each once what it
+// was made for is in it: the operation's own folder the root's, each folder of the path its own, the one the data goes in
+// included; a folder of the path that went has no time to take, and keeps the one its making gave it, as does each below
+// it (specs.md §17.1, steps 3 and 5).
+func TestTheFoldersOfALinkInTheTrashTakeTheTimesOfThoseOfItsPath(t *testing.T) {
+	times := map[string]int64{"media": 1000, "media/Films": 2000, "media/Films/Sub": 3000}
+	for _, tc := range []struct {
+		name, path string
+		// dated are the folders below the operation's that take a time, and fresh those that keep the one they were
+		// made with.
+		dated, fresh []string
+	}{
+		{"its folder there", "Films/a", []string{"Films"}, nil},
+		{"folders gone", "Films/Sub/Gone/Deeper/a", []string{"Films", "Films/Sub"}, []string{"Films/Sub/Gone", "Films/Sub/Gone/Deeper"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mount := newMount(t)
+			put(t, mount, "media/Films/Sub/x", "x")
+			put(t, mount, "media/elsewhere", "film")
+			link(t, mount, "media/elsewhere", "Atoll/links/42")
+			if err := os.Remove(filepath.Join(mount, "media", "elsewhere")); err != nil {
+				t.Fatal(err)
+			}
+			for rel, sec := range times {
+				setMtimeAt(t, filepath.Join(mount, filepath.FromSlash(rel)), time.Unix(sec, 0))
+			}
+			op := &Op{ID: 9, Disk: "t1", Kind: catalog.OpTrash, Path: tc.path, Path2: "2026-01-01/9/" + tc.path, Link: 42, FileKey: keyAt(t, mount, "Atoll/links/42")}
+			moved, err := openAt(t, mount, nil).LinkToTrash(op)
+			if err != nil || moved == nil || !holding(mount, "Atoll/trash/"+op.Path2, "film") {
+				t.Fatalf("%+v, %v", moved, err)
+			}
+			const place = "Atoll/trash/2026-01-01/9"
+			if got := statAt(t, mount, place).Mtime.Sec; got != times["media"] {
+				t.Errorf("the operation's folder has the time %d", got)
+			}
+			for _, folder := range tc.dated {
+				if got := statAt(t, mount, place+"/"+folder).Mtime.Sec; got != times["media/"+folder] {
+					t.Errorf("%s has the time %d, not %d", folder, got, times["media/"+folder])
+				}
+			}
+			for _, folder := range tc.fresh {
+				if got := statAt(t, mount, place+"/"+folder).Mtime.Sec; got < repriseNow/int64(time.Second) {
+					t.Errorf("%s has the time %d, which it never had", folder, got)
+				}
+			}
+		})
+	}
+}
+
+// The links folder goes once it is empty, as the guard turned off leaves it, and its removal is made durable; one that
+// holds anything stays, and so does one that cannot be reached: an empty folder of Atoll's harms nothing (specs.md §17).
+func TestTheLinksFolderGoesOnceEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, mount string)
+		fail    func(call, name string) error
+		// gone says whether no links folder is left, and removed whether it was removed then.
+		gone, removed bool
+	}{
+		{"empty", func(t *testing.T, mount string) { mustMkdir(t, filepath.Join(mount, "Atoll", "links")) }, nil, true, true},
+		{"holding a link", func(t *testing.T, mount string) { put(t, mount, "Atoll/links/42", "film") }, nil, false, false},
+		{"its work folder unreachable", func(t *testing.T, mount string) { mustMkdir(t, filepath.Join(mount, "Atoll", "links")) },
+			(&failingOn{call: "opendir", name: "Atoll"}).fail, false, false},
+		{"no links folder", func(t *testing.T, mount string) { mustMkdir(t, filepath.Join(mount, "Atoll")) }, nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mount := newMount(t)
+			tc.prepare(t, mount)
+			syncs := 0
+			openAt(t, mount, func(call, name string) error {
+				if call == "sync" && name == "Atoll" {
+					syncs++
+				}
+				if tc.fail != nil {
+					return tc.fail(call, name)
+				}
+				return nil
+			}).RemoveLinksFolder()
+			if absent(mount, "Atoll/links") != tc.gone {
+				t.Errorf("the links folder gone: %v", absent(mount, "Atoll/links"))
+			}
+			// Synced once it went, and only then.
+			if (syncs == 1) != tc.removed || syncs > 1 {
+				t.Errorf("%d syncs of the work folder", syncs)
+			}
+		})
+	}
+}
+
+// A links folder found open to other accounts is closed before a link is made in it, and a link made there serves:
+// a link reaches a file whatever the folders above it in the root forbid (specs.md §17).
+func TestTheLinksFolderFoundOpenIsClosedBeforeALink(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	mustMkdir(t, filepath.Join(mount, "Atoll", "links"))
+	if err := os.Chmod(filepath.Join(mount, "Atoll", "links"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := openAt(t, mount, nil)
+	folder, err := d.OpenLinks(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	if got := statAt(t, mount, "Atoll/links").Mode & 0o777; got != 0o700 {
+		t.Errorf("the links folder is %o", got)
+	}
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpLink, Path: "Films/a", Link: 42, FileKey: keyAt(t, mount, "media/Films/a")}
+	if _, err := d.MakeLink(op, folder); err != nil || !sameFile(t, mount, "media/Films/a", "Atoll/links/42") {
+		t.Errorf("no link made: %v", err)
+	}
+}
+
+// A copy's name that took another file between the look and the link leaves no link of the guard to that file while
+// it has its name in the root: ErrGone, and the links folder as it was (specs.md §17).
+func TestALinkToTheFileThatTookTheCopysNameGoes(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpLink, Path: "Films/a", Link: 42, FileKey: keyAt(t, mount, "media/Films/a")}
+	d := openAt(t, mount, once("link", func() { save(t, mount, "media/Films/a", "a file saved at a") }, nil))
+	folder, err := d.OpenLinks(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	if _, err := d.MakeLink(op, folder); !errors.Is(err, ErrGone) {
+		t.Errorf("the link gave %v, want the copy gone", err)
+	}
+	if !absent(mount, "Atoll/links/42") || !holding(mount, "media/Films/a", "a file saved at a") || statAt(t, mount, "media/Films/a").Nlink != 1 {
+		t.Error("a link to the file saved stays")
 	}
 }

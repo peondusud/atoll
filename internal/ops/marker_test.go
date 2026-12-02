@@ -536,6 +536,19 @@ func TestTrustedOwnersNameEachOnce(t *testing.T) {
 	}
 }
 
+// A work folder is given back to the last account trusted: the catalog's owner when it is neither root nor the account
+// that runs, the account that runs otherwise, root when that is root.
+func TestWorkdirOwner(t *testing.T) {
+	for _, tc := range []struct {
+		trusted []uint32
+		want    uint32
+	}{{[]uint32{0}, 0}, {[]uint32{0, 1000}, 1000}, {[]uint32{0, 1000, 997}, 997}} {
+		if got := WorkdirOwner(tc.trusted); got != tc.want {
+			t.Errorf("%v: %d", tc.trusted, got)
+		}
+	}
+}
+
 // A disk with no work folder yet says nothing of whose it is, whichever accounts are trusted.
 func TestNoWorkFolderIsNoForeignOne(t *testing.T) {
 	d := &config.Disk{ID: "t1", Mount: t.TempDir(), Workdir: "Atoll", FS: names.Ext4}

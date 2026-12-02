@@ -730,6 +730,11 @@ func TestARepriseLosesNothingWhereverItFails(t *testing.T) {
 		{"ntfs-3g, moved, then edited", asNTFS3G, func(d func(string, string) error) func(string, string) error {
 			return (&killer{driver: d}).fail
 		}, func(p *pool) { writeInPlace(p.t, filepath.Join(p.mount, filepath.FromSlash(trashed)), "film, edited") }, "film, edited", "undone", "media/Films/a", "rename"},
+		// Both names there, then the copy edited through them: the trash's name goes, the copy stays at its path, synced
+		// there with both folders, and the move is undone. The looks and syncs before that are the first case's.
+		{"ntfs-3g, both names, then edited", asNTFS3G, func(d func(string, string) error) func(string, string) error {
+			return (&killedBefore{after: "link", call: "unlink", driver: d}).fail
+		}, func(p *pool) { writeInPlace(p.t, filepath.Join(p.mount, "media", "Films", "a"), "film, edited") }, "film, edited", "undone", "media/Films/a", "unlink"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			kept := func(p *pool) bool {
@@ -1156,6 +1161,14 @@ func TestTheRepriseOfAMetadataChangeTheUserChangedAgain(t *testing.T) {
 		}
 		return op, func(d *Disk) error { _, err := d.SetOwner(row, 1000, 1001); return err }
 	}
+	setMode := func(p *pool) (*Op, func(d *Disk) error) {
+		row := p.copyRow("Films/a")
+		op, err := catalog.BeginChmod(p.t.Context(), p.db, "t1", "Films/a", row.FileKey.String, 0o600, repriseNow)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		return op, func(d *Disk) error { _, err := d.SetMode(row, 0o600); return err }
+	}
 	full := func(p *pool) string { return filepath.Join(p.mount, "media", "Films", "a") }
 	for _, tc := range []struct {
 		name  string
@@ -1179,6 +1192,8 @@ func TestTheRepriseOfAMetadataChangeTheUserChangedAgain(t *testing.T) {
 				p.t.Fatal(err)
 			}
 		}, true},
+		{"its mode set, then edited to another size", setMode, func(p *pool) { writeInPlace(p.t, full(p), "a longer film") }, false},
+		{"its owner set, then edited to another size", setOwner, func(p *pool) { writeInPlace(p.t, full(p), "a longer film") }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.root && os.Getuid() != 0 {

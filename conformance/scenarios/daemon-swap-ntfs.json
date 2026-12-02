@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md \u00a715.12",
-  "description": "A swap of two names on one disk, whose other copies are on NTFS: no NTFS driver exchanges two names, so each copy waits for a target the other holds, reported as path-taken, a limit, with nothing journaled.",
+  "spec": "specs.md \u00a715.12, \u00a717.2",
+  "description": "A swap of two names on one disk, whose other copies are on NTFS: no NTFS driver exchanges two names, so the swap goes through <workdir>/tmp/, as the maintainer chose on 2026-12-01: both renames journaled first, the copy at the first one's target parked in tmp/, the first renamed to its target, then the parked one to the first one's place, each copy keeping its inode, with nothing copied again and nothing left in tmp/. A dry run lists both as a real pass makes them.",
   "disks": [
     {
       "id": "t1",
@@ -92,6 +92,65 @@
       "args": [
         "daemon",
         "--until-idle",
+        "--dry-run",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": true,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "a",
+            "decision": "renamed",
+            "to": "b"
+          },
+          {
+            "path": "b",
+            "decision": "renamed",
+            "to": "a"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "rename",
+            "path": "a",
+            "to": "b",
+            "outcome": "to-rename"
+          },
+          {
+            "disk": "t2",
+            "kind": "rename",
+            "path": "b",
+            "to": "a",
+            "outcome": "to-rename"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
         "--json"
       ],
       "stdout_json": {
@@ -130,20 +189,89 @@
             "kind": "rename",
             "path": "a",
             "to": "b",
-            "outcome": "path-taken"
+            "outcome": "renamed"
           },
           {
             "disk": "t2",
             "kind": "rename",
             "path": "b",
             "to": "a",
-            "outcome": "path-taken"
+            "outcome": "renamed"
           }
         ],
         "guards": [],
         "waiting": 0,
         "next_due": null
       }
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        },
+        {
+          "path": "media/a",
+          "text": "2"
+        },
+        {
+          "path": "media/b",
+          "text": "1"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "a",
+          "t1",
+          null
+        ],
+        [
+          "a",
+          "t2",
+          null
+        ],
+        [
+          "b",
+          "t1",
+          null
+        ],
+        [
+          "b",
+          "t2",
+          null
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(path AS TEXT), CAST(path2 AS TEXT), state FROM ops ORDER BY id",
+      "rows": [
+        [
+          "a",
+          "b",
+          "done"
+        ],
+        [
+          "b",
+          "a",
+          "done"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM events WHERE kind = 'op-undone'",
+      "rows": [
+        [
+          0
+        ]
+      ]
     },
     {
       "do": "atoll",
@@ -171,49 +299,11 @@
           }
         ],
         "decisions": [],
-        "operations": [
-          {
-            "disk": "t2",
-            "kind": "rename",
-            "path": "a",
-            "to": "b",
-            "outcome": "path-taken"
-          },
-          {
-            "disk": "t2",
-            "kind": "rename",
-            "path": "b",
-            "to": "a",
-            "outcome": "path-taken"
-          }
-        ],
+        "operations": [],
         "guards": [],
         "waiting": 0,
         "next_due": null
       }
-    },
-    {
-      "do": "expect_tree",
-      "disk": "t2",
-      "tree": [
-        {
-          "path": "media/a",
-          "text": "1"
-        },
-        {
-          "path": "media/b",
-          "text": "2"
-        }
-      ]
-    },
-    {
-      "do": "expect_catalog",
-      "query": "SELECT count(*) FROM ops",
-      "rows": [
-        [
-          0
-        ]
-      ]
     }
   ]
 }

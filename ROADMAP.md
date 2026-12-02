@@ -20,7 +20,7 @@ A milestone is reached when its phase and every phase before it are done.
 | — | 4 — Windows | a Windows service and a WinFsp pool drive, in Rust | |
 | — | 5 | web interface, openmediavault plugin, duplicates by metadata | |
 
-Progress counts everything needed to reach the milestone, weighted by an estimate of the effort each part takes. It is an estimate, not a measurement, as of 2026-11-23.
+Progress counts everything needed to reach the milestone, weighted by an estimate of the effort each part takes. It is an estimate, not a measurement, as of 2026-12-01.
 
 ## Alpha: phase 1a, the safe core
 
@@ -45,7 +45,7 @@ Progress counts everything needed to reach the milestone, weighted by an estimat
 - **The disk commands.** `atoll disk add`, `show`, `remove` with `--evacuate`, `fail` and `replace`, which edit the configuration keeping every other byte, check the topology and the mount point, and drain a disk through the daemon's passes (§10, §18).
 - **Tests.** The break-glass test, and the failed-mount test (§27).
 - **Contracts and conformance.** 67 vector files and 617 black-box scenarios shared with the Rust version (§29).
-- **Formal verification.** A TLA+ model of copies, propagation and the trash, checked by TLC in the CI (2026-11-19, DONE.md); the two flaws of specs.md it found are fixed, the model passing with their remedies.
+- **Formal verification.** TLA+ models of every stateful section with data at stake, by risk (2026-11-19 to 2026-11-28, DONE.md, `conformance/models/README.md`): 15 modules and 167 instances, checked by TLC in the CI in two halves at once, on Java 25. They found 35 flaws of specs.md and of the code, each fixed with the maintainer's remedy, the models passing with them; the replication modes are held by the tests of the code instead.
 - **CI.** Race detector, integration, conformance, lint, and `test/loopdev` in qemu on Linux 6.12 and 7.3, on the maintainer's machine (`test/ci/run.sh`) and on GitHub Actions on each push to `beta` and `main` and each pull request, with govulncheck and the unit tests on arm64 (`.github/workflows/ci.yml`).
 - **Releases.** GoReleaser on a tag the maintainer pushes, drafted for him to publish: a `.tar.gz` and a `.deb` for amd64 and arm64, `SHA256SUMS`, an SBOM per archive and provenance attestations (DONE.md, 2026-11-19). The first, `v0.1.0` (its `.deb` `0.1.0-1`), published by the maintainer on 2026-11-23 after a try with `v0.1.0-rc.1`: the series is `v0.Y.Z`, then `v1.0.0`.
 

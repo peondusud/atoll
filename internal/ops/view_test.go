@@ -347,3 +347,38 @@ func TestACopyLeftIsRemovedOnlyAsItsRowSays(t *testing.T) {
 		}
 	}
 }
+
+// The reprise of the removal of a copy left on a full disk asks what its path holds: nothing, it finished; the copy's
+// inode, nothing happened; another file, or a folder, nothing happened either, and that is not what it expected
+// (specs.md §17.2, §21.2).
+func TestWhatTheRemovalOfACopyLeftFinds(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Series/e01", "episode")
+	op := &Op{ID: 6, Disk: "t1", Kind: catalog.OpUnlink, Path: "Series/e01", FileKey: keyAt(t, mount, "media/Series/e01")}
+	d := openAt(t, mount, nil)
+	full := filepath.Join(mount, "media", "Series", "e01")
+	for _, tc := range []struct {
+		name        string
+		change      func()
+		gone, other bool
+	}{
+		{"the copy", func() {}, false, false},
+		{"another file", func() { save(t, mount, "media/Series/e01", "another file") }, false, true},
+		{"a folder", func() {
+			if err := os.Remove(full); err != nil {
+				t.Fatal(err)
+			}
+			mustMkdir(t, full)
+		}, false, true},
+		{"nothing", func() {
+			if err := os.Remove(full); err != nil {
+				t.Fatal(err)
+			}
+		}, true, false},
+	} {
+		tc.change()
+		if gone, other, err := d.LeftAt(op); err != nil || gone != tc.gone || other != tc.other {
+			t.Errorf("%s: gone %v, other %v, %v", tc.name, gone, other, err)
+		}
+	}
+}

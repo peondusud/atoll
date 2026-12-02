@@ -53,6 +53,9 @@ type RestoredPath struct {
 // stays planned, which the next run looks at again.
 func (d *Disk) Recover(ctx context.Context, db *sql.DB, list []Op, nowNS int64, retention time.Duration) (*Recovered, error) {
 	out := &Recovered{}
+	if err := d.parksDurable(list); err != nil {
+		return out, err
+	}
 	var stayed error
 	for i := range list {
 		if list[i].Disk != d.ID {
@@ -482,7 +485,8 @@ func createdByReprise(job *catalog.ReplicateJob, op *Op, target string, st *fsx.
 
 // recoverRename resolves a rename left planned, as §17.2 does a restore: the target is a logical path,
 // so what is found there stays. Finishing keeps old_lpath when the file has moved on meanwhile, so that
-// a rename the user made since still reaches this copy (specs.md §17.2).
+// a rename the user made since still reaches this copy (specs.md §17.2). A copy a swap through tmp/ parked there under
+// this operation's id goes to one of its names first (unpark, §15.12).
 func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int64, out *Recovered) error {
 	src, dst := d.rootPlace(op.Path), d.rootPlace(op.Path2)
 	if err := d.syncWay(dst); err != nil {
@@ -491,6 +495,9 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 	row, err := catalog.CopyOf(ctx, db, op.Disk, op.Path, op.FileKey)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
+	}
+	if err := d.unpark(op, &row, src, dst); err != nil {
+		return err
 	}
 	source, _, err := d.seenRenamed(src, op, &row)
 	if err != nil {

@@ -15,8 +15,9 @@ import (
 )
 
 // TestASwapOnEachDriver: two names swapped on the bench's ext4 disk, across two folders, reach each driver. ext4, XFS
-// and btrfs exchange them in one step, each copy keeping its inode, as a cold cache reads it; the NTFS drivers refuse
-// the exchange, so both copies wait as path-taken, with nothing journaled (specs.md §15.12).
+// and btrfs exchange them in one step; the NTFS drivers refuse the exchange, as measured here, so the swap there goes
+// through <workdir>/tmp/ in three steps (the maintainer, 2026-12-01). Either way each copy keeps its inode, as a cold
+// cache reads it, both renames are done, and nothing is left in tmp/ (specs.md §15.12).
 func TestASwapOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
@@ -33,6 +34,16 @@ func TestASwapOnEachDriver(t *testing.T) {
 			b.scan(true)
 			inode := "SELECT c.file_key FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = 'v' AND f.lpath = ?"
 			inodeA, inodeB := b.text(inode, []byte("a")), b.text(inode, []byte("d/b"))
+			if tc.fs == names.NTFS {
+				// What a disk declared ntfs is not asked for, as measured here: the driver refuses the flag, and nothing
+				// moves.
+				err := unix.Renameat2(unix.AT_FDCWD, filepath.Join(at, "media", "a"), unix.AT_FDCWD, filepath.Join(at, "media", "d", "b"), unix.RENAME_EXCHANGE)
+				if !errors.Is(err, unix.EINVAL) {
+					t.Errorf("the exchange gave %v, not EINVAL", err)
+				}
+				wantContent(t, at, "a", "file a")
+				wantContent(t, at, "d/b", "file b")
+			}
 			rename(t, b.keep, "a", "t")
 			rename(t, b.keep, "d/b", "a")
 			rename(t, b.keep, "t", "d/b")
@@ -40,32 +51,17 @@ func TestASwapOnEachDriver(t *testing.T) {
 			if out.Partial {
 				t.Fatalf("partial: %+v", out)
 			}
-			want := trash.OutcomeRenamed
-			if tc.fs == names.NTFS {
-				want = trash.OutcomePathTaken
-			}
 			if len(out.Operations) != 2 {
 				t.Fatalf("%+v", out.Operations)
 			}
 			for _, op := range out.Operations {
-				if op.Kind != jobs.KindRename || op.Outcome != want {
-					t.Errorf("%+v, want %s", op, want)
+				if op.Kind != jobs.KindRename || op.Outcome != trash.OutcomeRenamed {
+					t.Errorf("%+v, want %s", op, trash.OutcomeRenamed)
 				}
 			}
 			dropCaches(t)
-			if tc.fs == names.NTFS {
-				wantContent(t, at, "a", "file a")
-				wantContent(t, at, "d/b", "file b")
-				if got := b.text("SELECT count(*) FROM ops"); got != "0" {
-					t.Errorf("%s operations journaled", got)
-				}
-				// What a disk declared ntfs is not asked for, as measured here: the driver refuses the flag.
-				err := unix.Renameat2(unix.AT_FDCWD, filepath.Join(at, "media", "a"), unix.AT_FDCWD, filepath.Join(at, "media", "d", "b"), unix.RENAME_EXCHANGE)
-				if !errors.Is(err, unix.EINVAL) {
-					t.Errorf("the exchange gave %v, not EINVAL", err)
-				}
-				wantContent(t, at, "a", "file a")
-				return
+			if left := tmpHolds(t, at); len(left) != 0 {
+				t.Errorf("tmp/ holds %q", left)
 			}
 			wantContent(t, at, "a", "file b")
 			wantContent(t, at, "d/b", "file a")

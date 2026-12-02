@@ -481,6 +481,14 @@ func (s *Session) cleanTmp(ctx context.Context, id string, handle *ops.Disk) err
 	case len(names) == 0:
 		return nil
 	}
+	// A name an old catalog's operation left there, its disk missing when a new catalog was made, as the copy a swap
+	// through tmp/ leaves while neither of its names is free: the operations start past it before any is journaled on
+	// this disk, so that none meets it, nor takes it for a part of its own (the maintainer, 2026-12-01; specs.md §9).
+	if highest := highestPart(names); highest > 0 {
+		if err := catalog.StartOpsAfter(ctx, s.db, highest); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
 	named, err := catalog.PartStates(ctx, s.db, id, names)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -499,6 +507,18 @@ func (s *Session) cleanTmp(ctx context.Context, id string, handle *ops.Disk) err
 		slog.Warn("parts stay in tmp/", "disk", id, "error", err)
 	}
 	return nil
+}
+
+// highestPart gives the highest operation id the names of a tmp/ give, those past the ids a catalog gives left out, as
+// none of Atoll's, and 0 when none gives one.
+func highestPart(names []string) int64 {
+	highest := int64(0)
+	for _, name := range names {
+		if id, _, _, ok := layout.PartOp(name); ok && id <= catalog.MaxID {
+			highest = max(highest, id)
+		}
+	}
+	return highest
 }
 
 // heldState is the state of a disk whose mount check gave state: a disk the configuration marks draining stays

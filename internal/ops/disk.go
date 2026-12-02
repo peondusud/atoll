@@ -40,6 +40,7 @@ var (
 	ErrNamesDisagree = errors.New("a name and its file's record disagree: the volume needs a repair")
 	// ErrExchangedBack says that an exchange of two names took a file that is no copy of it, and that the two names
 	// were exchanged back and synced, each holding again what it held before: neither rename happened (specs.md §15.12).
+	// A swap through tmp/ says it too once it put back what a user's change between its steps left (SwapThroughTmp).
 	ErrExchangedBack = errors.New("the exchange took a file that is no copy of it, and was exchanged back")
 )
 
@@ -883,32 +884,35 @@ func sameFileAs(row *catalog.KnownCopy) func(*fsx.Stat) bool {
 // putBack moves what a rename brought to its target, when that is not the copy, back to the name it took, the old one,
 // once that is free again, without replacing anything, and syncs both names: rename(2) moves what the old name holds
 // when it runs, which a file a program saved there since the look right before may be (specs.md §15.12, step 4,
-// §17.2). What stops it leaves the file where it is, for the table of §17.2 to say, with a line of the log.
-func (d *Disk) putBack(source fsx.Dir, name string, target fsx.Dir, newName string) {
+// §17.2). What stops it leaves the file where it is, for the table of §17.2 to say, with a line of the log. It says
+// whether it put the file back and synced it there.
+func (d *Disk) putBack(source fsx.Dir, name string, target fsx.Dir, newName string) bool {
 	arrived, err := target.Stat(newName)
 	if err != nil || arrived.Kind != fsx.KindFile {
-		return
+		return false
 	}
 	if _, err := source.Stat(name); !fsx.IsAbsent(err) {
-		return
+		return false
 	}
 	same := func(st *fsx.Stat) bool { return st.Ino == arrived.Ino }
 	if err := d.moveNoReplace(target, newName, source, name, same); err != nil {
 		slog.Warn("a file a rename brought that is not the copy stays at the new name", "disk", d.ID, "name", newName, "error", err)
-		return
+		return false
 	}
 	d.machine.Checkpoint("put-back")
 	if err := syncEntry(source, name); err != nil {
 		slog.Warn("a file put back after a rename is not synced", "disk", d.ID, "name", name, "error", err)
-		return
+		return false
 	}
 	if err := source.Sync(); err != nil {
 		slog.Warn("a file put back after a rename is not synced", "disk", d.ID, "name", name, "error", err)
-		return
+		return false
 	}
 	if err := target.Sync(); err != nil {
 		slog.Warn("a file put back after a rename is not synced", "disk", d.ID, "name", newName, "error", err)
+		return false
 	}
+	return true
 }
 
 // RenameFile moves a copy to where its operation says, both logical paths on this disk, and says once

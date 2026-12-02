@@ -678,17 +678,32 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 }
 
 // swapOne finds a copy whose target holds another copy that waits, from which the targets lead back to the first, as
-// a swap of two names leaves them, and exchanges the names of those two (specs.md §15.12). A driver that cannot
-// exchange two names, as no NTFS driver can, leaves them waiting, a limit.
+// a swap of two names leaves them, and exchanges the names of those two (specs.md §15.12): in one step where the
+// driver can, and through <workdir>/tmp/ where it cannot, as no NTFS driver can.
 func (p *pass) swapOne(ctx context.Context, d *config.Disk, handle *ops.Disk, stuck []catalog.RenameRow) (bool, error) {
-	if !canExchange(d.FS) {
-		return false, nil
-	}
 	i, j := findSwap(len(stuck), func(k int) string { return stuck[k].Place }, func(k int) string { return stuck[k].Target })
 	if i < 0 {
 		return false, nil
 	}
+	if !canExchange(d.FS) {
+		// One swap through tmp/ at a time on a disk: one whose copy waits in tmp/, its rename left planned as both its
+		// names are taken, holds the others back, so that the reprise, which makes tmp/ durable before it resolves
+		// anything, never makes durable there the name a stopped third step left (specs.md §15.12, §17.2).
+		waits, err := p.renamePlannedOn(ctx, d.ID)
+		if err != nil || waits {
+			return false, err
+		}
+	}
 	return p.exchange(ctx, d, handle, &stuck[i], &stuck[j])
+}
+
+// renamePlannedOn says whether a rename of a disk is left planned, as a swap through tmp/ whose copy waits there.
+func (p *pass) renamePlannedOn(ctx context.Context, disk string) (bool, error) {
+	planned, err := catalog.PlannedOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return slices.ContainsFunc(planned, func(op catalog.Op) bool { return op.Disk == disk && op.Kind == catalog.OpRename }), nil
 }
 
 // findSwap finds, among copies that wait for a target another of them holds, by place, the first whose targets lead
@@ -721,14 +736,17 @@ func findSwap(n int, place, target func(int) string) (int, int) {
 }
 
 // canExchange says whether a filesystem's driver exchanges two names: ext4, XFS and btrfs do; ntfs3, ntfs-3g and
-// lowntfs-3g refuse the flag.
+// lowntfs-3g refuse the flag, and so does the type ntfs (test/loopdev, TestASwapOnEachDriver), so that a swap there goes
+// through <workdir>/tmp/. A disk is asked by its filesystem in the configuration, never by trying.
 func canExchange(fs names.Filesystem) bool {
 	return fs == names.Ext4 || fs == names.XFS || fs == names.Btrfs
 }
 
 // exchange swaps the names of r and of s, which sits at the target of r: r reaches it, and s takes the place of r,
 // which is its own target, or the next one round the cycle, from where a later round goes on. Each is journaled as a
-// rename, so that a reprise finishes or undoes it as any other (specs.md §15.12, §17.2).
+// rename, so that a reprise finishes or undoes it as any other (specs.md §15.12, §17.2). On a driver that cannot
+// exchange two names, s's copy waits in <workdir>/tmp/ while r's moves, the same two renames journaled first, and the
+// reprise of s's finds it there (the maintainer, 2026-12-01).
 func (p *pass) exchange(ctx context.Context, d *config.Disk, handle *ops.Disk, r, s *catalog.RenameRow) (bool, error) {
 	// Both journaled at once, each waiting for the view as a copy's rename does (flaw 22's remedy).
 	journaled, err := catalog.BeginHeldRenames(ctx, p.db, d.ID, []catalog.Rename{
@@ -744,12 +762,18 @@ func (p *pass) exchange(ctx context.Context, d *config.Disk, handle *ops.Disk, r
 	a, b := journaled[0], journaled[1]
 	p.machine.Checkpoint("journaled")
 	knownA, knownB := rowOfRename(r), rowOfRename(s)
-	movedA, movedB, seenA, seenB, err := handle.ExchangeFiles(a, b, knownA, knownB)
+	swap := handle.ExchangeFiles
+	if !canExchange(d.FS) {
+		swap = handle.SwapThroughTmp
+	}
+	movedA, movedB, seenA, seenB, err := swap(a, b, knownA, knownB)
 	if err != nil {
 		for _, op := range []*catalog.Op{a, b} {
-			// A swap the driver refused moved nothing, as no look is needed to tell: both are undone, with no event. One
-			// that took a file that is no copy of it was exchanged back, each name holding what it held before: both are
-			// undone, with an op-undone event each (specs.md §15.12; conformance/models/README.md, flaw 13).
+			// A swap the driver refused, or whose copy could not go to tmp/ as that name was taken, moved nothing, as no
+			// look is needed to tell: both are undone, with no event. One that took a file that is no copy of it was
+			// exchanged back, or put back from tmp/, each name holding what it held before: both are undone, with an
+			// op-undone event each (specs.md §15.12; conformance/models/README.md, flaw 13). Anything else is resolved
+			// as a reprise resolves it, a then b, b's copy in tmp/ going to one of its names first.
 			if errors.Is(err, ops.ErrPathTaken) || errors.Is(err, ops.ErrExchangedBack) {
 				if err := handle.Undo(ctx, p.db, op, errors.Is(err, ops.ErrExchangedBack), p.now); err != nil {
 					return false, fmt.Errorf("%w", err)
@@ -1544,9 +1568,17 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 			rest = append(rest, plannedRename{row: r, outcome: outcome, goOn: goOn})
 		}
 	}
-	// The jobs a refused rename queues come after those of the modifications, which are queued before the work.
+	// The jobs a refused rename queues come after those of the modifications, which are queued before the work. A swap
+	// through tmp/ waits while a rename of the disk is left planned, as a real pass's does.
+	held := false
+	if !canExchange(d.FS) {
+		var err error
+		if held, err = p.renamePlannedOn(ctx, d.ID); err != nil {
+			return err
+		}
+	}
 	decided := len(plan.trashes)
-	for _, left := range p.renameRounds(d, rest, whole) {
+	for _, left := range p.renameRounds(d, rest, whole, held) {
 		p.operated(Operation{Disk: d.ID, Kind: KindRename, Path: left.row.Place, To: left.row.Target, Outcome: left.outcome})
 		if g := p.guards[d.ID]; left.outcome == trash.OutcomeNameRefused && g != nil && !g.tripped && g.wishes[left.row.FileID] && !onlyAFolderCan(d, left.row.Place, left.row.Target) &&
 			!p.leftAsItIs(d.ID, left.row.Place) {
@@ -1580,8 +1612,9 @@ func isFreed(freed map[string]bool, path string) bool {
 }
 
 // renameRounds takes the rounds a real pass takes: what one rename frees lets another go, and once none can, a swap
-// of two names undoes the first of a cycle. It says what would rename as it goes, and gives what stays.
-func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob) []plannedRename {
+// of two names undoes the first of a cycle, unless held, as a swap through tmp/ is while a rename of the disk is left
+// planned. It says what would rename as it goes, and gives what stays.
+func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) []plannedRename {
 	disk := d.ID
 	freed := map[string]bool{}
 	for i := range whole {
@@ -1606,7 +1639,7 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 			}
 			rest = stayed
 		}
-		if !canExchange(d.FS) {
+		if held {
 			return rest
 		}
 		var stuck []int

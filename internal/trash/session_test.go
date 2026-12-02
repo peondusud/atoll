@@ -69,6 +69,50 @@ func TestWhatASessionSaysOfADisk(t *testing.T) {
 	}
 }
 
+// A disk whose tmp/ holds names of operations an old catalog journaled, as a disk missing when a new catalog was made
+// keeps them, the copy a swap through tmp/ left there among them: opened to write, the operations start past the
+// highest of them, a chunk's included, before any is journaled there, so that none meets one; a name of no part, or past
+// the ids a catalog gives, moves nothing, and nothing there goes (the maintainer, 2026-12-01; specs.md §9).
+func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
+	const seq = "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0)"
+	for _, tc := range []struct {
+		names []string
+		want  int
+	}{
+		{[]string{"5.part", "9.3.part", "12.swap", "x.part", "9007199254740992.part"}, 9},
+		{[]string{"9007199254740991.part"}, catalog.MaxID},
+		{[]string{"x.part", "12.swap"}, 0},
+	} {
+		t.Run(strings.Join(tc.names, " "), func(t *testing.T) {
+			b := newBench(t)
+			if got := b.count(seq); got != 0 {
+				t.Fatalf("the operations start past %d already", got)
+			}
+			tmp := filepath.Join(b.dirs["t2"], "Atoll", "tmp")
+			if err := os.MkdirAll(tmp, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.names {
+				if err := os.WriteFile(filepath.Join(tmp, name), []byte("the copy a swap left"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := b.opened()
+			if h, err := s.Handle(t.Context(), "t2"); h == nil || err != nil {
+				t.Fatalf("t2: %v, %v", h, err)
+			}
+			if got := b.count(seq); got != tc.want {
+				t.Errorf("the operations start past %d, want %d", got, tc.want)
+			}
+			for _, name := range tc.names {
+				if got, err := os.ReadFile(filepath.Join(tmp, name)); err != nil || string(got) != "the copy a swap left" {
+					t.Errorf("%s: %q, %v", name, got, err)
+				}
+			}
+		})
+	}
+}
+
 // A disk mounted by ntfs-3g gives every file the owner and the mode of its mount, which its mount check finds: the
 // session says so of that disk, and of no other (specs.md §15.4).
 func TestAMountThatGivesItsOwnerIsKnownByItsDisk(t *testing.T) {

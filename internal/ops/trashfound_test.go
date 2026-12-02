@@ -156,3 +156,20 @@ func TestFoundTrashLooksPastAPlaceTooLong(t *testing.T) {
 		t.Errorf("%d looks at b: %v", unread.calls, err)
 	}
 }
+
+// A file named like a date, or like an operation's folder, is no entry, and is told of; what comes after it, a date
+// later or an operation of a higher id, is looked at still.
+func TestFoundTrashGoesPastAFileNamedLikeAFolder(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "Atoll/trash/2026-01-01", "a file named like a date")
+	put(t, mount, "Atoll/trash/2026-01-02/3", "a file named like an operation's folder")
+	put(t, mount, "Atoll/trash/2026-01-02/9/a", "a")
+	var left []string
+	found, err := openAt(t, mount, nil).FoundTrash(func(place, why string) { left = append(left, place+": "+why) }, watch.Unbounded)
+	if err != nil || len(found) != 1 || found[0].TrashPath != "2026-01-02/9/a" {
+		t.Errorf("found %+v: %v", found, err)
+	}
+	if want := []string{"2026-01-01: not a folder", "2026-01-02/3: not a folder"}; !slices.Equal(left, want) {
+		t.Errorf("left %q", left)
+	}
+}

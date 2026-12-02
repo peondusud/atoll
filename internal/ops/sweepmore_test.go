@@ -2,11 +2,13 @@ package ops
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -469,4 +471,33 @@ func setXattr(path, name, value string) error {
 	}
 	defer func() { _ = dir.Close() }()
 	return dir.SetXattr(filepath.Base(path), name, []byte(value), 0) //nolint:wrapcheck // a test's
+}
+
+// A filesystem that refuses to remove an attribute is asked nothing more of the copy: what came before is given,
+// nothing after, neither another removal nor what is to be set, and ErrXattrRefused says so (specs.md §21.2).
+func TestAnAttributeRefusedStopsTheOthers(t *testing.T) {
+	mount := newMount(t)
+	put(t, mount, "media/Films/a", "film")
+	full := filepath.Join(mount, "media", "Films", "a")
+	for _, name := range []string{"user.a", "user.b"} {
+		if err := setXattr(full, name, "1"); err != nil {
+			t.Skipf("no user. extended attributes here: %v", err)
+		}
+	}
+	row := rowAt(t, mount, "Films/a")
+	removals := 0
+	_, _, err := openAt(t, mount, func(call, _ string) error {
+		if call == "removexattr" {
+			if removals++; removals == 1 {
+				return syscall.ENOTSUP
+			}
+		}
+		return nil
+	}).GiveXattrs(row, map[string][]byte{"user.c": []byte("2")})
+	if !errors.Is(err, ErrXattrRefused) || removals != 1 {
+		t.Errorf("%d removals: %v", removals, err)
+	}
+	if got := xattrsAt(t, mount, "media/Films/a"); len(got) != 2 || got["user.a"] == nil || got["user.b"] == nil {
+		t.Errorf("the attributes are %v", got)
+	}
 }
