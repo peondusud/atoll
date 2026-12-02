@@ -403,7 +403,9 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 		case goneLike(c.Verdict):
 			action.Action = ActDrop
 			dropped = append(dropped, c)
-		case moved && c.OldPath == nil && c.FirstSeenNS >= leftSince && !atTarget(c):
+		// Only a user's copy can be a file made at the old name since: Atoll copies the file alone, from a copy its row
+		// held, so a copy of its own first seen since, as one its reprise finished, follows (specs.md §15.12).
+		case moved && c.OldPath == nil && c.FirstSeenNS >= leftSince && c.CreatedBy != CreatedByAtoll && !atTarget(c):
 			action.Action = ActOwnFile
 			parted = true
 		case atTarget(c):

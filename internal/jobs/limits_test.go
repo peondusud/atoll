@@ -205,3 +205,79 @@ func TestARestoreToTakesAWriteBeforeItsLookForTheCopy(t *testing.T) {
 		t.Errorf("t1 holds %q, t2 %q", b.read("t1", "a"), b.read("t2", "a"))
 	}
 }
+
+// The first limit of the fix of flaws 1 and 2 (TODO.md, 2026-11-19). A copy left planned at its name, Atoll killed once
+// the copy has its name or its disk lost then, and the user renames the file's other copy before the reprise finishes
+// it: the reprise records the copy first seen now, at or after the time the clock of the copy that moved began. The
+// decision Rename took it for a file made at the old name since the file left it, and parted it as a file of its own,
+// which the plan then copied back to the disk the user renamed it on: two files, four copies. A copy Atoll made follows
+// its file whenever it was first seen (specs.md §15.12, the maintainer's remedy, 2026-12-02): one file at b, its copy
+// on t2 renamed there.
+func TestARenameReachesACopyItsRepriseFinishes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave func(b *bench)
+		away  bool
+	}{
+		{"killed at moved", func(b *bench) { b.replicateStopping("a", "moved") }, false},
+		{"killed at source-synced", func(b *bench) { b.replicateStopping("a", "source-synced") }, false},
+		{"lost after the rename", leftPlanned[1].leave, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := replicatePool(t)
+			tc.leave(b)
+			if tc.away {
+				b.gone[b.dirs["t2"]] = true
+			}
+			b.rename("t1", "a", "b")
+			for range 2 {
+				b.settle()
+			}
+			delete(b.gone, b.dirs["t2"])
+			b.settle()
+			b.now += settleNS
+			b.settle()
+			if got := b.filesLine(); got != "b:t1/ok/user b:t2/ok/atoll" {
+				t.Errorf("the files are %s", got)
+			}
+			if got := b.holding("a"); got != "" {
+				t.Errorf("the old name is back on %s", got)
+			}
+			if got := b.holding("b"); got != "t1 t2 " {
+				t.Errorf("b is on %s", got)
+			}
+		})
+	}
+}
+
+// The same with no crash and no disk lost, found on 2026-12-02 while the first limit was looked at again. A file with
+// two copies, a third wanted; the user renames one of them directly on its disk. The pass that first finds it moved
+// decides nothing yet, as its clock waits the debounce, and runs the copy the plan wants from the copy that did not move,
+// at the file's path in the catalog, the old one: that copy is first seen then, at or after the time the clock began.
+// The next pass's Rename parted it as a file of its own, which the plan copied to every disk: the old name was back on
+// all three, beside the new. It follows its file now, as any copy Atoll made (specs.md §15.12): one file at b, on the
+// three disks.
+func TestARenameReachesACopyMadeWhileItsClockRuns(t *testing.T) {
+	for _, on := range []string{"t1", "t3"} {
+		t.Run("renamed on "+on, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nreplicas = 2\n", "t1", "t2", "t3")
+			b.write("t1", "a", "content")
+			b.write("t3", "a", "content")
+			b.scan(true)
+			b.now += settleNS
+			b.rename(on, "a", "b")
+			if out := b.pass(); len(out.Decisions) != 0 || len(out.Operations) != 1 || out.Operations[0].Outcome != OutcomeReplicated {
+				t.Fatalf("the first pass: %+v, %+v", out.Decisions, out.Operations)
+			}
+			b.settle()
+			b.now += settleNS
+			b.settle()
+			if got := b.filesLine(); got != "b:t1/ok/user b:t2/ok/atoll b:t3/ok/user" {
+				t.Errorf("the files are %s", got)
+			}
+			if got := b.holding("a"); got != "" {
+				t.Errorf("the old name is back on %s", got)
+			}
+		})
+	}
+}
