@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The low-battery loop-device test, made robust, 2026-12-02 (test/loopdev/ups_test.go)
+
+`TestALowBatteryWritesOutRealDisks` failed once in the local CI's qemu job on `465318a`, on Linux 6.12 only. It writes 8 MiB on an ext4 and an XFS loop device through the page cache, sets the UPS's battery low, and waits until each device has written the film, from its counters. The daemon had logged its `syncfs`, but `/dev/loop1` never reached the count; run alone five times on that kernel, the test passed each time. No code of Atoll changed: the test alone.
+
+- **The cause**: the test counted each device's writes right after the film was written, and held off only the kernel's writeback by age (`dirty_expire_centisecs`). The kernel also starts writeback when a device's dirty pages pass its share of the background threshold, a share it gives each device by what it wrote of late next to the others. Part of a film the kernel had written before that count was then left out of it, and the count could never be reached. Shown on purpose: with `vm.dirty_background_bytes` at 4096, the old test fails just so ("never the files written out to /dev/loop0"). That this is what happened in the whole run is likely, not shown.
+- **The fix**:
+  - Each device is counted before its film is written, so what the kernel writes of it anyway counts too.
+  - The kernel holds the films:
+    - `holdDirtyPages` sets the background threshold at 1 GiB and the dirty one at 2 GiB, by bytes, beside the age;
+    - `holdDirtyOn` gives each of the two devices 40 % of the background threshold (`min_ratio`), whatever it wrote of late.
+
+    Each value is put back once the test ends: for each pair of a ratio and a byte count, the one that was in force.
+  - Right before the battery runs low, a device that already wrote half its film fails the test, naming the kernel's writeback, so the test never passes without showing the daemon's `syncfs`.
+  - On a timeout, the count reached is named.
+- **Checked**, in qemu with only Docker:
+  - with the background threshold at 4096 bytes, the new test passes, twice;
+  - with the daemon's `syncfs` taken out, it fails with "24 sectors of 16383";
+  - three times on Linux 6.12.118 and three times on 7.3.6, it passes;
+  - gofmt is clean, `go vet -tags loopdev` passes, and golangci-lint with `loopdev` finds 0 issues.
+
 ## The limits the fix of flaws 1 and 2 left, remedied, 2026-12-02 (specs.md §14.1, §15.7, §15.10, §15.12, §17.2, §17.4)
 
 The fix of flaws 1 and 2 (2026-11-19, below) left limits listed then, looked at again on `beta`'s `4bc2416`: each still held, shown by a test, and one more turned up beside the first. The maintainer chose the remedy put first for each on 2026-12-02. Made on a branch from `4bc2416`, replayed on `beta` after `af87683`: `01622d8` (the tests that pinned what each did), `06615c9`, `81af60a`, `c00b282`, `07a61eb`, and this entry's.
