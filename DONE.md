@@ -2,6 +2,47 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: repair and scrub, 2026-12-03 (specs.md §27)
+
+The next step of the TODO's mutants that live, as the maintainer asked on 2026-12-03 ("continue sur la todo"). `jobs` held 327 unnamed after the entry below. `repair.go` and `scrub.go` come first, as they hold data at stake: repairs, quarantine and the scrub's cursor. Their 38 mutants that lived, against gremlins v0.7.0's run 46999281319. Tests and the list of equivalents only: no code of the program changed, as no mutant looked at showed a bug. Committed locally, not pushed, as the maintainer asked.
+
+- **Tests**, `internal/jobs/repairmargin_test.go`, of `atoll repair`:
+  - a copy no longer corrupt by its turn, set right meanwhile, gives no item, and nothing of it is read or written (`repair.go:104:17`, `130:15`, `130:29`, `165:8` twice). A nil item was dereferenced, or `Items[-1]` read.
+  - a copy put right by hand keeps when it was first seen, written back in place; replaced by another file, it is first seen at that repair. Either way its row keeps its creation time (`302:81`, `302:101`, `304:20`).
+  - a corrupt copy that shrinks under its repair's read is a change:
+    - no chunk of it is taken for unreadable (`387:18`, by the log);
+    - it is not tried again in the run, though another copy of its file was verified in it (`130:81`). Only a copy that had no healthy copy is tried again; the mutant made it a conflict.
+  - only a copy ok is a healthy copy. A surplus one is never read for a repair (`432:22`, `432:58`).
+- **Tests**, `internal/jobs/scrubmargin_test.go`, of the scrub:
+  - a budget spent to the nanosecond is spent (`scrub.go:238:22`);
+  - its cursor:
+    - one of another look reads the copy from its first chunk, where it rotted (`252:12`, `252:38`, `252:70`);
+    - one outside `--under` is left as it is, not read and kept (`255:12`, `261:19`);
+    - a resumed scrub goes on with the copies due, reading its own once (`282:14`, `282:27`);
+    - a budget that runs out again keeps the cursor where it stopped (`256:72`);
+  - every copy never verified is read, past the first page of 100 (`278:41` twice);
+  - a healthy scrub reads each chunk once, by the log (`336:10`);
+  - a copy that shrinks under the read is a change, no chunk taken for unreadable (`397:17`);
+  - every corrupt copy left in the root is taken again, past one an earlier slice took and one with no healthy copy (`522:4`, `531:4`);
+  - a scrub that may not write takes such a copy again whatever operation is left planned at its name (`537:19`);
+  - a disk that goes before its turn is not scrubbed, and the scrub is partial (`231:16`); the mutant scrubbed with no handle;
+  - one disk's scrub mends its own corrupt copy, never another disk's, whether it takes it again or finds it, repairs it or quarantines it (`563:88`, `659:88`). The mutants repaired or moved the other disk's copy.
+  - the first disk's copy a repair cannot mend is quarantined (`660:8`);
+  - a disk lost while a copy is mended ends its scrub (`597:67`);
+  - a copy changed, at the same size, between its scrub and its repair is a conflict, never repaired over (`615:16`). The mutant wrote over the other version, or left it unsaid.
+- **Named**, 3, each argued in `test/ci/mutation-equivalents.txt`:
+  - `repair.go:394:21`: `asBad`, the one function asked, gives true with no error or false with one;
+  - `scrub.go:156:88`: the repair run's `apply` is read only where `Apply` and `Quarantine` are both given;
+  - `scrub.go:438:16`: `FileByID` gives no file with any error, and this copy's file is there.
+- **What lives**:
+  - `scrub.go:533:81`, which takes another disk's copy to ask whether an operation is left planned at its name. Its place differs only for a copy behind at its old name. The operation must be one the reprise at the session's start leaves planned, as a swap through `tmp/` waiting for a name. No test was found to make it cheaply, and it is not equivalent.
+  - In `jobs`, 290 beside the 12 named: `pass.go` 92, `viewops.go` 62, `work.go` 37, `replicate.go` 31, and less elsewhere.
+- **The gate**: `jobs`' efficacy from 84 to 86, leaving 18 mutants. Run 46999281319's log, with the mutants checked by hand counted killed: 1,898 killed, 290 lived, 12 named, 86.75 % and 93.74 %. To confirm, by the maintainer and the next weekly run.
+- **Checks:**
+  - each of the 34 mutants killed by hand (`KILLED` with its failing test);
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## gremlins v0.7.0, the mutants it reaches, and the gates raised, 2026-12-03 (specs.md §27)
 
 gremlins v0.7.0, released on 2026-12-01, counts the condition of a switch's case reached when its clause's body ran, or a later clause's; v0.6.0 counted every such condition as one no test reaches, and ran none of them. Taken on 2026-12-02, as the maintainer chose. The mutants it now runs were killed by tests and vectors, or named as equivalents, package by package, then every gate raised. Tests, vectors and the list of equivalents only: no code of the program changed, as no mutant looked at showed a bug. On `beta`: `b4a7fb5`, `5b32be9` and this entry's commit. The last is committed locally and not pushed, as the maintainer asked on 2026-12-03.
