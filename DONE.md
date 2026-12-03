@@ -2,6 +2,80 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## gremlins v0.7.0, the mutants it reaches, and the gates raised, 2026-12-03 (specs.md §27)
+
+gremlins v0.7.0, released on 2026-12-01, counts the condition of a switch's case reached when its clause's body ran, or a later clause's; v0.6.0 counted every such condition as one no test reaches, and ran none of them. Taken on 2026-12-02, as the maintainer chose. The mutants it now runs were killed by tests and vectors, or named as equivalents, package by package, then every gate raised. Tests, vectors and the list of equivalents only: no code of the program changed, as no mutant looked at showed a bug. On `beta`: `b4a7fb5`, `5b32be9` and this entry's commit. The last is committed locally and not pushed, as the maintainer asked on 2026-12-03.
+
+- **The measures.** The pure core: the nightly run 47007869102 on `b4a7fb5`. `ops`, `trash`, `watch` and `jobs`: the weekly run 46999281319 on `b4a7fb5`, dispatched, `jobs` in its 14 parts. The tests and equivalents of `5b32be9` and of this entry's commit come after that commit: each mutant they kill was checked by hand, its sed made as gremlins' tree is (`a && b && c`'s first operator is `(a || b) && c`), and the run's logs, those mutants counted killed, pass the new gates.
+- **The pure core** (`b4a7fb5`). Vectors kill what they can:
+  - `ntfs_collision.json`, 3 cases;
+  - `config_edit.json`, 3;
+  - `copy_verdict.json`, 1.
+
+  12 named equivalents: `config` 2, `names` 2, `rules` 1, `solver` 3, `value` 4. Each package then measures 100.00 % of efficacy.
+- **`trash`** (`b4a7fb5`, `5b32be9`): `internal/trash/cases_test.go`:
+  - each failed move has its outcome;
+  - `restore --to` of an entry whose hash is another's;
+  - a short read;
+  - an unreadable chunk resolved, which loses nothing;
+  - a resolution orders the other copies by the pool;
+  - the guard sends a name that went to another file to the trash;
+  - a folder that stays is logged only for a failure.
+
+  1 named (`linkguard.go:194:13`). 100.00 % and 99.45 %: 4 mutants no test reaches, against 59 under v0.6.0.
+- **`ops`** (`5b32be9`):
+  - `internal/ops/cases_test.go`, 9 tests;
+  - 2 cases of `op_recovery.json`: the target absent after nothing happened, and a name another file took.
+
+  They kill 18 mutants. 4 named. 100.00 % and 97.14 %.
+- **`watch`**. `b4a7fb5`'s tests (`cachemore_test.go`, `margin_test.go`, and cases in five other files) and 13 named. Then this entry's:
+  - `internal/watch/cases_test.go`:
+    - a read of nothing, or `EAGAIN`, ends a drain;
+    - a folder whose attributes change is not listed again;
+    - a copy uncertain before stays uncertain once gone;
+    - named empty folders found nowhere ask for a whole walk, their rows kept;
+    - another program's `mount` is a user's (`sh mount`: the mutant took any program of Atoll's accounts with `mount` as its first argument for Atoll's own view);
+  - a case in `TestFanotifyPlaces`, a file by its handle alone;
+  - a case in `TestIsMountCommand`, `atoll rules explain mount`.
+
+  These kill 10 of the 12 mutants v0.7.0 newly ran, and 2 that lived before. 4 named. 99.18 % and 88.82 %. The 10 that live are in `watcher.go`, fanotify's code (`marked`, `resolve`) and a nested mount's (`eachEntry`): the mutation job runs without the privileges they need, and nothing argues them equivalent.
+- **`jobs`** (this entry's commit): `internal/jobs/cases_test.go`, 7 tests:
+  - a sink is told of the disks' lines;
+  - a swap through `tmp/` on NTFS waits only for a rename of its own disk;
+  - a dry run lists a chain of renames as to-rename;
+  - `atoll repair` by file makes the copy again at once;
+  - by chunk, it leaves a copy the file lacks elsewhere to a pass;
+  - a corrupt copy put right by hand is kept when a scrub takes it again;
+  - only a user's deletion through the view is sent to the trash. A move's trash of the copy it leaves on the full disk is not: the mutant took it for one.
+
+  They kill 8 of the 12 that v0.7.0 newly ran or the code of 2026-12-01 brought. 4 named. 85.08 % and 93.74 %. 327 live still, as before.
+- **The gates** (`test/ci/gates.txt`), each at its measure rounded down, lowered while that leaves fewer than two mutants of margin, as 2026-11-22 and 2026-11-24 did. Margins are in mutants that live and in mutants no test reaches:
+
+  | package | from | to | margins |
+  |---|---|---|---|
+  | `config` | 95 and 85 | 99 and 93 | 3 and 5 |
+  | `glob` | 95 and 85 | 98 and 98 | 3 and 3 |
+  | `integrity` | 95 and 69.77 | 95 and 93 | 2 and 2 |
+  | `names` | 95 and 83.25 | 99 and 97 | 2 and 3 |
+  | `rules` | 95 and 85 | 99 and 99 | 3 and 3 |
+  | `solver` | 95 and 85 | 99 and 98 | 10 and 10 |
+  | `value` | 95 and 85 | 99 and 94 | 2 and 4 |
+  | `ops` | 98 and 84 | 99 and 97 | 16 and 2 |
+  | `trash` | 99 and 91 | 99 and 99 | 6 and 3 |
+  | `watch` | 93 and 80 | 99 and 88 | 2 and 13 |
+  | `jobs` | 83 and 89 | 84 and 93 | 28 and 18 |
+- **Checks:**
+  - gofmt, vet and golangci-lint of `watch` and `jobs`;
+  - `go test -race` of both;
+  - each killed mutant by hand (`KILLED` with its failing test);
+  - the gates on the run's logs, as measured for the pure core and `trash`, and with the mutants checked by hand counted killed for `ops`, `watch` and `jobs`.
+- **Decided without the maintainer, to confirm:**
+  - every gate above, by that rule;
+  - the pure core per package, rather than the uniform 95 and 85;
+  - the 10 mutants of `watch` left living rather than named;
+  - the 4 equivalents of `jobs`, each argued in `test/ci/mutation-equivalents.txt`. `repair.go:110:21` is the subtlest: an item with no healthy copy marks its own file under the mutant.
+  - `ops`, `watch` and `jobs` gated on measures the next weekly run is to confirm.
+
 ## A margin over `trash`' mutation gate, 2026-12-02 (specs.md §27)
 
 `trash`' gate, 93 and 90 since 2026-11-22, held by a few mutants: on `d8c0e1d` its efficacy had fallen under it before tests brought it back (2026-11-28, below). As for `ops` on 2026-12-01: tests only, and the list of equivalents. No code of the program changed, as no mutant looked at showed a bug. On `beta`: `734fe1a`, and this entry's.
