@@ -2,6 +2,24 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: the view's attributes, 2026-12-03 (specs.md §27)
+
+The 11 mutants that lived in `xattrs.go`, the attributes Atoll's own view sets, given to the other copies (§21.2). Tests only, no code of the program changed, no bug found. Committed locally, not pushed.
+
+- **Tests**, `internal/jobs/xattrmargin_test.go`:
+  - no attribute crosses between the copies of a file in conflict (`xattrs.go:65:14`, `65:57`);
+  - an attribute reaches a surplus copy, never a stale one, kept on a disk that may only be read so that no refresh comes first (`86:23`, `86:71`, `86:102`);
+  - an attribute is given past an operation of the view of another kind that comes before it (`30:4`).
+- **What lives**, 5:
+  - `45:23` and `112:23`: a disk a light pass did not look at. A light pass looks at the disk of a view's operation all the same: tried, it did.
+  - `58:25` and `89:23`: a copy, the source or a target, behind its file's rename. Tried with the other disk read-only, the copy did not stay behind.
+  - `70:16`: a disk lost between the session's check and its first handle, as for `modify.go:226:16`.
+- **The gate**: `jobs`' efficacy from 87 to 88, leaving 8 mutants. With this step and the one below: 1,929 killed, 255 unnamed lived, 16 named, 88.32 % and 93.74 %. To confirm.
+- **Checks:**
+  - each of the 6 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: balance and the catalog's backup, 2026-12-03 (specs.md §27)
 
 The two files the step below left: the 9 mutants that lived in `balance.go` and `backup.go`. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
