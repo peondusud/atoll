@@ -17,6 +17,8 @@ func TestFindSwap(t *testing.T) {
 		{"a chain that ends", []string{"a", "b"}, []string{"b", "c"}, -1, -1},
 		{"one that waits on a cycle it is not in", []string{"a", "b", "c"}, []string{"b", "c", "b"}, 1, 2},
 		{"two cycles, the first by place", []string{"a", "b", "x", "y"}, []string{"b", "a", "y", "x"}, 0, 1},
+		{"a cycle past one whose target no copy holds", []string{"a", "b", "c"}, []string{"z", "c", "b"}, 1, 2},
+		{"a chain that ends, past a copy that leads into it", []string{"a", "b", "c"}, []string{"b", "c", "z"}, -1, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i, j := findSwap(len(tc.places), func(k int) string { return tc.places[k] }, func(k int) string { return tc.targets[k] })

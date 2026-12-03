@@ -2,6 +2,35 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: each disk's work, 2026-12-03 (specs.md §27)
+
+The 37 mutants that lived in `work.go`, what a pass does on each disk: folders, renames, swaps and the copies a refused rename sends to the trash. The maintainer asked for it on 2026-12-03 ("Oui, continue"). Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
+
+- **Tests**:
+  - `swap_test.go`, two cases of `findSwap`:
+    - a cycle past a copy whose target no copy holds (`work.go:720:4`);
+    - a chain that ends, past a copy that leads into it (`728:5`). The mutant jumped from the end of the chain to the first copy's and found a cycle that was none.
+  - `internal/jobs/workmargin_test.go`:
+    - `RefusedCopies` gives each copy a refused rename could send to the trash, past one that is not: one with a job already, one not verified, one whose file is in conflict, one whose rename no name refuses (`1158:5`, `1165:5`, `1172:5`, `1179:59`);
+    - a light pass works on a disk after one it spares with nothing to do, and on a spared disk with a rename and a deletion left (`47:5`, `88:34`);
+    - a dry run lists a rename past a copy a folder's rename carries (`1558:4`).
+- **Named**, 4:
+  - `725:5`: `next` stays `i` once it is;
+  - `1198:14`: `CollisionKey` gives no key only for invalid UTF-8;
+  - `1241:26`: the copy on the disk is behind its file's name;
+  - `1607:9`: a logical path never starts with `/`.
+- **What lives**, 24, each looked at:
+  - `986` (2), `995:15` and `996:4`, `wantTrash`: the look of the copy a refused rename leaves was not there in the pass tried, so the test written for them reaches neither.
+  - The dry run's listings of the trash and of a folder that waits: `1449` (2), `1456` (2), `1464:4`, `1497:16`, `1539:4`, `1583` (4).
+  - The renames' rounds, under a folder's job that waits or a disk lost in the round: `621:13`, `649:5`, `654:5`, `870:28`.
+  - `142:15`, `198:4`, `287:12`, `571:4`.
+  - `1179:16`: a file gone between the page of renames and its read, which a guard command, taking no lock, may meet.
+- **The gate** stays at 89: `jobs` 89.93 % and 93.74 % (1,956 killed, 219 unnamed lived, 25 named), and 90 would leave no mutant of margin.
+- **Checks:**
+  - each of the 9 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: the view's parts and the copy pipeline, 2026-12-03 (specs.md §27)
 
 The next files, as the maintainer asked again on 2026-12-03 ("Oui, continue"): the 10 mutants that lived in `viewparts.go`, the parts Atoll's own view writes in parallel, and the 31 of `replicate.go`, the copy pipeline. Docker Desktop had stopped meanwhile, at 05:43. It was started again with the clean-start script, on the maintainer's yes. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
