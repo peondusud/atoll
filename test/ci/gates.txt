@@ -57,7 +57,9 @@ mutation ./internal/watch 99 88
 # metadata.go and modguard.go and 2 more named equivalents, to confirm (DONE.md): 1,916 killed, 270 lived, 14 named,
 # 87.65 % and 93.74 %; the efficacy at 87, leaving 16. Then by those of balance.go, backup.go and xattrs.go, 2 more
 # named, to confirm (DONE.md): 1,929 killed, 255 lived, 16 named, 88.32 % and 93.74 %; the efficacy at 88, leaving 8.
-mutation ./internal/jobs 88 93
+# Then by those of viewparts.go and replicate.go and 5 more named, to confirm (DONE.md): 1,947 killed, 232 lived, 21
+# named, 89.35 % and 93.74 %; the efficacy at 89, leaving 8.
+mutation ./internal/jobs 89 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

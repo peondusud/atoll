@@ -2,6 +2,41 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: the view's parts and the copy pipeline, 2026-12-03 (specs.md §27)
+
+The next files, as the maintainer asked again on 2026-12-03 ("Oui, continue"): the 10 mutants that lived in `viewparts.go`, the parts Atoll's own view writes in parallel, and the 31 of `replicate.go`, the copy pipeline. Docker Desktop had stopped meanwhile, at 05:43. It was started again with the clean-start script, on the maintainer's yes. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
+
+- **Tests**, `internal/jobs/viewpartsmargin_test.go`:
+  - a pass logs that parts go on as replicas only when it adopted one (`viewparts.go:39:7` twice);
+  - a pass drops every part no job takes, not only the first (`86:41`);
+  - a part on a disk this pass may not write to waits there (`63:24`).
+- **Tests**, `internal/jobs/replicatemargin_test.go`:
+  - a copy keeps `min_free` to the byte: the copy that leaves its disk exactly at `min_free` is made, one a byte short stops, no-room, and a copy with no attribute refused writes no event of one (`replicate.go:199:37` twice, `199:43`, `346:17`, `346:35`);
+  - a copy counts each chunk it wrote on a disk that does not count them yet: two chunks into room for two are made, three stop (`852:22`, `853:18`);
+  - a part of the view rewritten within itself, below `min_free`, takes no room (`843:12`);
+  - a copy of 33 chunks, past two commits of chunk hashes, records each at its index (`809:24`, `809:9` twice);
+  - a copy of 18 chunks stopped at its 18th write, as by kill -9, records its first 16 and resumes from them (`772:12`, `857:18`). The first mutant read the part past the hashes recorded, out of range.
+  - a copy of a whole number of chunks records that many, none for the end (`813:51`).
+- **Named**, 5: `replicate.go:953:59` (twice) and `958:13`, `958:20`, `958:23`, in the read back. By then the part is exactly the file's size, and a hash is recorded for each of its chunks.
+- **What lives**, each looked at:
+  - `viewparts.go:77` (4), whether a pending copy's job keeps a part. A job queued after the parts were adopted is queued at the pass's end, after the parts are settled: no cheap test reaches it.
+  - `84:4`: the parts go in the order of their numbers, which makes the kept part come first only for a file the view still writes.
+  - `114:16`: a handle nil with no error, as for `modify.go:226:16`.
+  - `replicate.go`, 12:
+    - `93` (2), a disk `--force` reads;
+    - `326:48`, a copy beside whose disk was lost, which needs copies at once;
+    - `460:4`, `463:10`, `472:20`, `485:46`, the search of a folder's model on other disks;
+    - `510:63`, a release that fails;
+    - `550:29`: a copy to a disk that may not be written to is never planned;
+    - `553:54`, `556:54`: handles;
+    - `1122:53`: a source lost during the read did not reach it.
+  - `parallel.go` (10), the scheduler of copies at once, left for a harness of its own.
+- **The gate**: `jobs`' efficacy from 88 to 89, leaving 8 mutants: 1,947 killed, 232 unnamed lived, 21 named, 89.35 % and 93.74 %. To confirm.
+- **Checks:**
+  - each of the 18 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: the view's attributes, 2026-12-03 (specs.md §27)
 
 The 11 mutants that lived in `xattrs.go`, the attributes Atoll's own view sets, given to the other copies (§21.2). Tests only, no code of the program changed, no bug found. Committed locally, not pushed.
