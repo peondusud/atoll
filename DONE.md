@@ -2,6 +2,25 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: balance and the catalog's backup, 2026-12-03 (specs.md §27)
+
+The two files the step below left: the 9 mutants that lived in `balance.go` and `backup.go`. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
+
+- **Tests**, `internal/jobs/balancemargin_test.go`:
+  - a misplaced user copy the plan makes no copy for hands its part to a user copy first, though an Atoll copy was first seen before it (`balance.go:388:26`, `327:76`);
+  - it hands nothing to a copy on a disk away: there are then too few (`319:36`);
+  - a misplaced Atoll copy hands nothing over, even with `--move-originals`, when no plan marked it surplus yet (`388:21`, `388:42`). Its row is written `ok` by SQL, the only way to reach that case;
+  - a balance the battery stops stops there, the power back or not (`212:4`);
+  - a backup of the catalog goes to each disk past a failed one (`backup.go:53:4`).
+- **Named**, 2:
+  - `balance.go:348:19`: at `users == planned`, the loop's range is empty;
+  - `361:4`: the heir is the same at every turn of its loop.
+- **The gate** stays at 87: `jobs` 88.05 % and 93.74 % (1,923 killed, 261 unnamed lived, 16 named), and 88 would leave one mutant of margin.
+- **Checks:**
+  - each of the 7 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: the cache, modifications and the modify guard, 2026-12-03 (specs.md §27)
 
 The TODO's next step after repair and scrub (below), the same way: the 39 mutants that lived in `transfer.go`, `passcopies.go`, `modify.go`, `metadata.go`, `modguard.go`, `balance.go` and `backup.go`. The last two are left for the next step. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
