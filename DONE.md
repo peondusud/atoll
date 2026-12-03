@@ -2,6 +2,40 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: a pass, 2026-12-04 (specs.md §27)
+
+The mutants of `jobs` that lived in the weekly run 47117513238 on `a64cc51`: the two loops that day's tests newly reached, and `pass.go`, what a pass reads, decides and counts. The maintainer asked to go on with the list on 2026-12-04 ("continue"). Tests and the list of equivalents only, no code of the program changed, no bug found.
+
+- **Tests**, 41 mutants killed:
+  - `modifymargin_test.go`: a slice of the copies a modification reaches goes past a copy on a disk it cannot get to (`modify.go:498:4`).
+  - `viewpartsmargin_test.go`: a pass goes past a part of the view that waits, to drop the next (`viewparts.go:64:4`).
+  - `guardmargin_test.go`, new, the guards' counts, 16 mutants of `pass.go`:
+    - a guard weighs its window's events against every copy of its disk and those events together (`785:17`, `791:68`);
+    - it counts the copies refused renames would send to the trash, by number and by share, and holds them (`791:35`, `791:86`, `803:114`, `804:20`), only where their file is good at its target (`873:50`);
+    - a dry run counts nothing a guard's answer covers, to the nanosecond (`840`, 4), no copy behind its file's rename and those after it (`841:4`), and weighs only the copies gone that leave something to the trash (`844:81`, `845:17`, `855:32`);
+    - a deletion is decided past a copy pending on a disk that comes first (`937:4`).
+  - `passmargin_test.go`, new, 23 mutants of `pass.go`:
+    - a light pass goes past a disk it walks whole to a copy gone after it (`562:4`), and lists the disks where a change waits, past one it spared (`1848:4`, `1867:54`, `1868:5`);
+    - a look by names gives again each change that waits once, past one it decided (`1921:77`, `1921:87`), and a copy behind its file's rename at its own name (`1902:82`, `1904:10`, 2);
+    - stale copies get their trash jobs again, on the disk that comes first (`719:9`) and past one a user changed (`720:4`);
+    - a deletion's `copy-gone` events say whether something is left, and it writes no `copy-kept` (`1309:28`, `1314:12`, `1314:31`);
+    - a pass whose decisions all wait applies none (`1144:29`);
+    - a copy renamed on its disk alone becomes the user's, renamed on every disk it stays whoever's it was (`1231:25`, `1232:13`, `1243:35`, 2); one renamed to another name keeps its file's hash (`1286:65`, `1286:117`);
+    - an empty folder renamed on one disk moves nothing on another (`1580:11`, 2).
+  - `TestALightPassLooksAgainAtACopyGoneElsewhere`, written for `560:46`, kills nothing: that mutant is equivalent (below). It is kept, as it pins that a light pass looks again at a copy gone elsewhere, and only at it.
+- **Named**, 1: `pass.go:560:46`, `!ok || given.Names == nil` → `!ok && given.Names == nil`. The two differ only for a disk the scope gives whole. The walk, a clone of the scope, holds that disk whole already, so `Add` leaves it whole and the loop goes on as after the `continue`.
+- **What lives in `pass.go`**, 54, of 94:
+  - A folder's rename that waits, 24: `readHeld` (`1402`, `1410`, `1413`), `holdLanding` (`1435`), `decideFolder` (`1469`, 2, `1471`, `1474`), `cannotLeave` (`1536` to `1538`), `isRealRename` (`1598`), `followers` (`1623` to `1639`, 11) and `follow` (`1710`). The scenario tried, a folder renamed on one disk while a file takes its old name, was decided file by file and held no folder.
+  - Decisions and changes, 15: `decidePage` (`1066`, `1073`), `targetsOf` (`1108`), `noteStuck` (`1178`, 4, `1180`), `changeOf` (`1248`, `1290`, `1292`), `dropEvents` (`1306`), `marked` (`1757`, `1760:17`) and `planOnly` (`1793`). A test written for `1290:4`, a copy after one renamed elsewhere that follows, did not kill it and was dropped.
+  - The guards, 8: `readGuards` (`785:32`, likely equivalent, as the rows it counts are read before and nothing trips at none, not proven), `countUnwritten` (`837`), `heldBy` (`898`), `goneSince` (`920`) and `linkGuard` (`1941` to `1943`, 4).
+  - A pass's scoped looks, 7: `look` (`454`), `viewNames` (`598`), `belowAPlannedRename` (`654`), `findWaits` (`1864`, 2) and `waitingNames` (`1900`, `1921:99`).
+- **Seen in passing, by design:** an empty folder of a user's that a deletion leaves on a disk makes the rename of a file to that name there `path-taken` at each pass. Atoll removes no user folder.
+- **The gate** raised from 89 to 91, to confirm: the run of `a64cc51` with these tests and this equivalent, 1,997 killed, 179 unnamed lived, 25 named, 146 not covered, 91.77 % and 93.78 %. 91 leaves 18 mutants of margin, 92 none. The coverage stays at 93, with 19.
+- **Checks:**
+  - each of the 41 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## The weekly mutation run on the gates of 2026-12-03 (specs.md §27)
 
 The seven commits of 2026-12-03, `5b32be9` to `a64cc51`, are pushed to `beta` on the maintainer's word ("Oui, pousse"). The weekly mutation run was dispatched on `a64cc51` to measure the gates raised that day, as the entries below project them: run 47117513238. Every package passes its gate:

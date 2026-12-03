@@ -52,3 +52,25 @@ func TestAPartOnADiskThatMayNotBeWrittenWaits(t *testing.T) {
 		t.Errorf("%d parts open", got)
 	}
 }
+
+// A pass goes past a part on a disk it may not write to, to a part after it on another, which it drops (specs.md §10,
+// §21.2).
+func TestAPassGoesPastAPartThatWaits(t *testing.T) {
+	b, w := parallelPool(t, "")
+	writeThroughView(b, w, "a.mkv", "a film")
+	// t1 now has the less room: the next file is made on t2, its part on t1.
+	b.spaces[b.dirs["t1"]] = [2]int64{1 << 30, 1 << 27}
+	writeThroughView(b, w, "b.mkv", "another film")
+	if len(b.parts("t1")) != 1 || len(b.parts("t2")) != 1 {
+		t.Fatalf("tmp/ of t1 holds %v, of t2 %v", b.parts("t1"), b.parts("t2"))
+	}
+	b.reconfigure("[defaults]\nmode = \"immediate\"\nreplicas = 0\n")
+	b.ro[b.dirs["t2"]] = true
+	b.pass()
+	if got := b.parts("t1"); len(got) != 0 {
+		t.Errorf("tmp/ of t1 holds %v", got)
+	}
+	if got := b.parts("t2"); len(got) != 1 {
+		t.Errorf("tmp/ of t2 holds %v", got)
+	}
+}

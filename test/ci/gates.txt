@@ -62,8 +62,11 @@ mutation ./internal/watch 99 88
 # named, to confirm (DONE.md): 1,929 killed, 255 lived, 16 named, 88.32 % and 93.74 %; the efficacy at 88, leaving 8.
 # Then by those of viewparts.go and replicate.go and 5 more named, to confirm (DONE.md): 1,947 killed, 232 lived, 21
 # named, 89.35 % and 93.74 %; the efficacy at 89, leaving 8. The weekly run 47117513238 on a64cc51 passed it: 89.85 %
-# and 93.78 %, 1,956 killed, 221 unnamed lived, 24 named, 146 not covered, margins 20 and 19 (DONE.md).
-mutation ./internal/jobs 89 93
+# and 93.78 %, 1,956 killed, 221 unnamed lived, 24 named, 146 not covered, margins 20 and 19 (DONE.md). Raised on
+# 2026-12-04 by the tests of a pass and 1 more named, each mutant they kill checked by hand, to confirm (DONE.md): that
+# run with them, 1,997 killed, 179 unnamed lived, 25 named, 91.77 % and 93.78 %; the efficacy at 91, leaving 18, as 92
+# would leave none.
+mutation ./internal/jobs 91 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

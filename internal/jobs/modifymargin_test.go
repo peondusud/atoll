@@ -190,3 +190,24 @@ func TestAnAnswerCoversItsChangesToTheNanosecondAndNoLater(t *testing.T) {
 		t.Errorf("a change after the answer: %+v", out.ToRead)
 	}
 }
+
+// A slice of reads goes past a copy on a disk it cannot get to, to the copies after it: a touch on t2 reaches t3, with
+// t1 gone before the slice (specs.md §15.4, §15.13).
+func TestASliceGoesPastACopyOnADiskItCannotGetTo(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	b.touch("t2", "a", touchedNS)
+	b.now = b.ctimeOf("t2", "a") + settleNS
+	out := b.passLater()
+	if len(out.ToRead) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	b.gone[b.dirs["t1"]] = true
+	slice, _ := b.readChanged(out.ToRead, farNS)
+	if got := b.mtimeOf("t3", "a"); got != touchedNS {
+		t.Errorf("t3 holds %d (%+v)", got, slice)
+	}
+}
