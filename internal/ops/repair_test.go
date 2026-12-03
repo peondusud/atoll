@@ -104,7 +104,10 @@ func TestAChunkThatReadsBackShortIsNotRepaired(t *testing.T) {
 }
 
 // A purge of chunks removes what is named as a repair names a chunk, and leaves anything else, a number written
-// otherwise included, with the folder that holds it, and says so; a folder it empties goes without a word.
+// otherwise included, with the folder that holds it, and says so; a folder it empties goes without a word. It goes on
+// past what is no chunk to the chunks listed after it, whatever order the folder lists its names in: ext4 lists them by
+// their hashes, tmpfs from the last made, so chunks and names that are none are made in turn, eight of each, which
+// leaves one chance in 12,870 that every chunk comes first.
 func TestAPurgeOfChunksLeavesWhatIsNoChunk(t *testing.T) {
 	var logged bytes.Buffer
 	old := slog.Default()
@@ -112,21 +115,34 @@ func TestAPurgeOfChunksLeavesWhatIsNoChunk(t *testing.T) {
 	defer slog.SetDefault(old)
 	mount := newMount(t)
 	const folder = "Atoll/trash/2026-01-01/9.chunks/Films/a"
-	put(t, mount, folder+"/00000000", "c0")
-	put(t, mount, folder+"/7", "not a chunk's name")
+	chunks := []string{"00000000", "00000001", "00000002", "00000003", "00000004", "00000005", "00000006", "00000007"}
+	others := []string{"7", "x", "1", "-1", "+0000002", "000000003", "0000000a", "00000004.part"}
+	for i := range chunks {
+		put(t, mount, folder+"/"+chunks[i], "chunk")
+		put(t, mount, folder+"/"+others[i], "not a chunk's name")
+	}
 	op := &Op{ID: 10, Disk: "t1", Kind: catalog.OpUnlink, Path: "Films/a", Path2: "2026-01-01/9.chunks/Films/a"}
 	d := openAt(t, mount, nil)
 	if err := d.PurgeChunks(op); err != nil {
 		t.Fatal(err)
 	}
-	if !absent(mount, folder+"/00000000") || !holding(mount, folder+"/7", "not a chunk's name") {
-		t.Error("a chunk stays, or what is none went")
+	for _, name := range chunks {
+		if !absent(mount, folder+"/"+name) {
+			t.Errorf("chunk %s stays", name)
+		}
+	}
+	for _, name := range others {
+		if !holding(mount, folder+"/"+name, "not a chunk's name") {
+			t.Errorf("%s, no chunk, went", name)
+		}
 	}
 	if !strings.Contains(logged.String(), "something not a chunk stays") || !strings.Contains(logged.String(), "a folder of chunks stays") {
 		t.Errorf("what stays is not said: %s", logged.String())
 	}
-	if err := os.Remove(filepath.Join(mount, filepath.FromSlash(folder), "7")); err != nil {
-		t.Fatal(err)
+	for _, name := range others {
+		if err := os.Remove(filepath.Join(mount, filepath.FromSlash(folder), name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	put(t, mount, folder+"/00000001", "c1")
 	logged.Reset()

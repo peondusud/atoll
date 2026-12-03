@@ -38,7 +38,10 @@ mutation ./internal/value 99 94
 # 46999281319 on b4a7fb5, then the tests and the named equivalents of 5b32be9 and of the entry's own commit, each mutant
 # they kill checked by hand. ops 100.00 and 97.14 (1,614 killed, 15 named, 48 not covered), margins 16 and 2; trash
 # 100.00 and 99.45, as measured, margins 6 and 3; watch 99.18 and 88.82 (1,207 killed, 10 lived, 30 named, 157 not
-# covered), margins 2 and 13. To confirm by the next weekly run.
+# covered), margins 2 and 13. The weekly run 47117513238 on a64cc51 passed each: ops 99.94 and 97.14, a mutant that
+# lived for the order a folder listed its names in, killed since by a test that does not depend on it; trash as above;
+# watch 99.10 and 88.82, one mutant of margin, two with a mutant every test of ParallelTargets kills, which gremlins
+# counted lived (DONE.md); kept at 99, as a gate is never lowered, to confirm.
 mutation ./internal/ops 99 97
 mutation ./internal/trash 99 99
 mutation ./internal/watch 99 88
@@ -58,7 +61,8 @@ mutation ./internal/watch 99 88
 # 87.65 % and 93.74 %; the efficacy at 87, leaving 16. Then by those of balance.go, backup.go and xattrs.go, 2 more
 # named, to confirm (DONE.md): 1,929 killed, 255 lived, 16 named, 88.32 % and 93.74 %; the efficacy at 88, leaving 8.
 # Then by those of viewparts.go and replicate.go and 5 more named, to confirm (DONE.md): 1,947 killed, 232 lived, 21
-# named, 89.35 % and 93.74 %; the efficacy at 89, leaving 8.
+# named, 89.35 % and 93.74 %; the efficacy at 89, leaving 8. The weekly run 47117513238 on a64cc51 passed it: 89.85 %
+# and 93.78 %, 1,956 killed, 221 unnamed lived, 24 named, 146 not covered, margins 20 and 19 (DONE.md).
 mutation ./internal/jobs 89 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that

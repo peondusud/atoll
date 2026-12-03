@@ -2,6 +2,36 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The weekly mutation run on the gates of 2026-12-03 (specs.md §27)
+
+The seven commits of 2026-12-03, `5b32be9` to `a64cc51`, are pushed to `beta` on the maintainer's word ("Oui, pousse"). The weekly mutation run was dispatched on `a64cc51` to measure the gates raised that day, as the entries below project them: run 47117513238. Every package passes its gate:
+
+| Package | Efficacy | Coverage | Gate | Margin, lived and not covered | Projected |
+|---|---:|---:|---|---|---|
+| `ops` | 99.94 % | 97.14 % | 99, 97 | 15, 2 | 100.00 %, 97.14 % |
+| `trash` | 100.00 % | 99.45 % | 99, 99 | 6, 3 | 100.00 %, 99.45 % |
+| `watch` | 99.10 % | 88.82 % | 99, 88 | 1, 13 | 99.18 %, 88.82 % |
+| `jobs` | 89.85 % | 93.78 % | 89, 93 | 20, 19 | 89.93 %, 93.74 % |
+
+Where the run differs from the projections, each case was looked at:
+
+- **`ops`, `repair.go:383:4`** lived; it was killed in the runs before.
+  - The mutant is `continue` → `break` past a name that is no chunk, in a purge of chunks.
+  - `TestAPurgeOfChunksLeavesWhatIsNoChunk` killed it only when the folder listed that name before its chunk. ext4 orders a listing by the names' hashes, with a seed of each filesystem.
+  - The test now makes eight chunks and eight names that are none, in turn: a listing with every chunk first is one chance in 12,870.
+  - The mutant was killed by hand on ext4 (under overlay) and on tmpfs. Test only.
+- **`watch`, `parallel.go:30:9`** was counted lived, though killed in every run before.
+  - The mutant is `err != nil` → `err == nil` after `catalog.Disks`.
+  - Every test of `ParallelTargets` fails with it, and it was killed by hand again. The miscount is gremlins', not the tests'. Counted killed, `watch` is at 99.18 % with a margin of 2.
+- **`watch`, `inotify.go:117:20`**, a named equivalent, was counted killed for the first time. That mutant makes a drain wait 10 ms once for nothing. The gate script leaves it out all the same.
+- **`jobs`**: 221 unnamed mutants lived where 219 were projected, and 24 named where 25 were.
+  - **Timeouts.** Most of the gap is mutants that timed out in one run and lived or were killed in the other: `pass.go:785` twice, `1402:9`, `464:49`, `494:22`, the named `repair.go:110:21`, `work.go:735:13` and `1179:16`, and `balance.go:336:9`. A mutant's time limit is twice its tests' first run.
+  - **Loops newly reached.** That day's tests now reach two loops that were not covered before: `modify.go:498:4` and `viewparts.go:64:4`. Their mutants live.
+  - **A loop not reached.** `parallel.go:339:44`, in the scheduler of copies at once, was not reached in this run.
+  - **The named equivalent.** `pass.go:1760:17` lived in this run, beside the named `1760:34`.
+- **No gate changed.** `watch`'s efficacy stays at 99, which this run measured with one mutant of margin, two once gremlins' miscount is put right. The rule of 2026-12-03 (a gate that leaves fewer than two mutants of margin is lowered) would lower it to 98 on the measure alone. A gate is never lowered, so it is kept at 99. To confirm.
+- **Checks:** gofmt, golangci-lint and `go test -race` of `ops`.
+
 ## A margin over `jobs`' mutation gate: each disk's work, 2026-12-03 (specs.md §27)
 
 The 37 mutants that lived in `work.go`, what a pass does on each disk: folders, renames, swaps and the copies a refused rename sends to the trash. The maintainer asked for it on 2026-12-03 ("Oui, continue"). Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
