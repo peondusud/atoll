@@ -110,6 +110,18 @@
     {
       "kind": "trash",
       "target": "absent",
+      "source": "same",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": false,
+      "note": "changed is of the file at the target alone: with none there, nothing happened"
+    },
+    {
+      "kind": "trash",
+      "target": "absent",
       "source": "absent",
       "action": "undo",
       "remove_source": false,
@@ -150,6 +162,18 @@
       "move_back": false,
       "warn": true,
       "note": "the target is not what was moved, and the name is taken"
+    },
+    {
+      "kind": "trash",
+      "target": "other",
+      "source": "same",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "changed is of the copy at the target alone: another file there is not what was moved, whatever its size"
     },
     {
       "kind": "trash",
