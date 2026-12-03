@@ -53,8 +53,10 @@ mutation ./internal/watch 99 88
 # and 93.74 %. The efficacy at 84, as 85 would leave one mutant of margin, 84 leaving 28, and the coverage 18. Raised
 # again the same day by the tests of repair.go and scrub.go and 3 more named equivalents, each mutant they kill checked
 # by hand, the maintainer away, to confirm (DONE.md): 1,898 killed, 290 lived, 12 named, 86.75 % and 93.74 %; the
-# efficacy at 86, leaving 18.
-mutation ./internal/jobs 86 93
+# efficacy at 86, leaving 18. Raised again the same day by the tests of transfer.go, passcopies.go, modify.go,
+# metadata.go and modguard.go and 2 more named equivalents, to confirm (DONE.md): 1,916 killed, 270 lived, 14 named,
+# 87.65 % and 93.74 %; the efficacy at 87, leaving 16.
+mutation ./internal/jobs 87 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

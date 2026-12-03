@@ -2,6 +2,40 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: the cache, modifications and the modify guard, 2026-12-03 (specs.md §27)
+
+The TODO's next step after repair and scrub (below), the same way: the 39 mutants that lived in `transfer.go`, `passcopies.go`, `modify.go`, `metadata.go`, `modguard.go`, `balance.go` and `backup.go`. The last two are left for the next step. Tests and the list of equivalents only, no code of the program changed, no bug found. Committed locally, not pushed.
+
+- **Tests**, `internal/jobs/transfermargin_test.go`, the SSD cache's transfers (§19):
+  - each file that leaves the cache is transferred, and a dry run lists each, past one the view's operation holds (`transfer.go:60:4`, `67:4`, `81:16`);
+  - on battery each transfer is counted waiting, one the view holds due a debounce on (`63:4`);
+  - a transfer an operation of the view holds since the pass read them waits, counted, due a debounce on, and the transfers after it go on (`75:19`, `76:67`, `77:4`);
+  - a file renamed since the pass listed it is changed, its copy on the cache still the user's (`110:14`);
+  - a dry run lists each copy (`passcopies.go:185:16`).
+- **Tests**, `internal/jobs/modifymargin_test.go`, modifications, metadata and the modify guard (§15.4, §15.6):
+  - a modification is decided past a copy pending on the first disk (`modify.go:112:4`);
+  - a slice of reads that loses a disk ends partial (`471:32`);
+  - a read for a modification takes the low I/O priority, by the log (`274:46`);
+  - a slice decides nothing of a file an operation is left planned at (`418:14`);
+  - a dry run lists each metadata operation, the mode then the time (`metadata.go:103:5`);
+  - a metadata change that fails is resolved at once, by the log (`179:10`);
+  - the day's guard counts each modification of one pass (`modguard.go:138:13`);
+  - an answer covers its changes in the slices to the nanosecond of its trip, and none made later (`96:94`, `101:38`). The second mutant took a change after the answer as under it.
+- **Named**, 2: `metadata.go:58:95` (uid and gid recorded together, as `ops`' `utimens.go:147:21`) and `61:40` (the looks hold exactly the copies changed).
+- **What lives**, each tried:
+  - `transfer.go:135:14`: settling the pass again after a transfer undone. In the cases tried, no file's state changed.
+  - `modify.go:226:16` and `251:16`: a disk lost between the session's check and its first handle. The bench's disk check comes before any call a fault can hook.
+  - `117:31`: a disk spared by a light pass taken for readable.
+  - `160:52`: a waiting file marked held under a standing guard, which another held file marks anyway.
+  - `291:31`: a change seen by its size alone, within a coarse change-time tick.
+  - `modguard.go:96:27`: a later answer, to another trip, taken for the one a slice's file was left under. The scenario tried did not hold.
+  - `balance.go` (8) and `backup.go` (1), for the next step.
+- **The gate**: `jobs`' efficacy from 86 to 87, leaving 16 mutants: 1,916 killed, 270 lived, 14 named, 87.65 % and 93.74 % on run 46999281319's log, with the mutants checked by hand counted killed. To confirm.
+- **Checks:**
+  - each of the 18 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: repair and scrub, 2026-12-03 (specs.md §27)
 
 The next step of the TODO's mutants that live, as the maintainer asked on 2026-12-03 ("continue sur la todo"). `jobs` held 327 unnamed after the entry below. `repair.go` and `scrub.go` come first, as they hold data at stake: repairs, quarantine and the scrub's cursor. Their 38 mutants that lived, against gremlins v0.7.0's run 46999281319. Tests and the list of equivalents only: no code of the program changed, as no mutant looked at showed a bug. Committed locally, not pushed, as the maintainer asked.
