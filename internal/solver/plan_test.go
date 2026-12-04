@@ -935,7 +935,7 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 // among them. A running copy that is not kept has no mark to say so, as the plan never cancels it (fuzz.yml,
 // 2026-12-03).
 func keptRunning(f File, disks map[string]*Disk) []string {
-	pf := &planFile{File: &f, level: f.Placement.Replicas + 1}
+	pf := &planFile{File: &f}
 	var counted []countedCopy
 	for i := range f.Copies {
 		c := &f.Copies[i]

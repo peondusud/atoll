@@ -2,6 +2,49 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The binary's pages under the 200 MB, 2026-12-04 (specs.md §26)
+
+TODO.md's observability item asked to measure `TestScale` again in qemu with the binary the OTLP exporters made larger, the export off and on. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h").
+
+- **The harness.** `TestScale` takes `-atoll.scale-otlp`, which `test/qemu/run.sh` passes with `SCALE_OTLP=1`. Every step then runs with the export of §23.2 on, as `[telemetry]` turns it on in the daemon with both signals every second, its shortest interval, and the process's log through the export's handler. The collector is a server in the test's own process that reads each request and keeps nothing.
+- **At the soft limit of 155 MiB, the export off**, on `17a33d5` (its program `97d0127`'s), 200,000 files a disk on two disks, in qemu on Debian's 6.12 without KVM: the binary's pages were 23.2 to 23.5 MiB, where they were 14.5 MiB on 2026-11-15. The first pass with the link guard peaked at 192.3 MiB, past the 190.7 MiB of the 200 MB: the runtime held 163.3 MiB of it, past its limit, while its live heap was 96.9 MiB. Each step, its time, the most the process held, by the kernel's count, then what the runtime held and what its heap held live, in MiB:
+
+  | Step | Time | Peak | Runtime | Live |
+  |---|---|---|---|---|
+  | the first pass | 13 min 54 s | 188.5 | 159.5 | 134.7 |
+  | a scan, every copy known | 1 min 24 s | 175.4 | 145.7 | 113.4 |
+  | reading every hash | 32 min 38 s | 60.6 | 52.5 | 26.3 |
+  | a pass with nothing to do | 1 min 2 s | 173.1 | 146.6 | 97.1 |
+  | `atoll status` | 28 s | 48.3 | 18.1 | 1.7 |
+  | `atoll status`, a strict rule | 1 min 3 s | 188.2 | 158.3 | 134.7 |
+  | the first pass with the link guard | 17 min 48 s | **192.3** | 163.3 | 96.9 |
+  | a pass with the link guard | 1 min 21 s | 184.4 | 154.4 | 113.2 |
+  | the pass that removes the links | 19 min 29 s | 185.5 | 160.5 | 106.7 |
+
+- **At 148 MiB**, the export off, that pass peaks at 177.2 MiB, the runtime at its limit, 148.0 MiB. But the plan of the whole pool, which the first pass makes and `atoll status` with a strict rule, is held by its live heap, 135 to 136 MiB, which no soft limit lowers: 187.1 and 187.3 MiB with the export off, and 190.3 and 190.8 MiB with it on, the binary's pages then 24.2 to 24.7 MiB. The second is past the 200 MB by 0.1 MiB. Both runs were then stopped, for the change below.
+- **A file's plan in 128 bytes** (`planFile`, `internal/solver/plan.go`), where it took 160. A heap profile at the first pass's peak, on `internal/jobs`' bench at 200,000 files a disk on two disks, had it at 36 MB of the 133 MB live. Now:
+  - what its input gives is read from it, not held: its level, its placement's replicas and one, and `planner.want`, which reads its level and the settings of the SSD cache, neither changing during a plan;
+  - its three counters are 32 bits, a file having a few copies and jobs at most, and its words come first, so that it packs into 128 bytes;
+  - the list of files is sized once, as specs.md §26 asks of any list of every file.
+
+  A plan decides the same: no test changed but `TestAPlanHoldsLittleForEachFile`, which now allows 128 bytes. On the bench, at a soft limit of 148 MiB, three runs each, the most the heap held in use during the first pass fell from 144.0, 145.8 and 147.6 MiB to 130.9, 138.8 and 139.1 MiB, in the same time, 14.2 to 15.4 s.
+- **Measured on the final code**, 148 MiB and 128 bytes a file, in qemu as above, the two runs side by side: every step is under the 200 MB, at 185.7 MiB at most with the export off and 185.1 MiB with it on, 5 MiB under it at the least. The plans of the whole pool hold 128 to 130 MiB live, about 6.5 MiB less, and peak at 180.0 to 185.1 MiB. The steps bound by garbage keep the runtime at its limit, at times past it: a pass with nothing to do peaked at 185.7 MiB with the export off, its runtime at 161.7 MiB, where that step peaked at 172.6 to 179.2 MiB in the three other runs. The binary's pages were 22.2 to 22.7 MiB, and 23.6 to 24.7 MiB with the export on, which sent 4,101 requests, 2.3 MiB. The first pass with the link guard took the time it took at 155 MiB, 17 min 58 s and 18 min 3 s for 17 min 48 s. Each step, its time and the most the process held, in MiB, the export off, then on:
+
+  | Step | Time, off | Peak, off | Time, on | Peak, on |
+  |---|---|---|---|---|
+  | the first pass | 6 min 8 s | 180.9 | 6 min 14 s | 185.1 |
+  | a scan, every copy known | 1 min 4 s | 175.3 | 1 min 5 s | 177.5 |
+  | reading every hash | 22 min 49 s | 68.5 | 18 min 42 s | 63.7 |
+  | a pass with nothing to do | 58 s | 185.7 | 1 min 5 s | 177.8 |
+  | `atoll status` | 29 s | 48.1 | 33 s | 53.9 |
+  | `atoll status`, a strict rule | 1 min 2 s | 180.0 | 1 min 7 s | 184.3 |
+  | the first pass with the link guard | 17 min 58 s | 177.6 | 18 min 3 s | 180.9 |
+  | a pass with the link guard | 1 min 28 s | 173.6 | 1 min 27 s | 178.4 |
+  | the pass that removes the links | 21 min 24 s | 178.0 | 17 min 57 s | 178.8 |
+- **The named equivalents** of `plan.go` (`test/ci/mutation-equivalents.txt`): the 17 after line 517 moved with their lines. Four read differently, each argued again: the two of `mirrorCopy`'s loop, `int(f.jobs)` and `f.level()` in it, the second's column now 92; `transfers`' first test, `f.level()`; and `pick`'s `p.missing(f)`, a method of the planner now, as `want` is. Each still holds as it did.
+- **Decided without the maintainer, to confirm**: the soft limit of 148 MiB, where he chose 155 MiB on 2026-11-15. specs.md §26 asks for under 200 MB at 200,000 files, and the binary's pages took 9 MiB more of it since the OTLP exporters. A lower limit costs time only near it, and a pool larger than 200,000 files a disk is slowed down by it, not stopped; `GOMEMLIMIT` raises it.
+- **Checks**, in the CI's image: gofmt, vet and golangci-lint; `go test ./...`; `make conformance`, 689 scenarios; the solver's mutation gate (`test/ci/mutation.sh ./internal/solver`): 1,078 killed, 34 lived, each of them named, 12 not covered and 5 timed out, so 100 % of efficacy and 98.93 % of mutator coverage for gates of 99 and 98, passing; and `TestScale` in qemu, the export off and on, passing.
+
 ## TLC's image pinned again, 2026-12-04 (specs.md §27)
 
 TODO.md's threat model says to pin the images again now and then, as Dependabot does not. On 2026-12-04, of the images pinned by digest, `golangci/golangci-lint:v2.15.0`, `debian:13` and `goreleaser/goreleaser:v2.20.3` still had the digests the repository pins. Go 1.27.4, which the CI's image holds, is still the newest release. `eclipse-temurin:25.0.5.1_2-jre-noble`, the image TLC runs in, was rebuilt on 2026-12-02 on the same Java, `jdk-25.0.5.1+2`, still the newest of Java 25, as `25-jre-noble` names the same index. Its new index, `sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a`, amd64 and arm64 in it, now replaces `2ec98aa5…` in `.github/workflows/ci.yml`, `test/ci/run.sh` and `test/tla/run.sh`.
