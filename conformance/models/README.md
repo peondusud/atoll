@@ -876,6 +876,14 @@ Found on 2026-12-04 by `ViewNamesKept`, in `BornPath`'s pool with the view renam
 
 In the code, the same steps end otherwise: t1's folder stays at D, where the rename back put it, and every file opens through the view at its name. But t2 keeps an empty folder at E, its copy taken back below D by the passes, which its entry records; the take-in's comparison then never agrees, and neither rename is ever taken in, after fourteen passes as after one. Nothing is lost. The test, `TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn` (`internal/jobs/flaws_test.go`, build tag `flaws`), has a file of t2's own below D, as the model's user file is no file of its catalog, and fails at the take-in. With an empty folder on t2, the code moves nothing while t1 is lost, and nothing goes wrong.
 
+A remedy tried on 2026-12-04, which does not hold (`Fixes`, `holders-wait`): a walk waits at the names of a folder's rename of the view under way on any disk its journal names as a holder, not only on the disk it names (`jobs.viewPlannedOn`, `Waited`). In the flaw's pool, every invariant holds (751,213 states, 22 s). In flaw 40's pool, `ViewReadable` fails (228,917 states, checking it and `TypeOK` alone, which hold there without the remedy, 243,446 states):
+
+1. D/x on disks 1 and 2. Through the view, D is renamed to E on both. A pass decides the move from disk 1's walk, the catalog taking E/x, and gives disk 2 the folder's job; the view renames E back to D on both, and disk 2's walk waits while that rename is under way, deciding nothing that pass; the job goes, the rename back holding it.
+2. Disk 1 is lost during the next pass but one, before its walk. The rename back no longer stands, as its disk was not walked (`HolderSeen`), and that pass moves disk 2's copy from D/x, where the rename back put it, to E/x, where the catalog still has the file, making a new folder E there beside its folder D, left empty.
+3. A pass decides disk 1's folder moved back, the catalog taking D/x. Through the view, D is renamed to E again: disk 1 renames it; disk 2 refuses, E taken there. The take-in reads that rename as undone (disk 2 holds a folder at D again, flaws 20 and 21's remedy) and takes it in as it is: the catalog keeps the file at D/x, which both disks hold at E/x.
+
+To analyze before another remedy is proposed (TODO.md).
+
 ### Flaw 39: a folder's rename through the view stays planned while the view runs
 
 Found on 2026-12-04 by `EventuallySettled`, in `BornPath`'s pool, as observation 7, and confirmed in the code that day. Open: its remedy is the maintainer's. The model before "Journal the holders" has it too (91,926 states).
@@ -885,6 +893,11 @@ Found on 2026-12-04 by `EventuallySettled`, in `BornPath`'s pool, as observation
 3. Disk 2 back, the view's check every 30 s resolves only what a disk that came back left planned (`writer.Recheck`, `Ready`): disk 1 was never lost, and the rename stays planned. The walks of disk 1 wait at D and E (§21.2, Taken in) until `atoll mount` starts again, whose reprise resolves it.
 
 `FlawViewFolderPlannedLive.cfg` expects `liveness` (87,622 states, 10 s). In the code, `TestFlawAFolderRenameThroughTheViewStaysPlannedOfADiskNeverLost` (`internal/jobs/flaws_test.go`, build tag `flaws`) loses t2 once t1's rename was tried, after the journal: the rename stays planned of t1, and four passes, each followed by the view's check finding t2 back, leave it planned. Lost before the view's rename, t2 makes the view refuse it before anything is journaled.
+
+Remedies proposed on 2026-12-04, checked by TLC (`Fixes`):
+
+- (a) `lost-unnamed`: a holder the view finds lost before it names it is skipped, as one with no handle: no rename was tried there, and the operation ends at once, undone when no holder made it, the caller told what the holder that refused it answered (`writer.renameFolder`). A holder lost once named, its rename perhaps made, leaves the operation planned of that disk, as now, resolved once that disk is back (`Ready`); the model, which looks at a holder and renames it in one step, has no such case. In the flaw's pool, every invariant holds and every operation is eventually taken in (86,901 states, 11 s). With flaw 40's (a), see there.
+- (b) The view's check every 30 s resolves too a folder's rename planned of a disk never lost, once each holder lost since it was journaled is back (`writer.Recheck`, `Ready`). Not modelled: `Ready` knows only disks that came back.
 
 ### Observation 8: a folder renamed through the view onto a name a user took on one holder, made on another, is never taken in, in the model alone
 
@@ -912,6 +925,11 @@ Found on 2026-12-04 by `ViewNamesKept`, in `FlawViewFolderLaterInside`'s pool wi
 The view answered the rename back done and the third rename failed, yet the folder is at the name the failed rename asked for, not at the one the rename back gave it (`ViewNamesSettled`). Nothing is lost. Had the third rename gone through, it would have done what the job anticipated; stopped short, its reprise would find the folder at E, by its inode, on the disk its journal names, and call it done, as `writer.reprise` reads it (not checked by an instance). `FlawViewFolderThirdRename.cfg` expects `ViewNamesSettled` (194,502 states, 9 s); it leaves out `ViewNamesKept`, which flags the job's rename at step 4 first.
 
 In the code, `TestFlawAFolderJobDecidedBeforeARenameBackRunsDuringAThirdRename` (`internal/jobs/flaws_test.go`, build tag `flaws`) follows the trace: the view's handle on t1 dropped, the rename back runs while a pass looks at t1, and the third rename, journaled once that pass decided, is held at its rename on t2, in a goroutine, until the pass ran the job. It answers that no such name exists, and t1, t2 and the catalog end at `Shows/E`.
+
+Remedies proposed on 2026-12-04, checked by TLC (`Fixes`):
+
+- (a) `same-done`: the very rename a folder's job carries out, an operation of the view at its two names, excuses itself and the operations before it only once it is done; planned, it holds the job like any other operation of the view at its names, and the job goes, a later pass deciding anew from what the disks hold (`catalog.viewHoldsRename`, which would read that rename's state). In the flaw's pool, every invariant holds (230,090 states, 11 s), `ViewNamesKept` included once refined: TLC found, with the remedy, that it read as taking a name back a job that carries out a later rename of the view at its very names, done, on a disk that missed it, which observation 5's remedy has the job do (93,576 states: the view renames D to E, back, and to E again while disk 2 is lost, and the job decided from the first carries out the third). `ViewNamesKept` leaves such a job out now, in every instance (`GivenSince`). With (a) and flaw 39's (a), every instance of the module gives what it expects, but `FlawViewFolderThirdRename` and `FlawViewFolderPlannedLive`, which hold.
+- (b) A folder's job names the rename of the view it carries out, and that one alone excuses the operations before it: the job's payload would name it (`jobs.payload`, a contract of §29.3). Not modelled.
 
 ### Observation 9: a folder's rename left planned, reversed through the view and made again, is resolved undone
 

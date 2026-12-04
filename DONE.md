@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Remedies for flaws 39 and 40 proposed, one for flaw 38 tried, 2026-12-04
+
+Remedies for the flaws of `ViewNames.tla` still open, worked out and checked by TLC as entries of `Fixes` (`FixNames`), to put to the maintainer; none is in the code or specs.md.
+
+- **Flaw 40**, `same-done`: the very rename a folder's job carries out excuses itself and the operations before it only once it is done; planned, it holds the job like any other operation at its names (`catalog.viewHoldsRename`). Every invariant holds in the flaw's pool, `ViewNamesKept` once refined: with the remedy, TLC found the invariant read as taking a name back a job that carries out a later rename of the view at its very names, done, on a disk that missed it, which observation 5's remedy has the job do. `ViewNamesKept` leaves such a job out now (`GivenSince`), in every instance.
+- **Flaw 39**, `lost-unnamed`: a holder the view finds lost before it names it is skipped, as one with no handle, no rename having been tried there; the operation ends at once, undone when no holder made it (`writer.renameFolder`). Every invariant holds in the flaw's pool, and every operation is eventually taken in.
+- With both, every instance of the module gives what it expects, but the two flaws' instances, which hold.
+- **Flaw 38**, `holders-wait`, tried: a walk waits at the names of a folder's rename of the view under way on any holder its journal names (`jobs.viewPlannedOn`). It holds in the flaw's pool, and fails `ViewReadable` in flaw 40's pool, where it holds without it: the walk that waits decides a pass later, and a pass that cannot walk the rename back's disk, lost, moves the other disk's copy against that rename, beside its folder; a third rename, refused there, is then taken in as undone, and the catalog keeps the file at a name no disk holds. To analyze before another remedy is proposed.
+- **Flaws 36 and 37**: no remedy proposed yet; the directions are put to the maintainer.
+- **Recorded**: `conformance/models/ViewNames.tla` (`FixNames`, the three entries, `GivenSince`), `conformance/models/README.md` (each flaw's section), TODO.md.
+- **Checks**: TLC, every instance of `ViewNames.tla` in the repository's tree, each giving what it expects with `ViewNamesKept` refined; in temporary trees, each flaw's pool with its remedy and every invariant, every instance with the remedies for 39 and 40, then with the three; `go test ./conformance/models`.
+
 ## The third folder rename through the view analyzed: flaw 40, observation 9 and a modelling mistake, 2026-12-04
 
 The third finding of `FlawViewFolderLaterInside`'s pool (TODO.md): the view renames a folder D to E, back, then to E again, and a folder's job runs while the third rename is under way. Analyzed with TLC, in the flaw's pool without its constraint, the view renaming folders alone, and in the code: a flaw, recorded, not fixed; on the way, a mistake of the model, fixed, and an observation, recorded.

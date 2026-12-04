@@ -65,6 +65,11 @@ None == <<0, 0>>
 FileIds == 1..NFiles
 VIds == 1..MaxView
 
+(* The remedies proposed for the flaws still open (README.md): "same-done", flaw 40's (catalog.viewHoldsRename);
+   "lost-unnamed", flaw 39's (writer.renameFolder); "holders-wait", tried for flaw 38 (jobs.viewPlannedOn), which does
+   not hold. *)
+FixNames == {"same-done", "lost-unnamed", "holders-wait"}
+
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
        /\ StartDirs \in [Disks -> SUBSET FNames]
@@ -73,9 +78,10 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
-       \* flaws 18 to 23's and observation 5's remedies are specs.md's, the code's and the model's; flaw 36 is open, no
-       \* remedy proposed yet (README.md)
-       /\ Fixes = {}
+       \* flaws 18 to 23's and observation 5's remedies are specs.md's, the code's and the model's; flaws 36 to 40 are
+       \* open: FixNames are the remedies proposed for flaws 40 and 39 and the one tried for flaw 38, which does not hold,
+       \* none for 36 and 37 yet (README.md)
+       /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 NoKids == [n \in Names |-> 0]
@@ -448,7 +454,9 @@ VReplaceOnto ==
    at and renamed without replacing: a disk with no handle or no folder there skipped, one whose name is taken or that
    cannot be relied on failed. Until a rename went through, the journal names, in a transaction of its own before each,
    the holder and its folder by inode (catalog.NameViewFolder, flaw 19's remedy; one step with the look here). Done once
-   it reached one; with none, undone, or left planned when a disk failed so. *)
+   it reached one; with none, undone, or left planned when a disk failed so. With flaw 39's remedy proposed,
+   "lost-unnamed", a holder found lost before the view named it is skipped, as one with no handle: no rename was tried
+   there (a holder is named and renamed in one step here, so a holder lost is never named). *)
 VMvDir(F, G) ==
     /\ VAct("mvdir") /\ F # G
     /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps)
@@ -474,7 +482,8 @@ VMvDirStep ==
        IN /\ CASE vsess[h] = 0 \/ (VUp(h) /\ root[h][F] = 0) ->
                     /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ vsess[h] = 0] /\ UNCHANGED root
                [] ~VUp(h) \/ root[h][G] # 0 ->
-                    /\ vpc' = [vpc EXCEPT !.left = rest, !.lost = @ \/ ~VUp(h), !.missed = @ \/ ~VUp(h)]
+                    /\ vpc' = [vpc EXCEPT !.left = rest, !.lost = @ \/ (~VUp(h) /\ "lost-unnamed" \notin Fixes),
+                                           !.missed = @ \/ ~VUp(h)]
                     /\ UNCHANGED root
                [] OTHER ->
                     /\ root' = [root EXCEPT ![h][G] = root[h][F], ![h][F] = 0]
@@ -591,10 +600,13 @@ ViewSteps ==
 -----------------------------------------------------------------------------
 (* A pass of the daemon (§15.3, §15.4, §15.5, §15.12, §21.2 Taken in), each disk up in turn: its walk, then what
    follows there, a copy at a time, then the take-in. A name of an operation of the view planned on that disk, and what
-   is below a folder's, is left as it is (jobs.viewPlannedOn). *)
+   is below a folder's, is left as it is (jobs.viewPlannedOn); with the remedy tried for flaw 38, "holders-wait", a
+   folder's rename planned on any disk its journal names as a holder too. *)
 
 Waited(d, p) == \E v \in VIds :
-    /\ vops[v].st = "planned" /\ vops[v].d = d
+    /\ vops[v].st = "planned"
+    /\ \/ vops[v].d = d
+       \/ "holders-wait" \in Fixes /\ vops[v].k = "mvdir" /\ d \in vops[v].h
     /\ \/ p \in {vops[v].p, vops[v].q}
        \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
 
@@ -855,6 +867,9 @@ Workable(d) == Up(d) /\ <<d, mgen[d]>> \in pc.wk
    when it was decided, serves ViewNamesKept alone: the code keeps no such mark, and the hold asks of every operation
    not taken in. *)
 Same(v, from, to) == vops[v].k \in {"mvdir", "rename"} /\ vops[v].p = from /\ vops[v].q = to
+                     \* flaw 40's remedy proposed: the very rename excuses itself and the earlier ones once it is done;
+                     \* planned, it holds the job like any other operation at its names
+                     /\ ("same-done" \in Fixes => vops[v].st = "done")
 ViewHolds(from, to, n) == \E v \in OpenOps :
     /\ v >= n
     /\ ~Same(v, from, to)
@@ -870,9 +885,12 @@ ViewHolds(from, to, n) == \E v \in OpenOps :
 (* A folder's job, first, as one operation (jobs.runFolderJob): run when the old name holds a folder and the new is
    free, the copies of that disk behind below it then at their file's path; dropped otherwise, its copies following
    one by one. A folder the view gave its name at or after n, on d: what a job decided before must not take from
-   there. *)
-GivenSince(d, F, n) == \E v \in VIds : v >= n /\ vops[v].k = "mvdir" /\ vops[v].st \in {"planned", "done"}
-                                     /\ vops[v].q[1] = F /\ \E r \in vops[v].real : r[1] = d /\ r[2] = root[d][F]
+   there, but to carry out a later rename of the view at the job's very names, done, which d missed, as observation 5's
+   remedy has it do (README.md, flaw 40). *)
+GivenSince(d, F, G, n) == \E v \in VIds : v >= n /\ vops[v].k = "mvdir" /\ vops[v].st \in {"planned", "done"}
+                                        /\ vops[v].q[1] = F /\ \E r \in vops[v].real : r[1] = d /\ r[2] = root[d][F]
+                                        /\ ~\E s \in VIds : s > v /\ vops[s].k = "mvdir" /\ vops[s].st = "done"
+                                                          /\ vops[s].p = <<F, 0>> /\ vops[s].q = <<G, 0>>
 FolderJob(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] # {}
     /\ LET j == CHOOSE j \in fj[d] : TRUE
@@ -893,7 +911,7 @@ FolderJob(d) ==
                                                             ELSE <<G, cc[f][d].old[2]>>]
                               ELSE cc[f][d]]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0] ELSE ce
-                  /\ ghost' = ClearUr(Flag(ghost, "name-taken-back", GivenSince(d, F, j[3])), d, root[d][F])
+                  /\ ghost' = ClearUr(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])), d, root[d][F])
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fseen, vseen, view, pc, cnt, nver>>
 Source(f, d) == {e \in Disks \ {d} : CopyAtPath(f, e) /\ Up(e) /\ At(e, cf[f].path) = cc[f][e].obj}
@@ -1133,7 +1151,8 @@ Openable(p) ==
 ViewReadable == (vpc = VIdle /\ ~ghost.direct /\ \A v \in VIds : vops[v].st # "planned") => \A p \in Paths : Openable(p)
 
 (* Atoll's own work never takes from a folder the name a user gave it through the view after Atoll decided that work:
-   a job a pass decided before a rename of the view never carries the folder back from the name the view gave it. *)
+   a job a pass decided before a rename of the view never carries the folder back from the name the view gave it, but
+   to carry out a later rename of the view at its very names, which its disk missed (GivenSince). *)
 ViewNamesKept == "name-taken-back" \notin ghost.flags
 
 (* The rename a pass makes on a disk that missed a folder's rename of the view (flaw 23's remedy) never takes a folder
