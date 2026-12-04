@@ -1120,9 +1120,10 @@ func targetsOf(p *pass, f *catalog.FileRow) []string {
 		}
 		viewMoved = viewMoved || p.viewMoved(f, c, s.Target)
 	}
-	// Where the view presents it, which a copy the view moved takes it to.
-	if t := p.viewPath(f.Path); viewMoved && t != f.Path && !slices.Contains(list, t) {
-		list = append(list, t)
+	// Where the view presents it, which a copy the view moved takes it to. The caller skips the file's own path, and a
+	// path listed twice finds what it found the first time.
+	if viewMoved {
+		list = append(list, p.viewPath(f.Path))
 	}
 	return list
 }

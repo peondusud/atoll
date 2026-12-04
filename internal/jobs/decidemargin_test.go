@@ -126,3 +126,23 @@ func TestACopyMadeAtTheOldNameSinceAMoveStaysThere(t *testing.T) {
 		t.Errorf("a has copies on %q and a2 on %q", a, a2)
 	}
 }
+
+// A file whose copy a user moved to a name another file holds, its copy before it in the file's order staying, waits as
+// path-taken: every copy found moved gives its target, past one that did not move (targetsOf; specs.md §15.12). a.mkv's
+// copy on t1 stays, its copy on t2 is moved to b.mkv, which g's copy on t3 holds.
+func TestAFileWhoseLaterCopyTookANameAnotherFileHoldsWaits(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2", "t3")
+	b.write("t1", "D/a.mkv", "a")
+	b.write("t2", "D/a.mkv", "a")
+	b.write("t3", "D/b.mkv", "g")
+	b.scan(true)
+	b.now += 60_000_000_000
+	b.rename("t2", "D/a.mkv", "D/b.mkv")
+	b.passes(3)
+	if got, want := b.filesOf(), "D/a.mkv, D/b.mkv"; got != want {
+		t.Errorf("the catalog holds %s, not %s", got, want)
+	}
+	if onA, onB := b.disksOf("D/a.mkv"), b.disksOf("D/b.mkv"); onA != "t1, t2" || onB != "t3" {
+		t.Errorf("D/a.mkv has copies on %q and D/b.mkv on %q", onA, onB)
+	}
+}

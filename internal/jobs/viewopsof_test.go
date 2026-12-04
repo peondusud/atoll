@@ -148,3 +148,69 @@ func TestARowHoldsTheChangeTimeALookFound(t *testing.T) {
 		}
 	}
 }
+
+// A path's trail through the view: each rename of the view no pass has taken in, later than the one given, in their
+// order; on a disk, a file's rename or replacement made there, and a folder's rename journaled with that disk among its
+// holders, the path strictly below its old name; with no disk, every one. A file's rename carries nothing below its
+// name, a folder named like it since included (conformance/models/README.md, flaws 36 and 37, the maintainer's remedy,
+// 2026-12-04, "follow"). fileUndone follows a file's new name from its own rename on, never from an earlier one that
+// moved another file away from that name.
+func TestThePlacesAPathTakesThroughTheView(t *testing.T) {
+	p := &pass{viewOps: []catalog.ViewOp{
+		{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Films/a.mkv", Path2: "Films/b.mkv"},
+		{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "Films/c.mkv", Path2: "Films/a.mkv"},
+		{ID: 3, Kind: catalog.ViewCreate, Disk: "t1", Path: "Other/n.mkv"},
+		{ID: 4, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true, Holders: []string{"t1", "t2"}},
+		{ID: 5, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/E/x.mkv", Path2: "Shows/E/y.mkv"},
+		{ID: 6, Kind: catalog.ViewReplace, Disk: "t2", Path: "Films/d.tmp", Path2: "Films/d.mkv"},
+		{ID: 7, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/G", Path2: "Shows/H"},
+	}}
+	for _, tc := range []struct {
+		name, path, disk string
+		after            int64
+		want             []string
+	}{
+		{"a file's rename, past an earlier one at another name", "Films/c.mkv", "t1", 0, []string{"Films/c.mkv", "Films/a.mkv"}},
+		{"a file's renames from a name an earlier one left", "Films/a.mkv", "t1", 0, []string{"Films/a.mkv", "Films/b.mkv"}},
+		{"later than its own rename only", "Films/a.mkv", "t1", 2, []string{"Films/a.mkv"}},
+		{"a folder's rename, then a file's below it", "Shows/D/x.mkv", "t1", 0, []string{"Shows/D/x.mkv", "Shows/E/x.mkv", "Shows/E/y.mkv"}},
+		{"a folder's rename on another of its holders", "Shows/D/x.mkv", "t2", 0, []string{"Shows/D/x.mkv", "Shows/E/x.mkv"}},
+		{"a folder's rename on a disk that held none of it", "Shows/D/x.mkv", "t3", 0, []string{"Shows/D/x.mkv"}},
+		{"beside a folder renamed", "Shows/F/z.mkv", "t1", 0, []string{"Shows/F/z.mkv"}},
+		{"beside a folder renamed, its name a start of another", "Shows/Dx/z.mkv", "t1", 0, []string{"Shows/Dx/z.mkv"}},
+		{"below the name of a file renamed", "Shows/G/z.mkv", "t1", 0, []string{"Shows/G/z.mkv"}},
+		{"a replacement on its disk", "Films/d.tmp", "t2", 0, []string{"Films/d.tmp", "Films/d.mkv"}},
+		{"a replacement on another disk", "Films/d.tmp", "t1", 0, []string{"Films/d.tmp"}},
+		{"every disk, a replacement", "Films/d.tmp", "", 0, []string{"Films/d.tmp", "Films/d.mkv"}},
+		{"every disk, a folder's rename and a file's", "Shows/D/x.mkv", "", 0, []string{"Shows/D/x.mkv", "Shows/E/x.mkv", "Shows/E/y.mkv"}},
+	} {
+		if got := p.viewTrail(tc.path, tc.disk, tc.after); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, not %q", tc.name, got, tc.want)
+		}
+	}
+	for path, want := range map[string]string{"Shows/D/x.mkv": "Shows/E/y.mkv", "Films/d.tmp": "Films/d.mkv", "Films/z.mkv": "Films/z.mkv"} {
+		if got := p.viewPath(path); got != want {
+			t.Errorf("the view presents %s at %s, not %s", path, got, want)
+		}
+	}
+	behind := "Shows/D/x.mkv"
+	elsewhere := "Films/y.mkv"
+	for _, tc := range []struct {
+		name   string
+		f      *catalog.FileRow
+		c      *catalog.CopyRow
+		target string
+		want   bool
+	}{
+		{"from its file's path, where the renames put it", &catalog.FileRow{Path: "Shows/D/x.mkv"}, &catalog.CopyRow{Disk: "t1"}, "Shows/E/y.mkv", true},
+		{"from its row's place, where the renames put it", &catalog.FileRow{Path: "Shows/E/x.mkv"}, &catalog.CopyRow{Disk: "t1", OldPath: &behind}, "Shows/E/y.mkv", true},
+		{"on another holder, where the folder's rename put it", &catalog.FileRow{Path: "Shows/D/x.mkv"}, &catalog.CopyRow{Disk: "t2"}, "Shows/E/x.mkv", true},
+		{"elsewhere, a user's move", &catalog.FileRow{Path: "Shows/D/x.mkv"}, &catalog.CopyRow{Disk: "t1"}, "Shows/E/z.mkv", false},
+		{"on a disk that held none of the folder", &catalog.FileRow{Path: "Shows/D/x.mkv"}, &catalog.CopyRow{Disk: "t3"}, "Shows/E/x.mkv", false},
+		{"behind, brought to its file's path by a user", &catalog.FileRow{Path: "Films/z.mkv"}, &catalog.CopyRow{Disk: "t1", OldPath: &elsewhere}, "Films/z.mkv", false},
+	} {
+		if got := p.viewMoved(tc.f, tc.c, tc.target); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}

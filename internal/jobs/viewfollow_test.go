@@ -99,3 +99,34 @@ func TestAFileRenamedThroughTheViewAfterItsFolderIsTakenIn(t *testing.T) {
 		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
+
+// A file the view moved waits while another file holds the name the view presents it at, though none of its copies
+// sits there: that name is looked at with its copies' targets (targetsOf; conformance/models/README.md, flaw 36, the
+// maintainer's remedy, 2026-12-04, "follow"; specs.md §15.12). The view renames Shows/D/x.mkv to Shows/D/y.mkv on t1,
+// the disk it presents it from, then Shows/D to Shows/E on t1 and t2; t1 goes away, and a user writes another file at
+// Shows/E/y.mkv on t3. t2's copy, where the folder's rename put it, takes the file to Shows/E/y.mkv, where the view
+// presents it, which the other file holds: the file waits at its path, each file keeping its copies.
+func TestAFileTheViewMovedWaitsWhileAnotherFileHoldsItsName(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D/x.mkv", "Shows/D/y.mkv", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.gone[b.dirs["t1"]] = true
+	b.write("t3", "Shows/E/y.mkv", "another file")
+	b.passes(4)
+	if got, want := b.filesOf(), "Shows/D/x.mkv, Shows/E/y.mkv"; got != want {
+		t.Errorf("the catalog holds %s, not %s", got, want)
+	}
+	if onX, onY := b.disksOf("Shows/D/x.mkv"), b.disksOf("Shows/E/y.mkv"); onX != "t1, t2" || onY != "t3" {
+		t.Errorf("Shows/D/x.mkv has copies on %q and Shows/E/y.mkv on %q", onX, onY)
+	}
+}
