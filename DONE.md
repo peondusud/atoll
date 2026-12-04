@@ -2,6 +2,46 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: copies at once and a copy's disks, 2026-12-04 (specs.md §27)
+
+The 9 mutants of `parallel.go` and the 12 of `replicate.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: how many copies run at once and what a run stopped lists, how a copy finds the model of a folder it makes, what it does when one of its disks goes, or turns read-only, during the run, and what `atoll replicate --force` reads. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). Tests only, no code of the program changed: 16 killed, 2 named equivalents, 3 left as they are, each argued below.
+
+- **Tests**, 16 mutants killed:
+  - `parallelmargin_test.go`, new:
+    - no more than `copiesAtOnce` copies run at once, whatever the disks allow: a copy that ends lets one copy waiting start, though two wait each for one of the disks it frees;
+    - a run stopped still lists, in the queue's order, the copies over behind the first one still under way, every copy recorded and none that did not end.
+  - `replicatedisksmargin_test.go`, new:
+    - a copy looks for a folder's model on each disk present in turn, past one away and one that lacks it;
+    - it waits only for a disk away that the catalog says holds the folder: a disk present whose look finds it gone holds nothing back, and the folder is made with no model;
+    - it looks first on the disks whose copy of the file is at its path, and a copy still pending is not there yet;
+    - a disk lost at the look for a model is recorded lost once the look lets go of it, and a catalog that refuses that ends the run, nothing journaled;
+    - `--force` reads no replica on a disk missing, whatever its mount path still shows, and reads one present, whose rotten copy it finds;
+    - nor on a disk whose opening failed, here as the catalog refused to record its marker seen;
+    - a copy whose source a copy beside it lost while it looked at it journals nothing and ends unavailable, its job waiting with no attempt counted;
+    - a copy to a target, or from a source, gone since the run began is unavailable, nothing journaled, and the run goes on;
+    - a disk the run finds mounted read-only when a copy first opens it, as its source, takes no copy after;
+    - a copy whose source is lost while it reads it is undone, its part kept, whatever its target does after.
+- **What they kill, by function:**
+  - `runAll` 4 (`parallel.go:246:22`, `246:33`, `336:10`, `338:15`);
+  - `folderModel` 3 (`replicate.go:460:4`, `463:10`, `472:20`);
+  - `handles` 3 (`550:29`, `553:54`, `556:54`);
+  - `Replicate` 2 (`93:22`, `93:39`);
+  - 1 each in `runOn` (`326:48`), `modelDisks` (`485:46`), `modelOn` (`510:63`) and `sourceFailed` (`1122:53`).
+- **Named equivalents**, 2, in `test/ci/mutation-equivalents.txt`:
+  - `parallel.go:112:17`: every `Lose` of the shared session comes from a copy between its use and its release of that disk, so the count of its users is at least 1 there;
+  - `parallel.go:319:32`: with nothing running and no error, the window is empty after `giveOver` whenever no more of the queue is to read.
+- **Left as they are**, 3, unnamed lived:
+  - `parallel.go:295:47`: a run whose context is canceled while no error is set goes on, under the mutant, until a canceled copy or the next read of the queue reaches the catalog, whose call fails: the run then ends with that error, which wraps the context's too;
+  - `parallel.go:299:33`: the run reads the queue one entry further while copies run at their cap, and no copy starts from it until one ends; only a queue that changes while the copies run could tell;
+  - `parallel.go:299:71`: the bound of the window, 4,096 copies, one more under the mutant: a test would need 4,097 copies waiting at once.
+- **Found on the way**, an observation, not changed, to confirm (TODO.md): a copy checks that its target can be written to before it opens it, not after. The check at the start of a run reads each disk's marker and mount, and plans no copy to a disk found read-only. But a disk that turns read-only during the run, remounted so by its filesystem after an error, is found so only when a copy first opens it. A copy *to* it that opens it first goes on: it is journaled, and its first write fails, as the filesystem refuses it. The copies after it to that disk wait, unavailable, as the test above pins. Nothing is written and nothing is lost; the first copy ends io-error rather than unavailable.
+- **The gate** raised from 97 to 98, to confirm. With these tests and names: 2,120 killed, 41 unnamed lived, 40 named and 146 not covered, 98.10 % and 93.78 %. 98 leaves 2 mutants of margin; 99 would leave none. The coverage stays at 93.
+- **Checks:**
+  - each of the 16 mutants killed by hand, and each new test checked to fail on the mutant it kills;
+  - each named equivalent checked against the code by `equiv_check`;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: the work on each disk, 2026-12-04 (specs.md §27)
 
 The 23 mutants of `work.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: a pass's folder jobs and renames on each disk, the copies a disk refuses to rename, what a disk that cannot be written to reports, and what a dry run lists. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). Tests only, no code of the program changed, and no equivalent named: all 23 are killed.
