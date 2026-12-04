@@ -144,7 +144,7 @@ What the review found costly, less what a test and a fix settled (DONE.md). None
 - More room under the 200 MB for a plan of the whole pool, which the first pass makes and `atoll status` with a strict rule (DONE.md, "The binary's pages under the 200 MB", 2026-12-04). Its peak is held by its live heap, which no soft limit lowers. A heap profile at the first pass's peak, on `internal/jobs`' bench at 200,000 files a disk on two disks, had about 133 MB live, before a file's plan went from 160 bytes to 128 (`planFile`, done on 2026-12-04):
   - the solver's `planFile`s, 36 MB at 160 bytes each, with their `holding`, `counted` and `covered` lists, 15 MB more;
   - the input's copies, `solver.Copy` at 80 bytes each, 24 MB;
-  - the `catalog.FileUpdate` that `filesForPlan` keeps for each changed file until the plan's states are written, 112 bytes each, 23 MB. A first pass changes every file. The variable also goes to the heap at every file of every pass, changed or not;
+  - the `catalog.FileUpdate` that `filesForPlan` keeps for each changed file until the plan's states are written, 112 bytes each, 23 MB. A first pass changes every file. It no longer goes to the heap for a file that did not change (DONE.md, 2026-12-04);
   - the `[]solver.File` itself, 15 MB, and the `settled` list beside it, 9 MB.
   What is left would each give back a few MiB: the domains covered by index, a copy's state and maker in a byte each, or an update kept only by what changed. None of this changes what a plan decides.
 - What the daemon that runs for good (§15.13) leaves:

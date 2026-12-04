@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A plan's update of a file that did not change, 2026-12-04 (specs.md §26)
+
+TODO.md's item on room under the 200 MB noted that `filesForPlan` moved each file's update (`catalog.FileUpdate`, 112 bytes) to the heap at every file of every pass, changed or not, as it kept the variable's address when the row changed. The maintainer away, as above.
+
+- **The fix**: `remember` (`internal/watch/scan.go`), which both plans of files now call, copies the update to the heap only when the file's row changed (`new(update)`). For a file that did not change it allocates nothing.
+- **Test first**: `TestRememberingAnUnchangedFileAllocatesNothing` failed with the variable kept by its address, one allocation for a file that did not change, and passes now. It checks too that a changed file's update is remembered, as a copy of its own.
+- **Measured**: the plan of 2,000 files with nothing to place in `TestPlacingAFileHoldsNoNameOfItsDisk` allocated 7,722,232 bytes before and 7,498,376 now. That is 112 bytes a file, the update's size: 22 MB less garbage in each pass at 200,000 files. What a plan holds live does not change, as a first pass changes every file.
+- **Mutants**: `remember` holds no operator that gremlins changes, and `watch`' named equivalents in `scan.go` are all above the lines that moved.
+- **Checks**, in the CI's image: gofmt, vet and golangci-lint; `go test -race ./internal/watch/... ./internal/jobs/...`; `go test ./...`; `make conformance`.
+
 ## The binary's pages under the 200 MB, 2026-12-04 (specs.md §26)
 
 TODO.md's observability item asked to measure `TestScale` again in qemu with the binary the OTLP exporters made larger, the export off and on. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h").

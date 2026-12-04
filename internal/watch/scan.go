@@ -955,11 +955,7 @@ func filesForPlan(ctx context.Context, db *sql.DB, c *config.Config, diskList []
 				return nil, err
 			}
 			input.Files = append(input.Files, file)
-			entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
-			if fileChanged(f, &update) {
-				entry.update = &update
-			}
-			remembered = append(remembered, entry)
+			remembered = append(remembered, remember(f, update))
 		}
 	}
 }
@@ -1064,13 +1060,20 @@ func filesOnly(ctx context.Context, db *sql.DB, c *config.Config, diskList []cat
 			return nil, err
 		}
 		input.Files = append(input.Files, file)
-		entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
-		if fileChanged(f, &update) {
-			entry.update = &update
-		}
-		remembered = append(remembered, entry)
+		remembered = append(remembered, remember(f, update))
 	}
 	return remembered, nil
+}
+
+// remember gives what a plan must remember of a file (settled), its update only when its row changed. Only then is
+// the update copied to the heap: kept by its address, the variable went there at every file of every pass, 22 MB at
+// 200,000 files of a pass with nothing to do (specs.md §26).
+func remember(f *catalog.FileRow, update catalog.FileUpdate) settled {
+	entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
+	if fileChanged(f, &update) {
+		entry.update = new(update)
+	}
+	return entry
 }
 
 // colocateOf gives a file's colocate, as its plan reads it: its policy's, or the pool's for a file a rule now ignores.
