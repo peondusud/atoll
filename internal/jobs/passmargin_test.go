@@ -4,8 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/disks"
+	"github.com/peondusud/atoll/internal/layout"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -260,5 +265,181 @@ func TestAnEmptyFolderRenamedMovesNothingElsewhere(t *testing.T) {
 	b.settle()
 	if !b.exists("t2", "media/E/x") || b.exists("t2", "media/E2") {
 		t.Error("the files of t2 followed an empty folder's rename on t1")
+	}
+}
+
+// A disk whose own marker was seen, which a confirmation in a pass finds gone since the mount check that began it, is
+// missing, no-marker, in the pass's line, whatever its place among the disks: nothing is written to it, as for a disk
+// whose marker the mount check found gone (marked; specs.md §10).
+func TestAPassLinesADiskWhoseMarkerWentDuringIt(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
+	for i := range b.config.Disks {
+		d := &b.config.Disks[i]
+		text, err := layout.MarkerText(layout.Marker{PoolID: b.config.PoolID, DiskID: d.ID, FSUUID: d.UUID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(b.dirs[d.ID], "Atoll"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(b.dirs[d.ID], "Atoll", layout.MarkerName), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.write("t1", "a", "content")
+	b.scan(false)
+	for i := range b.config.Disks {
+		d := &b.config.Disks[i]
+		if err := catalog.SetMarkerSeen(t.Context(), b.db, d.ID, d.UUID, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The mount check reads t2's marker; the confirmation that opens t2 to write finds it gone.
+	b.fail[b.dirs["t2"]] = func(call, name string) error {
+		if call == "openfile" && name == layout.MarkerName {
+			return syscall.ENOENT
+		}
+		return nil
+	}
+	out := b.pass()
+	if line := lineOf(out, "t2"); line == nil || line.Verdict.State != disks.Missing || line.Verdict.Reason != disks.NoMarker {
+		t.Errorf("the line of t2: %+v", line)
+	}
+	if one := lineOf(out, "t1"); one == nil || one.Verdict.State != disks.Online {
+		t.Errorf("the line of t1: %+v", one)
+	}
+	if b.exists("t2", "media/a") {
+		t.Error("a was copied to t2")
+	}
+}
+
+// A pass that looked at a name alone plans the file at it, with what the configuration now says of it: a copy it no
+// longer wants is surplus (planOnly; specs.md §15.13).
+func TestAPlanOfANameTakesTheFileAtIt(t *testing.T) {
+	b := surplusPool(t)
+	b.passNames("t1", watch.Named{Path: "a"})
+	if got := b.holders("a"); !strings.Contains(got, "t2:atoll:surplus") {
+		t.Errorf("a, which a name led to: %q", got)
+	}
+}
+
+// folderWaitsOnT2 makes a pool where t1's Shows/D waits for the clock of a copy below it that moved on t2: t2 renamed
+// its own f2.mkv there a pass ago, and t1 renames the folder now.
+func folderWaitsOnT2(t *testing.T) *bench {
+	t.Helper()
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/e1.mkv", "the episode")
+	b.write("t2", "Shows/D/e1.mkv", "the episode")
+	b.write("t2", "Shows/D/f2.mkv", "the other episode")
+	b.scan(true)
+	b.now += 60_000_000_000
+	b.rename("t2", "Shows/D/f2.mkv", "Shows/D/f3.mkv")
+	b.pass()
+	b.rename("t1", "Shows/D", "Shows/E")
+	return b
+}
+
+// A pass lists to see again the disk where a folder renamed waits for the clock of a copy below it on another disk,
+// which holds it and leaves it waiting, past a disk where a copy only moved (findWaits; specs.md §15.12, §15.13).
+func TestAPassListsTheDiskWhereAFolderRenamedWaits(t *testing.T) {
+	b := folderWaitsOnT2(t)
+	if out := b.pass(); !slices.Equal(out.WaitDisks, []string{"t1"}) {
+		t.Errorf("%v", out.WaitDisks)
+	}
+}
+
+// A look limited to names gives again each name of a folder renamed that waits, once, though the folder is both held
+// and left waiting, and the copy it found below the new name (waitingNames; specs.md §15.13).
+func TestALookByNamesGivesAgainAFolderThatWaitsOnce(t *testing.T) {
+	b := folderWaitsOnT2(t)
+	out := b.passNames("t1", watch.Named{Path: "Shows/D", Folder: true}, watch.Named{Path: "Shows/E", Folder: true})
+	want := []watch.Named{{Path: "Shows/D", Folder: true}, {Path: "Shows/E", Folder: true}, {Path: "Shows/E/e1.mkv"}}
+	if !slices.Equal(out.Again["t1"], want) {
+		t.Errorf("%+v", out.Again["t1"])
+	}
+}
+
+// A pass lists to see again the disk where it found a folder at neither name, moved during the walk, whose row stays
+// for the copy below it: the next look reads the rename (findWaits; specs.md §15.13).
+func TestAPassListsTheDiskOfAFolderFoundAtNeitherName(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	first, second := walkOrder(t, b, "t1", "t2")
+	from, to := second+"/d", first+"/e"
+	b.write("t1", from+"/x", "x")
+	b.write("t2", from+"/x", "x")
+	b.scan(false)
+	mount := b.dirs["t1"]
+	moved := false
+	b.walkFail[mount] = func(call, name string) error {
+		if call == "opendir" && name == second && !moved {
+			moved = true
+			if err := os.Rename(filepath.Join(mount, "media", from), filepath.Join(mount, "media", to)); err != nil {
+				t.Error(err)
+			}
+		}
+		return nil
+	}
+	if out := b.pass(); !moved || !slices.Equal(out.WaitDisks, []string{"t1"}) {
+		t.Errorf("moved %v, %v", moved, out.WaitDisks)
+	}
+}
+
+// A file with a copy below a folder's rename left planned on a disk decides nothing until that disk's reprise, past a
+// copy of it pending on a disk that comes first, which sits nowhere yet (belowAPlannedRename; specs.md §14.1, §15.12;
+// conformance/models/README.md, flaw 16). D/x's replica on t1 waits for the replication window; t2 renames D to E, its
+// job on t3 left planned, then back while t3 is away.
+func TestAFolderJobLeftPlannedHoldsAFilePastItsPendingCopy(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 2\nsettle = \"0s\"\nmode = \"scheduled\"\n"+windowClosed, "t1", "t2", "t3")
+	b.write("t2", "D/x", "the file at D/x")
+	b.write("t3", "D/x", "the file at D/x")
+	b.scan(true)
+	b.pass()
+	pending := "SELECT coalesce(group_concat(state), '') FROM copies WHERE disk_id = 't1'"
+	if got := b.text(pending); got != "pending" {
+		t.Fatalf("x's copy on t1 is %q", got)
+	}
+	b.rename("t2", "D", "E")
+	b.pass()
+	b.now += 30_000_000_000
+	once := false
+	b.fail[b.dirs["t3"]] = func(call, name string) error {
+		if call == "syncentry" && name == "E" && !once {
+			once = true
+			return syscall.EIO
+		}
+		return nil
+	}
+	b.pass()
+	b.fail[b.dirs["t3"]] = nil
+	if n := b.count("SELECT count(*) FROM ops WHERE kind = 'rename' AND state = 'planned' AND disk_id = 't3'"); !once || n != 1 {
+		t.Fatalf("%d renames planned on t3, want the folder's", n)
+	}
+	b.rename("t2", "E", "D")
+	b.gone[b.dirs["t3"]] = true
+	b.settle()
+	b.now += 30_000_000_000
+	b.settle()
+	if path := b.text("SELECT CAST(lpath AS TEXT) FROM files"); path != "E/x" || b.text(pending) != "pending" {
+		t.Errorf("the file at x was decided while t3 was away: it is at %s", path)
+	}
+}
+
+// A start records the physical disks of a disk only while this session holds it: not those of one its check found
+// mounted that failed its confirmation at the reprise of an operation left planned there, which says nothing of it
+// (RecordDevices; specs.md §10, R-06).
+func TestAStartRecordsNoDeviceOfADiskItLostAtTheReprise(t *testing.T) {
+	b := pool(t)
+	b.rename("t1", "a", "b")
+	b.pass()
+	b.now += 30_000_000_000
+	b.crashAt("moved")
+	delete(b.at, "moved")
+	m := &topology{bench: b, physical: map[string][]string{b.dirs["t1"]: {"sda"}, b.dirs["t2"]: {"sdb"}}}
+	b.unread[b.dirs["t2"]] = true
+	if _, err := Run(t.Context(), b.db, b.config, m, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.devicesOf(); got["t1"] != "sda" || got["t2"] != "" {
+		t.Errorf("a start recorded %v", got)
 	}
 }

@@ -2,6 +2,67 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: a pass's folders, decisions and guards, 2026-12-04 (specs.md §27)
+
+The 54 mutants of `pass.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since. They cover the folders a pass finds renamed and those it holds or leaves waiting, the decisions of a file whose copies took two names, the guards' counts and answers, and what a pass lists to look at again. The maintainer asked to go on with them on 2026-12-04 ("Yes, continue"), then to go on alone ("continue sans moi pendant 8h"). Tests and the list of equivalents only, no code of the program changed. One flaw candidate found, not fixed, set aside for the maintainer's remedy (TODO.md, "A flaw candidate in a pass's folder renames").
+
+- **Tests**, 44 mutants killed:
+  - `foldermargin_test.go`, new:
+    - a copy moved below the old name of a folder that waits waits with it, then goes;
+    - a folder renamed goes past a copy stuck out of it, past a pending copy of a renamed file, and past a copy that went its own way below its old name;
+    - a folder renamed carries every page of its files, and a file past one that moved;
+    - it waits for a move below it past a file that would follow;
+    - an empty folder renamed that a copy moved into moves nothing elsewhere;
+    - a dry run carries a folder past a copy found back that the guard held.
+  - `decidemargin_test.go`, new:
+    - a file whose copies took two names takes the free one and leaves the one another file holds;
+    - with both names held, it waits for both holders;
+    - a copy waiting at a taken name catches up with its file once moved there;
+    - deleted there, that copy counts no deletion;
+    - a copy a user makes at a file's old name, after its move was found and before it is decided, is a file of its own.
+  - `passmargin_test.go`:
+    - a pass lines a disk whose marker went during it;
+    - a plan of a name takes the file at it;
+    - a pass lists to see again the disk where a folder renamed waits, and the one where it found a folder at neither name;
+    - a look by names gives again a folder that waits once, though it is both held and left waiting;
+    - a folder job left planned holds a file past its pending copy on a disk that comes first;
+    - a start records no device of a disk it lost at the reprise.
+  - `guardmargin_test.go`:
+    - the link guard links a replica a light pass made on a disk it spared, and makes no link on a disk it never opened;
+    - a dry run counts a deletion past a copy below a folder it could not read;
+    - a guard answered holds a deletion found after its answer.
+- **What they kill, by function:**
+  - `followers` 8 (`1631`, `1633`, 4, `1635`, `1638`, `1639`);
+  - `noteStuck` 5 (`1178`, 4, `1180`);
+  - `linkGuard` 4 (`1941`, `1942`, 2, `1943`);
+  - `readHeld` 3 (`1402`, `1410`, `1413`);
+  - `decideFolder` 3 (`1469`, the negation, `1471`, `1474`);
+  - `cannotLeave` 3 (`1536`, `1537`, `1538`);
+  - the guards 3 (`countUnwritten` `837`, `heldBy` `898`, `goneSince` `920`);
+  - `decidePage` 2 (`1066`, `1073`);
+  - `marked` 2 (`1757`, `1760`);
+  - `findWaits` 2 (`1864:29`, `1864:45`);
+  - 1 each in `look` (`454`), `belowAPlannedRename` (`654`), `changeOf` (`1248`), `dropEvents` (`1306`), `holdLanding` (`1435`), `isRealRename` (`1598`), `follow` (`1710`), `planOnly` (`1793`) and `waitingNames` (`1921`).
+- **Named**, 6:
+  - `598:25`: the view records every rmdir with its folder flag set, and `watch.ViewNames` uses the holders only for a folder's operation.
+  - `1108:74`: only a moved copy's verdict carries a target, and `FileAt` finds no file at the empty one.
+  - `1290:4`, `1292:4`: a `break` leaves the switch, and the row then added says only its disk, which `applyRow` leaves as it is.
+  - `1469:13`, the boundary: from 0, what `cannotLeave` subtracts leaves 0 or less, and only `waiting > 0` is read after.
+  - `1900:5`: a `break` leaves the switch, the last statement of the loop's body.
+- **What lives in `pass.go`**, 4:
+  - `followers` 3 (`1623:20`, `1623:48`, `1624:30`): the flaw candidate below; a test that kills them would pin the flaw.
+  - `readGuards` 1 (`785:32`, the boundary): the copies a disk had are counted when a guard first needs them, and the mutant counts them in `readGuards` even for a disk with nothing gone. With the original, the modification guard of such a disk counts them later, after this pass's decisions. The two differ only when those decisions changed that disk's rows. Then the original's share is of a smaller count, so it trips sooner, the safe side, though the comment says "the copies a disk had before this pass's look". No test gives that yet.
+- **Flaw candidate**, for the maintainer (TODO.md):
+  - On t1, a folder renamed whose deletion below it the guard holds, with a copy moved in a new folder at its old name, lets that copy land at once.
+  - Once the guard is answered, that copy holds the folder's rename for good: what another disk alone holds below the old name never follows.
+  - The same happens with no guard, when the copy that lands kept a clock from an earlier move and is due before the folder's own copies.
+  - It loses no data; the files of another disk stay at the old name, and the daemon walks that disk whole at every pass, as the folder waits for good. Whether either case is a flaw or the limit §15.12 states is the maintainer's to say.
+- **The gate** raised from 93 to 96, to confirm. The run of `a64cc51` with these tests and these equivalents gives 2,081 killed, 82 unnamed lived, 38 named and 146 not covered: 96.21 % and 93.78 %. 96 leaves 4 mutants of margin. The coverage stays at 93.
+- **Checks:**
+  - each of the 44 mutants killed by hand, and each new test checked to fail on the mutant it kills;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: the view's operations, 2026-12-04 (specs.md §27)
 
 The 62 mutants of `viewops.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: what a pass reads of the view's journal, the folder renames through the view it holds back, those a user undid, and the take-in. The maintainer asked to go on with the list on 2026-12-04 ("continue"). Tests and the list of equivalents only, no code of the program changed. Two flaw candidates found, not fixed, set aside for the maintainer's remedy (TODO.md, "Atoll's own view").

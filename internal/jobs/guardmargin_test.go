@@ -3,6 +3,7 @@ package jobs
 import (
 	"fmt"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -179,5 +180,88 @@ func TestARefusedCopyCountsOnlyWhereItsFileIsGood(t *testing.T) {
 	b.config = c
 	if out := b.pass(); len(out.Guards) != 0 {
 		t.Errorf("guards %+v", out.Guards)
+	}
+}
+
+// The link guard keeps in step the links of a disk a light pass spares once it wrote to it, as it is awake then: the
+// replica it made there has its link at once (linkGuard; specs.md §15.13, §17).
+func TestALightPassLinksAReplicaItMadeOnASparedDisk(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n[trash]\nlink_guard = true\n", "t1", "t2")
+	b.write("t1", "a", "content")
+	b.scan(false)
+	b.passOn("t1")
+	if !b.exists("t2", "media/a") {
+		t.Fatal("a was not copied to t2")
+	}
+	if got := b.links("t2"); len(got) != 1 {
+		t.Errorf("the links on t2: %v", got)
+	}
+}
+
+// The link guard, turned on, makes no link on a disk a light pass spares and never opens, which it leaves asleep, and
+// goes on past it to the disk the pass walked (linkGuard; specs.md §15.13, §17).
+func TestALightPassLinksNothingOnADiskItNeverOpened(t *testing.T) {
+	b := newBenchWith(t, "", "t1", "t2")
+	b.write("t1", "a", "content")
+	b.write("t2", "a", "content")
+	b.scan(true)
+	b.pass()
+	b.reconfigure("[trash]\nlink_guard = true\n")
+	b.passOn("t2")
+	if one, two := b.links("t1"), b.links("t2"); len(one) != 0 || len(two) != 1 {
+		t.Errorf("the links on t1: %v; on t2: %v", one, two)
+	}
+}
+
+// A dry run counts for the guard each deletion its look found, past a copy below a folder it could not read, which says
+// nothing (countUnwritten; specs.md §15.6, §15.12).
+func TestADryRunCountsADeletionPastACopyItCouldNotReach(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, name := range []string{"X/f", "b", "k"} {
+		b.write("t1", name, "x")
+		b.write("t2", name, "x")
+	}
+	b.scan(true)
+	b.config = reconfigured(t, b, "files = 0\npercent = \"100%\"\n")
+	b.remove("t1", "b")
+	b.walkFail[b.dirs["t1"]] = func(call, name string) error {
+		if call == "opendir" && name == "X" {
+			return syscall.EACCES
+		}
+		return nil
+	}
+	guards, held := b.dryGuards()
+	if want := []GuardLine{{Disk: "t1", Kind: GuardDeletions, Count: 1}}; !slices.Equal(guards, want) || !held {
+		t.Errorf("guards %+v, held %v", guards, held)
+	}
+}
+
+// A guard answered decides what its answer covers, whose copy then waits in the trash queue while the guard stays
+// tripped, and holds a deletion found after the answer: its row stays, and no copy of it is queued (heldBy; specs.md
+// §15.6).
+func TestAGuardAnsweredHoldsADeletionAfterItsAnswer(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, name := range []string{"a", "b", "k"} {
+		b.write("t1", name, "x")
+		b.write("t2", name, "x")
+	}
+	b.scan(true)
+	b.config = reconfigured(t, b, "files = 0\npercent = \"100%\"\n")
+	b.remove("t1", "a")
+	if b.settle(); !b.exists("t2", "media/a") {
+		t.Fatal("the guard let a's deletion go")
+	}
+	if _, err := catalog.ConfirmGuard(t.Context(), b.db, "t1", b.now, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.now += 1_000_000_000
+	b.remove("t1", "b")
+	out := b.settle()
+	if on := b.disksOf("a"); on != "t2" {
+		t.Errorf("the answer did not decide a's deletion: its copies are on %q", on)
+	}
+	queued := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash'")
+	if on := b.disksOf("b"); !out.Held || on != "t1, t2" || queued != 1 || !b.exists("t2", "media/b") {
+		t.Errorf("b's deletion went past the guard: held %v, copies on %q, %d copies queued for the trash", out.Held, on, queued)
 	}
 }
