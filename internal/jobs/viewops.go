@@ -109,11 +109,21 @@ func touchesEither(v *catalog.ViewOp, path string) bool {
 	})
 }
 
-// touchedLater says whether an operation of the view no pass has taken in, later than one, is at, below or above either
-// of its names: that one is not the last there.
+// touchedLater says whether an operation of the view no pass has taken in, later than one, renames, removes or makes
+// something at or above either of its names: that one is not the last there. One strictly below them, a file made,
+// written, deleted or renamed inside the folder, leaves it the last, and so does a write or an extended attribute,
+// which change no name (specs.md §21.2; the maintainer's remedy, 2026-12-04: before, an operation inside the folder
+// let a rename back that a disk missed go, and that disk's folder then took the catalog back to the name the user left).
 func (p *pass) touchedLater(v *catalog.ViewOp) bool {
 	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
-		return w.ID > v.ID && (touchesEither(v, w.Path) || w.Path2 != "" && touchesEither(v, w.Path2))
+		if w.ID <= v.ID || w.Kind == catalog.ViewWrite || w.Kind == catalog.ViewXattr {
+			return false
+		}
+		return slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool {
+			return path != "" && slices.ContainsFunc([]string{v.Path, v.Path2}, func(name string) bool {
+				return name != "" && isAtOrBelow(name, path)
+			})
+		})
 	})
 }
 

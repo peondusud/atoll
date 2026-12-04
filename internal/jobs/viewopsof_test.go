@@ -12,8 +12,9 @@ import (
 )
 
 // An operation of the view touches a path at, below or above either of its names, and never beside them; a later
-// operation at, below or above either name of an earlier one makes that one not the last there, by either of its own
-// names (specs.md §21.2).
+// operation that renames, removes or makes something at or above either name of an earlier one, by either of its own
+// names, makes that one not the last there, and one strictly below them, a write or an extended attribute does not
+// (specs.md §21.2; the maintainer's remedy, 2026-12-04).
 func TestWhatAViewOperationTouches(t *testing.T) {
 	rename := &catalog.ViewOp{ID: 5, Kind: catalog.ViewRename, Path: "d/a", Path2: "e/a"}
 	for path, want := range map[string]bool{"d/a": true, "d/a/x": true, "d": true, "e/a": true, "e": true, "d/b": false, "d/ab": false, "f": false} {
@@ -29,11 +30,17 @@ func TestWhatAViewOperationTouches(t *testing.T) {
 		other catalog.ViewOp
 		want  bool
 	}{
-		{"later, at its old name", catalog.ViewOp{ID: 6, Path: "d/a"}, true},
-		{"later, below its new name", catalog.ViewOp{ID: 6, Path: "e/a/x"}, true},
-		{"later, renamed to its old name", catalog.ViewOp{ID: 6, Path: "g", Path2: "d/a"}, true},
-		{"later, beside it", catalog.ViewOp{ID: 6, Path: "d/b", Path2: "g"}, false},
-		{"earlier, at its old name", catalog.ViewOp{ID: 4, Path: "d/a"}, false},
+		{"later, at its old name", catalog.ViewOp{ID: 6, Kind: catalog.ViewMkdir, Path: "d/a"}, true},
+		{"later, above its new name", catalog.ViewOp{ID: 6, Kind: catalog.ViewRename, Path: "e", Path2: "f"}, true},
+		{"later, renamed to its old name", catalog.ViewOp{ID: 6, Kind: catalog.ViewRename, Path: "g", Path2: "d/a"}, true},
+		{"later, renamed from below to its new name", catalog.ViewOp{ID: 6, Kind: catalog.ViewRename, Path: "d/a/x", Path2: "e/a"}, true},
+		{"later, below its new name", catalog.ViewOp{ID: 6, Kind: catalog.ViewCreate, Path: "e/a/x"}, false},
+		{"later, a file renamed below its old name", catalog.ViewOp{ID: 6, Kind: catalog.ViewRename, Path: "d/a/x", Path2: "d/a/y"}, false},
+		{"later, removed below its old name", catalog.ViewOp{ID: 6, Kind: catalog.ViewRmdir, Path: "d/a/x"}, false},
+		{"later, an attribute at its old name", catalog.ViewOp{ID: 6, Kind: catalog.ViewXattr, Path: "d/a"}, false},
+		{"later, a write at its new name", catalog.ViewOp{ID: 6, Kind: catalog.ViewWrite, Path: "e/a"}, false},
+		{"later, beside it", catalog.ViewOp{ID: 6, Kind: catalog.ViewRename, Path: "d/b", Path2: "g"}, false},
+		{"earlier, at its old name", catalog.ViewOp{ID: 4, Kind: catalog.ViewMkdir, Path: "d/a"}, false},
 	} {
 		p := &pass{viewOps: []catalog.ViewOp{*rename, tc.other}}
 		if got := p.touchedLater(rename); got != tc.want {

@@ -101,7 +101,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "3b616fee425da4d922ffcc975faacedd2f14ccf1eca6c4abb073cc8a6aedb722"
+      "sha256": "781499152c262ee0ad3e4cb385f5cd80044250203d47ba1d57d03839ddf2930d"
     },
     {
       "section": "15.13",
@@ -166,7 +166,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "e285ff52ab1ecabb387b5bb924090bcfedd66b1aceea3dcbe87272c6a2859c9c"
+      "sha256": "884bc59cfff93086a07026c9d733b1707bcf438e6edae966148070cf551ed938"
     },
     {
       "section": "22",

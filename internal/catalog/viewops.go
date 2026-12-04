@@ -268,7 +268,8 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 // viewHoldsRename says whether an operation of the view no pass has taken in, of an id at since or past it, is at, below
 // or above path or target, other than the rename of path to target itself (ViewHold), and other than one before such a
 // rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier ones at
-// its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24).
+// its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24). Past such a rename, one
+// strictly below both names holds nothing, as it leaves that rename the last of the view at them (specs.md §15.12).
 func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64) (bool, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT id, kind, lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
@@ -305,7 +306,10 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 		}
 		for _, at := range []string{o.lpath, o.lpath2} {
 			for _, p := range []string{path, target} {
-				if at != "" && (below(p, at) || below(at, p)) {
+				// Past that rename, only an operation at or above one of its names holds it: one strictly inside, a
+				// file made, written, deleted or renamed below them, leaves it the last of the view there (specs.md
+				// §15.12; the maintainer's remedy, 2026-12-04).
+				if at != "" && (below(p, at) || same == 0 && below(at, p)) {
 					return true, nil
 				}
 			}

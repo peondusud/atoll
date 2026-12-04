@@ -71,7 +71,8 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
-       \* flaws 18 to 23's and observation 5's remedies are specs.md's, the code's and the model's; no flaw open
+       \* flaws 18 to 23's and observation 5's remedies are specs.md's, the code's and the model's; flaw 36 is open, no
+       \* remedy proposed yet (README.md)
        /\ Fixes = {}
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -624,7 +625,9 @@ FMovesFound(d) == {m \in FNames \X FNames :
                  /\ ~Waited(d, <<m[1], 0>>) /\ ~Waited(d, <<m[2], 0>>)}
 (* Flaw 23's remedy (README.md; jobs.viewFolderMoves, viewKeeps, backRenames): the last folder's rename of the view at
    its names, done and not taken in, stands while its disk, which the pass walked, or of a disk this pass has not
-   walked yet, would walk, holds the folder it names at the new name; a folder found renamed, but one the view made
+   walked yet, would walk, holds the folder it names at the new name; the last there as no later operation of the view
+   is at either folder name, one inside the folder, a file's, leaving it the last (jobs.touchedLater, the maintainer's
+   remedy of 2026-12-04); a folder found renamed, but one the view made
    there, and a copy found moved, from at or below that new name to at or below its old name, is its disk having
    missed it, and waits, as observation 5's ViewKept has a copy's rename wait; the pass makes that rename there
    (BackRename). *)
@@ -633,7 +636,7 @@ HolderSeen(h) == IF pc.ph = "walk" THEN (\E w \in pc.wk : w[1] = h) \/ (h >= pc.
 StandsV(v) ==
     /\ v \in OpenOps /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].key # 0
     /\ HolderSeen(vops[v].d) /\ root[vops[v].d][vops[v].q[1]] = vops[v].key
-    /\ ~\E w \in OpenOps : w > v /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {vops[v].p[1], vops[v].q[1]}
+    /\ ~\E w \in OpenOps : w > v /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {vops[v].p[1], vops[v].q[1]}
 BackWaits(from, to) == \E v \in OpenOps : StandsV(v) /\ from[1] = vops[v].q[1] /\ to[1] = vops[v].p[1]
 FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
                  /\ ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = m[1] /\ OtherWaits(f, d)
@@ -831,7 +834,11 @@ ViewHolds(from, to, n) == \E v \in OpenOps :
     \* observation 5's remedy: what the rename carries out, an operation of the view not taken in, is held back only
     \* by later ones, as it undoes the earlier ones at its names (catalog.viewHoldsRename)
     /\ ~\E s \in OpenOps : s > v /\ Same(s, from, to)
-    /\ \E nm \in {from, to}, x \in {vops[v].p, vops[v].q} \ {None} : AtOrBelow(nm, x) \/ AtOrBelow(x, nm)
+    \* past that rename, only one at or above a name: one strictly inside leaves it the last of the view at its names
+    \* (catalog.viewHoldsRename, the maintainer's remedy of 2026-12-04)
+    /\ \E nm \in {from, to}, x \in {vops[v].p, vops[v].q} \ {None} :
+           \/ AtOrBelow(nm, x)
+           \/ AtOrBelow(x, nm) /\ ~\E s \in OpenOps : s < v /\ Same(s, from, to)
 
 (* A folder's job, first, as one operation (jobs.runFolderJob): run when the old name holds a folder and the new is
    free, the copies of that disk behind below it then at their file's path; dropped otherwise, its copies following
@@ -1005,10 +1012,11 @@ TakeSet(i, held, taken) ==
                      \/ o.k = "mvdir" /\ \A e \in holders : Up(e) /\ gone(e)
                      \/ o.k = "mvdir" /\ \E e \in Disks : again(e)
              \* observation 5's remedy (README.md; jobs.missedViewOps): the last folder's rename of the view at its
-             \* names, made on its disk, waits while another disk holds at the old name, and none at the new, the
-             \* folder its entry records at either name: that disk missed it, and the pass takes it there
+             \* names, a file's operation inside the folder leaving it the last (2026-12-04), made on its disk, waits
+             \* while another disk holds at the old name, and none at the new, the folder its entry records at either
+             \* name: that disk missed it, and the pass takes it there
              missed == /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][G] = o.key
-                       /\ ~\E w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {F, G}
+                       /\ ~\E w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {F, G}
                        /\ \E e \in Disks \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][G] = 0
                                                   /\ root[e][F] \in {ce[e][F], ce[e][G]}
              \* and a folder's rename waits for every disk that holds the folder, by the catalog's entries at either
@@ -1085,8 +1093,10 @@ BackKeepsUser == "back-undid-user" \notin ghost.flags
 (* A folder's rename through the view is kept: once all is still (nothing of the view planned or not taken in, no pass
    under way, every disk there, no job, no change a walk would find or found and has not decided, nothing to follow),
    and as long as no user acted directly, the catalog holds no file below the old name of the last folder's rename the
-   view made, the one no later operation of the view touches, as the disks it missed then followed it (observation
-   5). *)
+   view made, the one no later operation of the view renames or removes at either of its names, as the disks it missed
+   then followed it (observation 5); a file's operation inside a folder leaves its rename the last there (the first
+   flaw candidate of 2026-12-04, the maintainer's remedy), and a file a later operation of the view renamed below the
+   old name is its user's, there to stay. *)
 Still == /\ pc = PIdle /\ vpc = VIdle
          /\ \A v \in VIds : vops[v].st # "planned" /\ (vops[v].st = "done" => vops[v].taken)
          /\ \A d \in Disks : Up(d) /\ fj[d] = {} /\ fseen[d] = {} /\ vseen[d] = {} /\ FMovesFound(d) = {}
@@ -1094,9 +1104,11 @@ Still == /\ pc = PIdle /\ vpc = VIdle
 LastFolderRename(v) ==
     /\ vops[v].k = "mvdir" /\ vops[v].st = "done"
     /\ ~\E w \in VIds : /\ w > v /\ vops[w].st \in {"planned", "done"}
-                        /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {vops[v].p[1], vops[v].q[1]}
+                        /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {vops[v].p[1], vops[v].q[1]}
+PutBack(v, x) == \E w \in VIds : w > v /\ vops[w].st = "done" /\ vops[w].k \in {"rename", "replace"} /\ vops[w].q = x
 ViewNamesSettled == (Still /\ ~ghost.direct) =>
-    \A v \in VIds : LastFolderRename(v) => ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = vops[v].p[1]
+    \A v \in VIds : LastFolderRename(v) =>
+        ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = vops[v].p[1] /\ ~PutBack(v, cf[f].path)
 
 (* Liveness: no operation of the view stays planned, and each done is taken in at last. *)
 EventuallySettled == <>[](\A v \in VIds : vops[v].st # "planned" /\ (vops[v].st = "done" => vops[v].taken))
