@@ -76,6 +76,7 @@ make cover-qemu         # make cover with what test-qemu-cover gathered counted 
 make fuzz FUZZTIME=5m   # each fuzz target in turn
 make mutation           # mutation tests of the pure core (gremlins), and each package's gate
 make test-mediaservers  # the notifications on real Plex, Jellyfin and Emby in containers, with no account
+make test-collectors    # the OTLP export on a real OpenTelemetry Collector, Elastic Agent and Vector in containers
 test/ci/run.sh [REV]    # every check of a commit, with only git and Docker
 make release-snapshot   # a release as a tag makes one, into dist/, with only Docker: nothing is uploaded
 ```

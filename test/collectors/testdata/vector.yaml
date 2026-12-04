@@ -1,0 +1,22 @@
+# The Vector of test/collectors: OTLP/HTTP in, as Atoll's export sends it (specs.md §23.2), and each event as Vector
+# holds it, in its JSON, one event a line, to a file of its own for each signal, that the test reads.
+sources:
+  atoll:
+    type: opentelemetry
+    grpc:
+      address: 0.0.0.0:4317
+    http:
+      address: 0.0.0.0:4318
+sinks:
+  metrics:
+    type: file
+    inputs: [atoll.metrics]
+    path: /out/metrics.json
+    encoding:
+      codec: json
+  logs:
+    type: file
+    inputs: [atoll.logs]
+    path: /out/logs.json
+    encoding:
+      codec: json

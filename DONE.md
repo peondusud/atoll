@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The OTLP export on real collectors, 2026-12-04 (specs.md §23.2, §27)
+
+TODO.md's observability item asked to try the export against a real Vector, Elastic Agent and OpenTelemetry Collector in containers, as `test/mediaservers` tries the notifications. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). A test and its harness only, no code of the program changed.
+
+- **`test/collectors`**, new, build tag `collectors`, run by `test/collectors/run.sh` (`make test-collectors`), with only git and Docker:
+  - Each collector runs in its vendor's container, on a network and a volume of the run's own, with no port published. It takes OTLP/HTTP at its port 4318, and writes what it takes in to a file for each signal: the OpenTelemetry Collector (contrib) and the Elastic Agent in its otel mode (EDOT) in OTLP's JSON, with one configuration (`testdata/otelcol.yaml`), and Vector in its own JSON (`testdata/vector.yaml`).
+  - The test sends both signals through `internal/telemetry`, as the daemon does with `[telemetry]`'s two signals every second, its shortest interval. It sends the snapshot of `conformance/vectors/metrics.json` that has a sample of every family, 33, and three records.
+  - The records carry an attribute of each kind the handler gives: a name that is not UTF-8 (`path_b64`), an integer, a duration, a boolean, a double, a group, a list and an error.
+  - It then reads back what each collector wrote, a minute at most:
+    - every point of `/metrics`, with its labels and value, seconds as a double, a counter as a cumulative monotonic sum and a gauge as a gauge, under the process's resource and the metrics' scope, and with its unit and description where OTLP's JSON keeps them;
+    - every record once, with its body, severity, time, scope and attributes.
+- **What it found:** each collector takes in every point and every record as sent, the OpenTelemetry Collector 0.166.0, the Elastic Agent 9.5.7 (whose EDOT is the collector 0.165.0) and Vector 0.63.0. Vector keeps no unit and no description. It gives each point as a metric event, absolute, its labels as tags beside the resource's and the scope's, under `resource.` and `scope.`, its value a double. Specs.md §23.2 says so now.
+- **Images:** the OpenTelemetry Collector's and Vector's stay at `latest`, as the media servers' do, since the test watches the vendors' images changing. Elastic publishes no `latest` for the Elastic Agent, so `run.sh` takes 9.5.7, or the version `ELASTIC_AGENT` names. The three take about 0.8 GB. The image the test runs in is the CI's, by its digest.
+- **Left to the maintainer, to confirm:**
+  - whether it runs once a week on GitHub, as `mediaservers.yml` does: no workflow was added;
+  - a line for `make test-collectors` in CLAUDE.md's commands, which README.md and specs.md §27 now list.
+- **Checks:**
+  - `make test-collectors` passed on the commit, each of the three;
+  - gofmt, vet and golangci-lint, the tag `collectors` added to `.golangci.yml`'s build tags.
+
 ## A margin over `watch`' mutation gate: a marker past a folder of another mount, 2026-12-04 (specs.md §27)
 
 `watch`'s efficacy was kept at 99 on 2026-12-03 with one mutant of margin, to confirm (the weekly run 47117513238 on `a64cc51`, below). Of the 11 mutants that lived unnamed there, one is reached without privileges. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). A test only, no code of the program changed.

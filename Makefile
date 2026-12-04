@@ -4,7 +4,7 @@ GO            ?= go
 GOLANGCI_LINT ?= golangci-lint
 BIN           := bin/atoll
 
-.PHONY: all build test test-race conformance model-check model-flaws test-integration test-loopdev qemu-build test-qemu test-mediaservers lint release-snapshot clean
+.PHONY: all build test test-race conformance model-check model-flaws test-integration test-loopdev qemu-build test-qemu test-mediaservers test-collectors lint release-snapshot clean
 
 all: build
 
@@ -93,6 +93,11 @@ test-qemu-cover:
 # and Docker (test/mediaservers/run.sh).
 test-mediaservers:
 	bash test/mediaservers/run.sh
+
+# The OTLP export of the metrics and the log on a real OpenTelemetry Collector, Elastic Agent (EDOT) and Vector, each
+# in a container, on the last commit: only git and Docker (test/collectors/run.sh).
+test-collectors:
+	bash test/collectors/run.sh
 
 # The coverage of the unit tests and of the conformance scenarios (test/ci/cover.sh), into bin/cover/: one profile of
 # the whole module by the unit tests, each package's tests counting toward every package they reach; one by the

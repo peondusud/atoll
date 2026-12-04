@@ -1,0 +1,23 @@
+# The collector of test/collectors: OTLP/HTTP in, as Atoll's export sends it (specs.md §23.2), and each signal written
+# as it came, in OTLP's JSON, one request a line, to a file of its own that the test reads. Both the OpenTelemetry
+# Collector (contrib) and the Elastic Agent in its otel mode (EDOT) run it.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  file/metrics:
+    path: /out/metrics.json
+    flush_interval: 100ms
+  file/logs:
+    path: /out/logs.json
+    flush_interval: 100ms
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [file/metrics]
+    logs:
+      receivers: [otlp]
+      exporters: [file/logs]

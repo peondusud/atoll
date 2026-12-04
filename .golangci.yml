@@ -5,6 +5,7 @@ version: "2"
 run:
   # Also lint the files behind the test tags of the Makefile.
   build-tags:
+    - collectors
     - integration
     - loopdev
 
