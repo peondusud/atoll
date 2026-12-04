@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observations 6 to 8 of the view's folder renames checked in the code, 2026-12-04
+
+The three observations TLC found on 2026-12-04 while the instances of "Journal the holders" were written (below), each to confirm in the code before it is called a flaw, checked with a test of the code that follows TLC's trace. Two are flaws, recorded, not fixed; the third is the model's alone.
+
+- **Flaw 38** (observation 6): a folder's rename back through the view, which t2 refuses, a user having made the old name there again, while t1 is lost. `TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn` (`internal/jobs/flaws_test.go`, build tag `flaws`) fails: the code keeps t1's folder at the rename back's name, which the model does not, and every file opens at its name, but an empty folder left at the first rename's name on t2 keeps both renames from ever being taken in. Nothing is lost. With an empty folder of t2's in place of one holding a file, the code moves nothing while t1 is lost, and nothing goes wrong: the test has t2 hold a file of its own there, as the model's user file is no file of its catalog.
+- **Flaw 39** (observation 7): a folder's rename through the view that its first holder refuses, while another is lost once that refusal was tried, stays planned of the first holder, never lost, while the view runs. `TestFlawAFolderRenameThroughTheViewStaysPlannedOfADiskNeverLost` fails: four passes, each followed by the view's check finding the lost disk back (`writer.Recheck`), leave it planned. Lost before the view's rename, the disk makes the view refuse it before anything is journaled.
+- **Observation 8**, the model's alone: a folder renamed through the view onto a name a user took on one holder, made on another. The code's folder job, unable to run whole, lets the copies of its disk follow one by one, and the second pass takes the rename in; the model's job is whole or nothing. `TestAFolderRenamedThroughTheViewOntoANameAUserTookOnAHolderIsTakenIn` (`internal/jobs/viewbornafter_test.go`) pins what the code does.
+- **Recorded**: `conformance/models/README.md` names them flaws 38 and 39, and observation 8 the model's alone, with what the code does; the headers of their instances and TODO.md say so. No model, specs.md section or fingerprint changed.
+- **Checks**, in the CI's image: gofmt, `go vet` with the tag `flaws`, golangci-lint, `go test -race` of the new test of `jobs`, `go test ./conformance/models`.
+
 ## A folder a user makes at the old name of a folder the view renamed, 2026-12-04 (specs.md §9, §15.12, §21.2)
 
 The second of the two flaw candidates of TODO.md found by the tests of `viewops.go`'s mutants (below, "A margin over `jobs`' mutation gate: the view's operations"), fixed with the maintainer's remedy of 2026-12-04, "Journal the holders", the last of his three that day, with the contract change it needs, which he approved then: an additive migration. TLC found one more part the remedy needed, done, and three observations, recorded, not fixed.

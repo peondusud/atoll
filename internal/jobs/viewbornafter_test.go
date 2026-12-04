@@ -160,3 +160,36 @@ func TestAReplicaLandingBelowTheOldNameAfterAViewRenameFollowsItsFile(t *testing
 		t.Errorf("the view's rename is not taken in: %+v", open)
 	}
 }
+
+// Observation 8 of conformance/models/README.md, found on 2026-12-04 by ViewNames.tla's EventuallySettled, which the
+// code does not have: a folder renamed through the view onto a name a user took on one holder, made on another.
+// Shows/D on t1 with a file, and an empty Shows/D a user made on t2, which a walk recorded; then a user makes Shows/E,
+// with a file, on t1. The view renames Shows/D to Shows/E: t1 refuses, Shows/E taken there, and t2 makes it. In the
+// model, the folder's job that t1 then gets is refused pass after pass, and the rename is never taken in. In the code,
+// a folder's job that cannot run whole goes, and t1's copies follow one by one: its file joins the user's in
+// Shows/E, its old folder left empty, and the rename is taken in.
+func TestAFolderRenamedThroughTheViewOntoANameAUserTookOnAHolderIsTakenIn(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Other/k.mkv", "k")
+	b.mkdir("t2", "Shows/D")
+	b.scan(true)
+	b.now += 60_000_000_000
+	b.write("t1", "Shows/E/mine.mkv", "the user's")
+	if err := b.viewOf().Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if !b.exists("t2", "media/Shows/E") || !b.exists("t1", "media/Shows/D/x.mkv") {
+		t.Fatalf("the rename is not made on t2 alone: %+v", b.openViewOps())
+	}
+	b.passes(4)
+	if !b.exists("t1", "media/Shows/E/x.mkv") || !b.exists("t1", "media/Shows/E/mine.mkv") || b.exists("t1", "media/Shows/D/x.mkv") {
+		t.Error("t1 does not hold its file and the user's at Shows/E")
+	}
+	if got, want := b.filesOf(), "Other/k.mkv, Shows/E/mine.mkv, Shows/E/x.mkv"; got != want {
+		t.Errorf("the catalog holds %s, not %s", got, want)
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("the view's rename is not taken in: %+v", open)
+	}
+}
