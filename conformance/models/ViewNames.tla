@@ -65,9 +65,8 @@ None == <<0, 0>>
 FileIds == 1..NFiles
 VIds == 1..MaxView
 
-(* The remedies proposed for the flaws still open (README.md): "lost-unnamed", flaw 39's (writer.renameFolder);
-   "holders-wait", tried for flaw 38 (jobs.viewPlannedOn), which does not hold. *)
-FixNames == {"lost-unnamed", "holders-wait"}
+(* The remedy tried for flaw 38, still open (README.md): "holders-wait" (jobs.viewPlannedOn), which does not hold. *)
+FixNames == {"holders-wait"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -77,9 +76,9 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
-       \* flaws 18 to 23's and 40's and observation 5's remedies are specs.md's, the code's and the model's; flaws 36
-       \* to 39 are open: FixNames are the remedy proposed for flaw 39 and the one tried for flaw 38, which does not
-       \* hold, none for 36 and 37 yet (README.md)
+       \* flaws 18 to 23's, 39's and 40's and observation 5's remedies are specs.md's, the code's and the model's;
+       \* flaws 36 to 38 are open: FixNames is the remedy tried for flaw 38, which does not hold, none for 36 and 37
+       \* yet (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -379,7 +378,7 @@ VStep(s) == vpc.ph = "op" /\ vpc.s = s
 VNew(rec, s, left) ==
     /\ vops' = [vops EXCEPT ![nextV] = rec]
     /\ nextV' = nextV + 1
-    /\ vpc' = [ph |-> "op", v |-> nextV, s |-> s, left |-> left, moved |-> 0, lost |-> FALSE, missed |-> FALSE]
+    /\ vpc' = [ph |-> "op", v |-> nextV, s |-> s, left |-> left, moved |-> 0, missed |-> FALSE]
 
 (* Rename of a file onto a name that presents nothing, in a folder the view presents (writer.Rename, renameFile): on
    the disk the view presents it from, its inode looked at, journaled; then ops.Disk.RenameUser, without replacing, its
@@ -451,11 +450,12 @@ VReplaceOnto ==
 (* A folder renamed on every disk that holds it (writer.renameFolder), onto a name that presents nothing: one
    operation, of the first disk that holds it, journaled with no inode; then on each holder in turn, its folder looked
    at and renamed without replacing: a disk with no handle or no folder there skipped, one whose name is taken or that
-   cannot be relied on failed. Until a rename went through, the journal names, in a transaction of its own before each,
-   the holder and its folder by inode (catalog.NameViewFolder, flaw 19's remedy; one step with the look here). Done once
-   it reached one; with none, undone, or left planned when a disk failed so. With flaw 39's remedy proposed,
-   "lost-unnamed", a holder found lost before the view named it is skipped, as one with no handle: no rename was tried
-   there (a holder is named and renamed in one step here, so a holder lost is never named). *)
+   cannot be relied on skipped, and one whose name is taken failed. Until a rename went through, the journal names, in
+   a transaction of its own before each, the holder and its folder by inode (catalog.NameViewFolder, flaw 19's remedy;
+   one step with the look here). Done once it reached one; with none, undone. A holder found lost before the view named
+   it is skipped, as one with no handle: no rename was tried there (flaw 39's remedy, the maintainer's of 2026-12-04;
+   writer.renameFolder). The code leaves the operation planned of a holder lost once named, its rename perhaps made,
+   which the model does not have: it names and renames a holder in one step. *)
 VMvDir(F, G) ==
     /\ VAct("mvdir") /\ F # G
     /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps)
@@ -481,8 +481,7 @@ VMvDirStep ==
        IN /\ CASE vsess[h] = 0 \/ (VUp(h) /\ root[h][F] = 0) ->
                     /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ vsess[h] = 0] /\ UNCHANGED root
                [] ~VUp(h) \/ root[h][G] # 0 ->
-                    /\ vpc' = [vpc EXCEPT !.left = rest, !.lost = @ \/ (~VUp(h) /\ "lost-unnamed" \notin Fixes),
-                                           !.missed = @ \/ ~VUp(h)]
+                    /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ ~VUp(h)]
                     /\ UNCHANGED root
                [] OTHER ->
                     /\ root' = [root EXCEPT ![h][G] = root[h][F], ![h][F] = 0]
@@ -495,9 +494,7 @@ VMvDirStep ==
 
 VMvDirEnd ==
     /\ VStep("dir") /\ vpc.left = {}
-    /\ IF vpc.moved = 0 /\ vpc.lost
-       THEN UNCHANGED <<vops, ghost>>
-       ELSE SetSt(vpc.v, IF vpc.moved = 0 THEN "undone" ELSE "done", objs, root, FALSE)
+    /\ SetSt(vpc.v, IF vpc.moved = 0 THEN "undone" ELSE "done", objs, root, FALSE)
     /\ vpc' = VIdle
     /\ UNCHANGED <<disk, cat, nextV, vsess, pc, cnt, nver>>
 

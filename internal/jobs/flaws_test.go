@@ -4,10 +4,7 @@ package jobs
 
 import (
 	"io"
-	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/catalog"
 )
 
 // Flaw 36 of conformance/models/README.md, found on 2026-12-04 by ViewNames.tla's ViewReadable, open: a file renamed
@@ -152,52 +149,5 @@ func TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn(t *
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("operations of the view not taken in: %+v", open)
-	}
-}
-
-// Flaw 39 of conformance/models/README.md, observation 7 found on 2026-12-04 by ViewNames.tla's EventuallySettled and
-// confirmed in the code the same day, open: a folder's rename through the view stays planned while the view runs.
-// Shows/D on t1 with a file, and an empty Shows/D a user made on t2, which a walk recorded; then a user makes Shows/E on
-// t1. The view renames Shows/D to Shows/E: t1, its first holder, refuses, Shows/E taken there, and t2 is lost once t1's
-// rename was tried. The rename stays planned of t1, which was never lost, and the view's check for a disk back, which
-// finds t2, resolves only what t2 left planned: the rename stays planned until atoll mount starts again, the walks of
-// t1 waiting at its names meanwhile. It fails until the maintainer's remedy is in.
-func TestFlawAFolderRenameThroughTheViewStaysPlannedOfADiskNeverLost(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
-	b.write("t1", "Shows/D/x.mkv", "the episode")
-	b.write("t2", "Other/k.mkv", "k")
-	b.mkdir("t2", "Shows/D")
-	b.scan(true)
-	b.now += 60_000_000_000
-	b.mkdir("t1", "Shows/E")
-	w := b.viewOf()
-	b.fail[b.dirs["t1"]] = func(call, _ string) error {
-		if call == "rename" {
-			b.fail[b.dirs["t2"]] = func(string, string) error { return syscall.EIO }
-			b.gone[b.dirs["t2"]] = true
-		}
-		return nil
-	}
-	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err == nil {
-		t.Fatal("the rename went through")
-	}
-	b.fail[b.dirs["t1"]] = nil
-	b.fail[b.dirs["t2"]] = nil
-	b.gone[b.dirs["t2"]] = false
-	if open := b.openViewOps(); len(open) != 1 || open[0].State != catalog.OpPlanned || open[0].Disk != "t1" {
-		t.Fatalf("the rename is not left planned of t1: %+v", open)
-	}
-	back := func(disk string) (int64, bool) { return b.now + 1, disk == "t2" }
-	for range 4 {
-		b.passes(1)
-		if err := w.Recheck(t.Context(), back); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if open := b.openViewOps(); len(open) != 0 {
-		t.Errorf("the view's rename is still open while the view runs: %+v", open)
-	}
-	if !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/D") {
-		t.Errorf("a folder moved: %s", b.filesOf())
 	}
 }

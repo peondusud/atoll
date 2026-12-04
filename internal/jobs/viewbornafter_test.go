@@ -1,7 +1,11 @@
 package jobs
 
 import (
+	"errors"
+	"syscall"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/ops"
 )
 
 // A folder a user makes at the old name of a folder's rename through the view, directly on a disk that held none of
@@ -191,5 +195,53 @@ func TestAFolderRenamedThroughTheViewOntoANameAUserTookOnAHolderIsTakenIn(t *tes
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("the view's rename is not taken in: %+v", open)
+	}
+}
+
+// Flaw 39 of conformance/models/README.md, fixed with the maintainer's remedy of 2026-12-04 (writer.renameFolder,
+// specs.md §21.2): a folder's rename through the view that its first holder refuses, while another holder is lost
+// before the view looked at its folder there, ends at once, undone. Shows/D on t1 with a file, and an empty Shows/D a
+// user made on t2, which a walk recorded; then a user makes Shows/E on t1. The view renames Shows/D to Shows/E: t1
+// refuses, Shows/E taken there, and t2 is lost once t1's rename was tried. No rename was tried on t2, skipped as a
+// disk the view holds no handle on, and no holder made it: the caller is told what t1 answered, nothing stays planned,
+// and the walks wait at none of its names. Before, the rename stayed planned of t1, never lost, and the view's check
+// for a disk back, which finds t2, resolves only what t2 left planned: it stayed planned until atoll mount started
+// again.
+func TestAFolderRenameThroughTheViewRefusedWhileAHolderIsLostIsUndoneAtOnce(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Other/k.mkv", "k")
+	b.mkdir("t2", "Shows/D")
+	b.scan(true)
+	b.now += 60_000_000_000
+	b.mkdir("t1", "Shows/E")
+	w := b.viewOf()
+	b.fail[b.dirs["t1"]] = func(call, _ string) error {
+		if call == "rename" {
+			b.fail[b.dirs["t2"]] = func(string, string) error { return syscall.EIO }
+			b.gone[b.dirs["t2"]] = true
+		}
+		return nil
+	}
+	err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer)
+	b.fail[b.dirs["t1"]] = nil
+	b.fail[b.dirs["t2"]] = nil
+	b.gone[b.dirs["t2"]] = false
+	if !errors.Is(err, ops.ErrPathTaken) || errors.Is(err, ops.ErrDiskLost) {
+		t.Errorf("the rename answers %v, not what t1 answered alone", err)
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Fatalf("the view's rename is left open: %+v", open)
+	}
+	b.passes(4)
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view open after the passes: %+v", open)
+	}
+	if !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t1", "media/Shows/E") || !b.exists("t2", "media/Shows/D") ||
+		b.exists("t2", "media/Shows/E") {
+		t.Errorf("a folder moved: t1 %s, t2 %s", b.tree("t1", "media", 1), b.tree("t2", "media", 1))
+	}
+	if got := b.filesOf(); got != "Other/k.mkv, Shows/D/x.mkv" {
+		t.Errorf("the catalog holds %s", got)
 	}
 }
