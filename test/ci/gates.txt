@@ -41,7 +41,9 @@ mutation ./internal/value 99 94
 # covered), margins 2 and 13. The weekly run 47117513238 on a64cc51 passed each: ops 99.94 and 97.14, a mutant that
 # lived for the order a folder listed its names in, killed since by a test that does not depend on it; trash as above;
 # watch 99.10 and 88.82, one mutant of margin, two with a mutant every test of ParallelTargets kills, which gremlins
-# counted lived (DONE.md); kept at 99, as a gate is never lowered, to confirm.
+# counted lived (DONE.md); kept at 99, as a gate is never lowered, to confirm. On 2026-12-04 a test of a marker past a
+# folder of another mount killed one more: watch 99.18 and 88.82 (1,208 killed, 10 lived), two of margin, three with
+# the mutant gremlins miscounted.
 mutation ./internal/ops 99 97
 mutation ./internal/trash 99 99
 mutation ./internal/watch 99 88
@@ -73,7 +75,9 @@ mutation ./internal/watch 99 88
 # checked by hand, to confirm (DONE.md): 2,104 killed, 59 unnamed lived, 38 named, 97.27 % and 93.78 %; the efficacy at
 # 97, leaving 6. Then by those of copies at once and a copy's disks and 2 more named, each mutant they kill checked by
 # hand, to confirm (DONE.md): 2,120 killed, 41 unnamed lived, 40 named, 98.10 % and 93.78 %; the efficacy at 98,
-# leaving 2.
+# leaving 2. Then by those of modifications, extended attributes, a slice's answer, a transfer undone and parts, and 2
+# more named, each mutant they kill checked by hand: 2,132 killed, 27 unnamed lived, 42 named, 98.75 % and 93.78 %; the
+# efficacy stays at 98, leaving 16, as 99 would leave none.
 mutation ./internal/jobs 98 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that

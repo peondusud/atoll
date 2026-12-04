@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"slices"
+	"syscall"
 	"testing"
 )
 
@@ -151,5 +152,33 @@ func TestADryRunListsEachCopy(t *testing.T) {
 	slices.Sort(listed)
 	if want := []string{"a>t2:" + OutcomeToReplicate, "b>t2:" + OutcomeToReplicate}; !slices.Equal(listed, want) {
 		t.Errorf("%q, want %q", listed, want)
+	}
+}
+
+// A transfer whose purge a look at the data disks undoes, its copy left in the cache's trash, works its file out again
+// in the same pass: the file's original is on a data disk, not the copy that left (specs.md §7, §19).
+func TestATransferWhosePurgeIsUndoneWorksItsFileOutAgain(t *testing.T) {
+	b := onCache(t, "a.mkv")
+	if got := b.text("SELECT original_disk FROM files"); got != "c" {
+		t.Fatalf("the original is on %s", got)
+	}
+	// Once the copy on the cache went to its trash, the copy on t1 is no longer found at its name.
+	sent := false
+	b.fail[b.dirs["c"]] = func(call, _ string) error {
+		sent = sent || call == "rename"
+		return nil
+	}
+	b.fail[b.dirs["t1"]] = func(_, name string) error {
+		if sent && name == "a.mkv" {
+			return syscall.ENOENT
+		}
+		return nil
+	}
+	out := b.pass()
+	if got := outcomeOf(out, KindTransfer, "a.mkv"); got != "changed" {
+		t.Fatalf("the transfer: %q", got)
+	}
+	if got := b.text("SELECT original_disk FROM files"); got != "t1" {
+		t.Errorf("the original is on %s", got)
 	}
 }

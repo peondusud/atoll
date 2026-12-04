@@ -2,6 +2,54 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `watch`' mutation gate: a marker past a folder of another mount, 2026-12-04 (specs.md §27)
+
+`watch`'s efficacy was kept at 99 on 2026-12-03 with one mutant of margin, to confirm (the weekly run 47117513238 on `a64cc51`, below). Of the 11 mutants that lived unnamed there, one is reached without privileges. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). A test only, no code of the program changed.
+
+- **Test**, in `margin_test.go`: a marker lists a folder of another mount as found, and neither marks it nor goes below it (`TestAMarkerLeavesAFolderOfAnotherMount`). It reuses the double of `scan_test.go` that gives one folder another mount id.
+- **What it kills**: `watcher.go:745:29`, `||` → `&&` in `eachEntry`, under which a folder of another mount is marked and walked below.
+- **What lives still**, 10:
+  - 9 in `watcher.go`, fanotify's code: `marked` (`183:78`, `192:8`, `200:10`) reads a fanotify group's marks, and `resolve` (`542`, 3, `543:9`, `546:103`, `548:9`) opens a file handle.
+  - Neither runs without privileges. The mutation job's container has no `CAP_SYS_ADMIN`, which Docker's seccomp profile asks of `fanotify_init`, and `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`. The loop-device tests in qemu reach both.
+  - `parallel.go:30:9`, which every test of `ParallelTargets` kills, counted lived by gremlins in that run.
+- **The gate** stays at 99 and 88. On that run's counts with this test: 1,208 killed, 10 lived, 99.18 %, two mutants of margin, three with the miscounted one. The coverage stays at 88.82 %.
+- **Checks:**
+  - the mutant killed by hand, and the test checked to fail on it;
+  - gofmt, vet and golangci-lint of `watch`;
+  - `go test -race` of `watch`.
+
+## A margin over `jobs`' mutation gate: modifications, extended attributes, an answer, a transfer and parts, 2026-12-04 (specs.md §27)
+
+The mutants of `modify.go` and `xattrs.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since, then the one each of `modguard.go` and `transfer.go` left before as untested, and two of `viewparts.go`'s six. They cover what a pass does with a disk it looked at and lost since, or spared and found gone when it opens it, and what an answer to the mass-modification guard covers in a slice of reads. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). Tests and the list of equivalents only, no code of the program changed: 12 killed, 2 named equivalents.
+
+- **Tests**, 12 mutants killed:
+  - `modifymargin_test.go`:
+    - a change on a disk the pass lost since its look, a read of another file having lost it, waits: it is not looked at again there;
+    - a change that waits for its settle is not held by the mass-modification guard of its disk, which stands;
+    - a copy read to compare a touched one with is on a disk the pass can still read: one lost since its look is passed over for the next;
+    - a dry run with a scope reads a copy of a disk it spared as the reference, and goes on when that disk went away since it began;
+    - a file a slice reads under an answer, changed again since that answer, is held by the guard that tripped again in the same slice.
+  - `xattrmargin_test.go`:
+    - an attribute set on a copy that has yet to follow a rename, on a disk read-only, waits for the rename;
+    - an attribute set on a disk now read-only, which no job opens, waits when the disk goes before the pass reads the attribute there;
+    - an attribute waits for an other copy whose clock runs: nothing is given to it, nor tried;
+    - a copy on a disk mounted read-only keeps its attributes, disk-unavailable.
+  - `transfermargin_test.go`: a transfer whose purge a look at the data disks undoes works its file out again in the same pass, its original then on a data disk.
+  - `viewpartsmargin_test.go`:
+    - a part on a disk that came to hold its file directly, before any pass, is dropped;
+    - a light pass that spared the disk of a part, gone since the pass began, goes on when it would drop the part, which waits.
+- **What they kill**: `modify.go` 4 (`117:31`, `160:52`, `226:16`, `251:16`); `xattrs.go` 4 (`58:25`, `70:16`, `89:23`, `112:23`); `modguard.go:96:27` and `transfer.go:135:14`, both left before for want of a test; `viewparts.go` 2 (`77:45`, `114:16`). The kill of `viewparts.go:114:16` shows the reason it was left with before was wrong: a part is in `tmp/`, so no part calls for a look at its disk, which a light pass may spare and no job then opens.
+- **Named equivalents**, 2, in `test/ci/mutation-equivalents.txt`:
+  - `modify.go:291:31`: a write, a truncation or a time set moves the change time too, so the third test alone catches all the first two do;
+  - `xattrs.go:45:23`: a pass walks or spares each disk it can read and loses one whose walk fails, so the mutant differs only on a disk lost since its look, where what it says is never taken in: `view.TakenIn` takes in an operation of a disk only once a look there agrees.
+- **What lives still**, 27, each argued before: `viewops.go` 15; `viewparts.go` 4 (`77:35`, `77:56`, `77:86`, `84:4`), whether a pending copy's job queued after the adoption keeps a part; `pass.go` 4; `parallel.go` 3; `scrub.go:533:81`.
+- **The gate** stays at 98, to confirm, its margin raised from 2 to 16. With these tests and names: 2,132 killed, 27 unnamed lived, 42 named and 146 not covered, 98.75 % and 93.78 %. 99 would leave none. The coverage stays at 93.
+- **Checks:**
+  - each of the 12 mutants killed by hand, and each new test checked to fail on the mutant it kills;
+  - each named equivalent checked against the code by `equiv_check`;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: copies at once and a copy's disks, 2026-12-04 (specs.md §27)
 
 The 9 mutants of `parallel.go` and the 12 of `replicate.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: how many copies run at once and what a run stopped lists, how a copy finds the model of a folder it makes, what it does when one of its disks goes, or turns read-only, during the run, and what `atoll replicate --force` reads. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). Tests only, no code of the program changed: 16 killed, 2 named equivalents, 3 left as they are, each argued below.

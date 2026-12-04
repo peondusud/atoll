@@ -211,3 +211,151 @@ func TestASliceGoesPastACopyOnADiskItCannotGetTo(t *testing.T) {
 		t.Errorf("t3 holds %d (%+v)", got, slice)
 	}
 }
+
+// lostOnRead loses a disk at the first read of one name there: its look took it, and a read for a modification fails.
+func (b *bench) lostOnRead(id, name string) {
+	b.fail[b.dirs[id]] = func(call, n string) error {
+		if call == "read" && n == name {
+			return syscall.EIO
+		}
+		return nil
+	}
+}
+
+// A change on a disk a pass lost after its look waits for a pass that has the disk: it is not looked at again there,
+// once a read of another file lost it (specs.md §15.4, §15.10).
+func TestAChangeOnADiskLostSinceItsLookWaits(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "0", "x")
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	b.changeAgain("t2", "0", "z")
+	b.changeAgain("t2", "a", "z")
+	b.now = b.ctimeOf("t2", "a") + 2_000_000
+	b.lostOnRead("t2", "0")
+	out := b.pass()
+	if len(out.Decisions) != 0 || !out.Partial {
+		t.Errorf("%+v", out)
+	}
+	if b.read("t1", "a") != "x" {
+		t.Error("the other copy was overwritten")
+	}
+}
+
+// A change that waits for its settle is not held by the mass-modification guard of its disk, which stands: nothing of
+// it is decided yet (specs.md §15.4, §15.6).
+func TestAChangeThatWaitsIsNotHeld(t *testing.T) {
+	b := guarded(t, "files = 0\npercent = \"100%\"\n", "a")
+	b.changeAgain("t1", "a", "z")
+	b.now = b.ctimeOf("t1", "a") + 2_000_000
+	if out := b.pass(); !out.Held || len(out.Guards) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	time.Sleep(5 * time.Millisecond)
+	b.changeAgain("t1", "a", "y")
+	if b.ctimeOf("t1", "a") <= b.now {
+		t.Skip("the clock did not move past the pass")
+	}
+	out := b.pass()
+	if out.Held || len(out.Guards) != 1 || out.Waiting == 0 {
+		t.Errorf("%+v", out)
+	}
+}
+
+// A copy read to compare a touched one with is on a disk the pass can still read: one lost since its look is passed
+// over for the next (specs.md §15.4).
+func TestAReferenceIsReadOnADiskStillThere(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "0", "x")
+		b.write(id, "a", "x")
+	}
+	b.scan(false)
+	b.touch("t2", "0", touchedNS)
+	b.touch("t1", "a", touchedNS)
+	b.now = max(b.ctimeOf("t2", "0"), b.ctimeOf("t1", "a")) + settleNS
+	b.lostOnRead("t2", "0")
+	out := b.pass()
+	if !slices.Contains(out.Decisions, Decision{Path: "a", Kind: "metadata"}) {
+		t.Fatalf("%+v", out)
+	}
+	if got := b.mtimeOf("t3", "a"); got != touchedNS {
+		t.Errorf("t3 holds %d", got)
+	}
+}
+
+// A dry run with a scope reads a copy of a disk it spared as a reference, and goes on when that disk went away since
+// it began: nothing is decided of the file (specs.md §15.4, §15.13).
+func TestADryRunGoesOnWhenASparedDiskWentAway(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "a", "x")
+	b.write("t2", "a", "x")
+	b.scan(false)
+	b.touch("t1", "a", touchedNS)
+	b.now = b.ctimeOf("t1", "a") + settleNS
+	mount := b.dirs["t2"]
+	away := mount + ".away"
+	b.fail[b.dirs["t1"]] = func(call, name string) error {
+		if call == "read" && name == "a" {
+			if _, err := os.Stat(mount); err == nil {
+				if err := os.Rename(mount, away); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	t.Cleanup(func() { _ = os.Rename(away, mount) })
+	out, err := RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, Scope{"t1": Whole}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Decisions) != 0 {
+		t.Errorf("%+v", out)
+	}
+	if _, err := os.Stat(away); err != nil {
+		t.Errorf("the reference was not read: %v", err)
+	}
+}
+
+// A file a slice reads under an answer, changed again since that answer, is held by the guard that tripped again in
+// the same slice: the answer it was taken under covers its changes up to its time, no later (specs.md §15.6, §15.13).
+func TestAChangeAfterTheAnswerASliceTookItUnderIsHeld(t *testing.T) {
+	b := guarded(t, "files = 0\npercent = \"100%\"\nwindow = \"10m\"\n", "a", "d")
+	b.rewrite("a")
+	b.now = b.ctimeOf("t1", "a")
+	out := b.passLater()
+	if slice, _ := b.readChanged(out.ToRead, farNS); !slice.Held {
+		t.Fatalf("the guard did not trip: %+v", slice)
+	}
+	if _, err := catalog.AnswerModifyGuard(t.Context(), b.db, "t1", catalog.EventModifyGuardConfirm, b.now); err != nil {
+		t.Fatal(err)
+	}
+	answered := b.passLater().ToRead
+	if len(answered) != 1 || answered[0].AnswerID == 0 {
+		t.Fatalf("after the answer: %+v", answered)
+	}
+	time.Sleep(5 * time.Millisecond)
+	b.changeAgain("t1", "a", "y")
+	b.changeAgain("t1", "d", "z")
+	if b.ctimeOf("t1", "a") <= b.now {
+		t.Skip("the clock did not move past the answer")
+	}
+	b.now = b.ctimeOf("t1", "d") + 2_000_000
+	var pending []PendingRead
+	for _, r := range b.passLater().ToRead {
+		if r.FileID != answered[0].FileID {
+			pending = append(pending, r)
+		}
+	}
+	// d trips the guard again, then a comes under the answer it was first taken under.
+	slice, _ := b.readChanged(append(pending, answered[0]), farNS)
+	if len(slice.Decisions) != 0 || !slice.Held {
+		t.Errorf("%+v", slice)
+	}
+	if b.read("t2", "a") != "x" {
+		t.Error("the other copy of a was overwritten")
+	}
+}

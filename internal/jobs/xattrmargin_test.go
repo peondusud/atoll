@@ -75,3 +75,86 @@ func TestAnAttributeIsGivenPastAnotherOperationOfTheView(t *testing.T) {
 		t.Errorf("operations xattr %q", got)
 	}
 }
+
+// openXattrs counts the operations xattr of the view not taken in yet.
+func (b *bench) openXattrs() int {
+	b.t.Helper()
+	return b.count("SELECT count(*) FROM view_ops WHERE kind = 'xattr' AND taken_ns IS NULL")
+}
+
+// An attribute set on a copy that has yet to follow a rename waits for the rename: the copy is at its old name, on a
+// disk the rename cannot be made on (specs.md §15.3, §21.2).
+func TestAnAttributeOfACopyBehindARenameWaits(t *testing.T) {
+	b, w, disk, other := xattrPool(t, "")
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	b.rename(other, "Films/a.mkv", "Films/b.mkv")
+	b.ro[b.dirs[disk]] = true
+	out := b.settle()
+	if got := b.count("SELECT count(*) FROM copies WHERE old_lpath IS NOT NULL"); got != 1 {
+		t.Fatalf("%d copies behind a rename, %+v", got, out.Decisions)
+	}
+	if got := xattrOutcomes(out.Operations); len(got) != 0 {
+		t.Errorf("operations xattr %q", got)
+	}
+	if got := b.xattrsOf(other, "media/Films/b.mkv"); len(got) != 0 {
+		t.Errorf("the other copy took %v", got)
+	}
+	if got := b.openXattrs(); got != 1 {
+		t.Errorf("%d operations xattr open", got)
+	}
+}
+
+// An attribute set on a disk now mounted read-only, which no job opens, waits when the disk goes before the pass reads
+// the attribute there: the pass goes on (specs.md §10, §21.2).
+func TestAnAttributeOnADiskGoneBeforeItsReadWaits(t *testing.T) {
+	b, w, disk, other := xattrPool(t, "")
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	// The change the attribute made is not due yet: nothing reads the copy before the attribute is given.
+	b.now = b.ctimeOf(disk, "Films/a.mkv") - 1
+	mount := b.dirs[disk]
+	b.ro[mount] = true
+	// The disk goes at the first call through the other disk's handle, once the walks are over.
+	b.fail[b.dirs[other]] = func(string, string) error {
+		b.gone[mount] = true
+		return nil
+	}
+	out := b.pass()
+	if got := xattrOutcomes(out.Operations); len(got) != 0 || !out.Partial {
+		t.Errorf("operations xattr %q, %+v", got, out)
+	}
+	if got := b.text("SELECT state FROM disks WHERE id = ?", disk); got != "missing" {
+		t.Errorf("the disk is %s", got)
+	}
+	if got := b.openXattrs(); got != 1 {
+		t.Errorf("%d operations xattr open", got)
+	}
+}
+
+// An attribute waits for what becomes of an other copy whose clock runs: nothing is given to it, nor tried (specs.md
+// §15.12, §21.2).
+func TestAnAttributeWaitsForACopyGone(t *testing.T) {
+	b, w, _, other := xattrPool(t, "")
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	b.remove(other, "Films/a.mkv")
+	out := b.pass()
+	if got := xattrOutcomes(out.Operations); len(got) != 0 {
+		t.Errorf("operations xattr %q", got)
+	}
+	if got := b.openXattrs(); got != 1 {
+		t.Errorf("%d operations xattr open", got)
+	}
+}
+
+// A copy on a disk mounted read-only keeps its attributes, disk-unavailable: nothing is written to it (specs.md §10,
+// §21.2).
+func TestACopyOnAReadOnlyDiskKeepsItsAttributes(t *testing.T) {
+	b, w, _, other := xattrPool(t, "")
+	b.ro[b.dirs[other]] = true
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	if got := xattrOutcomes(b.pass().Operations); !slices.Equal(got, []string{other + ":" + OutcomeUnavailable}) {
+		t.Errorf("operations xattr %q", got)
+	}
+	if got := b.xattrsOf(other, "media/Films/a.mkv"); len(got) != 0 {
+		t.Errorf("the copy on the read-only disk took %v", got)
+	}
+}

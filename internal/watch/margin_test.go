@@ -258,6 +258,48 @@ func TestAMarkerGoesOnPastAFile(t *testing.T) {
 	}
 }
 
+// A marker lists a folder of another mount as found, and neither marks it nor goes below it: that mount is another
+// filesystem, which no mark of this one covers (specs.md §15.1, §15.10).
+func TestAMarkerLeavesAFolderOfAnotherMount(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"a/x", "m/y"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, err := fsx.OpenDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	info, err := dir.Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := 0
+	m := &treeMarker[int]{root: root, mountID: info.MountID, limits: Unbounded, tree: newFolderTree(0),
+		mark: func(fsx.Dir) (int, error) { next++; return next, nil }}
+	var found []change
+	if err := m.all(t.Context(), &otherMount{Dir: dir, t: t, name: "m"}, m.tree.root, "", &found); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, c := range found {
+		paths = append(paths, c.path)
+	}
+	slices.Sort(paths)
+	var marked []string
+	for _, n := range m.tree.nodes {
+		if p, ok := n.path(); ok && p != "" {
+			marked = append(marked, p)
+		}
+	}
+	slices.Sort(marked)
+	if !slices.Equal(paths, []string{"a", "a/x", "m"}) || !slices.Equal(marked, []string{"a", "a/x"}) || next != 2 {
+		t.Errorf("found %q, marked %q, %d marks", paths, marked, next)
+	}
+}
+
 // A name a walk can no longer reach, or a link it can no longer read, is reported, and the walk goes on to the names
 // after it (specs.md §15.10).
 func TestAWalkGoesOnPastANameItCannotReach(t *testing.T) {

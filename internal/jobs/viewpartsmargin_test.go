@@ -74,3 +74,42 @@ func TestAPassGoesPastAPartThatWaits(t *testing.T) {
 		t.Errorf("tmp/ of t2 holds %v", got)
 	}
 }
+
+// A part on a disk that came to hold its file directly, before any pass, is dropped: that disk holds a copy already,
+// and no job takes the part (specs.md §12.3, §21.2).
+func TestAPartOnADiskThatHoldsItsFileIsDropped(t *testing.T) {
+	b, w := parallelPool(t, "")
+	writeThroughView(b, w, "new.mkv", "a new film")
+	if got := b.parts("t2"); len(got) != 1 {
+		t.Fatalf("tmp/ of t2 holds %v", got)
+	}
+	b.write("t2", "new.mkv", "a new film")
+	b.pass()
+	if got := b.parts("t2"); len(got) != 0 {
+		t.Errorf("tmp/ of t2 holds %v", got)
+	}
+	if got := b.count("SELECT count(*) FROM view_ops WHERE kind = 'part' AND taken_ns IS NULL"); got != 0 {
+		t.Errorf("%d parts open", got)
+	}
+}
+
+// A light pass that spared the disk of a part, which went since the pass began, goes on when it would drop the part:
+// the disk is lost there, and the part waits for a pass that has it (specs.md §10, §15.13, §21.2).
+func TestAPartOnASparedDiskGoneWaits(t *testing.T) {
+	b := parted(t)
+	mount := b.dirs["t2"]
+	b.walkFail[b.dirs["t1"]] = func(string, string) error {
+		b.gone[mount] = true
+		return nil
+	}
+	out := b.passOn("t1")
+	if line := lineOf(out, "t2"); line == nil || !line.Spared {
+		t.Fatalf("t2: %+v", line)
+	}
+	if got := b.parts("t2"); len(got) != 2 {
+		t.Errorf("tmp/ of t2 holds %v", got)
+	}
+	if got := b.text("SELECT state FROM disks WHERE id = 't2'"); got != "missing" {
+		t.Errorf("t2 is %s", got)
+	}
+}
