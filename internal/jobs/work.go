@@ -401,9 +401,10 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 		return err
 	}
 	// A job that meets an operation of the view no pass has taken in, at, below or above its names, but the very rename
-	// it carries out, goes, read in the transaction that would journal it: it may have been decided before that
-	// operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
-	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24).
+	// it carries out once done, goes, read in the transaction that would journal it: it may have been decided before
+	// that operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
+	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24; that very rename
+	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04).
 	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{})
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):

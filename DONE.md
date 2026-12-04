@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 40 fixed: the very rename of a folder's job holds it while under way, 2026-12-04 (specs.md §15.12)
+
+The maintainer's remedy of 2026-12-04 for flaw 40 of `conformance/models/README.md`, `same-done`, chosen among the two proposed that morning (below): the rename of the view a folder's job carries out, an operation at its two names, excuses itself and the operations before it only once it is done; under way, it holds the job like any other operation of the view at its names, and the job goes, a later pass deciding anew from what the disks hold. Before, a third rename of the view to the job's very names, under way, excused the rename back before it: the job, decided before that rename back, took the other disk's folder from where the rename back put it, and the third rename, finding nothing there, failed.
+
+- **Code**: `catalog.viewHoldsRename` reads each operation's state, and takes as the very rename only one done; its comments, `ViewHold`'s (`internal/catalog/propagate.go`) and the folder job's (`internal/jobs/work.go`) say so.
+- **Tests, each seen failing first**: `TestTheVeryRenameUnderWayHoldsItsJob` (`internal/catalog/viewhold_test.go`): a folder's rename alone, a third rename after a rename back, and a file's rename for a copy's, each holding while planned and not once done; `TestAFolderJobWaitsForAThirdRenameUnderWay` (`internal/jobs/viewthird_test.go`), which was the flaw's test behind the build tag `flaws`: the third rename goes through, and t1, t2 and the catalog end at `Shows/E`, every operation taken in.
+- **specs.md** §15.12, its item 4 and the folder job's paragraph; the section's fingerprint. The other models citing §15.12 (`Replication.tla`, `Rename.tla`, `Copies.tla`, `Folders.tla`, `Nested.tla`, `Trash.tla`, `Disks.tla`, `Balance.tla`) have no operation of the view, and are unchanged.
+- **Model**: `ViewNames.tla`'s `Same` requires the rename done in every instance, `same-done` leaving `FixNames`; `FlawViewFolderThirdRename.cfg` expects `pass`, a regression instance, with `ViewNamesKept` besides; README.md (the flaw's section, the table, the counts measured again), TODO.md.
+- **Checks**, in the CI's image: gofmt, `go vet` and golangci-lint of `internal/catalog` and `internal/jobs`, with the build tag `flaws` too, whose four tests still fail as before; `go test ./...`; `go test -race` of `internal/catalog`, `internal/jobs` and `internal/view`; TLC of every instance of `ViewNames.tla` in the repository's tree, each giving what it expects (README.md).
+
 ## Remedies for flaws 39 and 40 proposed, one for flaw 38 tried, 2026-12-04
 
 Remedies for the flaws of `ViewNames.tla` still open, worked out and checked by TLC as entries of `Fixes` (`FixNames`), to put to the maintainer; none is in the code or specs.md.

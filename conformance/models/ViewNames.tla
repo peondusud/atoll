@@ -65,10 +65,9 @@ None == <<0, 0>>
 FileIds == 1..NFiles
 VIds == 1..MaxView
 
-(* The remedies proposed for the flaws still open (README.md): "same-done", flaw 40's (catalog.viewHoldsRename);
-   "lost-unnamed", flaw 39's (writer.renameFolder); "holders-wait", tried for flaw 38 (jobs.viewPlannedOn), which does
-   not hold. *)
-FixNames == {"same-done", "lost-unnamed", "holders-wait"}
+(* The remedies proposed for the flaws still open (README.md): "lost-unnamed", flaw 39's (writer.renameFolder);
+   "holders-wait", tried for flaw 38 (jobs.viewPlannedOn), which does not hold. *)
+FixNames == {"lost-unnamed", "holders-wait"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -78,9 +77,9 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
-       \* flaws 18 to 23's and observation 5's remedies are specs.md's, the code's and the model's; flaws 36 to 40 are
-       \* open: FixNames are the remedies proposed for flaws 40 and 39 and the one tried for flaw 38, which does not hold,
-       \* none for 36 and 37 yet (README.md)
+       \* flaws 18 to 23's and 40's and observation 5's remedies are specs.md's, the code's and the model's; flaws 36
+       \* to 39 are open: FixNames are the remedy proposed for flaw 39 and the one tried for flaw 38, which does not
+       \* hold, none for 36 and 37 yet (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -860,16 +859,17 @@ Work(f, d) == \/ cc[f][d].st = "ok" /\ cc[f][d].old # None
 Workable(d) == Up(d) /\ <<d, mgen[d]>> \in pc.wk
 
 (* Flaw 22's remedy (README.md), read in the transaction that would journal Atoll's rename (catalog.BeginRename,
-   ViewHold): an operation of the view no pass has taken in, at, below or above a name, other than the same rename,
-   which is what the job carries out; for a file's rename by a pass, only one planned when the pass began or journaled
-   since, of an id at or past n, as one done before is what the pass decided from. A folder's job goes for it, for a
-   later pass to decide anew from what the disks hold; a copy's rename waits. The job's own n, what the view had done
+   ViewHold): an operation of the view no pass has taken in, at, below or above a name, other than the same rename
+   once done, which is what the job carries out (flaw 40's remedy: under way, it holds the job as any other); for a
+   file's rename by a pass, only one planned when the pass began or journaled since, of an id at or past n, as one done
+   before is what the pass decided from. A folder's job goes for it, for a later pass to decide anew from what the
+   disks hold; a copy's rename waits. The job's own n, what the view had done
    when it was decided, serves ViewNamesKept alone: the code keeps no such mark, and the hold asks of every operation
    not taken in. *)
 Same(v, from, to) == vops[v].k \in {"mvdir", "rename"} /\ vops[v].p = from /\ vops[v].q = to
-                     \* flaw 40's remedy proposed: the very rename excuses itself and the earlier ones once it is done;
-                     \* planned, it holds the job like any other operation at its names
-                     /\ ("same-done" \in Fixes => vops[v].st = "done")
+                     \* flaw 40's remedy, the maintainer's of 2026-12-04: the very rename excuses itself and the earlier
+                     \* ones once it is done; under way, it holds the job like any other operation at its names
+                     /\ vops[v].st = "done"
 ViewHolds(from, to, n) == \E v \in OpenOps :
     /\ v >= n
     /\ ~Same(v, from, to)

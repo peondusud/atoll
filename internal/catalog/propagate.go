@@ -1041,7 +1041,8 @@ func BeginRename(ctx context.Context, db *sql.DB, disk, path, target, fileKey st
 
 // ViewHold is what a rename of a pass waits for of Atoll's own view (specs.md §15.12, §21.2; conformance/models/
 // README.md, flaw 22, the maintainer's remedy, 2026-11-24): an operation of the view no pass has taken in, at, below or
-// above either name, of an id at Since or past it, other than the same rename, which is what the pass carries out.
+// above either name, of an id at Since or past it, other than the same rename once done, which is what the pass
+// carries out; under way, it holds as any other (flaw 40, the maintainer's remedy, 2026-12-04).
 type ViewHold struct {
 	Since int64
 }

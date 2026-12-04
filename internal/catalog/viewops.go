@@ -286,19 +286,21 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 }
 
 // viewHoldsRename says whether an operation of the view no pass has taken in, of an id at since or past it, is at, below
-// or above path or target, other than the rename of path to target itself (ViewHold), and other than one before such a
-// rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier ones at
-// its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24). Past such a rename, one
-// strictly below both names holds nothing, as it leaves that rename the last of the view at them (specs.md §15.12).
+// or above path or target, other than the rename of path to target itself, done (ViewHold), and other than one before
+// such a rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier
+// ones at its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24). That rename
+// still under way holds it as any other, as it would find nothing to rename where Atoll's had moved it (flaw 40, the
+// maintainer's remedy, 2026-12-04). Past such a rename, one strictly below both names holds nothing, as it leaves that
+// rename the last of the view at them (specs.md §15.12).
 func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64) (bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id, kind, lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
+	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	type open struct {
 		id            int64
-		kind          string
+		kind, state   string
 		lpath, lpath2 string
 	}
 	var list []open
@@ -306,11 +308,11 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 	for rows.Next() {
 		var o open
 		var lpath, lpath2 []byte
-		if err := rows.Scan(&o.id, &o.kind, &lpath, &lpath2); err != nil {
+		if err := rows.Scan(&o.id, &o.kind, &o.state, &lpath, &lpath2); err != nil {
 			return false, fmt.Errorf("view journal: %w", err)
 		}
 		o.lpath, o.lpath2 = string(lpath), string(lpath2)
-		if o.kind == ViewRename && o.lpath == path && o.lpath2 == target {
+		if o.kind == ViewRename && o.state == OpDone && o.lpath == path && o.lpath2 == target {
 			same = o.id
 			continue
 		}
