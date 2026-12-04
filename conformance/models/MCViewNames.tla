@@ -24,7 +24,7 @@ BornDirs == [d \in {1, 2} |-> IF d = 1 THEN {1} ELSE {}]
 
 (* A state constraint, FlawViewFolderLaterInside's and FlawViewFolderThenFileLive's: the view renames folders before
    any file, twice at most, so that the instance reaches an operation inside a folder after its renames, and neither
-   flaw 36, a file's rename before its folder's, nor a third folder rename (README.md). *)
+   flaw 36, a file's rename before its folder's, nor flaw 40, a third folder rename (README.md). *)
 FoldersFirst ==
     /\ \A v, w \in VIds : vops[v].k = "rename" /\ vops[w].k = "mvdir" => w < v
     /\ Cardinality({v \in VIds : vops[v].k = "mvdir"}) <= 2

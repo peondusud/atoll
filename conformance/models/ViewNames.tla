@@ -641,17 +641,17 @@ FMovesFound(d) == {m \in FNames \X FNames :
 (* Flaw 23's remedy (README.md; jobs.viewFolderMoves, viewKeeps, backRenames): the last folder's rename of the view at
    its names, done and not taken in, stands while its disk, which the pass walked, or of a disk this pass has not
    walked yet, would walk, holds the folder it names at the new name; the last there as no later operation of the view
-   is at either folder name, one inside the folder, a file's, leaving it the last (jobs.touchedLater, the maintainer's
-   remedy of 2026-12-04); a folder found renamed, but one the view made
-   there, and a copy found moved, from at or below that new name to at or below its old name, is its disk having
-   missed it, and waits, as observation 5's ViewKept has a copy's rename wait; the pass makes that rename there
+   that the pass read when it began (jobs.readViewOps) is at either folder name, one inside the folder, a file's,
+   leaving it the last (jobs.touchedLater, the maintainer's remedy of 2026-12-04); a folder found renamed, but one the
+   view made there, and a copy found moved, from at or below that new name to at or below its old name, is its disk
+   having missed it, and waits, as observation 5's ViewKept has a copy's rename wait; the pass makes that rename there
    (BackRename). *)
 HolderSeen(h) == IF pc.ph = "walk" THEN (\E w \in pc.wk : w[1] = h) \/ (h >= pc.d /\ Up(h))
                  ELSE \E w \in pc.wk : w[1] = h
 StandsV(v) ==
     /\ v \in OpenOps /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].key # 0
     /\ HolderSeen(vops[v].d) /\ root[vops[v].d][vops[v].q[1]] = vops[v].key
-    /\ ~\E w \in OpenOps : w > v /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {vops[v].p[1], vops[v].q[1]}
+    /\ ~\E w \in OpenOps : w > v /\ w < pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {vops[v].p[1], vops[v].q[1]}
 BackWaits(from, to) == \E v \in OpenOps : StandsV(v) /\ from[1] = vops[v].q[1] /\ to[1] = vops[v].p[1]
 FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
                  /\ ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = m[1] /\ OtherWaits(f, d)
@@ -901,13 +901,14 @@ Source(f, d) == {e \in Disks \ {d} : CopyAtPath(f, e) /\ Up(e) /\ At(e, cf[f].pa
 (* Observation 5's remedy (README.md; jobs.viewKept): a copy's rename by a pass waits while it would take the copy from
    below the new name of the last folder's rename of the view at its names, done and not taken in, to below its old
    name, as long as the disk that rename names holds there the folder it names, as this pass's walk of that disk found:
-   the rename stands on that disk, and the catalog comes to it. *)
+   the rename stands on that disk, and the catalog comes to it. The last of the operations the pass read when it began,
+   as the code's pass reads them once (jobs.readViewOps; README.md, flaw 40's modelling mistake). *)
 ViewKept(from, to) == \E v \in OpenOps :
     /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].key # 0
     /\ from[1] = vops[v].q[1] /\ to[1] = vops[v].p[1]
     /\ \E w \in pc.wk : w[1] = vops[v].d
     /\ root[vops[v].d][vops[v].q[1]] = vops[v].key
-    /\ ~\E w \in OpenOps : w > v /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {from[1], to[1]}
+    /\ ~\E w \in OpenOps : w > v /\ w < pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {from[1], to[1]}
 
 (* What follows on d for one file, as one step: a copy behind renamed to its file's path when that is free; a copy to
    delete sent to the trash when it is as its row says; one to make again or to refresh made from a copy in sync, the
