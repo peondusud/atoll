@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## TLC's image pinned again, 2026-12-04 (specs.md §27)
+
+TODO.md's threat model says to pin the images again now and then, as Dependabot does not. On 2026-12-04, of the images pinned by digest, `golangci/golangci-lint:v2.15.0`, `debian:13` and `goreleaser/goreleaser:v2.20.3` still had the digests the repository pins. Go 1.27.4, which the CI's image holds, is still the newest release. `eclipse-temurin:25.0.5.1_2-jre-noble`, the image TLC runs in, was rebuilt on 2026-12-02 on the same Java, `jdk-25.0.5.1+2`, still the newest of Java 25, as `25-jre-noble` names the same index. Its new index, `sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a`, amd64 and arm64 in it, now replaces `2ec98aa5…` in `.github/workflows/ci.yml`, `test/ci/run.sh` and `test/tla/run.sh`.
+
+- **Checked**: `test/tla/run.sh` on the new image, its 171 instances passing.
+
 ## The solver's rapid property and a running copy not kept, 2026-12-04 (specs.md §13.4, §27)
 
 - **Found by `fuzz.yml`** on 2026-12-03 on `main` (run 47021182798, seed 17548415154175148451), and reproduced on `beta`: `TestPlanPropertiesRapid`'s "never beyond the level". A file `p` of 51 bytes at level 1. It has a copy `ok` on a disk `draining`, which counts for nothing, and two pending copies on disks of 50 bytes: d3, whose job is running, and d5. Pending copies rank last, then by position, so d5 is kept and d3 is not. d3 keeps its job, with no mark. d5 does not fit and is canceled, which leaves `p` below its level. The plan places `p` again on d4, the one disk with room.
