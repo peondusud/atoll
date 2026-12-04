@@ -65,9 +65,10 @@ None == <<0, 0>>
 FileIds == 1..NFiles
 VIds == 1..MaxView
 
-(* The remedies proposed for the flaw still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
-   which does not hold alone, and "follow-copy", tried for it with "holders-wait". *)
-FixNames == {"holders-wait", "follow-copy"}
+(* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
+   which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 41, "later-reached", and
+   "journal-limit", which changes no step but reads the journal's truth as the limit it would write down. *)
+FixNames == {"holders-wait", "follow-copy", "later-reached", "journal-limit"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -380,7 +381,12 @@ SetSt(v, st, os, rt, did) ==
     /\ vops' = [vops EXCEPT ![v].st = st, ![v].ts = IF vops[v].ts = "planned" THEN st ELSE vops[v].ts,
                             ![v].did = vops[v].did \/ did]
     /\ ghost' = Flag(Flag(ghost, "done-wrong", st = "done" /\ ~(vops[v].did \/ did) /\ ~DoneTrue(os, rt, v)),
-                     "undone-wrong", st = "undone" /\ (vops[v].did \/ did) /\ DoneTrue(os, rt, v) /\ ~ghost.direct)
+                     "undone-wrong", st = "undone" /\ (vops[v].did \/ did) /\ DoneTrue(os, rt, v) /\ ~ghost.direct
+                                     \* flaw 41's "journal-limit" (README.md): a folder at the new name that a later
+                                     \* rename of the view to that name took there is that rename's, not this one's
+                                     /\ ~("journal-limit" \in Fixes /\ vops[v].k = "mvdir" /\
+                                          \E w \in VIds : w > v /\ vops[w].k = "mvdir" /\ vops[w].q = vops[v].q
+                                                         /\ vops[w].st = "done"))
 
 -----------------------------------------------------------------------------
 (* The view's operations, each under the writer's lock, each journaled before it runs (writer.journal,
@@ -569,7 +575,13 @@ Resolve(v) ==
        THEN \* flaw 19's remedy (README.md): the folder the journal names by its inode, held at the new name on
             \* the disk it names; none named, nothing was renamed (writer.resolve)
             LET there == o.key # 0 /\ root[d][o.q[1]] = o.key
-            IN /\ SetSt(v, IF there THEN "done" ELSE "undone", objs, root, FALSE)
+                \* flaw 41's "later-reached" (README.md): a later rename of the view, done, that took a folder from
+                \* this one's new name on one of this one's holders, shows that this one reached that holder
+                \* (§21.2, "done once it reached one")
+                reached == "later-reached" \in Fixes /\
+                           \E w \in VIds : w > v /\ vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q
+                                           /\ vops[w].d \in o.h
+            IN /\ SetSt(v, IF there \/ reached THEN "done" ELSE "undone", objs, root, FALSE)
                /\ UNCHANGED <<objs, root>>
        ELSE /\ SetSt(v, "done", objs, root, FALSE) /\ UNCHANGED <<objs, root>>
 

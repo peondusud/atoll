@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 9 confirmed in the code: flaw 41, its remedies proposed, 2026-12-04 (conformance/models/README.md)
+
+The maintainer chose on the evening of 2026-12-04 to check observation 9 in the code: a flaw with its remedies to put to him if the code gives the same verdict, the model's alone otherwise.
+
+- **Confirmed**: `TestFlawAFolderRenameLeftPlannedReversedAndMadeAgainIsResolvedUndone` (`internal/jobs/flaws_test.go`, build tag `flaws`) replays the model's trace, and the view's check resolves the first rename undone, though it was made on both disks: flaw 41. It fails there; what follows is right, both disks at Shows/E and every operation taken in.
+- **Remedies proposed, checked by TLC** (README.md, the flaw's section; `ViewNames.tla`, `Fixes`): (a) `journal-limit`, written down as a limit (1,062,586 states, 34 s); (b) `later-reached`, resolving it done when a later rename of the view, done, took a folder from its new name on one of its holders (1,061,122 states, 34 s), every instance of the module giving with it what it expects, and the flaw's test passing on a copy of the code that has it. Nothing built.
+
 ## The mutants of `follow`'s lines killed or argued, and a flaw candidate found, 2026-12-04 (specs.md §27)
 
 The maintainer chose on the evening of 2026-12-04, for the mutants that live in `jobs`: a test for each that a real case tells from the code, otherwise its argument as an equivalent. Each mutant below was applied by hand and run against the tests, the test seen failing.
