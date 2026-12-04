@@ -69,8 +69,10 @@ mutation ./internal/watch 99 88
 # confirm (DONE.md): 2,037 killed, 132 unnamed lived, 32 named, 93.91 % and 93.78 %; the efficacy at 93, leaving 21, as
 # 94 would leave none. Then by those of a pass's folders, decisions and guards and 6 more named, each mutant they kill
 # checked by hand, to confirm (DONE.md): 2,081 killed, 82 unnamed lived, 38 named, 96.21 % and 93.78 %; the efficacy at
-# 96, leaving 4.
-mutation ./internal/jobs 96 93
+# 96, leaving 4. Then by those of jobs' work on each disk, its renames, refusals and dry run, each mutant they kill
+# checked by hand, to confirm (DONE.md): 2,104 killed, 59 unnamed lived, 38 named, 97.27 % and 93.78 %; the efficacy at
+# 97, leaving 6.
+mutation ./internal/jobs 97 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

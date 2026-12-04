@@ -2,6 +2,42 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: the work on each disk, 2026-12-04 (specs.md §27)
+
+The 23 mutants of `work.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: a pass's folder jobs and renames on each disk, the copies a disk refuses to rename, what a disk that cannot be written to reports, and what a dry run lists. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). Tests only, no code of the program changed, and no equivalent named: all 23 are killed.
+
+- **Tests**, 23 mutants killed:
+  - `renamemargin_test.go`, new:
+    - a folder job that fails for now holds back only what waits for it: a folder job and a rename that have nothing to do with it run;
+    - a disk lost at a rename says of each rename left that it waits for the disk, the last one too;
+    - the folder a rename makes takes its mode from a disk looked at, past one away;
+    - a copy gone from its old name, with another file at its target, is not taken for one already there;
+    - a folder's rename whose old name is a file by then is no folder's operation;
+    - a copy whose folder a walk could not read is not seen as edited: its refused rename makes no conflict;
+    - a guard tripped queues no copy a refused rename would send;
+    - a copy refused for the first time holds back no other refused copy;
+    - no exchange of two names runs, or is journaled, on a disk lost in the round that found them stuck;
+    - a trash job left on a read-only disk whose copy a decision dropped since is not reported, nor listed by a dry run.
+  - `drylistmargin_test.go`, new, of a dry run:
+    - it lists no trash job a rejected guard canceled;
+    - nor one queued for a copy its own decision drops;
+    - it lists the trash jobs queued after an overwrite queued again after its decision;
+    - it lists no overwrite queued again that would not stand, as that of a file in conflict;
+    - it lists a folder job past one that waits for a job whose look failed;
+    - it lists the trash of copies refused again, which the guard counted, and none for a copy refused the first time.
+- **What they kill, by function:**
+  - `queuedTrashes` 5 (`1449:39`, `1449:80`, `1456:15`, `1456:94`, `1464`);
+  - `listOn` 5 (`1539`, `1583:40`, `1583:68`, `1583:73`, `1583:80`);
+  - `wantTrash` 4 (`986:29`, `986:66`, `995:15`, `996`);
+  - `renameRound` 2 (`649`, `654`);
+  - 1 each in `reportJobsUnavailable` (`142`), `runFolderJobs` (`198`), `folderReady` (`287`), `folderLike` (`571`), `runRenames` (`621`), `lookBefore` (`870`) and `overwriteAgain` (`1497`).
+- **Found on the way:** `142:15` and `1456:15` looked equivalent, a file's jobs going with its row. They are not: a decision that drops the row of a copy gone leaves its trash job queued, which the next work on that disk drops. A disk that cannot be written to keeps it, and under either mutant its report or a dry run read a copy that is not there and stop the pass with a panic. The original skips it, as it should. The test of an overwrite of a file in conflict sets the state through SQL, as `TestAFileInConflictWaitsForNothing` does.
+- **The gate** raised from 96 to 97, to confirm. With these tests: 2,104 killed, 59 unnamed lived, 38 named and 146 not covered, 97.27 % and 93.78 %. 97 leaves 6 mutants of margin; 98 would leave none. The coverage stays at 93.
+- **Checks:**
+  - each of the 23 mutants killed by hand, and each new test checked to fail on the mutant it kills;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: a pass's folders, decisions and guards, 2026-12-04 (specs.md §27)
 
 The 54 mutants of `pass.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since. They cover the folders a pass finds renamed and those it holds or leaves waiting, the decisions of a file whose copies took two names, the guards' counts and answers, and what a pass lists to look at again. The maintainer asked to go on with them on 2026-12-04 ("Yes, continue"), then to go on alone ("continue sans moi pendant 8h"). Tests and the list of equivalents only, no code of the program changed. One flaw candidate found, not fixed, set aside for the maintainer's remedy (TODO.md, "A flaw candidate in a pass's folder renames").
