@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -421,6 +422,49 @@ func (p *pass) viewPlannedOn(disk string) []string {
 	return paths
 }
 
+// viewTrail gives the places a path takes through the operations of the view no pass has taken in, later than after,
+// in their order: on a disk, those made there, a file's rename or replacement on the disk it names, a folder's rename on
+// the disks it journaled as holders; with no disk, every one. The path comes first, then each place a rename takes it
+// to (conformance/models/README.md, flaws 36 and 37, the maintainer's remedy, 2026-12-04, "follow"; Trail in
+// ViewNames.tla).
+func (p *pass) viewTrail(path, disk string, after int64) []string {
+	trail := []string{path}
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.ID <= after || v.Path2 == "" {
+			continue
+		}
+		switch {
+		case !v.Folder && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && (disk == "" || v.Disk == disk) && path == v.Path:
+			path = v.Path2
+		case v.Folder && v.Kind == catalog.ViewRename && (disk == "" || v.HeldOn(disk)) && strings.HasPrefix(path, v.Path+"/"):
+			path = v.Path2 + path[len(v.Path):]
+		default:
+			continue
+		}
+		trail = append(trail, path)
+	}
+	return trail
+}
+
+// viewMoved says that a copy found moved went where the renames of the view no pass has taken in put it on its disk,
+// from its row's place or from its file's path: the view's doing, not a user's, and its file goes where the view
+// presents it (specs.md §15.12; conformance/models/README.md, flaws 36 and 37, the maintainer's remedy, 2026-12-04,
+// "follow"; Follows in ViewNames.tla). A move no rename of the view made is a user's, as before.
+func (p *pass) viewMoved(f *catalog.FileRow, c *catalog.CopyRow, target string) bool {
+	return slices.ContainsFunc([]string{c.Place(f), f.Path}, func(from string) bool {
+		trail := p.viewTrail(from, c.Disk, 0)
+		return len(trail) > 1 && trail[len(trail)-1] == target
+	})
+}
+
+// viewPath gives where the view presents a file: its path followed through every rename of the view no pass has taken
+// in, on any disk.
+func (p *pass) viewPath(path string) string {
+	trail := p.viewTrail(path, "", 0)
+	return trail[len(trail)-1]
+}
+
 // wentThroughView says whether a copy went through the view to the trash.
 func (p *pass) wentThroughView(disk string, fileKey string) bool {
 	return fileKey != "" && p.throughView[disk+"\x00"+fileKey]
@@ -540,16 +584,24 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 	return moot, nil
 }
 
-// fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved.
+// fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved,
+// nor any place the later renames of the view put that name on that disk: a folder's rename above it carries it along
+// (conformance/models/README.md, flaw 36, the maintainer's remedy, 2026-12-04, "follow": before, a file renamed
+// through the view, then its folder, read as undone by a user).
 func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	if v.FileKey == "" {
 		return false, nil
 	}
-	st, found, looked, err := p.statLooked(ctx, v.Disk, v.Path2)
-	if err != nil || !looked {
-		return false, err
+	for _, place := range p.viewTrail(v.Path2, v.Disk, v.ID) {
+		st, found, looked, err := p.statLooked(ctx, v.Disk, place)
+		if err != nil || !looked {
+			return false, err
+		}
+		if found && strconv.FormatUint(st.Ino, 10) == v.FileKey {
+			return false, nil
+		}
 	}
-	return !found || strconv.FormatUint(st.Ino, 10) != v.FileKey, nil
+	return true, nil
 }
 
 // folderUndone says that a folder's rename is undone directly on the disks: see mootViewOps.

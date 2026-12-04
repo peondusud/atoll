@@ -953,8 +953,12 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
-			Left: p.leftAsItIs(c.Disk, c.Place(f)),
+			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
 		})
+	}
+	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
+	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ViewMoved }) {
+		file.ViewPath = p.viewPath(f.Path)
 	}
 	return file
 }
@@ -1104,10 +1108,21 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 
 func targetsOf(p *pass, f *catalog.FileRow) []string {
 	var list []string
+	viewMoved := false
 	for i := range f.Copies {
-		if s := p.verdictOf(f, &f.Copies[i]); s.Verdict == solver.VerdictMoved && s.Target != f.Path {
+		c := &f.Copies[i]
+		s := p.verdictOf(f, c)
+		if s.Verdict != solver.VerdictMoved {
+			continue
+		}
+		if s.Target != f.Path {
 			list = append(list, s.Target)
 		}
+		viewMoved = viewMoved || p.viewMoved(f, c, s.Target)
+	}
+	// Where the view presents it, which a copy the view moved takes it to.
+	if t := p.viewPath(f.Path); viewMoved && t != f.Path && !slices.Contains(list, t) {
+		list = append(list, t)
 	}
 	return list
 }
@@ -1241,6 +1256,11 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 		switch a.Action {
 		case solver.ActFollow:
 			followOf(&row, c, s, followers < len(d.Copies))
+		case solver.ActBehind:
+			// Moved where the view put it, short of the file's new path: its row follows it there, behind, its rename to
+			// that path left to the passes as any copy behind (flaws 36 and 37, "follow").
+			followOf(&row, c, s, false)
+			row.FollowTo = a.Target
 		case solver.ActPending:
 			row.Pending = c.Place(f)
 		case solver.ActClear:

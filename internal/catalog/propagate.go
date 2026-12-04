@@ -201,6 +201,9 @@ type RowChange struct {
 	FollowCtime sql.NullInt64 // what to record, when it should change
 	Unverify    bool
 	MakeUser    bool
+	// FollowTo, with Follow, is where the view moved it short of the file's new path: its row follows behind there
+	// (the maintainer's remedy, 2026-12-04, "follow", flaws 36 and 37).
+	FollowTo string
 	// Pending: it stays where it is, and says so. Clear: it sits where the file now is. ClearedFrom says that its
 	// row said so of where it sits only now, as a rename back leaves it.
 	Pending     string
@@ -398,13 +401,17 @@ func dropJobsAbove(ctx context.Context, tx *sql.Tx, disk, place string) error {
 }
 
 func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) error {
+	var behind, behindKey any
+	if r.FollowTo != "" {
+		behind, behindKey = []byte(r.FollowTo), keyOf(r.FollowTo)
+	}
 	_, err := tx.ExecContext(ctx, `
-		UPDATE copies SET old_lpath = NULL, old_lpath_key = NULL, gone_ns = NULL, gone_kind = NULL, nlink = ?1,
+		UPDATE copies SET old_lpath = ?7, old_lpath_key = ?8, gone_ns = NULL, gone_kind = NULL, nlink = ?1,
 			ctime_ns = CASE WHEN ?2 IS NULL THEN ctime_ns ELSE ?2 END,
 			verified_ns = CASE WHEN ?3 THEN NULL ELSE verified_ns END,
 			created_by = CASE WHEN ?4 THEN 'user' ELSE created_by END
 		WHERE file_id = ?5 AND disk_id = ?6`,
-		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk)
+		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk, behind, behindKey)
 	if err != nil {
 		return fmt.Errorf("follow: %w", err)
 	}

@@ -1322,6 +1322,12 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 			p.leftBelow(plan, a.Disk, c.Place(f))
 		case solver.ActFollow, solver.ActOtherTarget:
 			p.leftBelow(plan, a.Disk, c.Place(f))
+		case solver.ActBehind:
+			// Its row follows where the view put it, from where its rename to the file's new path then runs.
+			p.leftBelow(plan, a.Disk, c.Place(f))
+			plan.renames = append(plan.renames, catalog.RenameRow{
+				FileID: f.ID, Place: a.Target, Target: d.Target, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, BtimeNS: c.BtimeNS, FileKey: c.FileKey, Verified: c.VerifiedNS,
+			})
 		case solver.ActClear, solver.ActOwnFile, solver.ActStay:
 		}
 	}

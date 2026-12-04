@@ -138,7 +138,11 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 	s := Resolve(ops, path)
 	switch s.Kind {
 	case Absent:
-		return alone == nil, nil
+		// A file the catalog holds there, a copy of which a look found moved and no pass has decided yet, has not left:
+		// where it goes is still to decide (conformance/models/README.md, flaw 36, the maintainer's remedy, 2026-12-04,
+		// "follow"). Its rows present nothing meanwhile, as the clock of that copy runs; a file renamed through the view,
+		// then its folder, presents nothing at either of the file's names, and its rename was taken in before the move.
+		return alone == nil && !moveUndecided(rows[path].File), nil
 	case FromCatalog:
 		over, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
 		if err != nil {
@@ -178,6 +182,12 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 	// creation statx gives, beside one where it gives none (ntfs-3g). Nothing presented changes in a byte then, once the
 	// catalog holds the copy the view wrote in sync, at the size and time a look finds there (specs.md §7, §21.2).
 	return alone.Disk == live.Disk || inSyncOn(rows[path].File, live), nil
+}
+
+// moveUndecided says that the catalog holds a file a copy of which a look found moved, its clock still running: the
+// catalog has not said yet where that file goes.
+func moveUndecided(file *catalog.ViewFile) bool {
+	return file != nil && slices.ContainsFunc(file.Copies, func(c catalog.ViewCopy) bool { return c.GoneKind == string(solver.VerdictMoved) })
 }
 
 // inSyncOn says whether the catalog holds a file's copy on a disk in sync, where it is, at the size and time a look
