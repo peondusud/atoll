@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 38's code form analyzed, its remedies proposed, and flaw 42 found, 2026-12-04 (conformance/models/README.md)
+
+The maintainer confirmed on the evening of 2026-12-04 keeping neither part of the remedy built for flaw 38, and asked for remedies of the code's own form, its take-in that never agrees and t2's empty `E`, each checked by TLC and the flaw's test, to put to him before anything is built.
+
+- **Why**: the first rename waits for the files the catalog holds below its old name, which are the rename back's (flaw 23's wait), and the rename back, which a pass would take in as a user's undoing, behind it at the same names.
+- **Flaw 42, found on the way**: the same take-in comes with no disk lost nor `atoll mount` stopped, a user only making the new name again after a rename and its rename back through the view; the view then presents nothing there, and a file a user makes there is moved by a pass to the old name. In the code of `main` too. `TestFlawAFolderRenamedThroughTheViewAndBackThenMadeAgainIsNeverTakenIn` (build tag `flaws`), three cases, each failing; `FlawViewFolderMadeAgainLive.cfg` (`liveness`) and `FlawViewFolderMadeAgain.cfg` (`pass`), with `UserAfterView` in `MCViewNames.tla`.
+- **Remedies proposed**: (a) `back-pair` (`ViewNames.tla`, `Fixes`; the take-in's definitions hoisted into operators for it, `THolders`, `TMoot`, `TMissed`, `TAway`, `TBelow`, each instance giving the counts it gave), a rename held only by the files the catalog holds below its old name: tried first without that hold as a condition, it broke `ViewReadable` in flaw 40's pool; with it, flaw 42's liveness instance passes and every instance of the module gives what it expects; on a copy of the code, flaw 38's test passes, and so do flaw 42's empty folder and file made after a pass; the file made before the first pass is still moved. (b) `emptied-goes`, for t2's empty `E`, a write §6.1 does not list, not tried. For flaw 42's file, `made-since`, tried on a copy, broke flaw 38's form: still to analyze, its remedy needing each holder's folder in the journal, a schema change. Nothing built.
+- **Checks**: the module's 29 instances with `Fixes` empty and with `back-pair`; the flaws' tests (build tag `flaws`) on the code and on a copy with `back-pair`, and the tests of `internal/jobs` and `internal/view` on that copy, but three of `jobs` that fail from 20:00 to 21:59 UTC with or without it (the entry above).
+
 ## Observation 9 confirmed in the code: flaw 41, its remedies proposed, 2026-12-04 (conformance/models/README.md)
 
 The maintainer chose on the evening of 2026-12-04 to check observation 9 in the code: a flaw with its remedies to put to him if the code gives the same verdict, the model's alone otherwise.

@@ -29,6 +29,11 @@ FoldersFirst ==
     /\ \A v, w \in VIds : vops[v].k = "rename" /\ vops[w].k = "mvdir" => w < v
     /\ Cardinality({v \in VIds : vops[v].k = "mvdir"}) <= 2
 
+(* A state constraint, FlawViewFolderMadeAgainLive's: a user acts only once every operation of the view is journaled
+   and none is planned, so that the instance reaches a folder made again at a name the view renamed away and back,
+   and not observation 8, a name a user took on a holder before the view renamed the folder there (README.md). *)
+UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st # "planned"
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)

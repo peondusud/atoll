@@ -148,6 +148,69 @@ func TestFlawALaterOperationOfTheViewAtTheNamesOfARenameBackADiskMissed(t *testi
 	}
 }
 
+// Flaw 42 of conformance/models/README.md, found in the code on 2026-12-04 while flaw 38's code form was analyzed, and
+// confirmed by ViewNames.tla's EventuallySettled that day, open: a folder renamed through the view and back, then made
+// again directly at its new name on a disk that made both renames. Shows/D on t1 and t2, a file each; the view renames
+// Shows/D to Shows/E and back, on both disks; then a user makes Shows/E again directly on t2, empty, or with a file
+// before a pass, or with a file after one. Neither rename is ever taken in: the first waits for the file the catalog
+// holds below its old name, which is the rename back's (flaw 23's wait), and the rename back for the first. Meanwhile
+// the view, which lays them over the catalog, presents nothing at Shows/E: the user's folder and file stay hidden; and
+// a file made there before a pass is moved by it to Shows/D, as the view's rename back would carry it. Nothing is lost.
+// It fails until the maintainer's remedy is in.
+func TestFlawAFolderRenamedThroughTheViewAndBackThenMadeAgainIsNeverTakenIn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file bool // a file of the user's in Shows/E
+		late bool // made there after a pass
+	}{
+		{"an empty folder", false, false},
+		{"a file before a pass", true, false},
+		{"a file after a pass", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+			b.write("t1", "Shows/D/x.mkv", "the episode")
+			b.write("t2", "Shows/D/f.mkv", "t2's own")
+			b.scan(true)
+			b.now += 60_000_000_000
+			w := b.viewOf()
+			if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.mkdir("t2", "Shows/E")
+			if tc.file && !tc.late {
+				b.write("t2", "Shows/E/u.mkv", "the user's")
+			}
+			b.passes(1)
+			if tc.file && tc.late {
+				b.write("t2", "Shows/E/u.mkv", "the user's")
+			}
+			b.passes(6)
+			want := []string{"Shows/D/f.mkv", "Shows/D/x.mkv"}
+			if tc.file {
+				want = append(want, "Shows/E/u.mkv")
+				if !b.exists("t2", "media/Shows/E/u.mkv") {
+					t.Errorf("the user's file is not where they made it: %s", b.tree("t2", "media", 1))
+				}
+			}
+			if got := b.filesOf(); got != joinPaths(want) {
+				t.Errorf("the catalog holds %s, not %s", got, joinPaths(want))
+			}
+			for _, path := range append(want, "Shows/E") {
+				if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+					t.Errorf("the view presents nothing at %s (%v)", path, err)
+				}
+			}
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("operations of the view not taken in: %+v", open)
+			}
+		})
+	}
+}
+
 // Flaw 41 of conformance/models/README.md, observation 9 found on 2026-12-04 by ViewNames.tla's ViewJournalTrue and
 // confirmed in the code the same day, open: a folder's rename through the view left planned of a disk lost, reversed
 // through the view and made again, is resolved undone once that disk is back, though it was done on both disks.

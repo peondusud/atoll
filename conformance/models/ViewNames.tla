@@ -67,8 +67,9 @@ VIds == 1..MaxView
 
 (* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
    which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 41, "later-reached", and
-   "journal-limit", which changes no step but reads the journal's truth as the limit it would write down. *)
-FixNames == {"holders-wait", "follow-copy", "later-reached", "journal-limit"}
+   "journal-limit", which changes no step but reads the journal's truth as the limit it would write down; and
+   "back-pair", for flaw 38's take-in that never agrees in the code. *)
+FixNames == {"holders-wait", "follow-copy", "later-reached", "journal-limit", "back-pair"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -79,7 +80,7 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
        \* flaws 18 to 23's, 36, 37, 39 and 40's and observation 5's remedies are specs.md's, the code's and the
-       \* model's; flaw 38 is open: FixNames are those tried for it (README.md)
+       \* model's; flaws 38, 41 and 42 are open: FixNames are those tried for them (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -1087,6 +1088,73 @@ Agrees(x, os) ==
 (* The operations the pass read at its start, not taken in then: what it takes in and lays over the catalog; one
    journaled since waits for the next pass, and one planned then too, as jobs.takeInViewOps reads them. *)
 PassOps == {v \in OpenOps : v < pc.top}
+
+(* Of the operation i, the disks that held the folder when the view renamed it, for a folder's rename (the
+   maintainer's remedy of 2026-12-04, "Journal the holders"). *)
+THolders(i) == LET o == vops[i] IN ({e \in Disks : ce[e][o.p[1]] # 0 \/ ce[e][o.q[1]] # 0} \cup {o.d}) \cap HeldBy(o)
+
+(* Flaw 20 and 21's remedy (README.md; jobs.mootViewOps): an operation a user undid directly is taken in as it is once
+   a pass walked its disks, the catalog then presenting what the disks hold: a rename or a replacement whose new name
+   its disk no longer holds the inode of; a folder's rename whose new name holds the folder it renamed on no disk whose
+   entry holds it at either name, on its first holder the one it records by its inode, on another any folder; and a
+   folder's whose old name a disk holds a folder at that no job of that disk will move, on its first holder another
+   than the one it records, or one the catalog holds nothing of that disk below. *)
+TMoot(i) ==
+    LET o == vops[i]
+        F == o.p[1]
+        G == o.q[1]
+        gone(e) == IF e = o.d /\ o.key # 0 THEN root[e][G] # o.key ELSE root[e][G] = 0
+        emptyHere(e) == ~\E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F
+        \* the catalog's entry there recording that folder: while it records another, the folder the view renamed
+        \* found moved from there and not yet decided, the rename waits for that decision, which its holders bound;
+        \* taken in before, the move would read as a user's own, which every disk follows (the maintainer's remedy of
+        \* 2026-12-04, "Journal the holders")
+        again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
+                    /\ ((e = o.d /\ o.key # 0 /\ root[e][F] # o.key) \/ emptyHere(e))
+    \* "follow": nor at any place the later renames of the view put it on its disk
+    IN \/ o.k \in {"rename", "replace"} /\ Up(o.d)
+          /\ \A y \in Trail(o.q, i + 1, o.d, OpenOps) : At(o.d, y) # o.key
+       \/ o.k = "mvdir" /\ \A e \in THolders(i) : Up(e) /\ gone(e)
+       \/ o.k = "mvdir" /\ \E e \in HeldBy(o) : again(e)
+
+(* Observation 5's remedy (README.md; jobs.missedViewOps): the last folder's rename of the view at its names, a file's
+   operation inside the folder leaving it the last (2026-12-04), made on its disk, waits while another disk holds at
+   the old name, and none at the new, the folder its entry records at either name: that disk missed it, and the pass
+   takes it there. *)
+TMissed(i) ==
+    LET o == vops[i]
+        F == o.p[1]
+        G == o.q[1]
+    IN /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][G] = o.key
+       /\ ~\E w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {F, G}
+       /\ \E e \in HeldBy(o) \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][G] = 0
+                                      /\ root[e][F] \in {ce[e][F], ce[e][G]}
+
+(* And a folder's rename waits for every disk that holds the folder, by the catalog's entries at either name, to be
+   looked at, not only those the pass could read: one away may have missed it. *)
+TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e)
+
+(* Flaw 23's remedy: a folder's rename waits while the catalog holds a file below its old name on a disk that held the
+   folder, which the view presents at the new one, as the take-in compares the folder's names alone. *)
+TBelow(i) == LET o == vops[i] IN
+             o.k = "mvdir" /\ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = o.p[1] /\ HeldFile(f, HeldBy(o))
+
+(* "back-pair", tried for flaw 38 (README.md): the rename back of a folder's rename of the view, the next operation of
+   the pass at either of its names, at, below or above, when it is a folder's rename, done, from its new name to its
+   old; 0 when there is none. A rename held by the files the catalog holds below its old name, which are its rename
+   back's, is taken in as moot with that rename back once the pass takes it in as moot: the catalog holds what the two
+   leave together. Held so alone: a rename whose new name the catalog already took in leaves it nothing to pair, and
+   the catalog presenting it, the two taken in would present the folder where neither left it
+   (FlawViewFolderThirdRename, 2026-12-04). *)
+RenameBack(i) ==
+    LET o == vops[i]
+        at == {w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {o.p[1], o.q[1]}}
+    IN IF at = {} THEN 0
+       ELSE LET w == Min(at) IN IF vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q /\ vops[w].q = o.p
+                                THEN w ELSE 0
+Pair(i) == "back-pair" \in Fixes /\ vops[i].k = "mvdir" /\ TBelow(i) /\
+           LET w == RenameBack(i) IN w # 0 /\ w \in pc.dn /\ TMoot(w) /\ ~TMissed(w) /\ ~TAway(w)
+
 RECURSIVE TakeSet(_, _, _)
 TakeSet(i, held, taken) ==
     IF i > MaxView THEN taken
@@ -1094,46 +1162,8 @@ TakeSet(i, held, taken) ==
     ELSE LET o == vops[i]
              ps == {o.p, o.q} \ {None}
              blocked == \E x \in ps, h \in held : AtOrBelow(x, h) \/ AtOrBelow(h, x)
-             \* flaw 20 and 21's remedy (README.md; jobs.mootViewOps): an operation a user undid directly is taken in
-             \* as it is once a pass walked its disks, the catalog then presenting what the disks hold: a rename or a
-             \* replacement whose new name its disk no longer holds the inode of; a folder's rename whose new name
-             \* holds the folder it renamed on no disk whose entry holds it at either name, on its first holder the
-             \* one it records by its inode, on another any folder; and a folder's whose old name a disk holds a
-             \* folder at that no job of that disk will move, on its first holder another than the one it records, or
-             \* one the catalog holds nothing of that disk below
-             F == o.p[1]
-             G == o.q[1]
-             \* of the disks that held the folder when the view renamed it, for a folder's rename (the maintainer's
-             \* remedy of 2026-12-04, "Journal the holders")
-             holders == ({e \in Disks : ce[e][F] # 0 \/ ce[e][G] # 0} \cup {o.d}) \cap HeldBy(o)
-             gone(e) == IF e = o.d /\ o.key # 0 THEN root[e][G] # o.key ELSE root[e][G] = 0
-             emptyHere(e) == ~\E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F
-             \* the catalog's entry there recording that folder: while it records another, the folder the view
-             \* renamed found moved from there and not yet decided, the rename waits for that decision, which its
-             \* holders bound; taken in before, the move would read as a user's own, which every disk follows (the
-             \* maintainer's remedy of 2026-12-04, "Journal the holders")
-             again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
-                         /\ ((e = o.d /\ o.key # 0 /\ root[e][F] # o.key) \/ emptyHere(e))
-             \* "follow": nor at any place the later renames of the view put it on its disk
-             moot == \/ o.k \in {"rename", "replace"} /\ Up(o.d)
-                        /\ \A y \in Trail(o.q, i + 1, o.d, OpenOps) : At(o.d, y) # o.key
-                     \/ o.k = "mvdir" /\ \A e \in holders : Up(e) /\ gone(e)
-                     \/ o.k = "mvdir" /\ \E e \in HeldBy(o) : again(e)
-             \* observation 5's remedy (README.md; jobs.missedViewOps): the last folder's rename of the view at its
-             \* names, a file's operation inside the folder leaving it the last (2026-12-04), made on its disk, waits
-             \* while another disk holds at the old name, and none at the new, the folder its entry records at either
-             \* name: that disk missed it, and the pass takes it there
-             missed == /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][G] = o.key
-                       /\ ~\E w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {F, G}
-                       /\ \E e \in HeldBy(o) \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][G] = 0
-                                                      /\ root[e][F] \in {ce[e][F], ce[e][G]}
-             \* and a folder's rename waits for every disk that holds the folder, by the catalog's entries at either
-             \* name, to be looked at, not only those the pass could read: one away may have missed it
-             away == o.k = "mvdir" /\ \E e \in holders : ~Up(e)
-             \* flaw 23's remedy: nor while the catalog holds a file below its old name, which the view presents at
-             \* the new one, as the take-in compares the folder's names alone
-             below == o.k = "mvdir" /\ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = F /\ HeldFile(f, HeldBy(o))
-         IN IF ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~missed /\ ~away /\ (moot \/ (~below /\ \A x \in ps : Agrees(x, PassOps)))
+         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i)
+               /\ (TMoot(i) \/ Pair(i) \/ (~TBelow(i) /\ \A x \in ps : Agrees(x, PassOps)))
             THEN TakeSet(i + 1, held, taken \cup {i})
             ELSE TakeSet(i + 1, held \cup ps, taken)
 
