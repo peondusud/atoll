@@ -12,7 +12,8 @@ import "testing"
 // while the rename back is planned on t1, giving t1 the rename's job. In the code, unlike the model, t1's folder stays
 // at Shows/D, where the rename back put it, and every file opens at its name; but an empty Shows/E is left on t2, its
 // copy gone back to Shows/D, and neither rename is ever taken in. Nothing is lost. It fails until the maintainer's
-// remedy is in.
+// remedy is in. The remedy chosen on 2026-12-04, "holders-wait" with "follow-copy", built that day, hid t2's file from
+// the view for good and left the user's unrecorded (conformance/models/README.md, flaw 38): the view is checked too.
 func TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
 	b.write("t1", "Shows/D/x.mkv", "the episode")
@@ -48,6 +49,11 @@ func TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn(t *
 	}
 	if got, want := b.filesOf(), "Other/k.mkv, Shows/D/f.mkv, Shows/D/g.mkv, Shows/D/x.mkv"; got != want {
 		t.Errorf("the catalog holds %s, not %s", got, want)
+	}
+	for _, path := range []string{"Shows/D/f.mkv", "Shows/D/g.mkv", "Shows/D/x.mkv"} {
+		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+			t.Errorf("the view presents nothing at %s (%v)", path, err)
+		}
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("operations of the view not taken in: %+v", open)

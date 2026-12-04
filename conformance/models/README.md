@@ -905,7 +905,13 @@ Analyzed further on 2026-12-04, as the maintainer chose that day. What goes wron
 - Without `holders-wait`, `ViewNamesKept` fails in this flaw's pool; with `holders-wait` and `follow` but not `follow-copy`, `ViewReadable` fails in flaw 40's.
 - The liveness of this flaw's pool cannot be checked, with or without them: `EventuallySettled` fails there by observation 8, below, a rename back made on disk 2 onto a name a user took on disk 1, which the model's folder job, whole or nothing, never makes there (231,868 states with them, 235,050 without, in a trial where a user never makes E where it is absent; the code lets the copies follow one by one).
 
-Neither part is in the code nor in `specs.md`. The code's form of the flaw, above, is to check against them once built, with its test.
+The maintainer chose both on 2026-12-04, to build after `follow`. Built that day in the code, `follow` in, and checked against the flaw's test before anything was committed, `holders-wait` makes the code's form of the flaw worse, and neither part is in the code nor in `specs.md`:
+
+1. With it, t2's walk waits while the rename back is planned of t1, through the passes t1 is lost, and decides nothing there.
+2. The reprise ends the rename back done, t2 refusing it, D being the user's there. t2's walk then finds its folder moved from D to E, its copy with it, against that rename, which stands on t1 (`jobs.viewKeeps`): the move waits for the catalog to come to the rename. It never does: t2 can never make the rename back, and the take-in never agrees while t2's copy sits at E.
+3. Meanwhile the code's catalog presents nothing at D/f, the copy found moved having its clock run (`gone_kind`), and the view, which presented the file there, nothing either; and the user's g.mkv below D is never recorded, as a walk gives no row to a file below a folder made again at the old name of a folder found moved and not decided (`watch.freshFile`). After eight passes, an hour apart or not, t2's own file is still hidden from the view, and the user's never in it: what `ViewReadable` forbids, in the code alone. Nothing is lost on disk.
+
+The model cannot see it: its catalog presents a file a walk found moved until a pass decides it, and records a user's file whatever folder it sits in. `follow-copy` alone changes nothing in this flaw's code: every file presented at its name, neither rename taken in, as without it. Without either, the code's form stays as above, nothing hidden and nothing lost, neither rename taken in. The flaw's test checks now that the view presents every file at its name too, which it does without the remedy and not with it. Open: the maintainer's, with what the code shows.
 
 ### Flaw 39: a folder's rename through the view stays planned while the view runs
 

@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 38's remedy built, found to hide files in the code, and not kept, 2026-12-04 (conformance/models/README.md)
+
+The maintainer chose on 2026-12-04 `holders-wait` and `follow-copy` for flaw 38, to build after `follow`. Built in the code that day and checked against the flaw's test before any commit, `holders-wait`, alone or with `follow-copy`, makes the code's form of the flaw worse: t2's own file, which the view presented at Shows/D/f.mkv, is presented nowhere from the first pass after the reprise on, for good, and the user's Shows/D/g.mkv is never recorded nor presented; without it, every file is presented at its name, and only the take-in never agrees. The model cannot see it, as its catalog presents a file a walk found moved until a pass decides it, and records a user's file whatever folder it sits in. The README's flaw 38 section says how.
+
+- **A choice of mine, to confirm**: neither part is in the code, the safest, as nothing is hidden without them; `follow-copy` alone changes nothing in this flaw's code, and the model needs it only with `holders-wait`. Flaw 38 stays open, its remedy the maintainer's again, with what the code shows.
+- **Test**: `TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn` (build tag `flaws`) checks now that the view presents t2's file, the user's and t1's at their names; with the remedy built, it failed there, and without it, it fails only at the take-in, as before.
+- **Checks**: gofmt, `go vet` and golangci-lint with the build tag `flaws`.
+
 ## Flaws 36 and 37 fixed: a copy the view's renames moved takes its file where the view presents it, 2026-12-04 (specs.md §15.12, §21.2)
 
 The maintainer's remedy of 2026-12-04, `follow`, "Follow the inode", for flaws 36 and 37 of `conformance/models/README.md`: each check that compares a place with an operation of the view follows that place through the later renames of the view no pass has taken in, on the disk concerned. Before, a file renamed through the view, then its folder, was hidden for a pass, then split in two files, one copy each; and a file renamed through the view after its folder, one disk's row behind, was split so too, its rename never taken in. Nothing was lost.
