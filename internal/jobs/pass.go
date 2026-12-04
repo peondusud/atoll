@@ -1393,10 +1393,12 @@ func (p *pass) readFolders(ctx context.Context) error {
 }
 
 // readHeld works out, before the files are decided, the folders found renamed that wait for what no decision of this
-// pass ends: a clock of a copy below them on another disk, the guard, or a look that cannot get there. A copy that
-// moved to a name at or below the old name of one of them waits for it, as it would otherwise take that name before
-// the one that waits leaves it; a folder renamed to there waits with its copies. Only a wait of that kind holds
-// anything back, so that what waits never waits for itself (specs.md §15.12).
+// pass ends: a clock of a copy below them not yet due, on another disk or their own, the guard's hold on one, or a look
+// that cannot get there. A copy that moved to a name at or below the old name of one of them waits for it, as it would
+// otherwise take that name before the one that waits leaves it, and the next look would read that folder as never
+// renamed, a file being at home below its old name; a folder renamed to there waits with its copies. Only a wait of
+// that kind holds anything back, so that what waits never waits for itself (specs.md §15.12; the folder's own disk,
+// the maintainer's remedy, 2026-12-04).
 func (p *pass) readHeld(ctx context.Context) error {
 	positions, err := p.positions(ctx)
 	if err != nil {
@@ -1413,6 +1415,11 @@ func (p *pass) readHeld(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			if !waits {
+				if waits, err = p.ownWaits(ctx, id, move.From); err != nil {
+					return err
+				}
+			}
 			if waits {
 				held[id] = append(held[id], move)
 			}
@@ -1420,6 +1427,24 @@ func (p *pass) readHeld(ctx context.Context) error {
 	}
 	p.held = held
 	return nil
+}
+
+// ownWaits says whether a folder renamed on a disk waits for one of that disk's own copies below its old name that no
+// decision of this pass ends: one whose clock runs, not yet due, or one gone that the guard holds, until it is
+// answered (readHeld). It only reads.
+func (p *pass) ownWaits(ctx context.Context, disk, folder string) (bool, error) {
+	waits := false
+	err := catalog.EachClockedBelow(ctx, p.db, disk, folder, func(k *catalog.ClockedCopy) bool {
+		f := catalog.FileRow{ID: k.FileID}
+		c := catalog.CopyRow{Disk: disk, GoneNS: sql.NullInt64{Int64: k.GoneNS, Valid: true}, GoneKind: k.GoneKind}
+		v := p.verdictOf(&f, &c).Verdict
+		waits = (v == solver.VerdictMoved || isGoneLike(v)) && !p.isDue(&c) || v == solver.VerdictGone && p.heldBy(disk, p.goneSince(&c, v))
+		return !waits
+	})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return waits, nil
 }
 
 // landsIn says whether a name is at or below the old name of one of those folders.

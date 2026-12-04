@@ -600,6 +600,12 @@ const (
 	madeBelowSQL = `
 		SELECT (SELECT count(*) FROM files f CROSS JOIN copies c ON c.file_id = f.id WHERE c.disk_id = ?1 AND c.state <> 'pending' AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
 			+ (SELECT count(*) FROM copies WHERE disk_id = ?1 AND old_lpath >= ?2 AND old_lpath < ?3)`
+	// The copies of a disk below a folder whose clock runs, those yet to make left out: copies_gone holds them.
+	clockedBelowSQL = `
+		SELECT c.file_id, c.gone_ns, c.gone_kind FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.gone_ns IS NOT NULL AND c.state <> 'pending'
+			AND ((c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3) OR (c.old_lpath >= ?2 AND c.old_lpath < ?3))
+		ORDER BY c.file_id`
 	settledBelowSQL = `
 		SELECT (SELECT count(*) FROM files f CROSS JOIN copies c ON c.file_id = f.id WHERE c.disk_id = ?1 AND c.gone_ns IS NULL AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
 			+ (SELECT count(*) FROM copies WHERE disk_id = ?1 AND gone_ns IS NULL AND old_lpath >= ?2 AND old_lpath < ?3)`
@@ -669,6 +675,37 @@ func MadeBelow(ctx context.Context, db *sql.DB, disk, folder string) (int64, err
 		return 0, fmt.Errorf("copies: %w", err)
 	}
 	return count, nil
+}
+
+// ClockedCopy is a copy whose clock runs: its file, and since when and as what it went (gone_ns, gone_kind).
+type ClockedCopy struct {
+	FileID   int64
+	GoneNS   int64
+	GoneKind sql.NullString
+}
+
+// EachClockedBelow gives, one at a time, each copy of a disk that sits below a folder with a clock running, leaving out
+// those yet to make, until fn says to stop. A folder renamed on that disk may wait for one of them (specs.md §15.12).
+func EachClockedBelow(ctx context.Context, db *sql.DB, disk, folder string, fn func(*ClockedCopy) bool) error {
+	lo, hi := folderRange(folder)
+	rows, err := db.QueryContext(ctx, clockedBelowSQL, disk, lo, hi)
+	if err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k ClockedCopy
+		if err := rows.Scan(&k.FileID, &k.GoneNS, &k.GoneKind); err != nil {
+			return fmt.Errorf("copies: %w", err)
+		}
+		if !fn(&k) {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	return nil
 }
 
 // SettledBelow counts the copies of a disk that sit below a folder with no clock running: none of these
