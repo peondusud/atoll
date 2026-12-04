@@ -65,8 +65,9 @@ None == <<0, 0>>
 FileIds == 1..NFiles
 VIds == 1..MaxView
 
-(* The remedy tried for flaw 38, still open (README.md): "holders-wait" (jobs.viewPlannedOn), which does not hold. *)
-FixNames == {"holders-wait"}
+(* The remedies proposed for the flaws still open (README.md): "follow", flaws 36 and 37's; "holders-wait", tried for
+   flaw 38 (jobs.viewPlannedOn), which does not hold alone, and "follow-copy", tried for it with "holders-wait". *)
+FixNames == {"holders-wait", "follow", "follow-copy"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -77,8 +78,7 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
        \* flaws 18 to 23's, 39's and 40's and observation 5's remedies are specs.md's, the code's and the model's;
-       \* flaws 36 to 38 are open: FixNames is the remedy tried for flaw 38, which does not hold, none for 36 and 37
-       \* yet (README.md)
+       \* flaws 36 to 38 are open: FixNames are the remedy proposed for 36 and 37 and those tried for 38 (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -193,6 +193,20 @@ Res(q, i, os, later) ==
            [] o.k \in {"mvdir", "rmdir"} /\ q[1] = o.p[1] -> [k |-> "none", d |-> 0, ps |-> <<>>]
            [] OTHER -> Res(q, i - 1, os, later)
 Resolved(q, os) == Res(q, MaxView, os, <<>>)
+
+(* "follow", proposed for flaws 36 and 37 (README.md): a place followed through the renames of the view in os, from the
+   id w on, in their order: on a disk d, those made there, a file's on its own disk, a folder's on the disks it
+   journaled as holders, each place on the way (Trail) or the last (FolOn); for where the view presents it, every one
+   (Fol). *)
+FStep(x, o, d) == IF o.k \in {"rename", "replace"} /\ (d = 0 \/ o.d = d) /\ x = o.p THEN o.q
+                  ELSE IF o.k = "mvdir" /\ (d = 0 \/ d \in o.h) /\ x # None /\ x[1] = o.p[1] THEN <<o.q[1], x[2]>>
+                  ELSE x
+RECURSIVE Trail(_, _, _, _)
+Trail(x, w, d, os) ==
+    IF w > MaxView THEN {x} ELSE {x} \cup Trail(IF w \in os THEN FStep(x, vops[w], d) ELSE x, w + 1, d, os)
+RECURSIVE FolOn(_, _, _, _)
+FolOn(x, w, d, os) == IF w > MaxView THEN x ELSE FolOn(IF w \in os THEN FStep(x, vops[w], d) ELSE x, w + 1, d, os)
+Fol(x, os) == FolOn(x, 1, 0, os)
 
 CopyAtPath(f, e) == cc[f][e].st = "ok" /\ cc[f][e].old = None
 CatFiles(q) == {f \in FileIds : cf[f].on /\ cf[f].path = q /\ \E e \in Disks : CopyAtPath(f, e)}
@@ -673,6 +687,10 @@ MatchV(F, G) == {v \in OpenOps : v < pc.top /\ vops[v].k = "mvdir" /\ vops[v].p[
 MayFollow(F, G) == IF MatchV(F, G) = {} THEN Disks ELSE UNION {vops[v].h : v \in MatchV(F, G)}
 HeldFile(f, ds) == \E e \in ds : cc[f][e].st # "none"
 
+(* "follow": a copy found moved, from its row's place or from the file's path, to where the renames of the view not
+   taken in put it on its disk. *)
+Follows(f, d, to) == "follow" \in Fixes /\ to \in {FolOn(Place(f, d), 1, d, OpenOps), FolOn(cf[f].path, 1, d, OpenOps)}
+
 Behind(f, d, q) == [e \in Disks |->
     IF e # d /\ cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]
     ELSE cc[f][e]]
@@ -694,6 +712,13 @@ WalkFile(f, d) ==
             ELSE same
        ELSE CASE vd.v \in {"unknown", "there"} \/ ~Due(f, d) -> same
               [] vd.v = "moved" /\ BackWaits(Place(f, d), vd.to) -> same
+              \* "follow": the file goes where the view presents it, its copy here behind where it is
+              [] vd.v = "moved" /\ Follows(f, d, vd.to) ->
+                   LET lp == Fol(cf[f].path, OpenOps) IN
+                   IF takenBy(lp) THEN same
+                   ELSE [same EXCEPT !.path = lp,
+                                     !.rows = [Behind(f, d, lp) EXCEPT
+                                                 ![d] = [r EXCEPT !.old = IF vd.to = lp THEN None ELSE vd.to]]]
               [] vd.v = "moved" /\ r.old = None ->
                    IF takenBy(vd.to) THEN same
                    ELSE [same EXCEPT !.path = vd.to, !.rows = [Behind(f, d, vd.to) EXCEPT ![d] = r]]
@@ -936,6 +961,8 @@ FollowFile(f, d) ==
               IF At(d, r.old) = r.obj /\ At(d, path) = 0 /\ ~Waited(d, path) /\ ~Waited(d, r.old)
                  /\ ~ViewHolds(r.old, path, pc.n)
                  /\ ~ViewKept(r.old, path)
+                 \* "follow-copy", tried for flaw 38: nor while the view presents the file elsewhere than its path
+                 /\ ("follow-copy" \notin Fixes \/ Fol(path, OpenOps) = path)
               THEN LET m == MoveToBy(d, r.old, path, TRUE)
                        left == m.root[d][r.old[1]]
                    IN
@@ -1075,7 +1102,9 @@ TakeSet(i, held, taken) ==
              \* maintainer's remedy of 2026-12-04, "Journal the holders")
              again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
                          /\ ((e = o.d /\ o.key # 0 /\ root[e][F] # o.key) \/ emptyHere(e))
-             moot == \/ o.k \in {"rename", "replace"} /\ Up(o.d) /\ At(o.d, o.q) # o.key
+             \* "follow": nor at any place the later renames of the view put it on its disk
+             moot == \/ o.k \in {"rename", "replace"} /\ Up(o.d)
+                        /\ \A y \in (IF "follow" \in Fixes THEN Trail(o.q, i + 1, o.d, OpenOps) ELSE {o.q}) : At(o.d, y) # o.key
                      \/ o.k = "mvdir" /\ \A e \in holders : Up(e) /\ gone(e)
                      \/ o.k = "mvdir" /\ \E e \in HeldBy(o) : again(e)
              \* observation 5's remedy (README.md; jobs.missedViewOps): the last folder's rename of the view at its

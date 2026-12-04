@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Remedies proposed for flaws 36 and 37, and a second part tried for flaw 38, 2026-12-04 (conformance/models/)
+
+The maintainer chose on 2026-12-04 to have "Follow the inode" modelled and checked for flaws 36 and 37 before it is put to him, and flaw 38 analyzed further. Both are entries of `Fixes` in `ViewNames.tla` (`FixNames`), checked by TLC; none is in the code or `specs.md`.
+
+- **`follow`**, flaws 36 and 37: each check that compares a place with an operation of the view follows that place through the later renames of the view not yet taken in, in their order, on the disk concerned (a file's on its own disk, a folder's on its journaled holders). The take-in reads a file's rename as undone only when its disk holds the inode at none of the places the later renames put it (`jobs.fileUndone`); a walk that finds a copy moved to where those renames put it decides the move as the view's, the file taken to where the view presents it. Both flaws' instances pass (110,507 and 82,058 states), and every instance of `ViewNames.tla` gives what it expects.
+- **`follow-copy`**, tried with `holders-wait` for flaw 38: a copy behind follows its file only to where the view presents it. With both, every invariant holds in flaw 38's pool and in flaw 40's, where `holders-wait` alone fails `ViewReadable`; with `follow` too, every instance gives what it expects, flaw 38's passing. Its pool's liveness fails by observation 8, the model's folder job being whole or nothing, with or without them.
+- **Checks**: TLC of every instance of `ViewNames.tla` in the repository's tree, each giving what it expects with `Fixes` empty, the very same states as before; and in a copy, each with the remedies, as README.md says.
+
 ## A flaw candidate of a folder's rename through the view, recorded, 2026-12-04 (internal/jobs/flaws_test.go)
 
 Found by reading `writer.renameFolder` once flaw 39's remedy was in, not by TLC, as `ViewNames.tla` names and renames a holder in one step: a folder's rename through the view whose first holder, named by the journal, is lost during its rename there, and whose next holder, named then, refuses it, a user having made the new name there, stays planned of that second disk, never lost, while the view runs. Nothing is lost.
