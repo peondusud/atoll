@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 39's variant fixed: a folder's rename waits for the holder lost during it, 2026-12-04 (specs.md §21.2)
+
+The maintainer's remedy of 2026-12-04, (a), for the flaw candidate recorded that afternoon (`conformance/models/README.md`, flaw 39's section): a folder's rename through the view whose holder, named by the journal, is lost during its rename there, and that no later holder makes, stays planned of that lost holder, resolved once it is back. Before, it stayed planned of the last holder named, never lost, until `atoll mount` started again.
+
+- **Code**: `writer.renameFolder` remembers the first holder lost during its rename once named, with its folder's inode, and names it again in the journal when no later holder made the rename. One choice of mine, to confirm: the remedy as put says the journal names no later holder once one is lost; the journal still names each later holder before its rename, as flaw 19's remedy has it, so that a rename a later holder makes is done of that holder, which the check of a disk that missed it reads (`jobs.missedOn`, observation 5's remedy). Named no later, such a rename would be done of a disk that may not hold it, and a rename back made on the later holder alone would be lost again, as observation 5 was. What the remedy says comes out the same: done when a later holder makes it, the lost one following; planned of the lost one otherwise.
+- **Tests**: `TestAFolderRenameWhoseNamedHolderIsLostWaitsForThatHolder` (`internal/jobs/viewnamedlost_test.go`), which was the candidate's test behind the build tag `flaws`, seen failing first in both its cases (t1's rename not made, and made before t1 was lost): the rename waits for t1 while the view's check finds t2 alone, then is resolved once t1 is back, undone or done by what t1 made, nothing open after the passes, t2's copy joining the folder a user made there when done; `TestAFolderRenameMadeOnALaterHolderOnceTheNamedOneIsLostIsDone`, a regression test, t1 following the rename t2 made once back.
+- **specs.md** §21.2, the rename's paragraph; the section's fingerprint. The models citing §21.2 are unchanged: `ViewNames.tla` names and renames a holder in one step, so it has no holder lost once named.
+- **Checks**, in the CI's image: gofmt, `go vet` and golangci-lint of `internal/view` and `internal/jobs`, with the build tag `flaws` too, whose three tests still fail as before; `go test ./...`; `go test -race` of `internal/jobs` and `internal/view`.
+
 ## Remedies proposed for flaws 36 and 37, and a second part tried for flaw 38, 2026-12-04 (conformance/models/)
 
 The maintainer chose on 2026-12-04 to have "Follow the inode" modelled and checked for flaws 36 and 37 before it is put to him, and flaw 38 analyzed further. Both are entries of `Fixes` in `ViewNames.tla` (`FixNames`), checked by TLC; none is in the code or `specs.md`.

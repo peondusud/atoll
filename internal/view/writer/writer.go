@@ -1366,7 +1366,10 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 	}
 	moved := 0
 	var failed, unreached error
+	// lost and lostKey: the first holder lost during its rename once the journal named it, and its folder's inode there.
+	var lost, lostKey string
 	for _, id := range holders {
+		var key string
 		err := w.handles.Use(id, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(from)
 			switch {
@@ -1377,7 +1380,7 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 			case !found || st.Kind != fsx.KindDir:
 				return ops.ErrGone
 			}
-			key := fmt.Sprintf("%d", st.Ino)
+			key = fmt.Sprintf("%d", st.Ino)
 			// Until a rename went through, the journal names the disk and the folder, by its inode, of the one about to
 			// run, before it runs: what the reprise looks for at the new name (specs.md §21.2; conformance/models/
 			// README.md, flaw 19, the maintainer's remedy, 2026-11-24).
@@ -1402,9 +1405,22 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 				"disk", id, "from", from, "to", to, "error", err)
 			unreached = errors.Join(unreached, err)
 		default:
+			if lost == "" && v.Disk == id && v.FileKey == key && errors.Is(err, ops.ErrDiskLost) {
+				lost, lostKey = id, key
+			}
 			w.log.Warn("a folder renamed through the view stays at its old name on a disk", "disk", id, "from", from, "to", to, "error", err)
 			failed = errors.Join(failed, err)
 		}
+	}
+	if moved == 0 && lost != "" && (v.Disk != lost || v.FileKey != lostKey) {
+		// A holder lost during its rename once the journal named it may have made it: no later holder having made it, the
+		// journal names that holder again, and the operation stays planned of it, resolved once it is back (specs.md
+		// §21.2; conformance/models/README.md, flaw 39's variant, the maintainer's remedy (a), 2026-12-04). Before, it
+		// stayed planned of the last holder named, never lost, until atoll mount started again.
+		if err := catalog.NameViewFolder(ctx, w.db, v.ID, lost, lostKey); err != nil {
+			return errors.Join(failed, fmt.Errorf("%w", err))
+		}
+		v.Disk, v.FileKey = lost, lostKey
 	}
 	if moved == 0 && failed == nil && unreached != nil {
 		// No holder could be looked at: nothing was tried, and the caller is told a disk is lost.
