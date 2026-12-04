@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A flaw candidate of a folder's rename through the view, recorded, 2026-12-04 (internal/jobs/flaws_test.go)
+
+Found by reading `writer.renameFolder` once flaw 39's remedy was in, not by TLC, as `ViewNames.tla` names and renames a holder in one step: a folder's rename through the view whose first holder, named by the journal, is lost during its rename there, and whose next holder, named then, refuses it, a user having made the new name there, stays planned of that second disk, never lost, while the view runs. Nothing is lost.
+
+- **Test**: `TestFlawAFolderRenameThroughTheViewStaysPlannedOfTheLastHolderNamed` (`internal/jobs/flaws_test.go`, build tag `flaws`), which fails: the rename planned of t2 after four passes, each followed by the view's check finding t1 back.
+- **Docs**: `conformance/models/README.md`, flaw 39's section, with two remedies to put to the maintainer; TODO.md.
+- **Checks**, in the CI's image: gofmt, `go vet` and golangci-lint of `internal/jobs` with the build tag `flaws`, whose four tests fail.
+
 ## Flaw 39 fixed: a holder lost before the view named it is skipped, 2026-12-04 (specs.md §21.2)
 
 The maintainer's remedy of 2026-12-04 for flaw 39 of `conformance/models/README.md`, `lost-unnamed`, proposed that morning: a folder's rename through the view skips a holder whose look finds it lost before the journal named it, as one the view holds no handle on: no rename was tried there, and the folder follows there once a pass finds that disk back. The operation then ends at once, done when another holder made the rename, undone when none did, the caller told what a holder that refused it answered, or that a disk is lost when none could be looked at. Before, a rename its first holder refused, while another holder was lost once that refusal was tried, stayed planned of the first, never lost, until `atoll mount` started again, the walks of that disk waiting at the folder's names.

@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"io"
+	"syscall"
 	"testing"
 )
 
@@ -149,5 +150,47 @@ func TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn(t *
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}
+
+// A flaw candidate found on 2026-12-04 by reading writer.renameFolder once flaw 39's remedy was in, not by TLC, as the
+// model names and renames a holder in one step: a folder's rename through the view whose first holder, t1, named by
+// the journal, is lost during its rename there, and whose second, t2, named next, refuses it, a user having made the new
+// name there. The journal names t2, never lost, and the rename stays planned of it while the view runs: the view's check
+// for a disk back, which finds t1, resolves only what t1 left planned, and the walks of t2 wait at the folder's names
+// until atoll mount starts again. Nothing is lost. It fails until the maintainer's remedy is in.
+func TestFlawAFolderRenameThroughTheViewStaysPlannedOfTheLastHolderNamed(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Shows/D/y.mkv", "another")
+	b.scan(true)
+	b.now += 60_000_000_000
+	b.mkdir("t2", "Shows/E")
+	w := b.viewOf()
+	b.fail[b.dirs["t1"]] = func(call, _ string) error {
+		if call == "rename" {
+			b.gone[b.dirs["t1"]] = true
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err == nil {
+		t.Fatal("the rename went through")
+	}
+	b.fail[b.dirs["t1"]] = nil
+	b.gone[b.dirs["t1"]] = false
+	t.Logf("left open: %+v", b.openViewOps())
+	back := func(disk string) (int64, bool) { return b.now + 1, disk == "t1" }
+	for range 4 {
+		b.passes(1)
+		if err := w.Recheck(t.Context(), back); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("the view's rename is still open while the view runs: %+v", open)
+	}
+	if !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/D/y.mkv") || !b.exists("t2", "media/Shows/E") {
+		t.Errorf("a folder moved: t1 %s, t2 %s", b.tree("t1", "media", 1), b.tree("t2", "media", 1))
 	}
 }
