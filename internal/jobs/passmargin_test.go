@@ -389,7 +389,7 @@ func TestAPassListsTheDiskOfAFolderFoundAtNeitherName(t *testing.T) {
 // conformance/models/README.md, flaw 16). D/x's replica on t1 waits for the replication window; t2 renames D to E, its
 // job on t3 left planned, then back while t3 is away.
 func TestAFolderJobLeftPlannedHoldsAFilePastItsPendingCopy(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nreplicas = 2\nsettle = \"0s\"\nmode = \"scheduled\"\n"+windowClosed, "t1", "t2", "t3")
+	b := scheduledBench(t)
 	b.write("t2", "D/x", "the file at D/x")
 	b.write("t3", "D/x", "the file at D/x")
 	b.scan(true)

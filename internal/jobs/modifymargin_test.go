@@ -16,7 +16,7 @@ import (
 // §14.1, §15.4).
 func TestAModificationIsDecidedPastAPendingCopy(t *testing.T) {
 	// Its copy on t1 waits for a replication window that is closed.
-	b := newBenchWith(t, "[defaults]\nreplicas = 2\nsettle = \"0s\"\nmode = \"scheduled\"\n"+windowClosed, "t1", "t2", "t3")
+	b := scheduledBench(t)
 	for _, id := range []string{"t2", "t3"} {
 		b.write(id, "a", "x")
 	}

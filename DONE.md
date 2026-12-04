@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Three tests of `jobs` that failed each evening from 20:00 to 21:59 UTC, fixed, 2026-12-04
+
+Found on the evening of 2026-12-04, as the tests of `internal/jobs` ran on a copy with flaw 38's `back-pair`: `TestADeletionGoesPastAPendingCopy`, `TestAModificationIsDecidedPastAPendingCopy` and `TestAFolderJobLeftPlannedHoldsAFilePastItsPendingCopy` failed, on `beta` as it was too, the copy on t1 made where it should wait for a closed replication window.
+
+- **Why**: `windowClosed` opens three hours after the real hour in UTC and closes two hours later, which holds the bench's time only when the bench runs on the real clock, as `cacheBench`'s does. These three ran on the bench's own clock, the first of January 2026 at midnight, which `windowClosed` holds when the real hour is 20 or 21 UTC: the window open, the copy was made. They failed then each day, in the CI too, and passed at any other hour, as when they were written, at night (`f43b9cf`, `99e9a09`, `fa60e20`).
+- **Fix**: `scheduledBench` (`internal/jobs/cache_test.go`), the pool of the three, its clock the real one and its time zone UTC, as `cacheBench`'s. The tests only; no code changed.
+- **Checks**: the three failed at 20:30 UTC, and pass at 20:36 UTC with the fix (`-count=3`); and `go test -race ./internal/jobs/...` from 20:37 to 20:57 UTC, all of it.
+
 ## Flaw 38's code form analyzed, its remedies proposed, and flaw 42 found, 2026-12-04 (conformance/models/README.md)
 
 The maintainer confirmed on the evening of 2026-12-04 keeping neither part of the remedy built for flaw 38, and asked for remedies of the code's own form, its take-in that never agrees and t2's empty `E`, each checked by TLC and the flaw's test, to put to him before anything is built.

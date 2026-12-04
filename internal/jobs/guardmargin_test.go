@@ -155,7 +155,7 @@ func TestADryRunWeighsWhatTheCopiesGoneLeave(t *testing.T) {
 // A deletion is decided past a copy pending on a disk that comes first, which is nothing on its disk yet: its work waits
 // for the replication window (specs.md §14.1, §15.5).
 func TestADeletionGoesPastAPendingCopy(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nreplicas = 2\nsettle = \"0s\"\nmode = \"scheduled\"\n"+windowClosed, "t1", "t2", "t3")
+	b := scheduledBench(t)
 	for _, id := range []string{"t2", "t3"} {
 		b.write(id, "a", "x")
 	}

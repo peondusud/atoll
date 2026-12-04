@@ -36,12 +36,29 @@ func cacheBench(t *testing.T, more string) *bench {
 }
 
 // The window holds the bench's time, now in UTC, or not: it opened this hour and closes two hours later, or it opens
-// in three hours.
+// in three hours. Each holds the real time: a bench that uses one runs on the real clock, in UTC (scheduledBench).
 var (
 	hour         = time.Now().UTC().Hour()
 	windowOpen   = fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", hour, (hour+2)%24)
 	windowClosed = fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", (hour+3)%24, (hour+5)%24)
 )
+
+// scheduledBench gives a pool of t1, t2 and t3 whose files have two copies, made in scheduled mode with no settle, and
+// whose replication window is closed: windowClosed, with the real clock in UTC. On the bench's own clock, the first of
+// January at midnight, windowClosed is open from 20:00 to 21:59 UTC, and a copy it should hold back is made.
+func scheduledBench(t *testing.T) *bench {
+	t.Helper()
+	more := "[defaults]\nreplicas = 2\nsettle = \"0s\"\nmode = \"scheduled\"\n" + windowClosed
+	b := newBenchWith(t, more, "t1", "t2", "t3")
+	b.now = time.Now().UnixNano()
+	b.base = strings.Replace(b.base, "pool_id = \"p\"\n", "pool_id = \"p\"\ntimezone = \"UTC\"\n", 1)
+	c, err := config.Parse([]byte(b.base + more))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.config = c
+	return b
+}
 
 func (b *bench) holders(path string) string {
 	b.t.Helper()
