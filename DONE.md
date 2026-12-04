@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The solver's rapid property and a running copy not kept, 2026-12-04 (specs.md §13.4, §27)
+
+- **Found by `fuzz.yml`** on 2026-12-03 on `main` (run 47021182798, seed 17548415154175148451), and reproduced on `beta`: `TestPlanPropertiesRapid`'s "never beyond the level". A file `p` of 51 bytes at level 1. It has a copy `ok` on a disk `draining`, which counts for nothing, and two pending copies on disks of 50 bytes: d3, whose job is running, and d5. Pending copies rank last, then by position, so d5 is kept and d3 is not. d3 keeps its job, with no mark. d5 does not fit and is canceled, which leaves `p` below its level. The plan places `p` again on d4, the one disk with room.
+- **The solver follows specs.md, and the property was too strict.** §13.4 says a pending copy whose job is running counts as a copy `ok` would. It also says that one "that is not kept toward the level, keeps its row and its job all the same, with no mark", and its order of copies beyond the level puts `pending` copies last, with no exception for one running. The property counted every running copy toward the level, kept or not. It now counts only those the plan keeps, picked as `keep` picks them (`keptRunning`, in `plan_test.go`): a running copy not kept counts for nothing, as a pending copy canceled does. No code of the program changed.
+- **Decided without the maintainer, to confirm.** The safest reading keeps the solver as specs.md has it, which makes a copy more rather than one less. The cost: when the job on d3 ends, `p` has two copies at level 1, and the next plan marks one `surplus`. That copy is a whole file written for nothing, and it happens without a cancel too: with d5 fitting, both pending copies are made. **For him to choose**, with specs.md §13.4 and its fingerprint changed:
+  - rank a pending copy whose job is running before the other pending copies, and after every copy `ok` or `surplus`, so that it is kept rather than a copy not yet begun, and is never kept rather than a copy that can be read. In this case d3 is kept, d5 is canceled, and nothing is placed. With `spread = "domain"`, the first pass can still keep a copy not begun in a domain not yet covered, rather than the running copy.
+  - or keep things as they are.
+- **Tests**: `TestPlanPropertiesARunningCopyNotKept` pins the seed. It failed before the change and passes now. Checked in the CI's image: gofmt, vet and golangci-lint; `go test ./internal/solver`; `-rapid.seed=0` with 50,000 checks, then three times with 100,000, each a fresh seed, passing.
+
 ## The OTLP export on real collectors, 2026-12-04 (specs.md §23.2, §27)
 
 TODO.md's observability item asked to try the export against a real Vector, Elastic Agent and OpenTelemetry Collector in containers, as `test/mediaservers` tries the notifications. The maintainer asked to go on alone on 2026-12-04 ("continue sans moi pendant 8h"). A test and its harness only, no code of the program changed.

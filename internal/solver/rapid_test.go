@@ -150,6 +150,15 @@ func TestPlanPropertiesTransferFreesAName(t *testing.T) {
 	checkRapid(t, 17810863495253759439, 1, func(t *rapid.T) { planProperties(t, map[string]int{}) })
 }
 
+// TestPlanPropertiesARunningCopyNotKept: the case fuzz.yml drew on 2026-12-03 (seed 17548415154175148451). A file p
+// of 51 bytes at level 1, with a copy ok on a disk draining, which counts for nothing, and two pending copies, on d3,
+// whose job is running, and on d5, of 50 bytes each. Pending copies rank by position: d5 is kept, d3 is not, and keeps
+// its job with no mark. d5 does not fit and is canceled, which leaves p below its level, and the plan places p again,
+// on d4, the one disk with room: the copy running on d3 counts for nothing there (specs.md §13.4).
+func TestPlanPropertiesARunningCopyNotKept(t *testing.T) {
+	checkRapid(t, 17548415154175148451, 1, func(t *rapid.T) { planProperties(t, map[string]int{}) })
+}
+
 // planProperties is TestPlanPropertiesRapid's property, on one pool rapid draws.
 func planProperties(t *rapid.T, reach map[string]int) {
 	{

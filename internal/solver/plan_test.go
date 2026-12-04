@@ -853,6 +853,7 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 	t.Helper()
 	counted, readable, readableUser := 0, 0, 0
 	surplusReadable, surplusUser := 0, 0
+	running := keptRunning(f, disks)
 	// The copies of a file on one physical disk count once (R-06).
 	physical := map[string]bool{}
 	for i := range f.Copies {
@@ -879,6 +880,11 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 			if slices.Contains(r.Surplus, c.Disk) || slices.Contains(r.Back, c.Disk) {
 				t.Errorf("round %d: a copy that does not count has a mark: %+v, %+v", round, *c, *r)
 			}
+			continue
+		}
+		if c.Running && !slices.Contains(running, c.Disk) {
+			// Not kept toward the level, it keeps its row and its job, with no mark, and counts for nothing: a pending
+			// copy kept before it and canceled for want of room leaves the file below its level (specs.md §13.4).
 			continue
 		}
 		counted++
@@ -922,6 +928,36 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 	if readableUser > 0 && surplusUser == readableUser {
 		t.Errorf("round %d: every readable user copy of %q is marked surplus: %+v, %+v", round, f.Path, f.Copies, *r)
 	}
+}
+
+// keptRunning gives the disks of a file's pending copies whose job is running that the plan keeps toward its level,
+// picked as keep picks them (specs.md §13.4, "Copies beyond the level"): pending copies last, one whose job is running
+// among them. A running copy that is not kept has no mark to say so, as the plan never cancels it (fuzz.yml,
+// 2026-12-03).
+func keptRunning(f File, disks map[string]*Disk) []string {
+	pf := &planFile{File: &f, level: f.Placement.Replicas + 1}
+	var counted []countedCopy
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		d := &planDisk{Disk: disks[c.Disk], domain: "disk " + c.Disk}
+		if d.Domain != "" {
+			d.domain = "domain " + d.Domain
+		}
+		if onCache(&f, d.Disk) || leftAsItIs(pf, c, d) {
+			continue
+		}
+		if counts(c, d) && (!f.Leaving || c.State != CopyPending || c.Running) {
+			counted = append(counted, countedCopy{c, d})
+		}
+	}
+	pf.keep(counted)
+	var kept []string
+	for _, c := range counted {
+		if c.copy.Running && slices.Contains(pf.counted, c.disk) {
+			kept = append(kept, c.copy.Disk)
+		}
+	}
+	return kept
 }
 
 // checkStable feeds a plan back: with its jobs as pending copies, there is nothing to
