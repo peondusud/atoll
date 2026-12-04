@@ -54,6 +54,7 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	for i := range open {
 		ops = append(ops, OpOf(&open[i]))
 	}
+	t.unheld = unheldOf(open)
 	var held []string
 	var taken []int64
 	for i := range open {
@@ -80,12 +81,56 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	return taken, nil
 }
 
-// agrees says whether the catalog alone presents at a path what the view presents with its operations.
+// unheld is a folder's rename of the view that journaled the disks that held the folder: its old name, and those disks.
+type unheld struct {
+	from    string
+	holders []string
+}
+
+// unheldOf gives the folders' renames among the view's operations that journaled their holders (specs.md §21.2).
+func unheldOf(open []catalog.ViewOp) []unheld {
+	var list []unheld
+	for i := range open {
+		if v := &open[i]; v.Kind == catalog.ViewRename && v.Folder && v.Holders != nil {
+			list = append(list, unheld{from: v.Path, holders: v.Holders})
+		}
+	}
+	return list
+}
+
+// dropUnheld leaves out of the catalog's rows at or below the old name of a folder's rename of the view what a disk
+// that held none of that folder then holds: a folder or a file made there since, a user's, which the rename never
+// takes, and which the catalog alone presents once the rename is taken in, as the view does not before (specs.md §21.2;
+// the maintainer's remedy, 2026-12-04).
+func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
+	for path, row := range rows {
+		for _, u := range t.unheld {
+			if !at(path, u.from) {
+				continue
+			}
+			kept := func(disk string) bool { return slices.Contains(u.holders, disk) }
+			row.Entries = slices.DeleteFunc(slices.Clone(row.Entries), func(e catalog.ViewEntry) bool { return !kept(e.Disk) })
+			if row.File != nil {
+				f := *row.File
+				f.Copies = slices.DeleteFunc(slices.Clone(f.Copies), func(c catalog.ViewCopy) bool { return !kept(c.Disk) })
+				row.File = &f
+				if len(f.Copies) == 0 {
+					row.File = nil
+				}
+			}
+		}
+		rows[path] = row
+	}
+}
+
+// agrees says whether the catalog alone presents at a path what the view presents with its operations, but for what
+// a disk that held none of a folder the view renamed holds below its old name (dropUnheld).
 func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, look Look) (bool, error) {
 	rows, err := catalog.ViewRowsOf(ctx, t.db, []string{path})
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
+	t.dropUnheld(rows)
 	alone, err := t.present(disks, Source{Kind: FromCatalog, Paths: []string{path}}, path, rows)
 	if err != nil {
 		return false, err
@@ -99,6 +144,7 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
+		t.dropUnheld(over)
 		with, err := t.present(disks, s, path, over)
 		if err != nil {
 			return false, err

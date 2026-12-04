@@ -26,7 +26,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "abd46a20e6dec6545ad577a0f34c75db8f9627945ea5bbb9e79926339b6f9205"
+      "sha256": "ec4876b01e3ba27f24e25a946b8d233e970d79fba81291176bd7123a58233d0a"
     },
     {
       "section": "10",
@@ -101,7 +101,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "781499152c262ee0ad3e4cb385f5cd80044250203d47ba1d57d03839ddf2930d"
+      "sha256": "30b06a29cd6e35e6765bd3325ae0a416f527807b38c40a0359b60b548fd35fab"
     },
     {
       "section": "15.13",
@@ -166,7 +166,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "884bc59cfff93086a07026c9d733b1707bcf438e6edae966148070cf551ed938"
+      "sha256": "fa254249cc4d03e7c264b19dbcce7e0ee30cd49bfa1ea6dd833a506701a26b8f"
     },
     {
       "section": "22",

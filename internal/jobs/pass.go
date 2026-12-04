@@ -1529,10 +1529,11 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	// A copy found back where it was stays there: an operation would carry it away, as of a job already queued.
-	others = slices.DeleteFunc(others, func(id string) bool {
+	// A copy found back where it was stays there: an operation would carry it away, as of a job already queued. A disk
+	// that held none of a folder the view renamed never follows it (viewHolders).
+	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
-	})
+	}))
 	if !p.apply {
 		p.moveFolderJobs(move)
 		for _, other := range others {
@@ -1637,8 +1638,14 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 	in = &solver.PropInput{Direct: p.direct}
 	rows = make(map[string]*catalog.FileRow, len(page))
 	_, byView := p.viewMoves[folderKey{disk, move.From}]
+	holders, journaled := p.viewHolders(move)
 	for i := range page {
 		f := &page[i]
+		// One that no disk that held a folder the view renamed holds a copy of was made below the old name since, a
+		// user's, and stays there (viewHolders).
+		if journaled && !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return slices.Contains(holders, c.Disk) }) {
+			continue
+		}
 		target := move.To + strings.TrimPrefix(f.Path, move.From)
 		held := slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 			if c.Disk != disk {

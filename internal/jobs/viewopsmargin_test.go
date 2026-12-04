@@ -432,11 +432,14 @@ func TestARenameBackLeavesWhatTheDiskNeverHeld(t *testing.T) {
 
 // A folder's rename through the view that a user undid directly is taken in as it is, at the first pass that looks,
 // and moves nothing: once no disk that holds the folder holds it at the new name, the disk the journal names by the
-// inode it names; or once a disk holds a folder at the old name again that no job of its own moves, on the disk the
-// journal names another folder than the one of its inode, elsewhere one the catalog holds nothing of that disk below,
-// as a disk that held none of the folder and that the pass spared, not walking it. Undone on one disk alone, or with a
-// file a user made at the old name, it waits for what the passes decide (specs.md §21.2; conformance/models/README.md,
-// flaws 20 and 21).
+// inode it names; or once a disk that held the folder holds a folder at the old name again that no job of its own
+// moves and that the catalog records there, on the disk the journal names another folder than the one of its inode,
+// elsewhere one the catalog holds nothing of that disk below. Undone on one disk alone, or with a file a user made at
+// the old name, it waits for what the passes decide. A folder made again at the old name on the disk the journal
+// names waits for the move of the folder the view renamed, which the walk found there, to be decided, and the passes
+// after take the rename in; a folder made there on a disk that held none of the folder undid nothing, and the rename
+// is taken in once the passes decide that move (specs.md §21.2; conformance/models/README.md, flaws 20 and 21; the
+// maintainer's remedy of 2026-12-04, "Journal the holders").
 func TestAFolderRenameThroughTheViewUndoneDirectly(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -444,29 +447,33 @@ func TestAFolderRenameThroughTheViewUndoneDirectly(t *testing.T) {
 		only, spare bool
 		undo        func(b *bench)
 		open        int
-		// kept is what t2 still holds after the pass, if anything.
-		kept string
+		// kept is what t2 still holds after the pass, if anything; settles, that three more passes take the rename in,
+		// t2 still holding it.
+		kept    string
+		settles bool
 	}{
-		{"undone on t1 alone", false, false, func(b *bench) { b.rename("t1", "Shows/E", "Shows/D") }, 1, ""},
-		{"undone on t2 alone", false, false, func(b *bench) { b.rename("t2", "Shows/E", "Shows/D") }, 1, ""},
+		{"undone on t1 alone", false, false, func(b *bench) { b.rename("t1", "Shows/E", "Shows/D") }, 1, "", false},
+		{"undone on t2 alone", false, false, func(b *bench) { b.rename("t2", "Shows/E", "Shows/D") }, 1, "", false},
 		{"undone on both, a file at the new name on t2", false, false, func(b *bench) {
 			b.rename("t1", "Shows/E", "Shows/D")
 			b.rename("t2", "Shows/E", "Shows/D")
 			b.write("t2", "Shows/E", "a file")
-		}, 0, "Shows/D/e1.mkv"},
+		}, 0, "Shows/D/e1.mkv", false},
 		{"undone on both, another folder at the new name on t1", false, false, func(b *bench) {
 			b.rename("t1", "Shows/E", "Shows/D")
 			b.rename("t2", "Shows/E", "Shows/D")
 			b.mkdir("t1", "Shows/E")
-		}, 0, "Shows/D/e1.mkv"},
-		{"a file a user made at the old name on t2", false, false, func(b *bench) { b.write("t2", "Shows/D", "a file") }, 1, ""},
+		}, 0, "Shows/D/e1.mkv", false},
+		{"a file a user made at the old name on t2", false, false, func(b *bench) { b.write("t2", "Shows/D", "a file") }, 1, "", false},
 		{"a file a user made at the old name on t2, which held none of it", true, false, func(b *bench) {
 			b.write("t2", "Shows/D", "a file")
-		}, 1, "Shows/D"},
+		}, 1, "Shows/D", false},
 		{"a folder a user made at the old name on t2, which held none of it, spared", true, true, func(b *bench) {
 			b.mkdir("t2", "Shows/D")
-		}, 0, "Shows/D"},
-		{"another folder a user made at the old name on t1", false, false, func(b *bench) { b.mkdir("t1", "Shows/D") }, 0, "Shows/E/e1.mkv"},
+		}, 1, "Shows/D", true},
+		{"another folder a user made at the old name on t1", false, false, func(b *bench) {
+			b.mkdir("t1", "Shows/D")
+		}, 1, "Shows/E/e1.mkv", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
@@ -493,6 +500,16 @@ func TestAFolderRenameThroughTheViewUndoneDirectly(t *testing.T) {
 			}
 			if tc.kept != "" && !b.exists("t2", "media/"+tc.kept) {
 				t.Errorf("t2 no longer holds %s", tc.kept)
+			}
+			if !tc.settles {
+				return
+			}
+			b.passes(3)
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("open after more passes: %+v", open)
+			}
+			if !b.exists("t2", "media/"+tc.kept) {
+				t.Errorf("t2 no longer holds %s after more passes", tc.kept)
 			}
 		})
 	}

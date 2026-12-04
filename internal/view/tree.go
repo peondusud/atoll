@@ -27,6 +27,8 @@ type Tree struct {
 	// cacheInView says that it presents the cache disks, as Atoll's own view does with view.engine = "atoll"
 	// (specs.md §19).
 	cacheInView bool
+	// unheld are, for a take-in, the folders' renames of the view that journaled their holders (TakenIn).
+	unheld []unheld
 }
 
 // NewTree makes the tree of a view, mounted at mountedNS, whose own process is owned by self.

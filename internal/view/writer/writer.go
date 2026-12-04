@@ -1358,7 +1358,9 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 }
 
 func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to string, who Caller) error {
-	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true}
+	// Its journal names the disks that hold the folder now: one that holds none of it never follows it, and a folder a
+	// user makes at the old name there since stays theirs (specs.md §21.2; the maintainer's remedy, 2026-12-04).
+	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true, Holders: slices.Clone(holders)}
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}

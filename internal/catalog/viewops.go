@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -66,6 +67,16 @@ type ViewOp struct {
 	// Asker is who asked it, as the kernel named the caller of its FUSE request: nil for a row written outside one,
 	// and for one from before migration 0025 (specs.md §9, §21.2).
 	Asker *ViewAsker
+	// Holders are, for a folder's rename, the disks that held the folder when it was journaled, in byte order
+	// (view_holders): nil for one from before migration 0028, and for any other operation (specs.md §9, §21.2).
+	Holders []string
+}
+
+// HeldOn says whether a disk may follow a folder's rename of the view: one that held the folder when the rename was
+// journaled, or any, for a rename from before migration 0028. A disk that held none of that folder never follows it:
+// a folder a user made at the old name there since is theirs (specs.md §21.2; the maintainer's remedy of 2026-12-04).
+func (v *ViewOp) HeldOn(disk string) bool {
+	return v.Holders == nil || slices.Contains(v.Holders, disk)
 }
 
 // ViewAsker is who asked an operation of the view: the account, and the thread, 0 when the kernel named none.
@@ -109,6 +120,15 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	}
 	if v.ID, err = result.LastInsertId(); err != nil {
 		return fmt.Errorf("view journal: %w", err)
+	}
+	if v.Kind != ViewRename || !v.Folder {
+		return nil
+	}
+	v.Holders = slices.Compact(slices.Sorted(slices.Values(v.Holders)))
+	for _, disk := range v.Holders {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO view_holders(view_op_id, disk_id) VALUES (?, ?)", v.ID, disk); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
 	}
 	return nil
 }
@@ -428,7 +448,39 @@ func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("view journal: %w", err)
 	}
+	if err := readHolders(ctx, db, list); err != nil {
+		return nil, err
+	}
 	return list, nil
+}
+
+// readHolders gives each folder's rename of a list of the view's open operations, in the order of their ids, the disks
+// journaled as holding the folder. Those rows never change once their rename is journaled, so it reads them from the
+// first id of the list on, whatever a pass took in since the list was read.
+func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
+	if len(list) == 0 {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, "SELECT view_op_id, disk_id FROM view_holders WHERE view_op_id >= ? ORDER BY view_op_id, disk_id", list[0].ID)
+	if err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		var disk string
+		if err := rows.Scan(&id, &disk); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
+		at, found := slices.BinarySearchFunc(list, id, func(v ViewOp, id int64) int { return cmp.Compare(v.ID, id) })
+		if found {
+			list[at].Holders = append(list[at].Holders, disk)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	return nil
 }
 
 // TakeViewOps says that a pass took operations of the view in (specs.md §21.2).

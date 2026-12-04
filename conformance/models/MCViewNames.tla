@@ -16,6 +16,12 @@ TwoOn == [f \in {1, 2} |-> {1, 2}]
 AlonePath == [f \in {1, 2} |-> <<1, f>>]
 AloneOn == [f \in {1, 2} |-> IF f = 1 THEN {1, 2} ELSE {2}]
 
+\* D/x on disk 1 alone, the folder D on disk 1 alone: a user making a folder at its old name on disk 2 once the view
+\* renamed it (the maintainer's remedy of 2026-12-04, "Journal the holders").
+BornPath == [f \in {1} |-> <<1, 1>>]
+BornOn == [f \in {1} |-> {1}]
+BornDirs == [d \in {1, 2} |-> IF d = 1 THEN {1} ELSE {}]
+
 (* A state constraint, FlawViewFolderLaterInside's and FlawViewFolderThenFileLive's: the view renames folders before
    any file, twice at most, so that the instance reaches an operation inside a folder after its renames, and neither
    flaw 36, a file's rename before its folder's, nor a third folder rename (README.md). *)
