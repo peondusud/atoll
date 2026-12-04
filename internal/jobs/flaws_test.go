@@ -10,62 +10,6 @@ import (
 	"github.com/peondusud/atoll/internal/ops"
 )
 
-// Flaw 38 of conformance/models/README.md, observation 6 found on 2026-12-04 by ViewNames.tla's ViewNamesKept and
-// confirmed in the code the same day, open: a folder's rename back through the view, refused by a disk a user took
-// its name on. Shows/D on t1 with a file, and on t2 with another, t2's own. The view renames Shows/D to Shows/E on both
-// disks, then back: t1 renames it back, and atoll mount stops before t2's turn, where a user made Shows/D again
-// meanwhile, with a file; t1 is lost. t2's walk finds its folder moved from Shows/D to Shows/E and decides that move
-// while the rename back is planned on t1, giving t1 the rename's job. In the code, unlike the model, t1's folder stays
-// at Shows/D, where the rename back put it, and every file opens at its name; but an empty Shows/E is left on t2, its
-// copy gone back to Shows/D, and neither rename is ever taken in. Nothing is lost. It fails until the maintainer's
-// remedy is in. The remedy chosen on 2026-12-04, "holders-wait" with "follow-copy", built that day, hid t2's file from
-// the view for good and left the user's unrecorded (conformance/models/README.md, flaw 38): the view is checked too.
-func TestFlawAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOn(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
-	b.write("t1", "Shows/D/x.mkv", "the episode")
-	b.write("t2", "Other/k.mkv", "k")
-	b.write("t2", "Shows/D/f.mkv", "t2's own")
-	b.scan(true)
-	b.now += 60_000_000_000
-	w := b.viewOf()
-	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
-		t.Fatal(err)
-	}
-	b.write("t2", "Shows/D/g.mkv", "made again")
-	b.fail[b.dirs["t2"]] = func(string, string) error {
-		if b.exists("t1", "media/Shows/D") {
-			panic(errStopped) //nolint:forbidigo // what stands for kill -9
-		}
-		return nil
-	}
-	b.stopped(func() { _ = w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer) })
-	b.fail[b.dirs["t2"]] = nil
-	if !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/E/f.mkv") || len(b.openViewOps()) != 2 {
-		t.Fatalf("the rename back is not made on t1 alone and left planned: %+v", b.openViewOps())
-	}
-	b.gone[b.dirs["t1"]] = true
-	b.passes(3)
-	b.gone[b.dirs["t1"]] = false
-	if err := b.viewOf().Reprise(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	b.passes(8)
-	if !b.exists("t1", "media/Shows/D/x.mkv") || b.exists("t1", "media/Shows/E") {
-		t.Errorf("t1's folder is not at Shows/D, where the rename back put it: %s", b.filesOf())
-	}
-	if got, want := b.filesOf(), "Other/k.mkv, Shows/D/f.mkv, Shows/D/g.mkv, Shows/D/x.mkv"; got != want {
-		t.Errorf("the catalog holds %s, not %s", got, want)
-	}
-	for _, path := range []string{"Shows/D/f.mkv", "Shows/D/g.mkv", "Shows/D/x.mkv"} {
-		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
-			t.Errorf("the view presents nothing at %s (%v)", path, err)
-		}
-	}
-	if open := b.openViewOps(); len(open) != 0 {
-		t.Errorf("operations of the view not taken in: %+v", open)
-	}
-}
-
 // A flaw candidate found on 2026-12-04 while looking for a case that tells missedOn's touchedLater from the code, not by
 // TLC, open: a folder's rename back through the view made on t1 alone, t2 missing it, then a later operation of the
 // view at or above one of the folder's names. Shows/D on t1 and t2 with two files; the view renames Shows/D to
@@ -149,65 +93,44 @@ func TestFlawALaterOperationOfTheViewAtTheNamesOfARenameBackADiskMissed(t *testi
 }
 
 // Flaw 42 of conformance/models/README.md, found in the code on 2026-12-04 while flaw 38's code form was analyzed, and
-// confirmed by ViewNames.tla's EventuallySettled that day, open: a folder renamed through the view and back, then made
-// again directly at its new name on a disk that made both renames. Shows/D on t1 and t2, a file each; the view renames
-// Shows/D to Shows/E and back, on both disks; then a user makes Shows/E again directly on t2, empty, or with a file
-// before a pass, or with a file after one. Neither rename is ever taken in: the first waits for the file the catalog
-// holds below its old name, which is the rename back's (flaw 23's wait), and the rename back for the first. Meanwhile
-// the view, which lays them over the catalog, presents nothing at Shows/E: the user's folder and file stay hidden; and
-// a file made there before a pass is moved by it to Shows/D, as the view's rename back would carry it. Nothing is lost.
-// It fails until the maintainer's remedy is in.
-func TestFlawAFolderRenamedThroughTheViewAndBackThenMadeAgainIsNeverTakenIn(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		file bool // a file of the user's in Shows/E
-		late bool // made there after a pass
-	}{
-		{"an empty folder", false, false},
-		{"a file before a pass", true, false},
-		{"a file after a pass", true, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
-			b.write("t1", "Shows/D/x.mkv", "the episode")
-			b.write("t2", "Shows/D/f.mkv", "t2's own")
-			b.scan(true)
-			b.now += 60_000_000_000
-			w := b.viewOf()
-			if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
-				t.Fatal(err)
-			}
-			if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
-				t.Fatal(err)
-			}
-			b.mkdir("t2", "Shows/E")
-			if tc.file && !tc.late {
-				b.write("t2", "Shows/E/u.mkv", "the user's")
-			}
-			b.passes(1)
-			if tc.file && tc.late {
-				b.write("t2", "Shows/E/u.mkv", "the user's")
-			}
-			b.passes(6)
-			want := []string{"Shows/D/f.mkv", "Shows/D/x.mkv"}
-			if tc.file {
-				want = append(want, "Shows/E/u.mkv")
-				if !b.exists("t2", "media/Shows/E/u.mkv") {
-					t.Errorf("the user's file is not where they made it: %s", b.tree("t2", "media", 1))
-				}
-			}
-			if got := b.filesOf(); got != joinPaths(want) {
-				t.Errorf("the catalog holds %s, not %s", got, joinPaths(want))
-			}
-			for _, path := range append(want, "Shows/E") {
-				if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
-					t.Errorf("the view presents nothing at %s (%v)", path, err)
-				}
-			}
-			if open := b.openViewOps(); len(open) != 0 {
-				t.Errorf("operations of the view not taken in: %+v", open)
-			}
-		})
+// confirmed by ViewNames.tla's EventuallySettled that day, its take-in fixed that night with the maintainer's remedy,
+// "back-pair" (TestAFolderRenamedThroughTheViewAndBackThenMadeAgainIsTakenIn); this case open: a folder renamed through
+// the view and back, then made again directly at its new name on a disk that made both renames, with a file before a
+// pass. Shows/D on t1 and t2, a file each; the view renames Shows/D to Shows/E and back, on both disks; then a user
+// makes Shows/E again directly on t2, with a file, before any pass. The pass reads t2's Shows/E as the folder the
+// rename back left behind, and moves the user's file to Shows/D, as the view's rename back would carry it: telling the
+// two apart needs each holder's folder in the journal, a schema change the maintainer chose that night to analyze.
+// Nothing is lost. It fails until his remedy is in.
+func TestFlawAFolderRenamedThroughTheViewAndBackThenMadeAgainWithAFileBeforeAPass(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Shows/D/f.mkv", "t2's own")
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.mkdir("t2", "Shows/E")
+	b.write("t2", "Shows/E/u.mkv", "the user's")
+	b.passes(7)
+	want := []string{"Shows/D/f.mkv", "Shows/D/x.mkv", "Shows/E/u.mkv"}
+	if !b.exists("t2", "media/Shows/E/u.mkv") {
+		t.Errorf("the user's file is not where they made it: %s", b.tree("t2", "media", 1))
+	}
+	if got := b.filesOf(); got != joinPaths(want) {
+		t.Errorf("the catalog holds %s, not %s", got, joinPaths(want))
+	}
+	for _, path := range append(want, "Shows/E") {
+		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+			t.Errorf("the view presents nothing at %s (%v)", path, err)
+		}
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
 
@@ -273,6 +196,48 @@ func TestFlawAFolderRenameLeftPlannedReversedAndMadeAgainIsResolvedUndone(t *tes
 	}
 	if got := b.filesOf(); got != "Shows/E/x.mkv" {
 		t.Errorf("the catalog holds %s", got)
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}
+
+// A flaw candidate found on 2026-12-04 while the mutants of back-pair's lines were argued, not by TLC, open: an
+// operation of the view strictly inside a folder between its rename and its rename back. Shows/D on t1 and t2, a file
+// each; the view renames Shows/D to Shows/E, makes Shows/E/n.mkv, and renames Shows/E back to Shows/D, on both disks;
+// then a user makes Shows/E again directly on t2. back-pair takes a rename in with its rename back only when that is
+// the next operation of the view at, below or above either of its names, as the model's RenameBack does; the file made
+// inside comes first, and neither rename is ever taken in, as in flaw 42 before back-pair. Nothing is lost. It fails
+// until the maintainer's remedy is in.
+func TestFlawAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemUnpaired(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Shows/D/f.mkv", "t2's own")
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := w.Create(t.Context(), "Shows/E/n.mkv", 0o644, viewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("a new episode"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.mkdir("t2", "Shows/E")
+	b.passes(7)
+	for _, path := range []string{"Shows/D/f.mkv", "Shows/D/n.mkv", "Shows/D/x.mkv", "Shows/E"} {
+		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+			t.Errorf("the view presents nothing at %s (%v)", path, err)
+		}
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("operations of the view not taken in: %+v", open)

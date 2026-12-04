@@ -67,9 +67,8 @@ VIds == 1..MaxView
 
 (* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
    which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 41, "later-reached", and
-   "journal-limit", which changes no step but reads the journal's truth as the limit it would write down; and
-   "back-pair", for flaw 38's take-in that never agrees in the code. *)
-FixNames == {"holders-wait", "follow-copy", "later-reached", "journal-limit", "back-pair"}
+   "journal-limit", which changes no step but reads the journal's truth as the limit it would write down. *)
+FixNames == {"holders-wait", "follow-copy", "later-reached", "journal-limit"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -79,8 +78,9 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
-       \* flaws 18 to 23's, 36, 37, 39 and 40's and observation 5's remedies are specs.md's, the code's and the
-       \* model's; flaws 38, 41 and 42 are open: FixNames are those tried for them (README.md)
+       \* flaws 18 to 23's, 36, 37, 39 and 40's, observation 5's, and flaws 38 and 42's "back-pair" are specs.md's,
+       \* the code's and the model's; flaw 41, flaw 38's trace here and flaw 42's file made before a pass are open:
+       \* FixNames are those tried for them (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -1139,9 +1139,9 @@ TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e)
 TBelow(i) == LET o == vops[i] IN
              o.k = "mvdir" /\ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = o.p[1] /\ HeldFile(f, HeldBy(o))
 
-(* "back-pair", tried for flaw 38 (README.md): the rename back of a folder's rename of the view, the next operation of
-   the pass at either of its names, at, below or above, when it is a folder's rename, done, from its new name to its
-   old; 0 when there is none. A rename held by the files the catalog holds below its old name, which are its rename
+(* "back-pair", flaws 38 and 42's remedy, the maintainer's of 2026-12-04 (README.md; jobs.takeInViewOps,
+   renameBack): the rename back of a folder's rename of the view, the next operation of the pass at either of its
+   names, at, below or above, when it is a folder's rename, done, from its new name to its old; 0 when there is none. A rename held by the files the catalog holds below its old name, which are its rename
    back's, is taken in as moot with that rename back once the pass takes it in as moot: the catalog holds what the two
    leave together. Held so alone: a rename whose new name the catalog already took in leaves it nothing to pair, and
    the catalog presenting it, the two taken in would present the folder where neither left it
@@ -1152,7 +1152,7 @@ RenameBack(i) ==
     IN IF at = {} THEN 0
        ELSE LET w == Min(at) IN IF vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q /\ vops[w].q = o.p
                                 THEN w ELSE 0
-Pair(i) == "back-pair" \in Fixes /\ vops[i].k = "mvdir" /\ TBelow(i) /\
+Pair(i) == vops[i].k = "mvdir" /\ TBelow(i) /\
            LET w == RenameBack(i) IN w # 0 /\ w \in pc.dn /\ TMoot(w) /\ ~TMissed(w) /\ ~TAway(w)
 
 RECURSIVE TakeSet(_, _, _)

@@ -171,9 +171,10 @@ func (p *pass) viewKeeps(place, target string) bool {
 // at the new; and one whose old name the catalog still holds a file below, no user having undone it, as the take-in
 // compares the folder's names alone (conformance/models/README.md, flaw 23, the maintainer's remedy, 2026-11-24): a
 // disk that missed it is still to follow, and the rename then goes on to the catalog (viewFolderMoves). A disk
-// failed is never read again, and holds nothing back.
-func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (map[int64]bool, error) {
-	held := map[int64]bool{}
+// failed is never read again, and holds nothing back. byFiles names those held by the files below the old name alone,
+// which takeInViewOps may take in with their rename back (flaws 38 and 42, "back-pair").
+func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (held, byFiles map[int64]bool, err error) {
+	held, byFiles = map[int64]bool{}, map[int64]bool{}
 	failed := map[string]bool{}
 	for i := range p.config.Disks {
 		if p.config.Disks[i].State == config.DiskFailed {
@@ -189,7 +190,7 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (map[in
 		for _, path := range []string{v.Path, v.Path2} {
 			disks, err := catalog.FolderDisks(ctx, p.db, path)
 			if err != nil {
-				return nil, fmt.Errorf("catalog: %w", err)
+				return nil, nil, fmt.Errorf("catalog: %w", err)
 			}
 			holders = append(holders, disks...)
 		}
@@ -202,7 +203,7 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (map[in
 		}
 		missed, err := p.missedOn(ctx, v, holders)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if missed {
 			held[v.ID] = true
@@ -212,13 +213,14 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (map[in
 		// undid it (flaw 23).
 		below, err := p.filesBelow(ctx, v)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if below {
 			held[v.ID] = true
+			byFiles[v.ID] = true
 		}
 	}
-	return held, nil
+	return held, byFiles, nil
 }
 
 // backRenames renames, on a disk, each folder's rename of the view that stands, which that disk missed (backRenamesOn;
@@ -529,7 +531,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	}
 	open := slices.DeleteFunc(slices.Clone(p.viewOps), func(v catalog.ViewOp) bool { return v.Kind == catalog.ViewPart })
 	// A folder's rename a disk may have missed waits, as one under way does, whatever the catalog presents.
-	missed, err := p.missedViewOps(ctx, open)
+	missed, byFiles, err := p.missedViewOps(ctx, open)
 	if err != nil {
 		return err
 	}
@@ -541,6 +543,21 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	moot, err := p.mootViewOps(ctx, open)
 	if err != nil {
 		return err
+	}
+	// A folder's rename held by the files the catalog holds below its old name alone, which are its rename back's, is
+	// taken in as moot with that rename back once this pass takes that one in as moot, as a user's undoing: the catalog
+	// holds what the two leave together (conformance/models/README.md, flaws 38 and 42, the maintainer's remedy,
+	// 2026-12-04, "back-pair"; before, each waited for the other for good). Held so alone: one whose new name the
+	// catalog already took in leaves the rename back nothing to pair.
+	for i := range open {
+		v := &open[i]
+		if !byFiles[v.ID] {
+			continue
+		}
+		if w := renameBack(open, i); w != nil && moot[w.ID] {
+			v.State = catalog.OpDone
+			moot[v.ID] = true
+		}
 	}
 	taken, err := view.TakenIn(ctx, p.db, open, walkedAll, settings.InView, p.lookForView, moot)
 	if err != nil {
@@ -717,4 +734,31 @@ func (p *pass) lookForView(ctx context.Context, disk, path string) (*view.Node, 
 		}
 	}
 	return view.NodeOfStat(disk, &st, target), true, nil
+}
+
+// renameBack gives the rename back of a folder's rename of the view: the next operation of the view at, below or above
+// either of its names, when it is a folder's rename from its new name to its old; nil when there is none. That it is
+// done, the caller reads in moot, which holds only operations done; an operation with no second name touches by its
+// first alone, as touchesEither finds no name at or above an empty one.
+func renameBack(open []catalog.ViewOp, i int) *catalog.ViewOp {
+	v := &open[i]
+	for j := i + 1; j < len(open); j++ {
+		w := &open[j]
+		if !slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool { return touchesEither(v, path) }) {
+			continue
+		}
+		if (viewNames{w.Kind, w.Folder, w.Path, w.Path2}) == (viewNames{catalog.ViewRename, true, v.Path2, v.Path}) {
+			return w
+		}
+		return nil
+	}
+	return nil
+}
+
+// viewNames is what tells an operation of the view by its names: its kind, whether it is a folder's, and its two paths.
+type viewNames struct {
+	kind   string
+	folder bool
+	path   string
+	path2  string
 }
