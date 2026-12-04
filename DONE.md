@@ -2,6 +2,46 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A margin over `jobs`' mutation gate: the view's operations, 2026-12-04 (specs.md §27)
+
+The 62 mutants of `viewops.go` that lived in the weekly run 47117513238 on `a64cc51`, with the tests since: what a pass reads of the view's journal, the folder renames through the view it holds back, those a user undid, and the take-in. The maintainer asked to go on with the list on 2026-12-04 ("continue"). Tests and the list of equivalents only, no code of the program changed. Two flaw candidates found, not fixed, set aside for the maintainer's remedy (TODO.md, "Atoll's own view").
+
+- **Tests**, 40 mutants killed, in `viewopsmargin_test.go`, new:
+  - a rename back that t1 alone made waits while a disk that missed it is read-only or away, past another operation of the view, past a disk that followed, past another rename that waits, and past a disk holding both names; a failed disk holds nothing back; undone on t1, it is taken in;
+  - each rename back a disk missed is made on the spot in one pass, past one the disk followed, one made on t1 and one the disk holds at both names, and leaves what the disk never held;
+  - a rename back a walk finds gives its job once;
+  - a folder removed through the view goes once a deletion empties it, past an operation that waits;
+  - a file's rename through the view waits for its disk, and is taken in once replaced directly;
+  - a folder's rename undone directly is taken in at once, moving nothing, or waits when undone on one disk alone or with a file at the old name, in 8 cases: undone on one disk or both, something at the new name, a folder or a file at the old name, and a folder on a disk the pass spared;
+  - an operation of the view on a disk lost during the pass waits.
+- **What they kill, by function:**
+  - `missedViewOps` 6 (`170`, `177`, `187`, 3, `189`);
+  - `missedOn` 12 (`295:15`, `299`, 4, `303`, `304`, `307`, `310:36`, `311`, `314`, `318`);
+  - `backRenamesOn` and `backRenames` 5 (`226`, `239`, `246`, `253`, `262`);
+  - `folderUndone` 9 (`516`, 5, `531:24`, `532`, `541`, 2);
+  - `fileUndone` 2 (`492`, `495`);
+  - `takeInViewOps` and `mootViewOps` 3 (`392`, `393`, `466`);
+  - `missedBy` 1 (`127:15`, the negation);
+  - `viewFolderMoves` 1 (`72:50`);
+  - `lookForView` 1 (`576:16`).
+- **Named**, 7, each `!looked || !found` or alike turned into `&&` (`72:14`, `245:14`, `299:16`, `299:27`, `310:14`, `531:14`), or `245:24`. `statLooked` gives `found` false whenever `looked` is, and with any error. A disk that holds nothing at a name has the zero `fsx.Stat`, whose Kind is `KindFile`, never `KindDir`, so the next part decides either way. `245:24` lets something else than a folder at the old name through to `runFolderJob`, whose `folderReady` drops it before anything is journaled; the job was never queued, so there is no row to drop.
+- **What lives in `viewops.go`**, 15:
+  - `missedBy` 4 (`127:15`, the boundary, `139`, 3): they only give again a decision already made, and the job's insert dedups.
+  - `missedViewOps` 2 (`176:35`, `176:48`): they let a file's rename on, which the take-in holds anyway, its disk not looked at.
+  - 4 that tell apart only something else than a folder at a name, holding the inode the journal names or recorded with it (`64:35`, `72:24`, `299:37`, `310:24`): a folder replaced by a file of the same inode, or a symbolic link whose entry the catalog records. No test gives either yet.
+  - `folderUndone` 1 (`519:4`): it differs only when the look at a later disk fails, which stops the pass; the next pass decides anew.
+  - `viewFolderMoves` 3 (`78:98`, `80:4`, `90:25`): a move the walk found on that disk at one of the names only, the operations after one it skips, and a folder recorded at the old name too. Three flows of a rename back on t1 alone gave what the original gives: t2 read-only, a new folder at the old name on t1, and a subfolder moved out on t1. Only variants of flaw 23's trace (`lostAtTheRenameBack`) reach them.
+  - `missedOn` 1 (`295:21`): the first flaw candidate below; a test that kills it would pin the flaw.
+- **Flaw candidates**, for the maintainer (TODO.md):
+  - A later operation of the view at a renamed-back folder's names, such as a file created in it through the view, lets the rename back go though a disk missed it. The folder then ends at the first rename's new name on every disk.
+  - A folder a user makes at the old name, on a disk that held none of the folder, before a pass takes the view's rename in, reads as one that missed the rename. Its walk just recorded it, so the pass moves it, the user's files with it, to the new name.
+  - Neither loses data. Each is reproduced in TODO.md with remedies to weigh.
+- **The gate** raised from 91 to 93, to confirm. The run of `a64cc51` with these tests and these equivalents gives 2,037 killed, 132 unnamed lived, 32 named and 146 not covered: 93.91 % and 93.78 %. 93 leaves 21 mutants of margin, 94 none. The coverage stays at 93, with 19.
+- **Checks:**
+  - each of the 40 mutants killed by hand;
+  - gofmt, vet and golangci-lint of `jobs`;
+  - `go test -race` of `jobs`.
+
 ## A margin over `jobs`' mutation gate: a pass, 2026-12-04 (specs.md §27)
 
 The mutants of `jobs` that lived in the weekly run 47117513238 on `a64cc51`: the two loops that day's tests newly reached, and `pass.go`, what a pass reads, decides and counts. The maintainer asked to go on with the list on 2026-12-04 ("continue"). Tests and the list of equivalents only, no code of the program changed, no bug found.
