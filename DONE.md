@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## One more mutant of `followers` killed, and observation 3 found on the way, 2026-12-05 (specs.md §15.12, §27)
+
+- **Killed**: `pass.go:1712:30` (`p.apply || !isGoneLike(v)` made `&&`), which in a dry run took any copy of the
+  renamed disk for no hold, by `TestADryRunMatchesThePassAfterItBelowAFolderRenamedOverACopyFoundBackAtTheOldName`
+  (`internal/jobs/followersdry_test.go`): a folder renamed on t2, then x.mkv found back below its old name there, moved
+  back, moved back and edited, or made anew; under the mutant, the dry run of the last lists x's rename to the new name,
+  which the real pass never makes. The test passes on the code. `1711:20` and `1711:48` live still (TODO.md): both
+  need a folder's rename of the view.
+- **Observation 3, open** (TODO.md): in the case made anew, the real pass itself carries the file away. t2's replaced
+  copy no longer holds the folder back (`cannotLeave`), and the folder's job takes t1's whole `Shows/D` to `Shows/E`,
+  x.mkv with it, while the pass decides x modified at `Shows/D`; the next passes read t1's copy, moved by Atoll's own
+  job, as the file's move, and take the user's new x.mkv to `Shows/E` on t2 too. Nothing is lost. Recorded with a
+  failing test behind the build tag `flaws` (`TestFlawAFileMadeAnewAtTheOldNameOfAFolderRenamedIsCarriedToTheNewName`),
+  run by `make model-flaws`; the remedy is the maintainer's, three proposed.
+- **A false lead on the way**: a test bench's clock starts at 2026-01-01, behind the machine's change times, so that a
+  copy changed by hand there never settles in a real pass, while a dry run, which takes every change as due, decides
+  it: the two then differ for nothing of the code. The test sets the bench's clock to the machine's.
+- **Checks**: gofmt, `go vet` with and without `-tags flaws`; the dry-run tests of `followers`, and the flaw's test
+  failing as recorded.
+
 ## The named equivalents followed to their lines again, and checked on each change, 2026-12-05 (specs.md §27)
 
 - **What was so**: 46 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, moved by the
