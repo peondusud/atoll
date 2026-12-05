@@ -2,6 +2,57 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The mutants of `internal/jobs` that lived through the weekly run of `cc860a3`, killed or named, and observation 4 found on the way, 2026-12-05 (specs.md §27)
+
+- **What was so**: the weekly mutation run of `cc860a3` (run 47563784864, dispatched on `beta`) left 89 mutants of
+  `internal/jobs` and one of `internal/watch` alive, none named: `internal/jobs` at 96.14% against its floor of 98
+  (`test/ci/gates.txt`). `3057af3` and `9dacb0f` killed three of them since. The weekly run of `a8648b4` (run
+  47577349499) left nine more: two of `viewparts.go`'s code of `3819a72` (`79:20`, `79:28`), five it moved, and two the
+  tests killed at `cc860a3` and not at `a8648b4` (`modguard.go:96:94`; `parallel.go:246:33`, which
+  `TestNoMoreCopiesAtOnceThanTheirCap` kills only when its copies end in the order it sleeps for). The maintainer's rule
+  of 2026-12-04 stands: a test for each that a real case tells from the code, otherwise its argument as an equivalent.
+- **The tests**, 33 in 20 new files, and a case more in `TestWhichPartsAPassKeeps`, each seen to kill its mutants,
+  applied one at a time with gremlins' operator at its line and column (those of `pass.go`, `viewops.go`,
+  `viewparts.go`, `work.go`, `replicate.go`, `parallel.go`, `scrub.go`, `xattrs.go` and `modguard.go`, and
+  `watch/verdict.go:478:4`). `TestTheCopiesACopyFreesStartNoMoreThanTheCap` holds the copies on channels rather than
+  sleeps, so that the copy past the cap starts under the mutant every time. Most call a pass's own function on a bench
+  whose session and walks are set (`unitPass`, `viewpastunit_test.go`), where no whole pass reaches the case: a rename
+  made on its disk between the catalog's record and the work (`TestARenameMadeSinceTheWalkIsAlreadyThere`), a context
+  canceled as the queue is read (`TestARunCanceledAsItReadsTheQueueOpensNoDisk`), a copy past the window of 4,096
+  (`TestACopyPastTheWindowWaitsForTheFirst`, its 4,095 copies queued in the catalog, never run). The files:
+  `internal/jobs/` `cannotleaveunit_test.go`, `dryfolderunit_test.go`, `followersmadeunit_test.go`,
+  `modguardanswersunit_test.go`, `ownwaitsunit_test.go`, `parallelstopunit_test.go`, `passlineunit_test.go`,
+  `replicatesrcunit_test.go`, `scrubleftunit_test.go`, `viewkeysunit_test.go`, `viewmadeat_test.go`,
+  `viewmissedunit_test.go`, `viewmoreunit_test.go`, `viewmovesunit_test.go`, `viewpartsunit_test.go`,
+  `viewpastunit_test.go`, `viewundoneunit_test.go`, `worklostunit_test.go`, `xattrbehindunit_test.go`, and
+  `internal/watch/` `reachedmovesunit_test.go`.
+- **Named equivalents**, eleven, each with its argument in `test/ci/mutation-equivalents.txt`: `viewops.go` `660:37`,
+  `671:15`, `671:24`; `pass.go` `510:22`, `1317:4`; `replicate.go` `93:22`, `472:20`, `556:54`; `work.go` `1320:5`;
+  `parallel.go` `299:33`; `modguard.go` `96:27`. Two are a `continue` made `break` in a case of a switch that ends its
+  loop's body, which leaves the switch alone.
+- **Observation 4 of 2026-12-05, open** (TODO.md; `TestFlawADryRunListsTwoRenamesOfAFolderThePassMakesOnce`, build tag
+  `flaws`): a user renames Other/D to Other/E on t1 and to Other/F on t2. Once the moves are due, a dry run says that
+  the pass renames t3's folder twice, to Other/E and to Other/F; the pass renames it once, to Other/E, and the file is
+  then two, Other/E/e1.mkv on t1 and t3, Other/F/e1.mkv on t2, as the passes after it leave it. Nothing is lost: the dry
+  run says more than the pass does. `pass.go:1594:99`, which lists one rename per folder name and disk, lives until it
+  is decided.
+- **Choices made alone, to confirm**:
+  - `TestFoldersAtPlannedNamesHideNoRename` kills `watch/verdict.go:478:4` (a `continue` made `break` in a loop over a
+    map) with a chance of 40 in 41 at each run, as Go's map order decides where the mutant stops; on the code it always
+    passes. Three runs under the mutant killed it three times.
+  - `TestACopyPastTheWindowWaitsForTheFirst` waits a second on the code, the time a copy past the window would take to
+    start, and `TestTheCopiesACopyFreesStartNoMoreThanTheCap` half a second: a second and a half more for the package's
+    tests.
+  - `parallel.go:299:33` (`running <= limits.total`) named rather than tested: once as many copies run as may at once,
+    the mutant reads the queue on into the window, still bounded by 4,096, and `try` refuses each of those before
+    anything else; the copies that start, their order and the order they are given in are the code's. Only when a page
+    of the queue is read differs.
+  - The claim of the entry of `9dacb0f` below, that `followers` had no live mutant left, held for the two it named;
+    `pass.go:1703:4` lived still, killed now by `TestTheFilesAfterOneMadeAtTheOldNameSinceFollowTheView`.
+- **Checks**: gofmt, `go vet`, `golangci-lint` (0 issues), `test/ci/mutation-equivalents.sh`; `go test -race
+  ./internal/jobs/ ./internal/watch/`; the flaw test fails as expected with `-tags flaws`. The weekly run of the commit
+  that carries them confirms the gate.
+
 ## The names of a hard link share their inode number through the view, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2)
 
 - **What was so**: the view numbered every node by its logical path (`inoOf`, FNV-1a), so the two names of a hard link
