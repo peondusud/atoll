@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 42's variant confirmed, flaw 43 found, and a walk's follow read from its pass's operations, 2026-12-05 (conformance/models/README.md)
+
+The night's work after `later-reached`, for the maintainer's choices of 2026-12-04 (below): flaw 42's variant checked by TLC, as that entry left it; nothing of the code changed, the remedies proposed only.
+
+- **Flaw 42's variant**, confirmed by TLC: `FlawViewFolderInsideBetweenLive.cfg`, flaw 42's pool with a file's rename of the view besides, one at most (`OneFileOp`), expects `liveness` (21,997 states). Its remedy, `inside-past`, among `Fixes`: the variant's instance passes (21,994), every other instance as it expects; in the code, on a copy, its test passes and so do the view's tests of `jobs`.
+- **Flaw 43**, found in the code following a trace TLC gave in that pool without `OneFileOp`, and confirmed by TLC: a file renamed through the view and back while two passes run, inside a folder the view renamed, is split in two (`FlawViewFileBackInFolderLive.cfg`, `liveness`, 17,499 states; `TestFlawAFileRenamedThroughTheViewAndBackDuringTwoPassesInsideARenamedFolderIsSplit`, build tag `flaws`, three cases failing). Its remedy, `journaled-since`, among `Fixes`: the flaw's instance passes (19,190), every other instance as it expects; on a copy of the code, its test passes, but a test of `jobs` does not end with it, still to find.
+- **A flaw candidate of `ViewReadable`**, found by TLC while `journaled-since` was checked in a wider pool, `atoll mount` stopped once and a disk lost once: there without it too, and on the model as committed before (`FlawViewFileTakenInEarly.cfg`, 674,650 states). A file's rename through the view inside a folder renamed and back is taken in before the catalog holds it, the view presenting the file at its old name until a pass decides. Not yet followed in the code.
+- **A modelling mistake**, found while following flaw 43's trace in the code: a walk followed a copy along the view's operations as they stood at the walk, where the code's walk follows it along those its pass read when it began (`viewTrail`, `p.viewOps`); the model now does (`Follows`, `WalkFile`: `v < pc.top`). Every instance as it expects, some in fewer states (README.md, measured again).
+- **Checks**: TLC, the 32 instances of `ViewNames.tla`, each as it expects, with `Fixes` empty; the 31 but the candidate's with `inside-past`, then with `journaled-since`; gofmt, vet and golangci-lint with `-tags flaws`; the tests behind `flaws`, the four open failing.
+
 ## Flaw 41 fixed with `later-reached`, 2026-12-05 (conformance/models/README.md)
 
 The second of the remedies the maintainer chose on the night of 2026-12-04 (below): (b) `later-reached` for flaw 41, `journal-limit` set aside.

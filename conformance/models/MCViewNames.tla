@@ -39,4 +39,9 @@ UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st #
    (README.md). *)
 FoldersSettled ==
     <>[](\A v \in VIds : vops[v].k = "mvdir" => vops[v].st # "planned" /\ (vops[v].st = "done" => vops[v].taken))
+(* A state constraint, FlawViewFolderInsideBetweenLive's: one file's operation of the view at most, so that the
+   instance reaches flaw 42's variant, a file's operation between a folder's rename and its rename back, and not flaw
+   43, a file renamed and back inside a folder the view renamed (README.md). *)
+OneFileOp == Cardinality({v \in VIds : vops[v].k = "rename"}) <= 1
+
 =============================================================================

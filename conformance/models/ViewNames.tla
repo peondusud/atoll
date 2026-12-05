@@ -66,8 +66,9 @@ FileIds == 1..NFiles
 VIds == 1..MaxView
 
 (* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
-   which does not hold alone, and "follow-copy", tried for it with "holders-wait". *)
-FixNames == {"holders-wait", "follow-copy"}
+   which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 42's variant,
+   "inside-past"; for flaw 43, "journaled-since". *)
+FixNames == {"holders-wait", "follow-copy", "inside-past", "journaled-since"}
 
 ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -78,8 +79,8 @@ ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir"}
        /\ UserActs \subseteq {"mv", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir"}
        \* flaws 18 to 23's, 36, 37, 39 and 40's, observation 5's, flaws 38 and 42's "back-pair" and flaw 41's
-       \* "later-reached" are specs.md's, the code's and the model's; flaw 38's trace here and flaw 42's file made
-       \* before a pass are open: FixNames are those tried for them (README.md)
+       \* "later-reached" are specs.md's, the code's and the model's; flaw 38's trace here, flaw 42's file made
+       \* before a pass and its variant, and flaw 43 are open: FixNames are those tried for them (README.md)
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -695,11 +696,20 @@ HeldFile(f, ds) == \E e \in ds : cc[f][e].st # "none"
 
 (* "follow": a copy found moved, from its row's place or from the file's path, to where the renames of the view not
    taken in put it on its disk. *)
-Follows(f, d, to) == to \in {FolOn(Place(f, d), 1, d, OpenOps), FolOn(cf[f].path, 1, d, OpenOps)}
+\* the operations of the view its pass read when it began, as the code's walk reads them (jobs.viewTrail, p.viewOps)
+Follows(f, d, to) == LET os == {v \in OpenOps : v < pc.top} IN
+                     to \in {FolOn(Place(f, d), 1, d, os), FolOn(cf[f].path, 1, d, os)}
 
 Behind(f, d, q) == [e \in Disks |->
     IF e # d /\ cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]
     ELSE cc[f][e]]
+
+(* "journaled-since", tried for flaw 43 (README.md): an operation of the view journaled since the pass began at, below
+   or above one of a file's names, its path, where its copy here sits or where it is found, holds the file to the next
+   pass, which reads it, as the code's pass would read the journal again before it decides. *)
+SinceAt(qs) == /\ "journaled-since" \in Fixes
+               /\ \E w \in OpenOps : w >= pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} :
+                      \E q \in qs \ {None} : x[1] = q[1] /\ (x[2] = 0 \/ q[2] = 0 \/ x[2] = q[2])
 
 (* What the walk of d decides of a file: [on, path, st, rows]. *)
 WalkFile(f, d) ==
@@ -708,7 +718,7 @@ WalkFile(f, d) ==
         same == [on |-> cf[f].on, path |-> cf[f].path, st |-> cf[f].st, rows |-> cc[f]]
         takenBy(q) == \E g \in FileIds \ {f} : cf[g].on /\ cf[g].path = q
         mv == {m \in FMoves(d) : cf[f].path[1] = m[1]}
-    IN IF ~cf[f].on \/ OtherWaits(f, d) THEN same
+    IN IF ~cf[f].on \/ OtherWaits(f, d) \/ SinceAt({cf[f].path, Place(f, d), vd.to}) THEN same
        ELSE IF r.st # "ok"
        THEN \* no copy here: a folder renamed here that it is below takes it with it
             IF mv # {} /\ ~Waited(d, cf[f].path) /\ ~takenBy(<<(CHOOSE m \in mv : TRUE)[2], cf[f].path[2]>>)
@@ -720,7 +730,7 @@ WalkFile(f, d) ==
               [] vd.v = "moved" /\ BackWaits(Place(f, d), vd.to) -> same
               \* "follow": the file goes where the view presents it, its copy here behind where it is
               [] vd.v = "moved" /\ Follows(f, d, vd.to) ->
-                   LET lp == Fol(cf[f].path, OpenOps) IN
+                   LET lp == Fol(cf[f].path, {v \in OpenOps : v < pc.top}) IN
                    IF takenBy(lp) THEN same
                    ELSE [same EXCEPT !.path = lp,
                                      !.rows = [Behind(f, d, lp) EXCEPT
@@ -1141,7 +1151,10 @@ TBelow(i) == LET o == vops[i] IN
    (FlawViewFolderThirdRename, 2026-12-04). *)
 RenameBack(i) ==
     LET o == vops[i]
-        at == {w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {o.p[1], o.q[1]}}
+        \* "inside-past", tried for flaw 42's variant (README.md): an operation strictly inside the folder, a file's at
+        \* either name, is passed, as touchedLater passes it (jobs.touchedLater)
+        inside(x) == "inside-past" \in Fixes /\ x[2] # 0
+        at == {w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {o.p[1], o.q[1]} /\ ~inside(x)}
     IN IF at = {} THEN 0
        ELSE LET w == Min(at) IN IF vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q /\ vops[w].q = o.p
                                 THEN w ELSE 0

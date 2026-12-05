@@ -172,3 +172,65 @@ func TestFlawAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemUnpaired(t
 		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
+
+// Flaw 43 of conformance/models/README.md, found in the code on 2026-12-05, following a trace TLC gave in a pool of
+// ViewNames.tla with a file's operations of the view, open: a file renamed through the view and back while two passes
+// run, inside a folder the view renamed, is split in two. Shows/D/x.mkv on t1 and t2; the view renames Shows/D to
+// Shows/E; during a walk of the next pass, it renames Shows/E/x.mkv to Shows/E/y.mkv, and during a walk of the pass
+// after, back. That pass read the view's operations when it began, the second rename's but not its rename back: one
+// copy, found at Shows/E/x.mkv, is a user's move to it, as the view's renames it read lead elsewhere on its disk; the
+// other the view's, its file going where those renames present it, Shows/E/y.mkv. The file ends as two, one copy each,
+// and the rename back is never taken in. Nothing is lost; each file has one copy where it had two. The fourth order,
+// the first rename during t1's walk and the second during t2's, ends as it should. It fails until the maintainer's
+// remedy is in.
+func TestFlawAFileRenamedThroughTheViewAndBackDuringTwoPassesInsideARenamedFolderIsSplit(t *testing.T) {
+	for _, tc := range []struct{ name, first, back string }{
+		{"during t1's walk, then t1's", "t1", "t1"},
+		{"during t2's walk, then t1's", "t2", "t1"},
+		{"during t2's walk, then t2's", "t2", "t2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "t1", "t2")
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "Shows/D/x.mkv", "the episode")
+			}
+			b.scan(true)
+			b.now += 60_000_000_000
+			if err := b.viewOf().Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			during := func(disk, from, to string) {
+				t.Helper()
+				done := false
+				b.walkFail[b.dirs[disk]] = func(string, string) error {
+					if !done {
+						done = true
+						if err := b.viewOf().Rename(t.Context(), from, to, false, viewer); err != nil {
+							t.Errorf("%s to %s: %v", from, to, err)
+						}
+					}
+					return nil
+				}
+				b.passes(1)
+				b.walkFail[b.dirs[disk]] = nil
+				if !done {
+					t.Fatalf("no walk of %s", disk)
+				}
+			}
+			during(tc.first, "Shows/E/x.mkv", "Shows/E/y.mkv")
+			during(tc.back, "Shows/E/y.mkv", "Shows/E/x.mkv")
+			b.passes(8)
+			for _, id := range []string{"t1", "t2"} {
+				if !b.exists(id, "media/Shows/E/x.mkv") || b.exists(id, "media/Shows/E/y.mkv") {
+					t.Errorf("%s does not hold the file at Shows/E/x.mkv alone: %s", id, b.tree(id, "media", 1))
+				}
+			}
+			if got := b.filesOf(); got != "Shows/E/x.mkv" {
+				t.Errorf("the catalog holds %s", got)
+			}
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("operations of the view not taken in: %+v", open)
+			}
+		})
+	}
+}
