@@ -260,9 +260,10 @@ func (t *Tree) readOrder(ctx context.Context, path string, n *Node) ([]string, e
 
 // openOn opens the data of a file on one disk.
 func (t *Tree) openOn(disk, path string) (fsx.File, error) {
-	var f fsx.File
-	err := t.roots.Root(disk, func(root fsx.Dir) error {
-		return walk(root, path, func(dir fsx.Dir, name string) error {
+	// Kept by the disk's roots, which let go of it once its check finds the disk lost (specs.md §21.2).
+	return t.roots.Open(disk, func(root fsx.Dir) (fsx.File, error) {
+		var f fsx.File
+		err := walk(root, path, func(dir fsx.Dir, name string) error {
 			opened, err := dir.OpenFile(name)
 			if err != nil {
 				return fmt.Errorf("%w", err)
@@ -270,9 +271,9 @@ func (t *Tree) openOn(disk, path string) (fsx.File, error) {
 			f = opened
 			return nil
 		})
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return f, nil
 }

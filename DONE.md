@@ -2,6 +2,35 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## What the view holds open on a disk found lost let go of, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2, §22)
+
+- **What was so**: the view's check let go of its root and its writer's handle on a disk it found lost, but not of a
+  copy a program held open through the view there, read or written (`docs/research/ntfs-driver.md`, 2026-11-23). On
+  ntfs-3g, whose remount while the old mount is held mounts its dead superblock, a disk whose FUSE process died stayed
+  `missing` for as long as the program held the file open, every try of the daemon's remount mounting the dead
+  superblock again.
+- **The change, the maintainer's choice**: the view lets go of what it holds open on a disk its check finds lost. A
+  copy open for reading through a disk's root is kept with it (`view.DiskRoots.Open`), and `Drop` lets go of each:
+  what reaches it fails with `EIO` (`view.ErrLetGo`) from then on, its descriptor closed once no call on it is under
+  way, a read under way ending first, apart from the check. A file open to write is let go of by the writer
+  (`writer.LetGo`): its calls fail with `EIO` (`writer.ErrLetGo`), its parts in parallel go, its descriptor is closed,
+  and its close answers `EIO`, the row of `view_ops` it holds open let go of then, as any close does. A file on another
+  disk written in parallel to the disk lost drops its parts, whose descriptors close with them, and is written on.
+  Each stays its program's until it closes it.
+- **Tests**: `TestACopyOpenOnADiskFoundLostIsLetGo` (`internal/view`), `TestAFileOpenToWriteOnADiskFoundLostIsLetGo`
+  and `TestANewFileOnOrToADiskFoundLostIsLetGo` (`internal/view/writer`), `TestTheViewLetsGoOfWhatItHoldsOnADiskFoundLost`
+  (`internal/view/readonly`), written before the change; with `-race`. `TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver`
+  (`test/loopdev`) gains a third reset, `held`: the FUSE process killed while a program holds a file open through the
+  view, read past the kernel's page cache.
+- **Models**: of those citing §21.2 or §22, `Disks.tla` lets the view's hold on a mount end at any time, and
+  `Replication.tla` lets every part of the file a program writes fail at any write, then drops them, and drops them
+  at once when the original's disk is lost; a file let go of writes nothing more, which they allow. The others model
+  nothing the view holds open on a disk. Unchanged; the fingerprints of §21.2 and §22 moved.
+- **Measured**: in qemu (`make test-qemu`), on Linux 6.12.118 and 7.3.6, on ntfs-3g and lowntfs-3g, the `held` case
+  passes with the two others: the view holds no descriptor of the copy once the disk is back, the program's read gives
+  `EIO`, its close succeeds, and the file opened again through the view reads from the disk mounted anew. Not measured:
+  a real USB disk.
+
 ## Observation 1: a folder renamed directly past the view's rename is followed, 2026-12-05 (the maintainer's remedy of that day, "follow t1's direct rename"; specs.md §15.12)
 
 - **What failed**: a folder renamed through the view on both disks, Other/D to Other/B, then directly on t1 to Other/C

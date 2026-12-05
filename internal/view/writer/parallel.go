@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -97,11 +98,12 @@ type parts struct {
 	files   map[string]*parallel
 	waiting int64
 	rooms   map[string]*roomOf
-	// finishing counts what closing a file's parts still does, which Wait waits for.
+	// finishing counts what closing a file's parts, or letting go of a file, still does, which Wait waits for.
 	finishing sync.WaitGroup
 }
 
-// Wait waits until the parts of every file closed are finished with: synced and handed to the passes, or dropped.
+// Wait waits until the parts of every file closed are finished with: synced and handed to the passes, or dropped; and
+// until every file let go of is closed.
 func (w *Writer) Wait() {
 	w.par.finishing.Wait()
 }
@@ -380,6 +382,13 @@ func (par *parallel) abandon(why string) {
 	par.mu.Unlock()
 	par.w.forget(par)
 	par.finish(parts, -1)
+}
+
+// writesTo says whether a part of the file not yet over is written to a disk.
+func (par *parallel) writesTo(disk string) bool {
+	par.mu.Lock()
+	defer par.mu.Unlock()
+	return !par.over && slices.ContainsFunc(par.parts, func(p *part) bool { return p.disk == disk })
 }
 
 // release ends the parts of a file the program closed: each that took every write and holds the original's size is

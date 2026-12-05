@@ -106,6 +106,7 @@ func Run(ctx context.Context, o Options) error {
 		if w, err = writer.New(o.DB, o.Config, o.Machine, tree, c.handles, o.Log); err != nil {
 			return fmt.Errorf("%w", err)
 		}
+		c.w = w
 		// What a stop left planned is resolved before anything reads through the view (specs.md §21.2).
 		if err := w.Reprise(ctx); err != nil {
 			return fmt.Errorf("%w", err)
@@ -199,12 +200,17 @@ func gone(point string) bool {
 	return fsx.IsNotConnected(err)
 }
 
+// letGoer lets go of what a view holds open on a disk found lost: its writer.
+type letGoer interface{ LetGo(disk string) }
+
 // checker keeps the root of each disk as its last mount check found it, and for a view that writes a handle on the top
 // of each disk it found online.
 type checker struct {
 	o       Options
 	roots   *view.DiskRoots
 	handles *writer.Handles
+	// w is the writer of a view that writes, which lets go of the files open to write on a disk found lost.
+	w letGoer
 	// readable says which disks the last check gave a root, to log a change only.
 	readable map[string]bool
 	// seen is which disks' own marker the catalog recorded seen, as the check read it last (specs.md §10).
@@ -253,7 +259,12 @@ func (c *checker) check(ctx context.Context) {
 		}
 		c.follow(d, v, root != nil, now)
 		if root == nil {
+			// The copies the view holds open there are let go of with the root, read or written: nothing it holds keeps
+			// that disk's mount alive (specs.md §21.2, §22; the maintainer, 2026-12-05).
 			c.roots.Drop(d.ID)
+			if c.w != nil {
+				c.w.LetGo(d.ID)
+			}
 			if was, seen := c.readable[d.ID]; was || !seen {
 				c.o.Log.Warn("a disk cannot be read: what the view presents there fails with EIO", "disk", d.ID, "reason", why)
 			}

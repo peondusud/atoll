@@ -166,12 +166,12 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "17630439574641c8f045482e1c95661e2c7e3402d5e7883c34478f9b7c48d353"
+      "sha256": "6524c25cb51b0b45b32eeb0527161519a6de1c5a0494853180be5e7bb4315787"
     },
     {
       "section": "22",
       "title": "## 22. Filesystems",
-      "sha256": "00d29ad175a75dff4690ee50afb77f00d558a7733e01ec568a173fbae6ca5ab2"
+      "sha256": "3b160b351db23f7368407d2ebdb251ef2446247de8994e83327d2629862483fe"
     }
   ]
 }
