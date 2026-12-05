@@ -13,7 +13,7 @@
 # 3 GiB, so that it leaves the machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The
 # exit code is 0 when every instance gave what it expects, 1 otherwise, and 2 when nothing could run.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's three parts run
+# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's four parts run
 # them at once. With instances named, it changes nothing.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.

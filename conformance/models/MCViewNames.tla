@@ -34,6 +34,23 @@ FoldersFirst ==
    and not observation 8, a name a user took on a holder before the view renamed the folder there (README.md). *)
 UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st # "planned"
 
+(* A state constraint, FlawViewFolderMadeAgainMissed's: every holder of a folder's rename of the view, once it is no
+   longer planned, keyed by its folder's inode, so that the instance reaches observation 2, a holder keyed that missed
+   the rename, or flaw 48, and not flaw 47, open, a holder the view never keyed (README.md). *)
+HoldersKeyed == \A v \in VIds : vops[v].k = "mvdir" /\ vops[v].st # "planned" =>
+    \A e \in vops[v].h : \E x \in vops[v].hk : x[1] = e
+
+(* An action constraint, FlawViewFolderMadeAgainMissed's and FlawViewFolderMadeAgainUnkeyed's: no user acts while a
+   folder's job waits, so that they reach observation 2 or flaw 47, and not flaw 48, open, a folder a user makes at a
+   job's old name once that disk's walk is over, which the job takes (README.md). *)
+NoUserWhileJobs == cnt'.user > cnt.user => \A d \in Disks : fj[d] = {}
+
+(* An action constraint, FlawViewFolderMadeAgainMissed's: no disk lost but by the view's step that keys it, then
+   loses it (VMvDirKeyLost), so that the instance reaches observation 2, and not flaw 48 in another form: a disk away
+   when a pass decides a move, given its job then, which takes, once that disk is back, a folder a user made at the old
+   name before (README.md). *)
+NoLossButKeyed == \A d \in Disks : dstat[d] = "up" /\ dstat'[d] = "gone" => vpc' # vpc
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)

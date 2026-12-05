@@ -2,6 +2,151 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A running copy kept before a copy not begun, 2026-12-05 (the maintainer's choice of that day; specs.md §13.4)
+
+- **What was so**: §13.4 ranked a pending copy whose job is running with the other pending copies, last, then by
+  position (DONE.md, "The solver's rapid property and a running copy not kept", 2026-12-04). So a copy not yet begun
+  could be kept rather than one half written, and both were made, a copy beyond the level, which the next plan marked
+  `surplus`: a whole file written for nothing. Nothing was lost.
+- **The change, the maintainer's choice**: of the copies beyond the level, a pending copy whose job is running ranks
+  before the other pending copies, and after every copy that can be read (`compareKeep`, `internal/solver/plan.go`).
+  The copy not begun is canceled; one running and not kept, beside copies that can be read, keeps its row and its job
+  with no mark, as before. With `spread = "domain"`, the first pass can still keep a copy not begun in a domain not
+  yet covered rather than the running copy, as §13.4 has it.
+- **Vectors** (`conformance/vectors/plan.json`), each failing before the change: a running copy beside a pending copy
+  not begun before it in position, kept, the other canceled; and `fuzz.yml`'s case of 2026-12-03, a running copy kept
+  rather than a pending copy that does not fit, nothing placed.
+- **Models**: of the four that cite §13.4, none ranks pending copies against each other: `Replication.tla` models no
+  copy beyond the level, `Disks.tla` keeps the copies in sync alone, `Copies.tla` keeps pending copies by the room
+  they fit, and `Balance.tla` cancels a pending copy only once the copies that count fill the level, never one
+  running. Unchanged; the section's fingerprint moved.
+- **Checks**: `go test ./internal/solver`; the rapid properties three times from a fresh seed, 50,000 checks each.
+
+## A copy's target checked again once opened, 2026-12-05 (the maintainer's remedy of that day)
+
+- **What failed**: a disk its filesystem remounted read-only during a run, as ext4's `errors=remount-ro` does after
+  an error, was found so only when a copy first opened it (`handles`, `internal/jobs/replicate.go`): a copy to it that
+  opened it first was journaled and went on until the filesystem refused its first write, `io-error`, while the copies
+  after it to that disk waited, `disk-unavailable`. Nothing was written and nothing was lost. Found on 2026-12-04 by the
+  tests of `replicate.go`'s mutants.
+- **The remedy, the maintainer's**: `handles` asks again whether the target can be written to once it opened it, and
+  the copy waits, `disk-unavailable`, nothing journaled.
+- **Tests**: `TestACopyToADiskFoundReadOnlyAsItOpensItWaits` (`internal/jobs/replicatero_test.go`), which fails at
+  `4ee6f27`: t2 turns read-only while the run copies another file to t3, and the two copies to t2 wait.
+- **Checks**: `go test -race` of `jobs`.
+
+## Observation 2: `holder-keys` read on every holder, 2026-12-05 (the maintainer's remedy of that day; specs.md §21.2)
+
+- **What failed**: a holder that missed a folder's rename of the view, keyed before its rename
+  (`catalog.KeyViewHolder`), whose folder a user then removed and made again at the old name, saw that new folder
+  follow the rename to the new name: `holder-keys` read a folder made again at the old name only on a holder that held
+  its keyed folder at the new name. Found on 2026-12-05 by the tests of `viewops.go`'s mutants. Nothing was lost.
+- **The remedy, the maintainer's**: on every holder the journal keyed, a folder at the old name other than the keyed
+  one, not Atoll's own, is a user's, made there since, which follows nothing of the rename (`jobs.madeOn`); `missedOn`
+  and `backRenamesOn` leave such a holder out.
+- **A part its build needed, found by TLC, to confirm**: such a holder reads the rename as undone there, and the pass
+  took it in while another holder's move, found and not yet decided, still stood at the old name in the catalog; the
+  next pass read that move as a user's own rename, which every disk follows, the folder made again included, with what
+  the user put in it. The take-in now waits until no other holder's entry at the old name records the folder keyed for
+  it there (`jobs.keyedDecided`, for a holder made again or holding nothing below): the safest reading of the remedy,
+  made without the maintainer. A disk failed, never read again, or no longer in the pool holds nothing back there, as
+  for the other waits of the take-in. So observation 5's rename back now has its first rename wait too, while the
+  disk that missed the rename back has not followed it (`TestARenameBackWaitsForADiskThatMissedIt`, its expectation
+  changed): taken in at once before, the rename back holding that disk's move.
+- **The model**: `ViewNames.tla`'s view keys a holder, then loses it before its rename (`VMvDirKeyLost`); `Made` reads
+  every keyed holder, `Missed` and `TMissed` leave out a holder made again, and the take-in waits (`decided`).
+  `FlawViewFolderMadeAgainMissed.cfg` passes (9,253 states); without the remedy it fails `UserFolderKept` (2,797), and
+  without the wait too (7,177), each on a copy of the model.
+- **Two flaws found on the way, open, the maintainer's** (conformance/models/README.md, TODO.md), older than the
+  remedy: flaw 47, a folder made again at the old name on a holder the view never keyed, lost before its turn, follows
+  the rename (`FlawViewFolderMadeAgainUnkeyed`, `TestFlawAFolderMadeAgainOnAHolderTheViewNeverKeyed`); flaw 48, a
+  folder a user makes at the old name once a pass looked there is taken by the rename that pass decided
+  (`FlawViewFolderMadeAgainJob`, `TestFlawAFolderMadeAgainAtTheOldNameOnceThePassLookedThere`), both in
+  `internal/jobs/flaws_test.go` with the build tag `flaws`, each failing.
+- **Tests**: `TestAFolderMadeAgainOnAHolderThatMissedARenameOfTheViewStaysWhereTheUserMadeIt`
+  (`internal/jobs/viewmissedagain_test.go`), which fails at `3701733`; `TestAFolderMadeAgainOnAHolderWaitsForTheOtherMovesBeforeTheTakeIn`
+  (`viewkeyeddecided_test.go`), which fails without the wait, and at `3701733` too.
+- **Checks**: TLC, every instance of `ViewNames.tla`, each as it expects, the 41 in 42 min (conformance/models/README.md,
+  "Measured again"); `go test -race` of `internal/jobs`, which found the failed disk; specs.md
+  §21.2 and its fingerprint.
+
+## The collectors' test once a week on GitHub, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
+
+- **What**: `.github/workflows/collectors.yml` runs `make test-collectors` (`test/collectors/run.sh`), the OTLP export
+  of the metrics and the log on a real OpenTelemetry Collector (contrib), Elastic Agent (EDOT) and Vector, each in its
+  vendor's image, as `mediaservers.yml` runs the media servers: Mondays at 05:47 UTC on `beta`, after the media
+  servers', and on demand on the branch it is started on; never on a push, as it pulls about 0.8 GB and watches the
+  vendors' images change. `contents: read` alone, no secret, the checkout pinned by its commit as in the other
+  workflows.
+- **Left to the maintainer**: the line of CLAUDE.md that lists the workflows, his to change.
+- **Checks**: none run on GitHub yet: its first run is the next Monday's, or a dispatch.
+
+## The CI's model check in four parts, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
+
+- **Why**: made-past's four instances (DONE.md, below) add about 6 minutes to the model check on the maintainer's
+  machine, and moving every instance after them by one in the split by name, one part of three would pass 45 minutes
+  on GitHub's runners by the times of the day's run (27, 35 and 28 minutes): the maintainer chose a fourth part then.
+  By the times recorded in `conformance/models/README.md`, a liveness instance taking about twice as long there, the
+  four parts take about 28, 34, 24 and 26 minutes.
+- **What**: `.github/workflows/ci.yml`'s `tla-part` runs `TLA_PART=K/4` for K in 1 to 4; `test/tla/run.sh` unchanged
+  but for its comment.
+- **Checks**: none on GitHub yet: the next run of `ci.yml`, once the pull request is ready, shows each part's time.
+
+## Flaw 44's cases at the old name fixed with the maintainer's remedy, made-past, and its extension, checked by TLC, 2026-12-05 (conformance/models/README.md)
+
+- **What failed**: Shows/D on t1 and t2; the view renames it to Shows/E on both, then back, made on t1 alone, t2
+  missing it; then the view puts something at the rename back's old name, Shows/E. A folder made there read as a
+  user's undoing of the rename back (`madeOn`), and the passes took the files back to Shows/E on both disks; a file, a
+  link, or anything made there and removed again, broke the rename back's chain, and t2 was given nothing, two to four
+  operations of the view never taken in; a folder the view renamed there read as an undoing too, and the files went
+  into it; a file renamed there was presented by the folder at its new name once a pass had taken it in, and the
+  rename back was never taken in. Nothing was lost.
+- **The remedy, the maintainer's (2026-12-05, `made-past`)**: what a later operation of the view puts at the old name
+  of a folder's rename, or at the old name its chain carried it to, is the view's own, no undoing of the rename; its
+  removal through the view, or its rename elsewhere, is no undoing either. `catalog.MadePast` reads the operations at
+  a name in their order; `catalog.ViewChainOf` and `catalog.viewHoldsRename` pass them, as one strictly inside the
+  folder; `jobs.folderUndone` reads a folder the view left at the old name, on a disk that made the rename, as no
+  user's undoing (`viewMadeAt`), and `filesBelow` leaves what that disk holds below it where the user put it; and
+  `view.Resolve` reads the catalog at such an old name last, after the folder's later names
+  (`conformance/vectors/view_resolve.json`, eight cases).
+- **Choices**: the removal of what the view made there, made without the maintainer, the safest, which he confirmed
+  the same day; the renames there and away, his extension of the same day. A limit, recorded in
+  `conformance/models/README.md`: while the rename stays open, a folder the view made at the old name, with a file in
+  it, lists that file in the folder at its new name too, as the catalog's rows at the old name are read last, not
+  left out, so that the folder presents its files before any pass.
+- **The model, the maintainer's choice of the same day**: `ViewNames.tla`'s view makes a folder on one disk (`VMkdir`,
+  `VMkdirDo`), and `made-past` runs through its passes, its take-in and what it presents (`Past`, `MadeThru`,
+  `ViewMadeAt`, `Res`, `ChainOn`, `ViewHoldsBack`, `TBelow`, `TMoot`). Four instances: `ViewNamesMadePast`
+  (2,566,278 states, 2 min 7 s), `ViewNamesMadePastRmdir` (76,240, 8 s) and `ViewNamesMadePastLive` (591,435,
+  2 min 7 s) pass, `FlawViewRmdirLostMadePast` gives `ViewReadable` (2,102,466 states), observation 10. With
+  `made-past` taken out of a copy of the model, `ViewNamesMadePast` fails `ViewReadable` (158,690 states): the
+  instance holds the remedy. All in the CI's `tla` job, by `make model-check`. `ViewNamesMadePastLive` checks three
+  operations of the view at most, which hold flaw 44's case at the old name and flaw 46's; with four it passed too,
+  run once (2,566,278 states, 18 min 40 s), too long for a part of the CI, where a liveness instance takes about twice
+  as long: a choice made without the maintainer, to confirm.
+- **What checking it found**: (1) a part the build had wrong, by the full suite of the code: a rename back of the
+  rename's own chain read as something the view put at its old name; the chain's renames are none of it now
+  (`catalog.ViewChain.Steps`, skipped by `viewMadeAt` and `viewHoldsRename`; `Chain(i, OpenOps).steps` in the model).
+  (2) Two modelling mistakes: the model's view made a folder at, or renamed one onto, a name its own operation held on
+  a disk lost, which the code refuses (`writer.free`, invariant 4), `Unreadable` guarding `VMkdir` and `VMvDir` now
+  (`TestTheViewMakesNothingAtANameItsOwnFolderHoldsOnADiskItCannotRead`); and its reprise took a folder made, left
+  planned by a disk lost, as done, though nothing was made, which the code resolves undone (`writer.resolve`). (3) Observation 10, open, the maintainer's
+  (TODO.md): a folder the view made at the old name, whose removal a disk lost left planned, resolved done though still
+  there, reads as a user's undoing; the code does not follow the trace so far
+  (`TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheRenameUntilTheCatalogFollows`). (4) Flaw
+  46, by `ViewNamesMadePastLive`: a folder the view made at the new name of a rename it renamed back, on the disk that
+  did not make the rename, held that rename standing there, and its rename back, no undoing then, paired it never: the
+  three operations were never taken in, which `4ee6f27` takes in. Fixed in the build: `made-past` read at the chain's
+  places too (`jobs.viewMadeAt` given the name, in `folderUndone`'s look at the new name; `ViewMadeAtName` in `TMoot`;
+  specs.md §21.2), a choice made without the maintainer, the safest reading of his remedy, to confirm
+  (`TestAFolderTheViewMakesAtTheNewNameOfARenameItRenamedBackOnAnotherDiskHoldsNothing`, which failed before it).
+- **Tests**: `TestWhatTheViewMakesAtTheOldNameOfARenameBackADiskMissedIsNoUndoing`, nine cases, the flaw's two out of
+  the build tag `flaws` (`internal/jobs/flaws_test.go`, now empty, removed); all nine fail at `4ee6f27`. The three
+  tests above, in `internal/jobs/viewmadepast_test.go`. The chain's table and the pass's rename in
+  `internal/catalog/viewchain_test.go`.
+- **Checks**: specs.md §15.12 and §21.2, their fingerprints; `go test -race` of `jobs`, `catalog` and `view`; the four
+  instances, and every instance of `ViewNames.tla` by `make model-check`.
+
 ## The CI's model check in three parts, 2026-12-05 (specs.md §27)
 
 - **What failed**: the CI run 47494830876 on `e75ded3` cancelled its second half of the model check at its

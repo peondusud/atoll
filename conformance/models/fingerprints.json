@@ -46,7 +46,7 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "791657cbf3dcd9ef6c64f2fed6217d064d6b163010aea77f4d08c0ab8493d299"
+      "sha256": "fdd62666c01f1690ddcc2d71d30973431010ccc751e1056c370a1fd486928ea9"
     },
     {
       "section": "14",
@@ -101,7 +101,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "ba92d791d1569cc77e1fbbbfbf048b3704fe4053162fb33b1a5cf1d65cca8172"
+      "sha256": "d9fb75aaea25f99525f51cb2b1cf7b07f99006eead35b667ce9bb1fd4a90f64d"
     },
     {
       "section": "15.13",
@@ -166,7 +166,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "8df423a106c8df904ac926e11cb52be48c3e82d5e94b350969c355ea1889e133"
+      "sha256": "17630439574641c8f045482e1c95661e2c7e3402d5e7883c34478f9b7c48d353"
     },
     {
       "section": "22",

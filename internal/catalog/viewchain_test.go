@@ -63,9 +63,31 @@ func TestAPassRenameCarryingAChainOfTheViewIsHeldByNoneOfIt(t *testing.T) {
 	if held("TV/E", "TV/F", true) {
 		t.Error("the chain, carried on by the rename of a folder above it, holds the pass's rename to its end")
 	}
-	journal(&ViewOp{Kind: ViewMkdir, Path: "TV/E"})
+	// What the view made at the chain's old name since is its own, which the disk that missed the chain does not hold:
+	// it holds nothing (flaw 44's cases at the old name, the maintainer's remedy of 2026-12-05, "made-past"). Anything
+	// else there still does, as it breaks the chain.
+	journal(&ViewOp{Kind: ViewMkdir, Path: "TV/E", Folder: true})
+	if held("TV/E", "TV/F", true) {
+		t.Error("a folder the view made at the old name past the chain holds the pass's rename")
+	}
+	if !held("TV/E", "TV/F", false) {
+		t.Error("a folder's job from the old name is no longer held by a folder made there")
+	}
+	journal(&ViewOp{Kind: ViewRmdir, Path: "TV/E", Folder: true})
+	if held("TV/E", "TV/F", true) {
+		t.Error("the removal of a folder the view made at the old name past the chain holds the pass's rename")
+	}
+	journal(&ViewOp{Kind: ViewRename, Path: "Other/X", Path2: "TV/E", Folder: true, FileKey: "8"})
+	if held("TV/E", "TV/F", true) {
+		t.Error("a folder the view renamed onto the old name past the chain holds the pass's rename")
+	}
+	journal(&ViewOp{Kind: ViewRename, Path: "TV/E", Path2: "TV/G", Folder: true, FileKey: "8"})
+	if held("TV/E", "TV/F", true) {
+		t.Error("the rename elsewhere of what the view renamed onto the old name holds the pass's rename")
+	}
+	journal(&ViewOp{Kind: ViewRmdir, Path: "TV/E", Folder: true})
 	if !held("TV/E", "TV/F", true) {
-		t.Error("a folder made at the old name past the chain does not hold the pass's rename")
+		t.Error("a removal at the old name of nothing the view put there does not hold the pass's rename")
 	}
 }
 
@@ -91,7 +113,26 @@ func TestAViewChainFollowsTheLaterRenamesThatCarryAFolderOn(t *testing.T) {
 		{"back to a name passed", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S/E", "S/F"), rename(3, "S/F", "S/E")}, "S/D", "S/F", 2, false},
 		{"back to the old name", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S/E", "S/D")}, "S/D", "S/D", 2, true},
 		{"under way", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewRename, Folder: true, State: OpPlanned, Path: "S/E", Path2: "S/F"}}, "S/D", "S/E", 1, false},
-		{"at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, false},
+		{"removed at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewRmdir, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, false},
+		{"renamed from the old name", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S/D", "S/G")}, "S/D", "S/E", 1, false},
+		// What the view makes at the old name is its own, no undoing of the rename ("made-past").
+		{"a folder made at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a file made at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewCreate, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a link made at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewSymlink, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a hard link given the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewLink, State: OpDone, Path: "S/E/x", Path2: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a hard link made from the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewLink, State: OpDone, Path: "S/D", Path2: "S/x"}}, "S/D", "S/E", 1, false},
+		{"made and removed at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}, {ID: 3, Kind: ViewRmdir, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a file made and deleted at the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewCreate, State: OpDone, Path: "S/D"}, {ID: 3, Kind: ViewUnlink, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"made, removed and removed again", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}, {ID: 3, Kind: ViewRmdir, State: OpDone, Path: "S/D"}, {ID: 4, Kind: ViewRmdir, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, false},
+		{"made, removed and made again", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}, {ID: 3, Kind: ViewRmdir, State: OpDone, Path: "S/D"}, {ID: 4, Kind: ViewCreate, State: OpDone, Path: "S/D"}}, "S/D", "S/E", 1, true},
+		{"a folder renamed onto the old name", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S/X", "S/D")}, "S/D", "S/E", 1, true},
+		{"a file renamed onto the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewRename, State: OpDone, Path: "S/x", Path2: "S/D"}}, "S/D", "S/E", 1, true},
+		{"renamed onto the old name from a name the chain passed", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S/E", "S/F"), {ID: 3, Kind: ViewRename, State: OpDone, Path: "S/E", Path2: "S/D"}}, "S/D", "S/F", 2, false},
+		{"made and renamed away", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/D"}, rename(3, "S/D", "S/G")}, "S/D", "S/E", 1, true},
+		{"made and renamed onto the new name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewCreate, State: OpDone, Path: "S/D"}, {ID: 3, Kind: ViewReplace, State: OpDone, Path: "S/D", Path2: "S/E"}}, "S/D", "S/E", 1, false},
+		{"made at the old name a rename above moved", []ViewOp{rename(1, "S/D", "S/E"), rename(2, "S", "T"), {ID: 3, Kind: ViewMkdir, State: OpDone, Path: "T/D"}}, "T/D", "T/E", 2, true},
+		{"made at the new name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S/E"}}, "S/D", "S/E", 1, false},
+		{"made above the old name", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewMkdir, State: OpDone, Path: "S"}}, "S/D", "S/E", 1, false},
 		{"a write", []ViewOp{rename(1, "S/D", "S/E"), {ID: 2, Kind: ViewWrite, State: OpDone, Path: "S/E"}}, "S/D", "S/E", 1, true},
 	} {
 		c := ViewChainOf(tc.ops, &tc.ops[0])
