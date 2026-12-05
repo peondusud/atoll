@@ -932,8 +932,8 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 
 // keptRunning gives the disks of a file's pending copies whose job is running that the plan keeps toward its level,
 // picked as keep picks them (specs.md §13.4, "Copies beyond the level"): pending copies last, one whose job is running
-// among them. A running copy that is not kept has no mark to say so, as the plan never cancels it (fuzz.yml,
-// 2026-12-03).
+// before the others (the maintainer, 2026-12-05). A running copy that is not kept, beside copies that can be read, has
+// no mark to say so, as the plan never cancels it (fuzz.yml, 2026-12-03).
 func keptRunning(f File, disks map[string]*Disk) []string {
 	pf := &planFile{File: &f}
 	var counted []countedCopy

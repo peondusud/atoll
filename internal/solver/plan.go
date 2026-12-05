@@ -886,11 +886,14 @@ func (p *planner) holdRoom(f *planFile) {
 }
 
 // compareKeep orders the copies that count, the first kept first (specs.md §13.4). Where only listed disks are
-// candidates, a copy on one outranks a copy of the same maker on a disk the lists no longer allow.
+// candidates, a copy on one outranks a copy of the same maker on a disk the lists no longer allow. The pending copies
+// come last, one whose job is running before the others: kept rather than a copy not begun, so that both are not made,
+// one beyond the level, and never rather than a copy that can be read (the maintainer, 2026-12-05).
 func compareKeep(a, b countedCopy, place *Placement) int {
 	strict := onlyListed(place)
 	return cmp.Or(
 		boolRank(a.copy.State == CopyPending, b.copy.State == CopyPending),
+		boolRank(cancelable(a.copy), cancelable(b.copy)),
 		boolRank(a.disk.State == DiskMissing, b.disk.State == DiskMissing),
 		boolRank(a.copy.CreatedBy != CreatedByUser, b.copy.CreatedBy != CreatedByUser),
 		boolRank(strict && !listed(a.disk, place), strict && !listed(b.disk, place)),

@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A running copy kept before a copy not begun, 2026-12-05 (the maintainer's choice of that day; specs.md §13.4)
+
+- **What was so**: §13.4 ranked a pending copy whose job is running with the other pending copies, last, then by
+  position (DONE.md, "The solver's rapid property and a running copy not kept", 2026-12-04). So a copy not yet begun
+  could be kept rather than one half written, and both were made, a copy beyond the level, which the next plan marked
+  `surplus`: a whole file written for nothing. Nothing was lost.
+- **The change, the maintainer's choice**: of the copies beyond the level, a pending copy whose job is running ranks
+  before the other pending copies, and after every copy that can be read (`compareKeep`, `internal/solver/plan.go`).
+  The copy not begun is canceled; one running and not kept, beside copies that can be read, keeps its row and its job
+  with no mark, as before. With `spread = "domain"`, the first pass can still keep a copy not begun in a domain not
+  yet covered rather than the running copy, as §13.4 has it.
+- **Vectors** (`conformance/vectors/plan.json`), each failing before the change: a running copy beside a pending copy
+  not begun before it in position, kept, the other canceled; and `fuzz.yml`'s case of 2026-12-03, a running copy kept
+  rather than a pending copy that does not fit, nothing placed.
+- **Models**: of the four that cite §13.4, none ranks pending copies against each other: `Replication.tla` models no
+  copy beyond the level, `Disks.tla` keeps the copies in sync alone, `Copies.tla` keeps pending copies by the room
+  they fit, and `Balance.tla` cancels a pending copy only once the copies that count fill the level, never one
+  running. Unchanged; the section's fingerprint moved.
+- **Checks**: `go test ./internal/solver`; the rapid properties three times from a fresh seed, 50,000 checks each.
+
 ## A copy's target checked again once opened, 2026-12-05 (the maintainer's remedy of that day)
 
 - **What failed**: a disk its filesystem remounted read-only during a run, as ext4's `errors=remount-ro` does after
