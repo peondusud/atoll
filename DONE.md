@@ -2,6 +2,56 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The view gives `user.` attributes from the catalog, for Samba, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §15.10, §21.2, §24.4)
+
+- **What was so**: Atoll's own view read a file's or a folder's `user.` extended attributes on its disk at each
+  `getxattr` and `listxattr`. Samba with `store dos attributes = yes`, its default, reads `user.DOSATTRIB` of every name it
+  lists: browsing a share woke each disk listed.
+- **The change**: with `view.xattrs_from_catalog = true`, `false` by default, a look that records what it found (a pass,
+  `atoll scan`) reads the `user.` attributes of each file and folder it found whose read the catalog does not hold as
+  it is now, once the walk is over and before it lets go of `<root>`, and writes them in the walk's transaction:
+  `xattr_reads` and `xattr_values`, migration `0032`. The view gives a read while the catalog vouches for it: the copy at
+  its file's path, or the folder, is of the inode read, a copy of the change time read, and the read began a second and
+  the disk's precision past that change, as a scrub's mismatch asks (racy-conflict). Each operation the view journals
+  takes the reads at its paths and below them out, in its transaction; a look keeps no read at a path an operation of
+  the view journaled after it began touched (`catalog.ViewSettled`). A walk of the whole disk takes out the reads of what
+  it did not find, a look at names those at or below them; with the key off, a walk of the whole disk takes every read
+  of its disk out. A warning with mergerfs and no `readonly_mount`, where no view of Atoll's own runs.
+- **Choices made alone, to confirm**:
+  - The key's name, `view.xattrs_from_catalog`, in `[view]`.
+  - Two tables rather than a column on `copies` and `entries`: a folder has no change time in `entries`, and the reads
+    go with their path and disk, taken out by the view's journal without touching the rows the pass decides from.
+  - A file's read is given only once the pass took the copy's change in (the copy's row has the change time read): a
+    change made directly on a disk reads from the disk until then. Folders are checked by their inode alone, as
+    `entries` has no change time: nothing of Atoll's own sets a folder's `user.` attributes but the view, whose
+    journal takes the reads out; a change made directly on a disk is given once a look read it, as the rest of what the
+    view presents from the catalog is.
+  - A look reads a name again unless its read began two seconds past its change time, a whole second standing for the
+    coarsest precision, so that it never leaves a read the view, which asks the disk's own precision, would not vouch
+    for.
+  - The reads come after the walk, in byte order of the paths, one folder held open, rather than in the walk itself:
+    the walker stays as it was, and the `lstat` after each read checks the inode and change time against the walk's.
+  - A set past 64 KiB, names and values together, is not kept (macOS resource forks through Samba): the disk gives it,
+    and each look reads it again.
+  - Symbolic links and ignored files are not read: the view gives theirs from the disk, a link having none.
+  - Any operation of the view takes the reads of its paths out, a write too, which changes no attribute: the safest, as
+    a write's handle may set one.
+  - A read the disk answers with an error other than a name gone or out of reach stops the walk, as an error of the
+    walk does (invariant 4).
+  - A folder's change time that no filesystem holds stops the walk, as a file's does, now that the walk reads it,
+    the key off too (invariant 4): `TestATimeNoDiskHoldsStopsTheWalk`, which expected a folder's to pass unread,
+    brought to it.
+- **Tests, each seen failing first or with its code neutralized** (ten mutations, each failing a test):
+  `TestTheCatalogGivesAReadOnlyWhileItsCopyIsItsRows`, `TestAnOperationOfTheViewTakesTheReadsOfItsPathsOut`,
+  `TestALookKeepsNoReadAtAPathTheViewTouchedSinceItBegan`, `TestALookTakesOutTheReadsOfWhatItDidNotFind`
+  (`internal/catalog/xattrreads_test.go`); `TestTheViewGivesAttributesFromWhatALookRead`
+  (`internal/jobs/xattrsread_test.go`: a view that reaches no disk gives a file's and a folder's set; not before the
+  pass took the copy's change in; a read too close to its change neither given nor kept; a change on the disk given
+  after a look and a pass; one through the view taken out at once, the disk giving it, then read again; a look at a
+  name reads it and not its folder; the key off takes the reads out); the config vectors; the scenario
+  `xattrs-from-catalog.json`. The TLA+ models that cite §9, §15.10 and §21.2 model no extended attribute: unchanged,
+  the fingerprints updated.
+
 ## A crash test that failed alone now and then, made sure of its case, 2026-12-05 (specs.md §27)
 
 - **What was so**: the weekly mutation run of `cc860a3`, dispatched on `beta`, failed one of the fourteen shards of

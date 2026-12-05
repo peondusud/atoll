@@ -94,6 +94,9 @@ func Run(ctx context.Context, o Options) error {
 	// Which copy a file is read from (specs.md §7): read.policy and read.classes, as the configuration says at the start.
 	prefer, classes := o.Config.Read()
 	tree.WithRead(view.ReadPolicy{PreferSpinning: prefer, Classes: classes})
+	// The attributes of the user. namespace from the catalog, for Samba (specs.md §21.2).
+	fromCatalog, _ := o.Config.Effective()["view.xattrs_from_catalog"].(bool)
+	tree.WithXattrsFromCatalog(fromCatalog)
 	// The cache disks are part of Atoll's own view, with view.engine = "atoll" (specs.md §19); with mergerfs, they are
 	// not, as its line leaves them out, and the view beside it presents what it does.
 	settings, err := o.Config.Cache()

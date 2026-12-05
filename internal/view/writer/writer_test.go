@@ -552,7 +552,7 @@ func TestWriterXattrs(t *testing.T) {
 	if got := b.xattrsOn("t2", "Films/a.mkv"); got["user.DOSATTRIB"] != "0x20" || len(b.xattrsOn("t1", "Films/a.mkv")) != 0 {
 		t.Errorf("t2 %v, t1 %v: set on the original alone", got, b.xattrsOn("t1", "Films/a.mkv"))
 	}
-	attrs, err := b.tree.Xattrs("Films/a.mkv", b.lookup("Films/a.mkv"))
+	attrs, err := b.tree.Xattrs(t.Context(), "Films/a.mkv", b.lookup("Films/a.mkv"))
 	if err != nil || string(attrs["user.DOSATTRIB"]) != "0x20" || len(attrs) != 1 {
 		t.Errorf("read back: %v, %v", attrs, err)
 	}
@@ -596,7 +596,7 @@ func TestWriterXattrs(t *testing.T) {
 	if err := b.w.SetXattr(ctx, "", b.tree.Root(), "user.x", []byte("1"), 0, root); !errors.Is(err, ErrXattrOfRoot) {
 		t.Errorf("the root: %v", err)
 	}
-	if attrs, err := b.tree.Xattrs("", b.tree.Root()); err != nil || len(attrs) != 0 {
+	if attrs, err := b.tree.Xattrs(t.Context(), "", b.tree.Root()); err != nil || len(attrs) != 0 {
 		t.Errorf("the root presents %v, %v", attrs, err)
 	}
 }

@@ -169,6 +169,8 @@ type Walk struct {
 	// Names are those a look limited to the names the watcher gave read (specs.md §15.13), nil for a walk of the whole
 	// disk: only an entry at or below one of them that the look did not find is gone.
 	Names []string
+	// Xattrs is what the look read of the attributes, with view.xattrs_from_catalog; nil with that key off (§21.2).
+	Xattrs *XattrLook
 }
 
 // WriteWalk writes what the walk of one disk found, in one transaction, so a walk is written whole
@@ -185,7 +187,10 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 		if err := writeModes(ctx, tx, disk, w.Modes); err != nil {
 			return err
 		}
-		return writeEntries(ctx, tx, disk, w.Entries, w.Kept, w.Names)
+		if err := writeEntries(ctx, tx, disk, w.Entries, w.Kept, w.Names); err != nil {
+			return err
+		}
+		return writeXattrs(ctx, tx, disk, w)
 	})
 	if err != nil {
 		return fmt.Errorf("walk of %q: %w", disk, err)

@@ -101,6 +101,11 @@
           "description": "With view.engine = \"atoll\": a write through Atoll's own view that its disk answers with ENOSPC or EDQUOT moves the new file being written to another disk, which has room for it, and is made there, as mergerfs's moveonenospc does; the copy left on the full disk goes to that disk's trash and is purged at once (specs.md §21.2). Only a file the view made, still open through the handle that made it, at a path the catalog holds no file at. false: the write answers ENOSPC.",
           "type": "boolean",
           "default": false
+        },
+        "xattrs_from_catalog": {
+          "description": "Atoll's own view gives the extended attributes of the user. namespace of a file or a folder from what a look read of them, kept in the catalog, rather than from its disk, which a read wakes: Samba with store dos attributes = yes reads user.DOSATTRIB of each name it lists (specs.md §21.2). A look reads them again only where the change time moved. Anything the catalog cannot vouch for is read from the disk. false: every read is the disk's, and the catalog keeps none.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

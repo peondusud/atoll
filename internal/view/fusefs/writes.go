@@ -265,7 +265,7 @@ func (n *node) xattrs(ctx context.Context) (map[string][]byte, syscall.Errno) {
 	if errno != 0 {
 		return nil, errno
 	}
-	attrs, err := n.tree.Xattrs(p, v)
+	attrs, err := n.tree.Xattrs(ctx, p, v)
 	switch {
 	case err == nil:
 		return attrs, 0

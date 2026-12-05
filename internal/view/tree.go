@@ -29,6 +29,9 @@ type Tree struct {
 	cacheInView bool
 	// unheld are, for a take-in, the folders' renames of the view that journaled their holders (TakenIn).
 	unheld []unheld
+	// xattrsFromCatalog says that it gives the user. attributes of a file or a folder from a look's read the catalog
+	// vouches for, view.xattrs_from_catalog (specs.md §21.2).
+	xattrsFromCatalog bool
 }
 
 // NewTree makes the tree of a view, mounted at mountedNS, whose own process is owned by self.

@@ -26,7 +26,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "d4fb10d79615c33311ef28bfab2b937cf094073fb9d5f3a046e045b173a706be"
+      "sha256": "09a82f99d816e556332eddcc9610f44b57373d793509a645b694c08db51f256c"
     },
     {
       "section": "10",
@@ -96,7 +96,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "1da1f8273eaeff44f30f03068fd746531452f8b3406938849fda174e42e633b7"
+      "sha256": "58d984706d420a7eedc9577ad3026963a953d382353709f5d68116df9d448a69"
     },
     {
       "section": "15.12",
@@ -166,7 +166,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "109462f68f382715dcf7e4e8b289c012cbfd47f522940a94cd0f5d79fdf455a9"
+      "sha256": "af5d20fc8757cd169d32307322ce8e325417c9ddf68affc1afe28ef435954807"
     },
     {
       "section": "22",

@@ -324,14 +324,21 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		return r, nil
 	}
 	var found *catalog.Walk
-	var err error
+	// What the view gives of the attributes from the catalog is read now, with the walk (§21.2).
+	reads, err := newXattrReader(ctx, db, c, d, look, now)
+	if err != nil {
+		return nil, err
+	}
 	if look.Names != nil {
-		found, err = lookNamed(ctx, db, c, m, d, r, look, now)
+		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
 	} else {
 		var walked *Walked
-		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d)); err == nil {
+		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads); err == nil {
 			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
 		}
+	}
+	if found != nil {
+		found.Xattrs = reads.look()
 	}
 	switch {
 	case errors.Is(err, ErrInterrupted):
@@ -375,7 +382,7 @@ func needsConfirming(r *Report) bool {
 	})
 }
 
-func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits) (*Walked, error) {
+func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits, reads *xattrReader) (*Walked, error) {
 	root, err := m.OpenRoot(d.Mount, d.Root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
@@ -386,6 +393,9 @@ func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limit
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
 	}
 	walked, err := Walk(ctx, root, limits)
+	if err == nil {
+		err = reads.readAll(ctx, root, walked)
+	}
 	// A folder only read, whose close failing changes nothing that was read from it.
 	_ = root.Close()
 	if err != nil {

@@ -125,6 +125,10 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	if v.ID, err = result.LastInsertId(); err != nil {
 		return fmt.Errorf("view journal: %w", err)
 	}
+	// What it touches may change what a look read of the attributes there and below: those reads go (§21.2).
+	if err := dropXattrReads(ctx, tx, v.Path, v.Path2); err != nil {
+		return err
+	}
 	if v.Kind != ViewRename || !v.Folder {
 		return nil
 	}
