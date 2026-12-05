@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's model check in three parts, 2026-12-05 (specs.md §27)
+
+- **What failed**: the CI run 47494830876 on `e75ded3` cancelled its second half of the model check at its
+  60 minutes, 93 of its 94 instances passed, each as it expects; the first half took 30 minutes. That half held
+  `FlawViewFolderBackThenOnLive`, added on 2026-12-05, 1,732,042 states with liveness: 17 min 40 s on GitHub's runner,
+  4 min 17 s here. No instance failed.
+- **The change**: `.github/workflows/ci.yml` runs `tla-part` in three parts, `TLA_PART` 1/3 to 3/3, still one
+  instance in N by name (`test/tla/run.sh`); the check `tla`, which the branch's protection asks for by its name, now
+  passes once every part did. By that run's times, the parts take 38, 29 and 23 minutes, the first holding the slow
+  instance; four parts would take at most 37, the slow instance still in one of them.
+- **Checks**: actionlint 1.7.12 on `ci.yml`; `bash -n test/tla/run.sh`. The next CI run is the test.
+
 ## The mutants of `viewops.go` that lived after the day's remedies, 2026-12-05 (specs.md §27)
 
 The day's remedies grew `internal/jobs/viewops.go`, and its mutants, measured locally with the weekly run's four
