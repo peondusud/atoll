@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's model check in four parts, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
+
+- **Why**: made-past's four instances (DONE.md, below) add about 6 minutes to the model check on the maintainer's
+  machine, and moving every instance after them by one in the split by name, one part of three would pass 45 minutes
+  on GitHub's runners by the times of the day's run (27, 35 and 28 minutes): the maintainer chose a fourth part then.
+  By the times recorded in `conformance/models/README.md`, a liveness instance taking about twice as long there, the
+  four parts take about 28, 34, 24 and 26 minutes.
+- **What**: `.github/workflows/ci.yml`'s `tla-part` runs `TLA_PART=K/4` for K in 1 to 4; `test/tla/run.sh` unchanged
+  but for its comment.
+- **Checks**: none on GitHub yet: the next run of `ci.yml`, once the pull request is ready, shows each part's time.
+
 ## Flaw 44's cases at the old name fixed with the maintainer's remedy, made-past, and its extension, checked by TLC, 2026-12-05 (conformance/models/README.md)
 
 - **What failed**: Shows/D on t1 and t2; the view renames it to Shows/E on both, then back, made on t1 alone, t2
