@@ -56,6 +56,11 @@ failed=$(awk '$2 != 0 { print $1 }' "$map.times")
 echo "$(wc -l <"$work/tests") tests, $(wc -l <"$map") lines reached; $(awk '{ ms += $3 } END { printf "%d", ms / 1000 }' "$map.times") s of tests in all"
 if [ -n "$failed" ]; then
 	echo "failed alone: $failed" >&2
+	# What each said, so that a test that fails only now and then says why in the run's log.
+	for name in $failed; do
+		echo "==== $name, the end of its output" >&2
+		grep -v -e '^=== ' -e '^coverage: ' "$work/cov/$name.out" | tail -40 >&2
+	done
 	exit 1
 fi
 exit 0

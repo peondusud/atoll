@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A crash test that failed alone now and then, made sure of its case, 2026-12-05 (specs.md §27)
+
+- **What was so**: the weekly mutation run of `cc860a3`, dispatched on `beta`, failed one of the fourteen shards of
+  `internal/jobs`: `TestACrashWithCopiesAtOnce` failed alone, in 3.9 s, in the step that runs each test alone to map
+  the lines it reaches (`test/ci/mutation-tests.sh`), which fails the package, as such a test would kill every mutant
+  it runs for. It passed in the twelve other shards that ran the step, and in 56 runs here, eight at once, some pinned
+  to one processor. The log said no more than its name.
+- **The likely cause**: its process stopped the third time a copy reached a point, then the test checked that at least
+  two copies were under way, which a loaded machine need not give: the copies before it finished, the next ones not
+  begun. That shard ran its tests in 400 s, the others in 122 to 263.
+- **The change**: the process stops the first time from the third on that a copy reaches the point with another copy
+  under way, from its point `journaled` to its point `source-synced`, counted under one lock, which no copy passes
+  meanwhile, so that none commits between the count and the stop (`TestCrashHelper`). The check stays, true by
+  construction. And `test/ci/mutation-tests.sh` prints the end of the output of each test that fails alone, so that
+  the next one says why in the run's log.
+- **Choices made alone, to confirm**: the stop made sure of its case rather than the check loosened, as the test is of
+  a crash with copies at once; the cause inferred, not seen, as nothing here failed it.
+- **Checks**: gofmt, `go vet`; the test twice, and 24 more runs alone under load; `mutation-tests.sh` on a package
+  with a test that fails, which it prints.
+
 ## The last two mutants of `followers` killed, 2026-12-05 (specs.md §15.12, §21.2, §27)
 
 - **What was so**: two mutants of `followers` (`internal/jobs/pass.go:1711:20` and `1711:48`, each `&&` made `||` in
