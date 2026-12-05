@@ -22,7 +22,16 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   and `hasMoved` skips its file either way; one below a folder the walk cannot open reads unknown, and the solver
   decides nothing of its file either way. Both are kept as tests of a dry run against the real pass after it
   (`internal/jobs/followersdry_test.go`), which pass on the code. TODO.md says what is left to try.
-- **Checks**: gofmt and golangci-lint of `internal/jobs`, with `-tags flaws` too; `go test -race ./internal/jobs/`.
+- **`test/ci/mutation.sh`**: the pattern that leaves out a file `MUTATION_FILES` does not name now starts at a `/` or
+  at the start of the path. Unanchored, `ops.go`'s pattern left `viewops.go` out too, and `notify.go`'s left out
+  `inotify.go`: `MUTATION_FILES=viewops ./internal/catalog` tried no mutant at all. The weekly's parts of `jobs` were
+  not touched by it, as none of `jobs`' files ends in another's name.
+- **The day's files mutated locally**, each package's tests against the files the day changed: `internal/watch`
+  passes its gate, 539 killed, 8 lived, each of them named; `internal/catalog`'s `viewops.go`, no gate, 152 killed and
+  17 lived; `internal/view`, no gate, 694 killed and 254 lived, most in the writer. `internal/jobs`' `viewops.go`,
+  with the weekly's four sweeps left out as it does, 260 killed, 65 lived (8 named), 5 not covered: the next entry.
+- **Checks**: gofmt and golangci-lint of `internal/jobs`, with `-tags flaws` too; `go test -race ./internal/jobs/`;
+  `bash -n test/ci/mutation.sh`.
 
 ## Flaws 44 and 45 fixed with the maintainer's remedy, wait then follow, and the ViewReadable candidate in its two forms, 2026-12-05 (conformance/models/README.md)
 

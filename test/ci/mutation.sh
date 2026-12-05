@@ -125,7 +125,8 @@ for pkg in "$@"; do
 		fi
 		if grep -q -m1 -E '^// Code generated .* DO NOT EDIT\.$|^//go:build ignore$' "$f" ||
 			{ [ -n "$files" ] && [ "$matched" = "$others" ]; }; then
-			excludes+=(-E "$(basename "$f" | sed 's/\./\\./g')\$")
+			# Anchored at a /: ops.go's pattern alone took viewops.go out too, and notify.go's inotify.go.
+			excludes+=(-E "(^|/)$(basename "$f" | sed 's/\./\\./g')\$")
 		fi
 	done
 	echo "==== $pkg"
