@@ -2,6 +2,61 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## racy-conflict, through migration 0030, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §16, §16.1)
+
+- **What was so**: flaw 31's remedy of 2026-11-26, `coarse-conflict`, made every hash mismatch on a disk whose
+  `time_precision_ns` is a second or coarser, as an ext4 made with 128-byte inodes, a conflict: no rot was repaired
+  there by itself. On a finer disk, a mismatch was rot, though a kernel without the multigrain timestamps of 6.13, and
+  the kernel's NTFS drivers on 7.3, date a change to their clock's tick, 1 to 4 ms: an edit in place within that tick
+  of a row's last recorded change, keeping its size and modification time, carried the row's times and was called
+  corrupt (a limit recorded in §16, `docs/research/ctime-granularity.md`).
+- **The change, the maintainer's rule**: "racy-conflict margin: 1 s plus the disk's time precision; a mismatch is
+  repaired alone only if the verifying read began that long after the copy's ctime, else a conflict. It replaces
+  coarse-conflict on whole-second disks too." Built as a migration of format version 1, as he approved for the
+  format-2 items: `0030_copies_verify_began.sql` adds `copies.verify_began_ns` and `scrub_cursor.began_ns`, both
+  nullable; a row from before it, NULL, keeps coarse-conflict, as today. `integrity.TimesVouch` and
+  `integrity.ScrubMismatch` take when the read began and the copy's change time (`scrub_mismatch.json`, 19 cases,
+  rewritten); the scrub records when each read began, right before the look that opens the copy, in its cursor too,
+  and decides a mismatch from the row's; a corrupt copy taken again, and `atoll repair`, read the same of its times
+  (`jobs.changedCopy`).
+- **Who writes `verify_began_ns`**, always with a `verified_ns`: a scrub, when its read began; a whole scan, its stamp,
+  taken before it reads; a pass that takes a modification in, when it began; a replica, its change time, as the read
+  that verified it came before the rename that gave it (§14.2); the source of a replica, what it had, or its change
+  time; a repair's commit, the change time its writes gave (§16.1); a corrupt copy that holds its content after all,
+  when the repair's read of it began.
+- **Choices made alone, to confirm**:
+  - `verify_began_ns` is never cleared, kept when a copy loses `verified_ns` or turns `corrupt`: a stale value never
+    vouches falsely, as a read that verified the copy at B means a change time of B at the latest, and a change since
+    has a change time past B less the kernel's tick, so that a repair taking the copy again reads what the scrub did.
+  - A cursor from before the migration, which does not say when its read began, has its copy read again from its
+    start, rather than taken as racy.
+  - A replica and a repaired copy are racy until a scrub reads them again: rot in them before that is a conflict, as
+    the content their read knows is that of the change that made them.
+  - The source of a replica that no read had verified takes its change time (`COALESCE`), racy as well.
+  - `Scrub.tla`'s `EventuallyHealed` takes a corrupt copy whose row is racy, settled into a conflict, as healed: TLC
+    found, in `ScrubLive`, that a repair by chunk stopped once it wrote leaves its copy racy, a conflict when taken
+    again, as the rule says (TODO.md, `racy-known` proposed).
+- **Vectors and tests**, each failing before the change: `scrub_mismatch.json` and two cases of `catalog.json`
+  (`internal/integrity`, `internal/catalog`); `internal/jobs/scrubcoarse_test.go` rewritten,
+  `TestAMismatchWhoseTimesDoNotVouchIsAConflict` (a second, a precision none read, the kernel's tick, with and
+  without `auto_repair`, beside rot repaired), `TestRotOnACoarseDiskVerifiedLongAfterIsRepaired`,
+  `TestACorruptCopyTakenAgainWhoseTimesDoNotVouchIsAConflict` (a row from before the migration, a change time moved
+  since the read began), `TestACorruptCopyTakenAgainWhoseTimesVouchIsRepaired`; `internal/jobs/racy_test.go`, what
+  each writer records; `TestScrubResumes` and `TestScrubReadsAgainFromTheStartAtACursorWithoutItsBeginning`;
+  `cmd/atoll/scrubedit_test.go`, `TestRotOnACoarseDiskVerifiedLongAfterIsRepaired` and
+  `TestAMismatchInACopyVerifiedRightAfterItsChangeIsAConflict`, the coarse tests dated by `verifiedAfter`;
+  `TestARepairStoppedAtEachStep` and `TestARepairWhoseWriteIsDroppedIsSettledByTheNext` (named
+  `TestARepairWhoseWriteIsDroppedBeginsAgain` in the entries below): a repair stopped once it wrote leaves its row
+  racy, `verify_began_ns` taking the change time its write gave when that is earlier (`keepCorruptSQL`), so that the
+  next repair settles a chunk still bad into a conflict, the cost recorded in TODO.md.
+- **Model**: `Scrub.tla` has each row's `racy` mark, `old`, `racy` or `sound`, and the cursor's, as the code keeps
+  them, a constant `Old` for the disks whose rows are from before the migration; three instances new, `ScrubRacy`,
+  `ScrubOld` and `ScrubRacyPass` (a copy a pass made, edited within its tick). Its 20 instances pass, 5 min 39 s with 2
+  workers; each part of the rule taken out on its own in a copy not kept, the racy mark, the cursor's, a repair's
+  commit left racy, a pass's copies left racy, `coarse-conflict` for an old row, the conflict of a corrupt copy taken
+  again, brings an edit called corrupt, repaired away or verified wrong in one of them (`conformance/models/README.md`,
+  How sensitive it is). `ScrubLive` found the cost in liveness above.
+
 ## What the view holds open on a disk found lost let go of, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2, §22)
 
 - **What was so**: the view's check let go of its root and its writer's handle on a disk it found lost, but not of a

@@ -141,9 +141,10 @@ func TestRepairOnEachDriver(t *testing.T) {
 				t.Fatal("the file reads as before: no rot to find")
 			}
 
-			// Due now, as a month would make them: verified long ago. Never verified, a copy that differs is another
-			// version of its file, a conflict, and no rot (specs.md §16).
-			_, err = b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1")
+			// Due now, as a month would make them: verified long ago, by a read begun long after the copy's last change.
+			// Never verified, or by a read begun within a second of that change, a copy that differs is another version
+			// of its file, a conflict, and no rot (racy-conflict, specs.md §16).
+			_, err = b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1, verify_began_ns = ctime_ns + 3600000000000")
 			mustDo(t, err)
 			out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
 			mustDo(t, err)

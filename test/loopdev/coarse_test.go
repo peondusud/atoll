@@ -20,7 +20,8 @@ import (
 // (specs.md §10). A copy Atoll places there records the change time its look finds; an edit in place made in that
 // second, keeping the size and the modification time, leaves that very change time, so that no look tells it (flaw 31
 // of the TLA+ models). The scrub finds another content with the times its row has: its file is a conflict, the edit
-// kept, nothing written (specs.md §16). The edit falls in that second when the replication ends soon enough after its
+// kept, nothing written, as the read that verified the copy began before the change that placed it (racy-conflict,
+// specs.md §16). The edit falls in that second when the replication ends soon enough after its
 // record: the test tries again with another file when it did not.
 func TestAnEditInTheSecondOfTheLastChangeOnACoarseExt4(t *testing.T) {
 	needRoot(t)

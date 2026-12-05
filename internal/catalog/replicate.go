@@ -605,7 +605,10 @@ func RecordPlaced(ctx context.Context, db *sql.DB, job *ReplicateJob, op *Op, ct
 // verified, the file's hash where it had none, the source verified, and the job gone with its chunks (specs.md §14.2).
 // A job gone meanwhile leaves the copy unverified, as nothing says what was checked; so does unverified, for a copy a
 // reprise found whose change time may be a write's as well as the rename's: the source and the file's hash stand, as
-// they are what was read.
+// they are what was read. The new copy's read began before the rename that gave it its change time, which it takes as
+// that read's start, at most: nothing vouches for its times until a scrub reads it again. The source keeps when the
+// read that last verified it began, its times its row's since, or takes its change time when none says (racy-conflict,
+// specs.md §16).
 func FinishCreate(ctx context.Context, db *sql.DB, op *Op, job *ReplicateJob, made *NewCopy, nowNS int64, unverified bool) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if err := markOp(ctx, tx, op.ID, "done"); err != nil {
@@ -645,7 +648,7 @@ func FinishCreate(ctx context.Context, db *sql.DB, op *Op, job *ReplicateJob, ma
 		result, err := tx.ExecContext(ctx, `
 			UPDATE copies SET state = 'ok', created_by = ?14, file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7,
 				btime_ns = ?8, first_seen_ns = ?9, verified_ns = ?10, gone_ns = NULL, gone_kind = NULL, old_lpath = NULL, old_lpath_key = NULL,
-				mode = ?11, uid = ?12, gid = ?13
+				mode = ?11, uid = ?12, gid = ?13, verify_began_ns = CASE WHEN ?10 IS NULL THEN verify_began_ns ELSE ?7 END
 			WHERE file_id = ?1 AND disk_id = ?2`,
 			fileID, op.Disk, made.FileKey, made.Nlink, made.Size, made.MtimeNS, made.CtimeNS, made.BtimeNS, nowNS, own, made.Mode, made.UID, made.GID, createdBy)
 		if err != nil {
@@ -655,8 +658,9 @@ func FinishCreate(ctx context.Context, db *sql.DB, op *Op, job *ReplicateJob, ma
 			return fmt.Errorf("copy: %w", err)
 		} else if n == 0 {
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, btime_ns, created_by, first_seen_ns, verified_ns, state, mode, uid, gid)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)`,
+				INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, btime_ns, created_by, first_seen_ns, verified_ns, state, mode, uid, gid,
+					verify_began_ns)
+				VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ok', ?12, ?13, ?14, CASE WHEN ?11 IS NULL THEN NULL ELSE ?7 END)`,
 				fileID, op.Disk, made.FileKey, made.Nlink, made.Size, made.MtimeNS, made.CtimeNS, made.BtimeNS, createdBy, nowNS, own, made.Mode, made.UID, made.GID); err != nil {
 				return fmt.Errorf("copy: %w", err)
 			}
@@ -667,7 +671,8 @@ func FinishCreate(ctx context.Context, db *sql.DB, op *Op, job *ReplicateJob, ma
 			}
 		}
 		if verified.Valid {
-			if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ? WHERE file_id = ? AND disk_id = ?", nowNS, fileID, job.Src); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ?, verify_began_ns = COALESCE(verify_began_ns, ctime_ns) WHERE file_id = ? AND disk_id = ?",
+				nowNS, fileID, job.Src); err != nil {
 				return fmt.Errorf("source: %w", err)
 			}
 		}

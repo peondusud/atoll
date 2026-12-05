@@ -75,6 +75,9 @@ func paths(t *testing.T, out map[string]any, disk, list string) []string {
 func TestAScrubRepairsAChunkThatCannotBeRead(t *testing.T) {
 	b := newCopiedPool(t, "", "")
 	b.json(exitOK, "scrub", "--dry-run")
+	// Verified long after its last change: the times of a copy as old as a library's vouch for it (racy-conflict,
+	// specs.md §16).
+	b.verifiedAfter(2, "Films/a.mkv", time.Hour)
 	b.unreadable()
 	out := b.json(exitOK, "scrub", "--yes")
 	b.readable()
@@ -94,6 +97,7 @@ func TestAScrubRepairsAChunkThatCannotBeRead(t *testing.T) {
 // §16.1, §17).
 func TestAScrubWithoutAutoRepairQuarantines(t *testing.T) {
 	b := newCopiedPool(t, "", "[integrity]\nauto_repair = false\n")
+	b.verifiedAfter(2, "Films/a.mkv", time.Hour)
 	b.unreadable()
 	out := b.json(exitOK, "scrub", "--yes")
 	b.readable()

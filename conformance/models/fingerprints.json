@@ -26,7 +26,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "44cecdd45c39f43380b008d6209cda31817933dc50d145bc66361347eb086810"
+      "sha256": "5039fb672e9341daf046f7cc8336d0a83eed672b3c40474e34abc3d18ab99d50"
     },
     {
       "section": "10",
@@ -51,7 +51,7 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "558da4d237a3abeacd9a11b187a4750fec49d9c03921b269b052ec09fee5f123"
+      "sha256": "82302109c871d8713d1ce79006150bf1d38d383d1942780f025e6c4f708349a0"
     },
     {
       "section": "14.1",
@@ -61,7 +61,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "6f38599d05d55ec214eba15d53ffeb8401936fbaf03aaca41aa9b1af8b632ded"
+      "sha256": "a3fc78640d58dafc2e9b7ea1584370da5047f51d7f9d6c1c535ad75b2961f8f1"
     },
     {
       "section": "15.3",
@@ -71,7 +71,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "0cbcd76e8381a7cfdbce2d68166e9b5df3cfa76f7beb874932077d03c67b6e88"
+      "sha256": "8d3cad6719fb9ca2eb8fbc574f1d9149714761299c8076ffe7044828c7e8077e"
     },
     {
       "section": "15.5",
@@ -96,7 +96,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "4ff0644470f288c92b0807689b92cec0cfba7f59b13c6c1ca1f411657725deec"
+      "sha256": "1da1f8273eaeff44f30f03068fd746531452f8b3406938849fda174e42e633b7"
     },
     {
       "section": "15.12",
@@ -111,12 +111,12 @@
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "44577a6e355a896a6ea96c9f2af684bd067e0b7a22fc912d44e36df7a5885055"
+      "sha256": "8ecd3a13a631682030928feacddf7546b786c8f772101c0f95e4595b51970bd5"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "e03936e8d0874f37cd8adc83a2ec9fc74fa5d57a208b4ca3be4d80daef41d8ca"
+      "sha256": "b6d9d7fae08fccd91b09c77acd176c6df888ab3c7f82d51f8c2c720286057f68"
     },
     {
       "section": "17",

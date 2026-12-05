@@ -342,8 +342,10 @@ What standard error, the human text of `atoll rules check` and the message of a 
 | Field | Type | Meaning |
 |---|---|---|
 | `verified` | boolean | whether the copy was ever verified |
+| `began_ns` | integer or null | when the read that last verified the copy began, its row's `verify_began_ns` (§9); null for a row from before migration `0030` |
+| `ctime_ns` | integer | the copy's change time, as its row has it |
 | `precision_ns` | integer | its disk's `time_precision_ns`, as the disk's check read it; 0 when unknown |
-| `verdict` | string | `corrupt`, the copy repaired or moved to the trash; or `conflict`, its file a conflict, nothing written: for a copy never verified, and on a disk whose precision is a second or coarser, or unknown |
+| `verdict` | string | `corrupt`, the copy repaired or moved to the trash; or `conflict`, its file a conflict, nothing written: for a copy never verified; for one whose read began less than a second and its disk's precision after its change time, or before it (racy-conflict); on a disk whose precision is unknown; and, for a row from before migration `0030`, on a disk whose precision is a second or coarser |
 
 ### `smart.json` — what a reading of SMART says of a device (§23)
 

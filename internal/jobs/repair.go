@@ -260,14 +260,15 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 	if err != nil {
 		return trash.OutcomeChanged, true, nil //nolint:nilerr // a time no row can hold is a look that says nothing yet
 	}
-	// On a disk whose times cannot tell an edit made in the second of the copy's last change from none, a copy as its
-	// row says may hold one: it is read as it is too, and is a conflict unless it holds its file's content, never
-	// repaired (specs.md §16), as a copy found corrupt before Atoll knew so may be.
+	// A copy as its row says whose times do not tell an edit made within the disk's precision, or the kernel's tick, of
+	// its last change from none since the read that last verified it began may hold one: it is read as it is too, and is
+	// a conflict unless it holds its file's content, never repaired (racy-conflict, specs.md §16), as a copy found
+	// corrupt before Atoll knew so may be.
 	if watch.Unchanged(&found, &catalog.KnownCopy{Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, FileKey: c.FileKey}) &&
-		integrity.TimesVouch(r.session.TimePrecision(c.Disk)) {
+		c.CtimeNS.Valid && integrity.TimesVouch(beganOf(c.VerifyBeganNS), c.CtimeNS.Int64, r.session.TimePrecision(c.Disk)) {
 		return "", false, nil
 	}
-	holds := false
+	holds, began := false, int64(0)
 	// A copy of another size cannot hold the file's content, and is not read to say so.
 	if found.Size == f.Size {
 		now := catalog.KnownCopy{
@@ -275,6 +276,7 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 			CtimeNS: sql.NullInt64{Int64: found.CtimeNS, Valid: true}, FileKey: sql.NullString{String: found.FileKey, Valid: true},
 		}
 		var unreadable []int64
+		began = r.machine.Now()
 		bad, err := badChunks(handle, &now, chunks, r.asBad(ctx, c.Disk, place, &unreadable))
 		switch {
 		case errors.Is(err, ops.ErrGone):
@@ -306,7 +308,7 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		}
 		// Beside another copy still corrupt, the file holds the conflict, which the states worked out at the end of
 		// the run, or by a later one, make its state once none is (specs.md §4, §16).
-		if err := catalog.SettleChanged(ctx, r.db, f.ID, &look, holds, now); err != nil {
+		if err := catalog.SettleChanged(ctx, r.db, f.ID, &look, holds, now, began); err != nil {
 			return "", true, fmt.Errorf("catalog: %w", err)
 		}
 		r.session.MarkChanged()
@@ -330,6 +332,7 @@ func (r *repairRun) repairCopy(ctx context.Context, f *catalog.FileRow, c *catal
 	place := c.Place(f)
 	// A chunk that cannot be read is a bad chunk, when the disk still confirms, which is asked once (specs.md §16.1).
 	var unreadable []int64
+	began := r.machine.Now()
 	bad, err := badChunks(handle, &catalog.KnownCopy{Path: place, FileID: f.ID, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, FileKey: c.FileKey}, chunks,
 		r.asBad(ctx, c.Disk, place, &unreadable))
 	switch {
@@ -343,7 +346,7 @@ func (r *repairRun) repairCopy(ctx context.Context, f *catalog.FileRow, c *catal
 	}
 	if len(bad) == 0 {
 		if r.record {
-			if err := catalog.ClearCorrupt(ctx, r.db, f.ID, c.Disk, r.machine.Now()); err != nil {
+			if err := catalog.ClearCorrupt(ctx, r.db, f.ID, c.Disk, r.machine.Now(), began); err != nil {
 				return "", 0, fmt.Errorf("catalog: %w", err)
 			}
 			r.session.MarkChanged()

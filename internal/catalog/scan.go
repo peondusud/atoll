@@ -444,11 +444,14 @@ type CopyRow struct {
 	BtimeNS     sql.NullInt64
 	FirstSeenNS int64
 	VerifiedNS  sql.NullInt64
-	FileKey     sql.NullString
-	Nlink       sql.NullInt64
-	OldPath     *string
-	GoneNS      sql.NullInt64
-	GoneKind    sql.NullString
+	// VerifyBeganNS is when the read that last verified the copy began, at most; NULL for a row from before migration
+	// 0030 (specs.md §16).
+	VerifyBeganNS sql.NullInt64
+	FileKey       sql.NullString
+	Nlink         sql.NullInt64
+	OldPath       *string
+	GoneNS        sql.NullInt64
+	GoneKind      sql.NullString
 	// Mode is NULL for a row recorded before modes were, and UID and GID for one recorded before owners were (specs.md
 	// §9).
 	Mode     sql.NullInt64
@@ -529,7 +532,7 @@ func (r *FileReader) NextUnhashed(ctx context.Context) ([]FileRow, error) {
 // fileColumns are what readFiles scans.
 const fileColumns = `f.id, f.lpath, f.size, f.mtime_ns, f.blake3, f.replicas_target, f.rule, f.mode, f.state, f.original_disk, f.first_seen_ns, f.conflict_held,
 	c.disk_id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.created_by, c.first_seen_ns, c.verified_ns, c.state, c.file_key,
-	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid`
+	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns`
 
 func (r *FileReader) page(ctx context.Context, files string) ([]FileRow, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+fileColumns+" FROM ("+files+") f LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.lpath, c.disk_id", r.after, filePageSize)
@@ -558,7 +561,7 @@ func (r *FileReader) readFiles(rows *sql.Rows) ([]FileRow, error) {
 		var old []byte
 		err := rows.Scan(&f.ID, &p, &f.Size, &f.MtimeNS, &f.Hash, &f.ReplicasTarget, &rule, &mode, &state, &original, &f.FirstSeenNS, &f.ConflictHeld,
 			&disk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BtimeNS, &createdBy, &firstSeen, &c.VerifiedNS, &copyState, &c.FileKey,
-			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID)
+			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS)
 		if err != nil {
 			return nil, fmt.Errorf("files: %w", err)
 		}
@@ -828,7 +831,8 @@ func writeHashes(ctx context.Context, tx *sql.Tx, nowNS int64, w *HashWrite) err
 		}
 	}
 	for _, disk := range w.Verified {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ? WHERE file_id = ? AND disk_id = ?", nowNS, w.FileID, disk); err != nil {
+		// nowNS is when the run began, before any read (racy-conflict, specs.md §16).
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ?1, verify_began_ns = ?1 WHERE file_id = ?2 AND disk_id = ?3", nowNS, w.FileID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}
