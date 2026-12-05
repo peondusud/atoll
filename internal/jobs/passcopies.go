@@ -28,7 +28,7 @@ func (p *pass) copies(ctx context.Context) error {
 	}
 	var lines []copyLine
 	rep := &watch.Replicate{DryRun: !p.apply, Queue: func(jobs []watch.PlannedJob) error {
-		jobs = p.settledCopies(jobs)
+		jobs = p.settledCopies(ctx, jobs)
 		if !p.apply {
 			for i := range jobs {
 				lines = append(lines, copyLine{path: jobs[i].Path, dst: jobs[i].Dst, src: jobs[i].Src, priority: jobs[i].Priority})
@@ -92,10 +92,10 @@ func (p *pass) copies(ctx context.Context) error {
 // the files that still wait for it (specs.md §14.1): with no watcher, that is all that tells a file still
 // being written. A file in immediate mode the watcher saw closed, and quiet since, waits for nothing. The copies of
 // one file come together.
-func (p *pass) settledCopies(jobs []watch.PlannedJob) []watch.PlannedJob {
+func (p *pass) settledCopies(ctx context.Context, jobs []watch.PlannedJob) []watch.PlannedJob {
 	last := int64(-1)
 	// The view saw the program close a file it wrote in parallel: that is closed and stable too.
-	parts := p.partPaths()
+	parts := p.partPaths(ctx)
 	return slices.DeleteFunc(jobs, func(j watch.PlannedJob) bool {
 		size := j.Size
 		policy := p.config.Policy(j.Path, &size)

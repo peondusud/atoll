@@ -507,6 +507,14 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `entries` | array of objects | optional: the entries at the path, one a disk: `disk` and `kind` (`dir`, `symlink` or `ignored`), required; `mode`, `uid`, `gid`, `size`, `mtime_ns` and `target`, each left out when its row holds none |
 | `node` | object or null | what the path presents, null when it is absent: `kind` (`file`, `dir` or `symlink`), `disk`, the disk whose copy or entry it presents, `mode`, `uid`, `gid`, `size`, `mtime_ns` and `nlink`; `target` for a symlink, and `ignored`, `true` for an ignored file. The view's own process is owned by 4242:4343 in every case |
 
+### `view_part_path.json` — where the file of a part the view wrote in parallel is now (§21.2)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `path` | string | the path the view wrote the file at, which its part names |
+| `ops` | array of objects | the view's operations done since the part, oldest first: `kind` (`create`, `mkdir`, `symlink`, `write`, `xattr`, `rename`, `replace`, `link`, `unlink` or `rmdir`) and `path`, required; `path2`, the new path of a `rename` or a `replace`, or the new name a `link` gives the file at `path`; `folder`, `true` for one that names a folder, left out otherwise |
+| `now` | string or null | the path the file has now, which the job of its replica adopts the part at; null when its name holds another file now, or none |
+
 ### `view_resolve.json` — the view's own operations over the catalog (§21.2)
 
 | Field | Type | Meaning |

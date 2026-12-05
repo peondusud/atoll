@@ -2,6 +2,35 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A part written in parallel follows a rename of the view made after its close, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2)
+
+- **What was so**: a part the view wrote in parallel, handed over once the program closed its file, went only to the
+  replicate job of the file at the path the view wrote it at (`catalog.AdoptViewParts` joined on that path). qBittorrent
+  writes a download as `<name>.!qB` and renames it once done: the pass found the file gone from that path and dropped
+  the part, and the ordinary job copied the whole file again, after its `settle`.
+- **The change**: the file of a part is where the view's renames since the part carried it, `catalog.PartPathNow`: each
+  rename or replacement of the view done since, of the file or of a folder above it, in their order, carries it to its
+  new name; a rename, a replacement or a hard link onto its name, a file, folder or symbolic link made there, or a
+  deletion of it says that the name holds another file now, or none, and the part is no file's
+  (`conformance/vectors/view_part_path.json`). The adoption gives the part to the job of the file at that path; the pass
+  that settles the parts drops one only when its file left that path otherwise; and the file there waits for no
+  `settle`, as the view saw it closed (`jobs.partPaths`). The writer was right already: a rename after the close finds
+  no file being written, and the parts finish and are handed over; a rename before it still drops them.
+- **Choices made alone, to confirm**:
+  - Only the view's own renames are followed: a rename made directly on a disk is not, and the part goes as before, as
+    nothing journals it and a walk cannot tell it from a file made anew.
+  - The path is worked out at each pass from the view's journal, done operations after the part by id, rather than the
+    part's row rewritten at each rename: the journal says what happened, as it was.
+  - Anything that takes the name since, or removes it, ends the following for good, even a later rename from there,
+    which moves another file: safest, as the job would compare and rewrite every chunk that differs anyway, the part
+    only sparing the writes.
+- **Tests, each seen failing first**: `TestAPartFollowsARenameOfTheViewMadeAfterItsClose`
+  (`internal/jobs/viewpartfollow_test.go`: renamed once done, a chain of renames into a folder made since, its folder
+  renamed: the replica is the part itself, by its inode, at the new path, nothing left in `tmp/` nor planned; deleted
+  and made again: the new file's replica); `TestPartPathVectors` on the new vectors, which fail with the following
+  neutralized, as the three cases of the pass do; `TestThePartsTheViewHandedOverAndWhatItHolds` given a catalog. The
+  TLA+ models that cite §21.2: `Replication.tla`, which writes parts in parallel, holds one logical path a file and
+  leaves renames to `Rename.tla`; the others write no part: unchanged, the fingerprint of §21.2 updated.
 ## One more mutant of `followers` killed, and observation 3 found on the way, 2026-12-05 (specs.md §15.12, §27)
 
 - **Killed**: `pass.go:1712:30` (`p.apply || !isGoneLike(v)` made `&&`), which in a dry run took any copy of the

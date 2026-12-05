@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Where the file of a part Atoll's own view wrote in parallel is now, which the job of that file's replica on the part's disk adopts it at: the path the view wrote it at, carried by each operation of the view done since the part, in their order. A rename or a replacement of the file carries it to its new name, and one of a folder above it to the same place below that folder's new name, as qBittorrent renames its .!qB once a download is done; a rename, a replacement or a hard link onto its name, or a file, folder or symbolic link made there, or a deletion of it, says that the name holds another file now, or none: no path (null). A path is never cleaned: a folder is above a path only when the path begins with the folder's and a slash. Any other operation, a write among them, or one on another name, leaves it.",
+  "cases": [
+    {"path": "new.mkv.!qB", "ops": [{"kind": "rename", "path": "new.mkv.!qB", "path2": "new.mkv"}], "now": "new.mkv", "note": "renamed once done"},
+    {"path": "new.mkv.!qB", "ops": [{"kind": "rename", "path": "new.mkv.!qB", "path2": "new.mkv"}, {"kind": "mkdir", "path": "Films"}, {"kind": "rename", "path": "new.mkv", "path2": "Films/new.mkv"}], "now": "Films/new.mkv", "note": "a chain of renames, into a folder made since"},
+    {"path": "D/new.mkv", "ops": [{"kind": "rename", "path": "D", "path2": "E", "folder": true}], "now": "E/new.mkv", "note": "its folder renamed"},
+    {"path": "S/D/new.mkv", "ops": [{"kind": "rename", "path": "S", "path2": "T", "folder": true}, {"kind": "rename", "path": "T/D", "path2": "T/E", "folder": true}], "now": "T/E/new.mkv", "note": "folders above it renamed in turn"},
+    {"path": "DD/new.mkv", "ops": [{"kind": "rename", "path": "D", "path2": "E", "folder": true}], "now": "DD/new.mkv", "note": "a folder whose name begins its folder's is not above it"},
+    {"path": "a.mkv", "ops": [{"kind": "replace", "path": "a.mkv", "path2": "b.mkv"}], "now": "b.mkv", "note": "moved onto a name the view presented"},
+    {"path": "a.mkv", "ops": [{"kind": "rename", "path": "c.mkv", "path2": "d.mkv"}, {"kind": "write", "path": "a.mkv"}], "now": "a.mkv", "note": "another file renamed, and a write: it stays"},
+    {"path": "a.mkv", "ops": [{"kind": "rename", "path": "a.mkv", "path2": "b.mkv"}, {"kind": "create", "path": "a.mkv"}], "now": "b.mkv", "note": "a file made at the name it left: it is at its new one"},
+    {"path": "a.mkv", "ops": [{"kind": "unlink", "path": "a.mkv"}], "now": null, "note": "deleted"},
+    {"path": "a.mkv", "ops": [{"kind": "unlink", "path": "a.mkv"}, {"kind": "create", "path": "a.mkv"}], "now": null, "note": "deleted, and another file made at its name"},
+    {"path": "a.mkv", "ops": [{"kind": "replace", "path": "c.mkv", "path2": "a.mkv"}], "now": null, "note": "another file moved onto its name"},
+    {"path": "a.mkv", "ops": [{"kind": "rename", "path": "a.mkv", "path2": "b.mkv"}, {"kind": "rename", "path": "c.mkv", "path2": "b.mkv"}], "now": null, "note": "renamed, then another file renamed onto its new name"},
+    {"path": "a.mkv", "ops": [{"kind": "rename", "path": "a.mkv", "path2": "b.mkv"}, {"kind": "link", "path": "c.mkv", "path2": "b.mkv"}], "now": null, "note": "a hard link made at its new name, as it went from there"},
+    {"path": "D/a.mkv", "ops": [{"kind": "rename", "path": "D", "path2": "E", "folder": true}, {"kind": "rename", "path": "F", "path2": "E", "folder": true}], "now": null, "note": "another folder renamed onto its folder's new name"},
+    {"path": "a.mkv", "ops": [{"kind": "unlink", "path": "a.mkv"}, {"kind": "rename", "path": "a.mkv", "path2": "b.mkv"}], "now": null, "note": "once its name holds none, a later rename from there moves another file"}
+  ]
+}
