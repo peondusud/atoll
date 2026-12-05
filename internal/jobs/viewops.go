@@ -179,18 +179,11 @@ type standing struct {
 	chain catalog.ViewChain
 }
 
-// touchedLater says whether an operation of the view no pass has taken in, later than one, renames, removes or makes
-// something at or above either of its names: that one is not the last there. One strictly below them, a file made,
-// written, deleted or renamed inside the folder, leaves it the last, and so does a write or an extended attribute,
-// which change no name (specs.md §21.2; the maintainer's remedy, 2026-12-04: before, an operation inside the folder
-// let a rename back that a disk missed go, and that disk's folder then took the catalog back to the name the user left).
-func (p *pass) touchedLater(v *catalog.ViewOp) bool {
-	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool { return w.ID > v.ID && atOrAbove(&w, v) })
-}
-
 // atOrAbove says whether an operation of the view renames, removes or makes something at or above either name of
-// another; one strictly below them, inside the folder, does not, nor does a write or an extended attribute, which
-// change no name.
+// another: a later one so makes that one not the last there. One strictly below them, a file made, written, deleted or
+// renamed inside the folder, does not, nor does a write or an extended attribute, which change no name (specs.md
+// §21.2; the maintainer's remedy, 2026-12-04: before, an operation inside the folder let a rename back that a disk
+// missed go, and that disk's folder then took the catalog back to the name the user left).
 func atOrAbove(w, v *catalog.ViewOp) bool {
 	return atOrAboveAny(w, []string{v.Path, v.Path2})
 }

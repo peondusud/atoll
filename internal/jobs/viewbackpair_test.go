@@ -193,7 +193,7 @@ func TestTwoRenamesAndTheirRenamesBackAreTakenInByOnePass(t *testing.T) {
 }
 
 // Flaw 42's variant of conformance/models/README.md, fixed with the maintainer's remedy of 2026-12-05, inside-past
-// (renameBack, touchedLater, atOrAbove; specs.md §21.2): an operation of the view strictly inside a folder between its
+// (renameBack, atOrAbove; specs.md §21.2): an operation of the view strictly inside a folder between its
 // rename and its rename back. Shows/D on t1 and t2, a file each; the view renames Shows/D to Shows/E, makes
 // Shows/E/n.mkv, and renames Shows/E back to Shows/D, on both disks; then a user makes Shows/E again directly on t2.
 // The rename back is the next operation of the view at or above either name past the file made inside, and the two

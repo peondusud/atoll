@@ -2,6 +2,28 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The named equivalents brought back to their lines, `touchedLater` taken out, and two more tries at `followers`' mutants, 2026-12-05 (specs.md §27)
+
+- **Named equivalents**: 25 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, which the
+  gate fails on: those of `internal/jobs/pass.go` since `5cf360b`, of `viewops.go` and of `internal/watch` since the
+  day's remedies. Each is at its line again, mapped through a diff of its file against the commit where it last read
+  so; the eight whose function changed were read again: `viewFolderMoves`, `backRenamesOn` and `missedOn` look at the
+  chain's end and its first name where they looked at the rename's own names, and each argument holds there, its words
+  brought to the chain; `folderUndone` and `resolve`'s map hint did not change in substance. A gap found on the way, in
+  `viewops.go:370:24`'s argument, written on 2026-12-04: a dry run on a disk it cannot write lists its folder jobs
+  unavailable without `folderReady` (`listUnavailable`), so the mutant's job would be listed there if an entry at those
+  names recorded by its inode a file at the old name, a folder's inode a file took again while a walk keeps the entry
+  of the folder found nowhere (`watch.moveFolders`). Not reached by any test; TODO.md.
+- **`touchedLater`**, which the remedy of flaws 44 and 45 left to a test alone, is taken out; its test checks
+  `atOrAbove` directly (`TestWhatAViewOperationTouches`). `viewops.go:353:21`, the mutant that dropped it from
+  `missedOn`, is gone with it.
+- **`followers`' three mutants** (`pass.go` 1692:20, 1692:48, 1693:30) live still, after two more scenarios, each run
+  under the code and under 1693:30 applied by hand: a copy of the renamed disk waiting elsewhere, pending, reads moved,
+  and `hasMoved` skips its file either way; one below a folder the walk cannot open reads unknown, and the solver
+  decides nothing of its file either way. Both are kept as tests of a dry run against the real pass after it
+  (`internal/jobs/followersdry_test.go`), which pass on the code. TODO.md says what is left to try.
+- **Checks**: gofmt and golangci-lint of `internal/jobs`, with `-tags flaws` too; `go test -race ./internal/jobs/`.
+
 ## Flaws 44 and 45 fixed with the maintainer's remedy, wait then follow, and the ViewReadable candidate in its two forms, 2026-12-05 (conformance/models/README.md)
 
 For the maintainer's choices of 2026-12-05: "wait then follow" for flaws 44 and 45, and for the candidate of

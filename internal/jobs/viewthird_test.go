@@ -14,7 +14,7 @@ import (
 )
 
 // A pass reads the view's operations when it begins, and a rename of the view journaled since does not make an earlier
-// one it read no longer the last at its names (jobs.readViewOps, touchedLater, viewKeeps; conformance/models/README.md,
+// one it read no longer the last at its names (jobs.readViewOps, atOrAbove, viewKeeps; conformance/models/README.md,
 // the mistake of the model found with flaw 40). Shows/D on both disks, renamed through the view to Shows/E, then back,
 // t2 lost at its turn. A pass begins; while it walks t2, which holds the folder at Shows/E, the view renames Shows/D to
 // Shows/E again, journaled, and held at its rename on t1 until the pass is over. The pass keeps the rename back that t2
