@@ -2,6 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The named equivalents followed to their lines again, and checked on each change, 2026-12-05 (specs.md §27)
+
+- **What was so**: 46 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, moved by the
+  day's commits since `ecd4ea2` (`internal/jobs` `pass.go`, `repair.go`, `replicate.go`, `scrub.go`, `viewops.go` and
+  `work.go`; `internal/solver` `plan.go` and `propagate.go`). The mutation gate fails on each, and only the nightly and
+  weekly runs check it, on `main`: the merge of the pull request would have failed both.
+- **The change**: each brought to its line through a diff of its file against `ecd4ea2`, its indentation and column
+  checked the same. `madeOn` lost its look at the new name with observation 2's remedy (`d15ba00`): `viewops.go:404:14`
+  is gone with it, and `411:14` is at `409:14`, whose line now also compares the folder's inode with its holder's key,
+  the argument unchanged (`statLooked` gives found false whenever looked is false; the zero `Stat` is of Kind `KindFile`).
+  `test/ci/mutation-equivalents.sh`, run by `make lint`, so on each change and in the CI's lint job, checks each entry's
+  line reads as the list says and that the list is sorted, without gremlins, in under a second.
+- **Choices made alone, to confirm**: the check in `make lint` rather than in `go test`, as it reads a file of the CI
+  and the code's lines, not the program.
+- **Checks**: `test/ci/mutation-equivalents.sh` passes on the list followed and fails on the list before it, each entry
+  that moved said; `make lint`.
+
 ## racy-conflict, through migration 0030, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §16, §16.1)
 
 - **What was so**: flaw 31's remedy of 2026-11-26, `coarse-conflict`, made every hash mismatch on a disk whose

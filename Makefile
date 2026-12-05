@@ -130,10 +130,12 @@ mutation:
 fuzz:
 	bash test/ci/fuzz.sh $(if $(TARGET),$(PKG) $(TARGET))
 
-# The conformance build holds code the delivered binary does not, so it gets a run of its own.
+# The conformance build holds code the delivered binary does not, so it gets a run of its own. The named equivalents
+# of the mutation gate must still point at their lines (test/ci/mutation-equivalents.sh).
 lint:
 	$(GOLANGCI_LINT) run ./...
 	$(GOLANGCI_LINT) run --build-tags conformance ./cmd/... ./internal/disks/...
+	bash test/ci/mutation-equivalents.sh
 
 # A release as .github/workflows/release.yml builds one (.goreleaser.yaml), into dist/, from this checkout and
 # what it holds uncommitted: no tag, no upload, only Docker; then the names GitHub would serve its files by, as the
