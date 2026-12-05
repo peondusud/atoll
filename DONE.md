@@ -2,6 +2,34 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 43 fixed with the maintainer's remedy, journaled-since, and its random case settled, 2026-12-05 (conformance/models/README.md)
+
+For the maintainer's choice of 2026-12-05: a pass reads the view's operations again once its walks ran, and a file
+at a name of one journaled since it began waits for the next pass, which reads it.
+
+- **Code**: `readViewLater` reads, before the pass decides, the operations of the view journaled since it began
+  (`viewNext`, `viewLater`), and `touchedSince` holds a file one of them touches at its path, where the view presents
+  it, where a copy sits or where a walk found it, as a file with a job running is held (`internal/jobs/viewops.go`,
+  `pass.go`).
+- **Its random case**, which the trial met once in ten runs: the copies, written by the test across a tick of the
+  clock, held times 4 ms apart, and the take-in compared the time of the copy the catalog presents with what a look
+  found on the copy the view renamed, never equal: the file's two renames were never taken in. As specs.md §21.2
+  says, the catalog holding in sync the copy the view wrote, at the size and time a look finds there, is enough now,
+  whatever time the copy it presents holds (`view.TakenIn`, `agrees`); a copy on NTFS, which holds a time to 100 ns,
+  met it too once the original moved to another copy.
+- **Tests**: flaw 43's, out of the build tag `flaws` as
+  `TestAFileRenamedThroughTheViewAndBackDuringTwoPassesInsideARenamedFolderStaysWhole`
+  (`internal/jobs/viewsince_test.go`), the copies' times set: the flaw's three cases, and a fourth with the copies 4 ms
+  apart, which failed every run before the take-in's change; `TestAFolderJobWaitsForAThirdRenameUnderWay` adapted, its
+  third rename journaled during the walk of t1 of the pass after the rename back, and both third-rename tests waiting
+  at most ten seconds (`thirdOf`).
+- **Model and specs**: `ViewNames.tla` holds such a file with no switch (`SinceAt`), `journaled-since` out of
+  `FixNames`; `FlawViewFileBackInFolderLive.cfg` is the flaw's regression instance, expecting `pass` (19,190
+  states); specs.md §21.2 says both, its fingerprint updated.
+- **Checks**: TLC, the 34 instances of `ViewNames.tla`, each as it expects; gofmt, vet and golangci-lint of
+  `internal/jobs` and `internal/view`, with and without `-tags flaws`; `go test -race` of `internal/jobs` and
+  `internal/view/...`; the flaw tests behind `flaws` fail as recorded, and none other.
+
 ## Flaw 42's variant fixed with the maintainer's remedy, inside-past, 2026-12-05 (conformance/models/README.md)
 
 For the maintainer's choice of 2026-12-05: an operation of the view strictly inside a folder between its rename and its

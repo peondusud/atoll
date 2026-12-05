@@ -13,6 +13,7 @@ import (
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/ops"
+	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/view"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -36,9 +37,10 @@ func (p *pass) readViewOps(ctx context.Context) error {
 			p.throughView[open[i].Disk+"\x00"+key] = true
 		}
 	}
-	if p.viewSince, err = catalog.NextViewOp(ctx, p.db); err != nil {
+	if p.viewNext, err = catalog.NextViewOp(ctx, p.db); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	p.viewSince = p.viewNext
 	for i := range open {
 		if open[i].State == catalog.OpPlanned {
 			p.viewSince = min(p.viewSince, open[i].ID)
@@ -102,6 +104,39 @@ func (p *pass) viewFolderMoves(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// readViewLater reads the operations of the view journaled since the pass began, once its walks ran and before it
+// decides: what a walk found at their names may be their doing, which the operations the pass read when it began do
+// not explain (specs.md §21.2; flaw 43, the maintainer's remedy of 2026-12-05, "journaled-since").
+func (p *pass) readViewLater(ctx context.Context) error {
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	p.viewLater = slices.DeleteFunc(open, func(v catalog.ViewOp) bool { return v.ID < p.viewNext })
+	return nil
+}
+
+// touchedSince says whether an operation of the view journaled since the pass began is at, below or above a name of a
+// file: its path, where the view presents it, where a copy sits or where a walk found it. Such a file waits for the
+// next pass, which reads that operation: decided now, a copy the view moved since would read as a user's move, and the
+// file would split in two (specs.md §21.2; flaw 43, the maintainer's remedy of 2026-12-05, "journaled-since").
+func (p *pass) touchedSince(f *catalog.FileRow) bool {
+	if len(p.viewLater) == 0 {
+		return false
+	}
+	names := []string{f.Path, p.viewPath(f.Path)}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		names = append(names, c.Place(f))
+		if s := p.verdictOf(f, c); s.Verdict == solver.VerdictMoved {
+			names = append(names, s.Target)
+		}
+	}
+	return slices.ContainsFunc(p.viewLater, func(v catalog.ViewOp) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return touchesEither(&v, name) })
+	})
 }
 
 // touchesEither says whether a path is at, below or above either name of an operation of the view.

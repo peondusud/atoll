@@ -188,11 +188,16 @@ type pass struct {
 	viewOps     []catalog.ViewOp
 	throughView map[string]bool
 	viewSince   int64
-	db          *sql.DB
-	config      *config.Config
-	machine     disks.Machine
-	session     *trash.Session
-	apply       bool
+	// viewNext is the id the next operation of the view took when the pass began, and viewLater the operations of the
+	// view journaled since, read once its walks ran, before it decides (specs.md §21.2; flaw 43, the maintainer's
+	// remedy of 2026-12-05, "journaled-since").
+	viewNext  int64
+	viewLater []catalog.ViewOp
+	db        *sql.DB
+	config    *config.Config
+	machine   disks.Machine
+	session   *trash.Session
+	apply     bool
 	// scope is the disks this pass is asked to walk, nil for every disk, and spared those it left unwalked as nothing
 	// called for a look at them: their copies read as their rows say (specs.md §15.13).
 	scope  Scope
@@ -990,6 +995,9 @@ func (p *pass) positions(ctx context.Context) (map[string]int, error) {
 // decide goes over the files with a copy whose name no longer holds it, a page at a time. Files that
 // hold each other's target come together, at the turn of the first (specs.md §15.12).
 func (p *pass) decide(ctx context.Context) error {
+	if err := p.readViewLater(ctx); err != nil {
+		return err
+	}
 	positions, err := p.positions(ctx)
 	if err != nil {
 		return err
@@ -1093,8 +1101,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 	for _, f := range queue {
 		file := p.propFile(f, "", positions)
 		// A file with a job running waits for its decisions: what that job makes may be at its target, and only the
-		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned.
-		file.Running = p.running[f.ID] || p.belowAPlannedRename(f)
+		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned,
+		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
+		file.Running = p.running[f.ID] || p.belowAPlannedRename(f) || p.touchedSince(f)
 		p.holdLanding(&file)
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f

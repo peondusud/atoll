@@ -66,8 +66,8 @@ FileIds == 1..NFiles
 VIds == 1..MaxView
 
 (* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
-   which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 43, "journaled-since". *)
-FixNames == {"holders-wait", "follow-copy", "journaled-since"}
+   which does not hold alone, and "follow-copy", tried for it with "holders-wait". *)
+FixNames == {"holders-wait", "follow-copy"}
 
 ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -703,11 +703,11 @@ Behind(f, d, q) == [e \in Disks |->
     IF e # d /\ cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]
     ELSE cc[f][e]]
 
-(* "journaled-since", tried for flaw 43 (README.md): an operation of the view journaled since the pass began at, below
-   or above one of a file's names, its path, where its copy here sits or where it is found, holds the file to the next
-   pass, which reads it, as the code's pass would read the journal again before it decides. *)
-SinceAt(qs) == /\ "journaled-since" \in Fixes
-               /\ \E w \in OpenOps : w >= pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} :
+(* Flaw 43's remedy, the maintainer's of 2026-12-05, "journaled-since" (README.md): an operation of the view journaled
+   since the pass began at, below or above one of a file's names, its path, where its copy here sits or where it is
+   found, holds the file to the next pass, which reads it, as the code's pass reads the journal again before it decides
+   (jobs.readViewLater, touchedSince). *)
+SinceAt(qs) == /\ \E w \in OpenOps : w >= pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} :
                       \E q \in qs \ {None} : x[1] = q[1] /\ (x[2] = 0 \/ q[2] = 0 \/ x[2] = q[2])
 
 (* What the walk of d decides of a file: [on, path, st, rows]. *)

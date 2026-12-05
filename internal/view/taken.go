@@ -174,14 +174,17 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 		return live.Target == alone.Target, nil
 	case NodeFile:
 	}
-	if alone.Size != live.Size || alone.MtimeNS != live.MtimeNS {
+	if alone.Size != live.Size {
 		return false, nil
 	}
 	// The catalog may present another copy than the one the view wrote, as the original moved to a copy of the same
 	// version with an older creation time, or the only one known: a part written in parallel, on a disk whose time of
 	// creation statx gives, beside one where it gives none (ntfs-3g). Nothing presented changes in a byte then, once the
-	// catalog holds the copy the view wrote in sync, at the size and time a look finds there (specs.md §7, §21.2).
-	return alone.Disk == live.Disk || inSyncOn(rows[path].File, live), nil
+	// catalog holds the copy the view wrote in sync, at the size and time a look finds there, whatever time the copy it
+	// presents holds: a copy of one version in sync may hold another, as one on NTFS holds it to 100 ns (specs.md §7,
+	// §21.2). Before, that copy's time was compared first, and an operation of the view on another copy than the
+	// original, at another time, was never taken in (internal/jobs/viewsince_test.go, the copies 4 ms apart).
+	return alone.Disk == live.Disk && alone.MtimeNS == live.MtimeNS || inSyncOn(rows[path].File, live), nil
 }
 
 // moveUndecided says that the catalog holds a file a copy of which a look found moved, its clock still running: the
