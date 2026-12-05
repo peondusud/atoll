@@ -2,6 +2,19 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A copy's target checked again once opened, 2026-12-05 (the maintainer's remedy of that day)
+
+- **What failed**: a disk its filesystem remounted read-only during a run, as ext4's `errors=remount-ro` does after
+  an error, was found so only when a copy first opened it (`handles`, `internal/jobs/replicate.go`): a copy to it that
+  opened it first was journaled and went on until the filesystem refused its first write, `io-error`, while the copies
+  after it to that disk waited, `disk-unavailable`. Nothing was written and nothing was lost. Found on 2026-12-04 by the
+  tests of `replicate.go`'s mutants.
+- **The remedy, the maintainer's**: `handles` asks again whether the target can be written to once it opened it, and
+  the copy waits, `disk-unavailable`, nothing journaled.
+- **Tests**: `TestACopyToADiskFoundReadOnlyAsItOpensItWaits` (`internal/jobs/replicatero_test.go`), which fails at
+  `4ee6f27`: t2 turns read-only while the run copies another file to t3, and the two copies to t2 wait.
+- **Checks**: `go test -race` of `jobs`.
+
 ## Observation 2: `holder-keys` read on every holder, 2026-12-05 (the maintainer's remedy of that day; specs.md §21.2)
 
 - **What failed**: a holder that missed a folder's rename of the view, keyed before its rename
