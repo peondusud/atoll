@@ -95,6 +95,9 @@ func (p *pass) workOn(ctx context.Context, d *config.Disk, handle *ops.Disk) err
 	if err := p.backRenames(ctx, d, handle); err != nil {
 		return err
 	}
+	if err := p.pastRenames(ctx, d, handle); err != nil {
+		return err
+	}
 	refused, err := p.runRenames(ctx, d, handle)
 	if err != nil {
 		return err
@@ -297,6 +300,11 @@ func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk
 	if known != "" && known != strconv.FormatUint(from.Ino, 10) {
 		return false, from, nil
 	}
+	// A pass's rename that follows a folder past a folder's rename of the view takes only the folder that rename keyed
+	// for its disk (pastRenames).
+	if job.Past && job.Key != strconv.FormatUint(from.Ino, 10) {
+		return false, from, nil
+	}
 	// A folder left as it is, at or to a wildcard name on the type ntfs, cannot go as one operation: its copies follow
 	// one by one, each left as it is (specs.md §15.8).
 	if p.leftAsItIs(d.ID, job.From, job.To) {
@@ -405,7 +413,8 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	// that operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
 	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24; that very rename
 	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04).
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{Chain: job.Chain})
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now,
+		&catalog.ViewHold{Chain: job.Chain, Past: job.Past})
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)

@@ -132,6 +132,11 @@ type PropCopy struct {
 	// place or from its file's path: the view's doing, not a user's (specs.md §15.12, §21.2; the maintainer's remedy,
 	// 2026-12-04, "follow", flaws 36 and 37).
 	ViewMoved bool
+	// PastView says that the copy moved with its folder past where a folder's rename of the view no pass took in left
+	// it on its disk: a user renamed that folder directly from there, a rename of the folder the view presents, which
+	// its file follows ahead of where the view presents it (specs.md §15.12, §21.2; conformance/models/README.md,
+	// observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's direct rename").
+	PastView bool
 }
 
 // PropFile is one file to decide about. Follow is the new path it takes because a folder above it was
@@ -262,16 +267,25 @@ func isRenameCandidate(f *PropFile) bool {
 	return moved || (f.Follow != "" && !slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
 }
 
-// wanted gives the targets of a file: where the view presents it, when a copy moved where the view put it, then by the
-// position of the copies a user moved there.
+// wanted gives the targets of a file: where a copy a user moved past the view went, by its position; else where the
+// view presents it, when a copy moved where the view put it; then by the position of the copies a user moved there.
+// Where the view presents the file is no target of it once a user moved its folder on from there: a copy the view
+// moved catches up with the file behind (observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's
+// direct rename").
 func wanted(f *PropFile) []string {
 	var list []string
-	if f.ViewPath != "" {
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Verdict == VerdictMoved && c.PastView && !slices.Contains(list, c.Target) {
+			list = append(list, c.Target)
+		}
+	}
+	if f.ViewPath != "" && len(list) == 0 {
 		list = append(list, f.ViewPath)
 	}
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		if c.Verdict == VerdictMoved && !c.ViewMoved && !slices.Contains(list, c.Target) {
+		if c.Verdict == VerdictMoved && !c.ViewMoved && !c.PastView && !slices.Contains(list, c.Target) {
 			list = append(list, c.Target)
 		}
 	}
@@ -602,6 +616,9 @@ func checkPropCopies(f *PropFile) error {
 		disks[c.Disk], positions[c.Position] = true, true
 		if c.ViewMoved && c.Verdict != VerdictMoved {
 			return fmt.Errorf("propagation: %q: a copy the view moved did not move", f.Path)
+		}
+		if c.PastView && (c.Verdict != VerdictMoved || c.ViewMoved) {
+			return fmt.Errorf("propagation: %q: a copy moved past the view did not move, or moved where the view put it", f.Path)
 		}
 		viewMoved = viewMoved || c.ViewMoved
 		switch c.Verdict {

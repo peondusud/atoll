@@ -391,8 +391,13 @@ func pathAtOrBelow(path, folder string) bool {
 // whole, ends at target, and the renames of its chain hold nothing either, nor one before the last of them, which they
 // undo; past it, only one at or above path or target, which a whole chain leaves none of (conformance/models/README.md,
 // flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow": "a job the view's operations of that
-// chain do not hold"; ViewHoldsBack in ViewNames.tla).
-func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64, chain bool) (bool, error) {
+// chain do not hold"; ViewHoldsBack in ViewNames.tla). With past, the rename of a pass for a disk that made a
+// folder's rename of the view, from the end of its chain, whole, to where a user renamed that folder directly on
+// another disk (jobs.pastRenames): that rename and the renames of its chain hold nothing, and every other one holds
+// it as ever (observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's direct rename";
+// ViewHoldsPast in ViewNames.tla).
+func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, hold *ViewHold) (bool, error) {
+	since, chain := hold.Since, hold.Chain
 	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x''), folder FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
@@ -441,9 +446,24 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 			}
 		}
 	}
+	var carried []int64
+	if hold.Past {
+		for i := range all {
+			v := &all[i]
+			if v.Kind != ViewRename || !v.Folder || v.State != OpDone {
+				continue
+			}
+			if c := ViewChainOf(all, v); c.Whole && c.End == path {
+				carried = append(append(carried, v.ID), c.Steps...)
+			}
+		}
+	}
 	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
 	made := false
 	for _, o := range list {
+		if slices.Contains(carried, o.id) {
+			continue
+		}
 		names := []string{o.lpath, o.lpath2}
 		// Past the start of a whole chain, what the view put at its old name since, or took away from it, which the
 		// chain passes, by that name: the view's own, which the disk that missed the chain does not hold, its folder
@@ -479,7 +499,7 @@ func ViewHoldsRename(ctx context.Context, db *sql.DB, path, target string, hold 
 	var held bool
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		held, err = viewHoldsRename(ctx, tx, path, target, hold.Since, hold.Chain)
+		held, err = viewHoldsRename(ctx, tx, path, target, hold)
 		return err
 	})
 	return held, err

@@ -632,6 +632,119 @@ func (p *pass) viewMoved(f *catalog.FileRow, c *catalog.CopyRow, target string) 
 	})
 }
 
+// pastMove is a folder's rename of the view done, whose chain is whole, that a folder found renamed went past
+// (readPast).
+type pastMove struct {
+	op    *catalog.ViewOp
+	chain catalog.ViewChain
+}
+
+// readPast finds the folders found renamed on a disk past where a folder's rename of the view left them: from the
+// rename's old name, or from the end of its chain, to a name the chain did not pass, where the disk holds the folder
+// the rename's journal keyed for that disk by its inode. The view renamed it to that end, or on with its chain, and a
+// user then renamed it directly from there: a rename of the folder the view presents, which every disk that made the
+// view's follows, from where the view left it there (pastCopy, pastJobs, pastRenames). Only a rename the pass read
+// when it began, done then (specs.md §15.12, §21.2; conformance/models/README.md, observation 1 of 2026-12-05, the
+// maintainer's remedy that day, "follow t1's direct rename"; PastView in ViewNames.tla). Before, each file below it
+// split in two, the copy the view moved at the end of its chain, the other at the user's name, and the other disks
+// never followed. A folder at a name the chain passed is a disk's that missed a later rename of the chain, which it
+// follows (backRenamesOn), no user's rename: before, the other disks went back there as it went on to the end, each
+// pass again (TLC, liveness, FlawViewFolderBackThenOnLive, 2026-12-05).
+func (p *pass) readPast(ctx context.Context) error {
+	p.past, p.pastRuns = map[folderKey]pastMove{}, map[string][]catalog.FolderJob{}
+	for i := range p.config.Disks {
+		id := p.config.Disks[i].ID
+		for _, move := range p.moves[id] {
+			for j := range p.viewOps {
+				v := &p.viewOps[j]
+				if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.HolderKeys[id] == "" {
+					continue
+				}
+				chain := catalog.ViewChainOf(p.viewOps, v)
+				if !chain.Whole || slices.Contains(chain.Names, move.To) || move.From != v.Path && move.From != chain.End {
+					continue
+				}
+				st, there, looked, err := p.statLooked(ctx, id, move.To)
+				if err != nil {
+					return err
+				}
+				if looked && there && st.Kind == fsx.KindDir && strconv.FormatUint(st.Ino, 10) == v.HolderKeys[id] {
+					p.past[folderKey{id, move.From}] = pastMove{op: v, chain: chain}
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// pastCopy says that a copy found moved went with its folder past where a folder's rename of the view left it on its
+// disk (readPast): the place the view's renames put it at, below the end of that rename's chain, at the same place
+// below the folder's new name. Its file goes there, ahead of where the view presents it (solver.PropCopy.PastView;
+// PastCopy in ViewNames.tla).
+func (p *pass) pastCopy(f *catalog.FileRow, c *catalog.CopyRow, target string) bool {
+	place := c.Place(f)
+	trail := p.viewTrail(place, c.Disk, 0)
+	at := trail[len(trail)-1]
+	return slices.ContainsFunc(p.moves[c.Disk], func(move watch.FolderMove) bool {
+		pm, ok := p.past[folderKey{c.Disk, move.From}]
+		return ok && strings.HasPrefix(place, move.From+"/") && strings.HasPrefix(at, pm.chain.End+"/") &&
+			target == move.To+at[len(pm.chain.End):]
+	})
+}
+
+// pastJobs gives the renames that follow a folder found renamed on a disk past where a folder's rename of the view
+// left it (readPast): on each other disk that made that rename, its holders but those that hold a folder at the old
+// name again, a user's (madeOn), and whose entry holds the folder at the move's old name or at the chain's end, a
+// rename from that end to the folder's new name, which pastRenames makes; none on a disk failed, never read again
+// (PastJobs in ViewNames.tla).
+func (p *pass) pastJobs(ctx context.Context, disk string, move watch.FolderMove) ([]catalog.FolderJob, error) {
+	pm, ok := p.past[folderKey{disk, move.From}]
+	if !ok {
+		return nil, nil
+	}
+	var jobs []catalog.FolderJob
+	for _, other := range pm.op.Holders {
+		if other == disk || p.made[pm.op.ID][other] || p.failed(other) || !p.configured(other) {
+			continue
+		}
+		held := false
+		for _, name := range []string{move.From, pm.chain.End} {
+			key, err := catalog.EntryKeyAt(ctx, p.db, other, name)
+			if err != nil {
+				return nil, fmt.Errorf("catalog: %w", err)
+			}
+			held = held || key != ""
+		}
+		if held {
+			jobs = append(jobs, catalog.FolderJob{Src: disk, Dst: other, From: pm.chain.End, To: move.To, Past: true, Key: pm.op.HolderKeys[other]})
+		}
+	}
+	return jobs, nil
+}
+
+// pastRenames makes on a disk the renames that follow a folder renamed directly on another disk past where a folder's
+// rename of the view left it (pastJobs), as folders' jobs it runs at once (runFolderJob), after the jobs of that disk
+// and flaw 23's renames, never queued, as flaw 23's: a job could outlive the rename of the view it carries on. Each
+// only on the folder the view's rename keyed for that disk, at the end of its chain (folderReady); that rename and the renames of
+// its chain do not hold it, and any other operation of the view at, below or above its names does (ViewHold.Past).
+// One not made leaves the copies behind to follow one by one, as any folder's job that goes (specs.md §15.12, §21.2;
+// conformance/models/README.md, observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's direct
+// rename"; PastRename in ViewNames.tla).
+func (p *pass) pastRenames(ctx context.Context, d *config.Disk, handle *ops.Disk) error {
+	jobs := p.pastRuns[d.ID]
+	delete(p.pastRuns, d.ID)
+	for i := range jobs {
+		if !p.session.Writable(d.ID) {
+			return nil
+		}
+		if err := p.runFolderJob(ctx, d, handle, &jobs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // viewPath gives where the view presents a file: its path followed through every rename of the view no pass has taken
 // in, on any disk.
 func (p *pass) viewPath(path string) string {

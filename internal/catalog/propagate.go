@@ -861,6 +861,11 @@ type FolderJob struct {
 	// Chain says that it is a pass's rename for a disk that missed a folder's rename of the view and the later renames
 	// that carried it on, never queued (jobs.backRenames; ViewHold.Chain).
 	Chain bool
+	// Past says that it is a pass's rename for a disk that made a folder's rename of the view, from the end of its
+	// chain to where a user renamed that folder directly on another disk, never queued (jobs.pastRenames;
+	// ViewHold.Past). Key is then the inode of the folder it takes, in decimal: the one that rename keyed for its disk.
+	Past bool
+	Key  string
 }
 
 // EntryKeyAt gives the inode a disk's entry at a path records, as its last walk found it: "" when there is no entry, or
@@ -1059,6 +1064,11 @@ type ViewHold struct {
 	// renames that carried it on: those do not hold it (viewHoldsRename; the maintainer's remedy of 2026-12-05, "wait
 	// then follow").
 	Chain bool
+	// Past says that the rename carries on, on a disk that made them, a folder's rename of the view and the later
+	// renames that carried it on, from the end of their chain, as a user renamed that folder directly from there on
+	// another disk: those do not hold it (viewHoldsRename; observation 1 of 2026-12-05, the maintainer's remedy that
+	// day, "follow t1's direct rename").
+	Past bool
 }
 
 // BeginHeldRename is BeginRename, which first reads, in its transaction, what hold asks of the view's journal:
@@ -1084,7 +1094,7 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if hold != nil {
 			for _, r := range renames {
-				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold.Since, hold.Chain); err != nil || held {
+				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold); err != nil || held {
 					return cmpErr(err, ErrViewHolds)
 				}
 			}

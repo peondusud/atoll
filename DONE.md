@@ -2,6 +2,56 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 1: a folder renamed directly past the view's rename is followed, 2026-12-05 (the maintainer's remedy of that day, "follow t1's direct rename"; specs.md §15.12)
+
+- **What failed**: a folder renamed through the view on both disks, Other/D to Other/B, then directly on t1 to Other/C
+  before any pass, ended split for good: the catalog held Other/B/e1.mkv, t2's copy alone, and Other/C/e1.mkv, t1's
+  alone, the view's rename taken in. Found on 2026-12-05 by the tests of `viewops.go`'s mutants. Nothing was lost.
+- **The model first**: `ViewNames.tla` never split a file, as it decided a file at each walk. It now decides a file once
+  every walk of the pass ran and flags a split (`NoSplit`), takes a file to where a copy a user moved behind it went,
+  waits at the paths of the view's operations planned when the pass began, and holds a folder found renamed while a file
+  below it waits for an operation of the view journaled since the pass began, as the code does: four modelling mistakes
+  (conformance/models/README.md), the last found by TLC once the remedy was built (`ViewReadable`, `ViewNamesMadePast`),
+  whose trace the code never followed (`TestAFolderFoundRenamedWaitsForItsFileThatTheViewTouchedSince`). Without the
+  remedy, `FlawViewFolderThenDirect` gives `NoSplit` (716 states), and three of its variants too.
+- **The remedy, the maintainer's**: a folder found renamed on a disk from the old name of a folder's rename of the view
+  not taken in, or from the end of its chain, to a name the chain did not pass, where that disk holds the folder the
+  journal keyed for it, was renamed directly by a user from where the view left it (`jobs.readPast`). Its copies take
+  their file there first (`jobs.pastCopy`, `solver.PropCopy.PastView`, `solver.wanted`), and every other disk that made
+  the view's rename, but one holding a folder made again at the old name, renames its keyed folder from the chain's end
+  to the new name in the same pass (`jobs.pastJobs`, `pastRenames`), which no operation of the chain holds
+  (`catalog.ViewHold.Past`) and which takes only that keyed folder (`folderReady`). One not made leaves the copies to
+  follow one by one.
+- **A part its build needed, to confirm** (TODO.md): that rename made on the spot, never queued. As a queued job, the
+  view's rename at the chain's end held it until taken in, and the copies followed one by one, leaving at the chain's
+  end on the other disk an empty folder, which no pass removes.
+- **A flaw of the build, found by TLC and fixed**: as first built, a folder at a name the chain passed, a disk's that
+  missed a later rename of the chain, read as renamed past the view, and the pass renamed the other disks' folders back
+  there, as that disk's went on to the chain's end, each pass again (`FlawViewFolderBackThenOnLive`, `liveness`). A name
+  the chain passed is no such move now (`TestADiskThatMissedALaterRenameOfTheChainIsNoRenamePastTheView`, which fails as
+  first built).
+- **Vectors** (`conformance/vectors/propagation.json`), seven: a copy moved past the view beside a copy the view moved,
+  in both orders; alone; its target taken; beside a user's copy moved elsewhere; and two errors.
+- **Tests**: observation 1's two (`internal/jobs/viewthendirect_test.go`), each failing before; a chain of two renames
+  followed from its end in one rename, a chain back to the old name, a folder a user makes at the chain's end staying, a
+  dry run listing the rename the real pass makes, the disk that missed a later rename, and the model's trace of the
+  fourth modelling mistake; the holds of that rename (`internal/catalog/viewpast_test.go`).
+- **TLC**: observation 1's six instances pass (`FlawViewFolderThenDirect` 1,151, `FlawViewFolderThenDirectLive` 1,151,
+  `FlawViewFolderThenDirectTwo` 8,093, `FlawViewFolderThenDirectUser` 4,483, `FlawViewFolderThenDirectDrop` 20,527,
+  `FlawViewFolderThenDirectDropLive` 20,527); every `ViewNames` instance gives what it expects, the 52 in 44 min, 2
+  workers.
+- **Five flaws found on the way, open, the maintainer's** (conformance/models/README.md, TODO.md): 49, a copy caught up
+  by hand and a user's rename elsewhere in the same pass split the file, in the code too, no view needed; 50, a user's
+  rename back with a holder away leaves the view's rename never taken in; 51, a disk lost during a later rename of the
+  view's chain splits the file, in the code too, older than this remedy (checked at `9737cb3`); flaw 51's other form, a
+  user's rename from the chain's end back to a name it passed, which the journal cannot tell from the first
+  (`FlawChainBackSplit`; `UserToNewName` keeps it out of `FlawViewFolderThenDirectTwo`); and flaw 48's other form, a
+  folder made at the old name on the rename's own disk.
+- **Models**: of those citing §15.12, `ViewNames.tla` alone models the view's renames; the others are unchanged, and the
+  section's fingerprint moved.
+- **Checks**: `go test ./...`, `go test -race` of `jobs` and `catalog`, `golangci-lint`, the flaw tests failing as
+  expected under the tag `flaws`.
+
 ## A running copy kept before a copy not begun, 2026-12-05 (the maintainer's choice of that day; specs.md §13.4)
 
 - **What was so**: §13.4 ranked a pending copy whose job is running with the other pending copies, last, then by
