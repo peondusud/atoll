@@ -360,7 +360,8 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 	var jobs []catalog.FolderJob
 	for _, s := range p.keptOps {
 		v := s.op
-		if v.Disk == d.ID || !v.HeldOn(d.ID) {
+		// Nor one whose old name holds a folder made there again on that disk (madeOn, observation 2).
+		if v.Disk == d.ID || !v.HeldOn(d.ID) || p.made[v.ID][d.ID] {
 			continue
 		}
 		old, found, looked, err := p.statLooked(ctx, d.ID, s.chain.From)
@@ -388,27 +389,24 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 	return jobs, nil
 }
 
-// madeOn gives the holders of a folder's rename of the view that made it and hold a folder at the old name again: each
-// holds at the new name, walked or spared by this pass, the folder the journal names for it by its inode, and at the
-// old name another, a user's, made there since, whose files stay where they made them (specs.md §21.2;
-// conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys"). A holder that holds
-// nothing at the old name is not among them: what the catalog holds of it there is the folder's, still to follow. None
-// for a rename from before migration 0029.
+// madeOn gives the holders of a folder's rename of the view that hold a folder at the old name again: at the old name,
+// walked or spared by this pass, another folder than the one the journal names for that holder by its inode, a
+// user's, made there since, whose files stay where they made them, and which follows nothing of that rename (specs.md
+// §21.2; conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys"). On every holder
+// the journal keyed, the one that made the rename and the one that missed it alike (observation 2 of 2026-12-05, the
+// maintainer's remedy that day, "holder-keys" read on every holder: before, only on a holder that held the folder at
+// the new name, and a folder a user made again at the old name on a holder that missed the rename was taken there to
+// the new name, as the one it missed). A holder that holds nothing at the old name, or the folder the journal keyed,
+// is not among them: what the catalog holds of it there is the folder's, still to follow. None for a rename from
+// before migration 0029.
 func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, error) {
 	made := map[string]bool{}
 	for _, disk := range slices.Sorted(maps.Keys(v.HolderKeys)) {
-		st, there, looked, err := p.statLooked(ctx, disk, v.Path2)
-		if err != nil {
-			return nil, err
-		}
-		if !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.HolderKeys[disk] {
-			continue
-		}
 		old, found, looked, err := p.statLooked(ctx, disk, v.Path)
 		if err != nil {
 			return nil, err
 		}
-		if !looked || !found || old.Kind != fsx.KindDir {
+		if !looked || !found || old.Kind != fsx.KindDir || strconv.FormatUint(old.Ino, 10) == v.HolderKeys[disk] {
 			continue
 		}
 		// Nor a folder Atoll made there itself, for a copy's rename of its own that followed the catalog below the old
@@ -498,6 +496,11 @@ func (p *pass) heldOnly(move watch.FolderMove, disks []string) []string {
 	return slices.DeleteFunc(disks, func(id string) bool { return !slices.Contains(holders, id) })
 }
 
+// failed says whether a disk of the pool is failed: never read again, it holds nothing back.
+func (p *pass) failed(disk string) bool {
+	return slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool { return d.ID == disk && d.State == config.DiskFailed })
+}
+
 // configured says whether a disk is one of the pool's.
 func (p *pass) configured(disk string) bool {
 	return slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool { return d.ID == disk })
@@ -518,7 +521,10 @@ func (p *pass) missedOn(ctx context.Context, open []catalog.ViewOp, v *catalog.V
 		return false, err
 	}
 	for _, disk := range slices.Compact(slices.Sorted(slices.Values(holders))) {
-		if disk == v.Disk {
+		// A holder that holds at the old name a folder made there again missed nothing: that folder is a user's, made
+		// since, which follows nothing of the rename (madeOn; observation 2 of 2026-12-05, "holder-keys" read on every
+		// holder).
+		if disk == v.Disk || p.made[v.ID][disk] {
 			continue
 		}
 		old, found, looked, err := p.statLooked(ctx, disk, chain.From)
@@ -890,18 +896,54 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 		if err != nil {
 			return false, err
 		}
-		if made[disk] {
-			return true, nil
+		undone := made[disk]
+		if !undone {
+			left, err := catalog.MadeBelow(ctx, p.db, disk, v.Path)
+			if err != nil {
+				return false, fmt.Errorf("catalog: %w", err)
+			}
+			undone = left == 0
 		}
-		left, err := catalog.MadeBelow(ctx, p.db, disk, v.Path)
-		if err != nil {
-			return false, fmt.Errorf("catalog: %w", err)
-		}
-		if left == 0 {
-			return true, nil
+		if undone {
+			decided, err := p.keyedDecided(ctx, v, disk)
+			if err != nil {
+				return false, err
+			}
+			if decided {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
+}
+
+// keyedDecided says that no holder of a folder's rename of the view but disk holds the catalog's entry at the old
+// name on the folder the journal keyed for it there: the move of each holder that made the rename is decided. Taken
+// in before, as undone by what disk holds at the old name, such a move would read as a user's own, which every disk
+// follows, disk's folder included (observation 2's remedy, a part its build needed, found by TLC on 2026-12-05,
+// conformance/models/README.md). A disk failed, never read again, or no longer in the pool decides nothing and holds
+// nothing back, as for missedViewOps.
+func (p *pass) keyedDecided(ctx context.Context, v *catalog.ViewOp, disk string) (bool, error) {
+	keys := maps.Clone(v.HolderKeys)
+	if keys == nil {
+		keys = map[string]string{}
+	}
+	if _, ok := keys[v.Disk]; !ok && v.FileKey != "" {
+		keys[v.Disk] = v.FileKey
+	}
+	for _, other := range slices.Sorted(maps.Keys(keys)) {
+		if other == disk || keys[other] == "" || !p.configured(other) || p.failed(other) {
+			continue
+		}
+		known, err := catalog.EntryKeyAt(ctx, p.db, other, v.Path)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if known == keys[other] {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // viewMadeAt says that the operations of the view later than a folder's rename, the journal as it stands now, leave at

@@ -567,6 +567,21 @@ VMvDirStep ==
           /\ ghost' = IF moves THEN ClearUr(ghost, h, root[h][F]) ELSE ghost
     /\ UNCHANGED <<objs, trash, dstat, mgen, cat, nextV, vsess, pc, cnt, nver>>
 
+(* A holder the view keyed by its folder's inode, then lost before its rename: catalog.KeyViewHolder commits the key in
+   a transaction of its own before writer.renameFolder, which the disk lost then refuses (observation 2 of 2026-12-05).
+   One after the first the view renamed, the operation named already: the model has no holder lost once named
+   (VMvDir). *)
+VMvDirKeyLost ==
+    /\ VStep("dir") /\ vpc.left # {} /\ vpc.moved > 0 /\ cnt.drop < MaxDrop
+    /\ LET o == vops[vpc.v]
+           h == Min(vpc.left)
+       IN /\ vsess[h] # 0 /\ VUp(h) /\ root[h][o.p[1]] # 0 /\ root[h][o.q[1]] = 0
+          /\ vpc' = [vpc EXCEPT !.left = @ \ {h}, !.missed = TRUE]
+          /\ vops' = [vops EXCEPT ![vpc.v].hk = @ \cup {<<h, root[h][o.p[1]]>>}]
+          /\ dstat' = [dstat EXCEPT ![h] = "gone"]
+          /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
+    /\ UNCHANGED <<objs, root, trash, mgen, cat, nextV, vsess, pc, nver, ghost>>
+
 VMvDirEnd ==
     /\ VStep("dir") /\ vpc.left = {}
     /\ SetSt(vpc.v, IF vpc.moved = 0 THEN "undone" ELSE "done", objs, root, FALSE)
@@ -706,7 +721,8 @@ ViewAsked ==
     \/ \E F, G \in FNames : VMvDir(F, G) \/ VRmdir(F) \/ VMkdir(F)
 
 ViewSteps ==
-    \/ VRenameDo \/ VReplaceTrash \/ VReplaceOnto \/ VMvDirStep \/ VMvDirEnd \/ VRmdirStep \/ VRmdirEnd \/ VMkdirDo
+    \/ VRenameDo \/ VReplaceTrash \/ VReplaceOnto \/ VMvDirStep \/ VMvDirKeyLost \/ VMvDirEnd
+    \/ VRmdirStep \/ VRmdirEnd \/ VMkdirDo
     \/ VStart \/ VCheck \/ VRepriseOp \/ VRepriseEnd
 
 -----------------------------------------------------------------------------
@@ -814,19 +830,23 @@ FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
                  /\ ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = m[1] /\ OtherWaits(f, d)
                  /\ ~BackWaits(<<m[1], 0>>, <<m[2], 0>>)}
 
-(* The holders of a folder's rename of the view that made it and hold a folder at its old name again, a user's: each
-   holds at the new name the folder the journal names for it (jobs.madeOn, the maintainer's remedy of 2026-12-05,
-   "holder-keys"). What one holds below the old name stays where it is, and it follows nothing of that rename. *)
+(* The holders of a folder's rename of the view that hold a folder at its old name again, a user's: another than the
+   one the journal names for that holder by its inode (jobs.madeOn, the maintainer's remedy of 2026-12-05,
+   "holder-keys"), on every holder the journal keyed, the one that made the rename and one that missed it alike
+   (observation 2 of 2026-12-05, the maintainer's remedy that day: before, only a holder that held at the new name the
+   folder the journal names for it). What one holds below the old name stays where it is, and it follows nothing of
+   that rename. *)
 Made(v) == LET o == vops[v]
            IN {e \in o.h : /\ Up(e) /\ root[e][o.p[1]] # 0
-                           /\ \E x \in o.hk : x[1] = e /\ root[e][o.q[1]] = x[2]
+                           /\ \E x \in o.hk : x[1] = e /\ root[e][o.p[1]] # x[2]
                            \* nor a folder Atoll made there itself for a copy's rename of its own (catalog.OwnFolder)
                            /\ ~objs[root[e][o.p[1]]].own}
 
 (* The disks that may follow a folder found renamed from F to G (jobs.viewHolders, the maintainer's remedy of
-   2026-12-04, "Journal the holders"), but those that made it and hold a folder at the old name again (Made): those the view's renames of that folder from F to G, which the pass read at its
-   start, journaled as holding it; every disk when it read none, as for a folder a user renamed directly. A file that
-   none of them holds a copy of stays below the old name, a user's made there since. *)
+   2026-12-04, "Journal the holders"), but those that hold a folder at the old name again, a user's (Made): those the
+   view's renames of that folder from F to G, which the pass read at its start, journaled as holding it; every disk
+   when it read none, as for a folder a user renamed directly. A file that none of them holds a copy of stays below the
+   old name, a user's made there since. *)
 MatchV(F, G) == {v \in OpenOps : v < pc.top /\ vops[v].k = "mvdir" /\ vops[v].p[1] = F /\ vops[v].q[1] = G}
 MayFollow(F, G) == IF MatchV(F, G) = {} THEN Disks ELSE UNION {vops[v].h \ Made(v) : v \in MatchV(F, G)}
 HeldFile(f, ds) == \E e \in ds : cc[f][e].st # "none"
@@ -1003,6 +1023,9 @@ Missed(v, e) ==
         c == PChain(v)
     IN /\ StandsV(v) /\ vops[v].d # e /\ e \in vops[v].h /\ \E w \in pc.wk : w[1] = e
        /\ root[e][P] # 0 /\ root[e][c.end] = 0
+       \* nor one that holds at the old name a folder made there again, a user's (Made; observation 2 of 2026-12-05,
+       \* "holder-keys" read on every holder; jobs.backRenamesOn)
+       /\ e \notin Made(v)
        \* the folder its entry records at the old name or at a name the chain passed
        /\ \E n \in c.names \cup {P} : root[e][P] = ce[e][n]
        \* whatever folder's job of those names is queued for e: the code reads what a disk missed once its folder jobs
@@ -1319,9 +1342,15 @@ TMoot(i) ==
         \* (Made, the maintainer's remedy of 2026-12-05, "holder-keys")
         \* nor one the view put there itself since, its own ("made-past", the maintainer's remedy of 2026-12-05,
         \* jobs.viewMadeAt)
+        \* such a holder, or one holding nothing below, only once no other holder's entry at the old name records the
+        \* folder the journal keyed for it there: the move of one that made the rename found and not yet decided,
+        \* taken in before, it would read as a user's own, which every disk follows, that holder's folder made again
+        \* included (observation 2's remedy, a part its build needed, TLC, 2026-12-05, README.md; jobs.keyedDecided)
+        decided(e) == \A k \in o.hk : k[1] # e => ce[k[1]][F] # k[2]
         again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
                     /\ ~ViewMadeAt(i, e)
-                    /\ ((e = o.d /\ o.key # 0 /\ root[e][F] # o.key) \/ e \in Made(i) \/ emptyHere(e))
+                    /\ \/ e = o.d /\ o.key # 0 /\ root[e][F] # o.key
+                       \/ (e \in Made(i) \/ emptyHere(e)) /\ decided(e)
     \* "follow": nor at any place the later renames of the view put it on its disk
     IN \/ o.k \in {"rename", "replace"} /\ Up(o.d)
           /\ \A y \in Trail(o.q, i + 1, o.d, OpenOps) : At(o.d, y) # o.key
@@ -1338,8 +1367,9 @@ TMissed(i) ==
         \* "wait then follow": the last of its chain, at the chain's end (flaw 44)
         c == PChain(i)
     IN /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][c.end] = o.key /\ c.ok /\ c.end # F
-       /\ \E e \in HeldBy(o) \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][c.end] = 0
-                                      /\ \E n \in c.names \cup {F} : root[e][F] = ce[e][n]
+       \* nor on a holder that holds at the old name a folder made there again (Made, observation 2; jobs.missedOn)
+       /\ \E e \in (HeldBy(o) \ {o.d}) \ Made(i) : /\ Up(e) /\ root[e][F] # 0 /\ root[e][c.end] = 0
+                                                   /\ \E n \in c.names \cup {F} : root[e][F] = ce[e][n]
 
 (* "wait then follow", flaws 44 and 45's remedy, the maintainer's of 2026-12-05 (README.md; jobs.underWay): a folder's
    rename waits while a later operation of the view at its old name or at a name its chain passed, at folder level, is

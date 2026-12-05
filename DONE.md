@@ -2,6 +2,41 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 2: `holder-keys` read on every holder, 2026-12-05 (the maintainer's remedy of that day; specs.md §21.2)
+
+- **What failed**: a holder that missed a folder's rename of the view, keyed before its rename
+  (`catalog.KeyViewHolder`), whose folder a user then removed and made again at the old name, saw that new folder
+  follow the rename to the new name: `holder-keys` read a folder made again at the old name only on a holder that held
+  its keyed folder at the new name. Found on 2026-12-05 by the tests of `viewops.go`'s mutants. Nothing was lost.
+- **The remedy, the maintainer's**: on every holder the journal keyed, a folder at the old name other than the keyed
+  one, not Atoll's own, is a user's, made there since, which follows nothing of the rename (`jobs.madeOn`); `missedOn`
+  and `backRenamesOn` leave such a holder out.
+- **A part its build needed, found by TLC, to confirm**: such a holder reads the rename as undone there, and the pass
+  took it in while another holder's move, found and not yet decided, still stood at the old name in the catalog; the
+  next pass read that move as a user's own rename, which every disk follows, the folder made again included, with what
+  the user put in it. The take-in now waits until no other holder's entry at the old name records the folder keyed for
+  it there (`jobs.keyedDecided`, for a holder made again or holding nothing below): the safest reading of the remedy,
+  made without the maintainer. A disk failed, never read again, or no longer in the pool holds nothing back there, as
+  for the other waits of the take-in. So observation 5's rename back now has its first rename wait too, while the
+  disk that missed the rename back has not followed it (`TestARenameBackWaitsForADiskThatMissedIt`, its expectation
+  changed): taken in at once before, the rename back holding that disk's move.
+- **The model**: `ViewNames.tla`'s view keys a holder, then loses it before its rename (`VMvDirKeyLost`); `Made` reads
+  every keyed holder, `Missed` and `TMissed` leave out a holder made again, and the take-in waits (`decided`).
+  `FlawViewFolderMadeAgainMissed.cfg` passes (9,253 states); without the remedy it fails `UserFolderKept` (2,797), and
+  without the wait too (7,177), each on a copy of the model.
+- **Two flaws found on the way, open, the maintainer's** (conformance/models/README.md, TODO.md), older than the
+  remedy: flaw 47, a folder made again at the old name on a holder the view never keyed, lost before its turn, follows
+  the rename (`FlawViewFolderMadeAgainUnkeyed`, `TestFlawAFolderMadeAgainOnAHolderTheViewNeverKeyed`); flaw 48, a
+  folder a user makes at the old name once a pass looked there is taken by the rename that pass decided
+  (`FlawViewFolderMadeAgainJob`, `TestFlawAFolderMadeAgainAtTheOldNameOnceThePassLookedThere`), both in
+  `internal/jobs/flaws_test.go` with the build tag `flaws`, each failing.
+- **Tests**: `TestAFolderMadeAgainOnAHolderThatMissedARenameOfTheViewStaysWhereTheUserMadeIt`
+  (`internal/jobs/viewmissedagain_test.go`), which fails at `3701733`; `TestAFolderMadeAgainOnAHolderWaitsForTheOtherMovesBeforeTheTakeIn`
+  (`viewkeyeddecided_test.go`), which fails without the wait, and at `3701733` too.
+- **Checks**: TLC, every instance of `ViewNames.tla`, each as it expects, the 41 in 42 min (conformance/models/README.md,
+  "Measured again"); `go test -race` of `internal/jobs`, which found the failed disk; specs.md
+  §21.2 and its fingerprint.
+
 ## The collectors' test once a week on GitHub, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
 
 - **What**: `.github/workflows/collectors.yml` runs `make test-collectors` (`test/collectors/run.sh`), the OTLP export
