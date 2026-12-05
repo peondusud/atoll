@@ -37,6 +37,8 @@ type Copy struct {
 	// it holds nothing at the path (specs.md §9, §13.4).
 	GoneKind string
 	OldPath  string
+	// FileKey is the copy's file key on its disk, its inode (copies.file_key), "" when its row records none.
+	FileKey string
 }
 
 // File is the file at a path, as its row holds it.
@@ -82,7 +84,10 @@ type Node struct {
 	Size     int64
 	MtimeNS  int64
 	Nlink    int64
-	Target   string
+	// FileKey is the file key of the copy a file presents, its inode on Disk, "" when none is known: with Nlink, it
+	// says which paths share their inode number through the view (specs.md §21.2).
+	FileKey string
+	Target  string
 }
 
 // Owner is the owner of the view's own process, which presents what a row lacks.
@@ -258,7 +263,8 @@ func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*No
 	if chosen == nil {
 		return nil, nil
 	}
-	n := &Node{Kind: NodeFile, Disk: chosen.Disk, Mode: defaultFileMode, UID: self.UID, GID: self.GID, Size: file.Size, MtimeNS: file.MtimeNS, Nlink: 1}
+	n := &Node{Kind: NodeFile, Disk: chosen.Disk, Mode: defaultFileMode, UID: self.UID, GID: self.GID, Size: file.Size, MtimeNS: file.MtimeNS, Nlink: 1,
+		FileKey: chosen.FileKey}
 	if chosen.Mode != nil {
 		n.Mode = *chosen.Mode
 	}

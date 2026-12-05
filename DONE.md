@@ -2,6 +2,38 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The names of a hard link share their inode number through the view, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2)
+
+- **What was so**: the view numbered every node by its logical path (`inoOf`, FNV-1a), so the two names of a hard link
+  made through it, or found on a disk, had two numbers with `nlink` 2 (a choice of 2026-11-19, confirmed on
+  2026-11-20): `du`, `tar`, `rsync -H` and backup tools, which look for the other names of a file of several links by
+  its number, never found them. A folder's listing gave no number at all, so `ls -i`, which reads the listing's,
+  showed the one FUSE uses for unknown.
+- **The change**: a file whose copy the view presents has more than one link is numbered by that disk and that copy's
+  `file_key`, its inode there, so that the names of a hard link on the disk the view presents them from share their
+  number, as on the disk; anything else keeps its path's. `view.Node.FileKey` carries the key of the copy a file
+  presents, from the catalog (`copies.file_key`, now read by `catalog.ViewRowsOf`) or from the view's own look
+  (`view.NodeOfStat`, the inode as a walk records it); `fusefs.stableOf` numbers a node, its `Gen` the path's, as
+  go-fuse knows a node by its mode, its number and its `Gen`, so that each name stays a node of its own and what is
+  asked of either is made at its own path; a folder's listing gives each name's number.
+- **Choices made alone, to confirm**:
+  - Only a file of more than one link is numbered by its disk and key, not every file as mergerfs's `hybrid-hash`
+    numbers them: a file of one name keeps its number whichever disk presents it, as it did, through a disk lost or
+    its original moved.
+  - The name a link was made from through the view keeps its path's number until the pass that finds it `edited`
+    records its link, as the view presents it from the catalog's rows until then (§21.2, `view_resolve.json`); the
+    new name has the shared number at once, from the view's own look.
+  - A name whose number changes is given a new node at its next lookup; go-fuse keeps the kernel's node of the old
+    number at its path, so that a file open through it still answers for that path
+    (`TestTheNamesOfAHardLinkShareTheirNumber`, which pins it against a later go-fuse).
+- **Tests, each seen failing first**: the vectors `view_number.json` (new: which paths share a number) and
+  `view_node.json` (a file presents its copy's key), `TestNumberVectors`, `TestPresentVectors`,
+  `TestTheNamesOfAHardLinkShareTheirNumber` (`internal/view/fusefs/number_test.go`: through go-fuse's bridge as the
+  kernel asks it, the lookup, the stat, the listing, each name its own node, the old node of a name whose number
+  changed); `test/loopdev/viewwrites_test.go` checks it through a real mount once the pass took the link in. The
+  TLA+ models that cite §21.2 (`Replication.tla`, `Copies.tla`, `ViewMove.tla`, `ViewNames.tla`, `Conflicts.tla`,
+  `Trash.tla`, `Rebuild.tla`) model no inode number: unchanged, the fingerprint of §21.2 updated.
+
 ## The view gives `user.` attributes from the catalog, for Samba, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §15.10, §21.2, §24.4)
 
 - **What was so**: Atoll's own view read a file's or a folder's `user.` extended attributes on its disk at each

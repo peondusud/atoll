@@ -131,6 +131,11 @@ func TestViewWrites(t *testing.T) {
 			if after := described(t, point); !maps.Equal(after, before) {
 				t.Errorf("once taken in, the view presents\n%v\nwhere it presented\n%v", after, before)
 			}
+			// Once the pass recorded the link, its two names share their inode number through the view, as on the
+			// disk the view presents them from, and no other file has it (specs.md §21.2).
+			if link, film := inodeOf(t, in("Films/A-link.mkv")), inodeOf(t, in("Films/A.mkv")); link == 0 || link != film || link == inodeOf(t, in("Films/A.nfo")) {
+				t.Errorf("through the view, the hard link's names have the numbers %d and %d", link, film)
+			}
 
 			served.stop()
 			mustDo(t, served.wait())

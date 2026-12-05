@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Which paths of Atoll's own view share their inode number (st_ino), from what each presents: its kind, the disk whose copy it presents, that copy's file key (its inode on that disk) and its count of links. A file whose copy has more than one link is numbered by that disk and that key, so that the names of a hard link on the disk the view presents it from share their number, as on the disk; anything else, a folder, a symbolic link, a file of one link or whose row records no key, by its own path. The numbers themselves are the implementation's: only which paths share one is pinned. In each case, the paths of a group of same share one number, and any two others differ.",
+  "cases": [
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}], "same": [[0, 1]], "note": "the two names of a hard link share theirs"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 3}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 3}, {"path": "H/b.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 3}], "same": [[0, 1, 2]], "note": "and so do the three names of a file of three"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}, {"path": "G/a.mkv", "kind": "file", "disk": "t2", "file_key": "11", "nlink": 2}], "same": [], "note": "one key on two disks: two files, as each disk numbers its own"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "file_key": "12", "nlink": 2}], "same": [], "note": "two files of a link each on one disk"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 1}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}], "same": [], "note": "the name a link was made from, whose row a pass has not recorded it in yet, keeps its path's number until then"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 1}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 1}], "same": [], "note": "two rows of one key and one link each, as one name gone and its inode given to another before a pass: their paths'"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "nlink": 2}, {"path": "G/a.mkv", "kind": "file", "disk": "t1", "nlink": 2}], "same": [], "note": "rows that record no key: their paths'"},
+    {"nodes": [{"path": "F", "kind": "dir", "disk": "t1", "nlink": 1}, {"path": "G", "kind": "dir", "disk": "t1", "nlink": 1}, {"path": "F/l", "kind": "symlink", "disk": "t1", "nlink": 1}], "same": [], "note": "folders and symbolic links: their paths'"},
+    {"nodes": [{"path": "F/a.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 1}, {"path": "F/b.mkv", "kind": "file", "disk": "t1", "file_key": "12", "nlink": 1}, {"path": "F/c.mkv", "kind": "file", "disk": "t1", "file_key": "11", "nlink": 2}], "same": [], "note": "a path's number is never a hard link's"}
+  ]
+}
