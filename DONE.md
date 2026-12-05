@@ -25,6 +25,7 @@ with what they put in it.
   (`TestTheRepriseOfAFolderRenameKnowsItsFolder`).
 - **Model**: `ViewNames.tla` journals each holder's folder once looked at (`hk`), and `Made` leaves the holders that
   made a rename and hold a folder at its old name again out of `ViewBack` and `MayFollow`.
+- **The table of crash points** (`conformance/scenarios/README.md`) names `holder-keyed` since the next commit: `TestCrashPointsAreTheTable` (`internal/disks`) failed on this one, which `go test ./...` had not been run on.
 - **Checks**: every ViewNames instance gives what it expects (34); go test -race ./internal/catalog/ ./internal/view/... ./internal/jobs/ passes; golangci-lint 0 issues, with the flaws tag too; only the open flaws' tests fail, 44's and 45's. The other models citing §9 and §21.2 (Replication, Conflicts, Rebuild, Copies, ViewMove, Trash) hold no folder's holders: confirmed unchanged, their fingerprints moved.
 
 ## Flaw 43 fixed with the maintainer's remedy, journaled-since, and its random case settled, 2026-12-05 (conformance/models/README.md)
