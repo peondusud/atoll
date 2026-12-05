@@ -405,7 +405,7 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	// that operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
 	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24; that very rename
 	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04).
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{})
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{Chain: job.Chain})
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)

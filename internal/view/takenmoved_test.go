@@ -65,7 +65,14 @@ func TestAFileRenameOfTheViewWaitsForAMoveUndecided(t *testing.T) {
 			if err != nil || len(open) != 2 {
 				t.Fatalf("the view's operations: %+v, %v", open, err)
 			}
-			look := func(context.Context, string, string) (*Node, bool, error) { return nil, true, nil }
+			// t1 holds the file where the view's operations put it, at Shows/E/y.mkv, as a look finds it: a file's
+			// operation is compared there too, where the folder's rename carried its new name (carriedOn).
+			look := func(_ context.Context, disk, path string) (*Node, bool, error) {
+				if disk == "t1" && path == "Shows/E/y.mkv" {
+					return &Node{Kind: NodeFile, Disk: "t1", Mode: 420, UID: 1, GID: 2, Size: 10, MtimeNS: 9, Nlink: 1}, true, nil
+				}
+				return nil, true, nil
+			}
 			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
 			if err != nil {
 				t.Fatal(err)

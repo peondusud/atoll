@@ -79,19 +79,32 @@ func (p *pass) viewFolderMoves(ctx context.Context) error {
 	}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.FileKey == "" || !p.walked[v.Disk] ||
-			p.touchedLater(v) {
+		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.FileKey == "" || !p.walked[v.Disk] {
 			continue
 		}
-		st, there, looked, err := p.statLooked(ctx, v.Disk, v.Path2)
+		// The last of its chain, which nothing else of the view touches: it stands at the chain's end, from any name the
+		// chain passed to its old name, and a disk that missed it follows it there in one rename (specs.md §21.2;
+		// conformance/models/README.md, flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow").
+		// With no later rename, at its new name, as before.
+		chain := catalog.ViewChainOf(p.viewOps, v)
+		if !chain.Whole || chain.End == chain.From {
+			continue
+		}
+		st, there, looked, err := p.statLooked(ctx, v.Disk, chain.End)
 		if err != nil {
 			return err
 		}
 		if !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.FileKey {
 			continue
 		}
-		p.kept = append(p.kept, watch.FolderMove{From: v.Path, To: v.Path2})
-		p.keptOps = append(p.keptOps, v)
+		for _, name := range chain.Names {
+			p.kept = append(p.kept, watch.FolderMove{From: chain.From, To: name})
+		}
+		p.keptOps = append(p.keptOps, standing{op: v, chain: chain})
+		// Observation 5's own: the last operation of the view at its names.
+		if chain.Last != v.ID {
+			continue
+		}
 		touches := func(path string) bool { return touchesEither(v, path) }
 		if slices.ContainsFunc(p.moves[v.Disk], func(m watch.FolderMove) bool { return touches(m.From) || touches(m.To) }) ||
 			slices.ContainsFunc(p.unfound[v.Disk], touches) {
@@ -160,6 +173,12 @@ func touchesEither(v *catalog.ViewOp, path string) bool {
 	})
 }
 
+// standing is a folder's rename of the view that stands, with its chain (viewFolderMoves).
+type standing struct {
+	op    *catalog.ViewOp
+	chain catalog.ViewChain
+}
+
 // touchedLater says whether an operation of the view no pass has taken in, later than one, renames, removes or makes
 // something at or above either of its names: that one is not the last there. One strictly below them, a file made,
 // written, deleted or renamed inside the folder, leaves it the last, and so does a write or an extended attribute,
@@ -173,14 +192,48 @@ func (p *pass) touchedLater(v *catalog.ViewOp) bool {
 // another; one strictly below them, inside the folder, does not, nor does a write or an extended attribute, which
 // change no name.
 func atOrAbove(w, v *catalog.ViewOp) bool {
+	return atOrAboveAny(w, []string{v.Path, v.Path2})
+}
+
+// atOrAboveAny says whether an operation of the view renames, removes or makes something at or above one of names.
+func atOrAboveAny(w *catalog.ViewOp, names []string) bool {
 	if w.Kind == catalog.ViewWrite || w.Kind == catalog.ViewXattr {
 		return false
 	}
 	return slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool {
-		return path != "" && slices.ContainsFunc([]string{v.Path, v.Path2}, func(name string) bool {
+		return path != "" && slices.ContainsFunc(names, func(name string) bool {
 			return name != "" && isAtOrBelow(name, path)
 		})
 	})
+}
+
+// underWay says that a later operation of the view is at or above the old name of a folder's rename of the view or a
+// name its chain passed, under way, or journaled since the pass began, which the pass did not read: the rename waits
+// for it, as what it leaves on the disks is not known yet (specs.md §21.2; conformance/models/README.md, flaws 44 and
+// 45, the maintainer's remedy of 2026-12-05, "wait then follow"; TUnder in ViewNames.tla). Before, a pass took in a
+// folder renamed twice in a row by its first rename alone, its file left where no disk held it.
+func (p *pass) underWay(open []catalog.ViewOp, v *catalog.ViewOp) bool {
+	chain := catalog.ViewChainOf(open, v)
+	names := append([]string{v.Path}, chain.Names...)
+	at := func(w *catalog.ViewOp) bool { return w.ID > v.ID && atOrAboveAny(w, names) }
+	return slices.ContainsFunc(open, func(w catalog.ViewOp) bool { return w.State == catalog.OpPlanned && at(&w) }) ||
+		slices.ContainsFunc(p.viewNow, func(w catalog.ViewOp) bool { return w.ID >= p.viewNext && at(&w) })
+}
+
+// folderTrail gives the places a folder's path takes through the folders' renames of the view among ops later than
+// after, each made on the disk as it journaled it a holder, at or above the path, in their order, the path first
+// (Trail in ViewNames.tla).
+func folderTrail(ops []catalog.ViewOp, path, disk string, after int64) []string {
+	trail := []string{path}
+	for i := range ops {
+		w := &ops[i]
+		if w.ID <= after || w.Kind != catalog.ViewRename || !w.Folder || w.Path2 == "" || !w.HeldOn(disk) || !isAtOrBelow(path, w.Path) {
+			continue
+		}
+		path = w.Path2 + path[len(w.Path):]
+		trail = append(trail, path)
+	}
+	return trail
 }
 
 // missedBy says whether a folder's rename through the view has something left to take: a file of the folder the
@@ -244,6 +297,10 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (held, 
 		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone {
 			continue
 		}
+		if p.underWay(open, v) {
+			held[v.ID] = true
+			continue
+		}
 		holders := []string{v.Disk}
 		for _, path := range []string{v.Path, v.Path2} {
 			disks, err := catalog.FolderDisks(ctx, p.db, path)
@@ -259,7 +316,7 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (held, 
 			held[v.ID] = true
 			continue
 		}
-		missed, err := p.missedOn(ctx, v, holders)
+		missed, err := p.missedOn(ctx, open, v, holders)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -303,38 +360,36 @@ func (p *pass) backRenames(ctx context.Context, d *config.Disk, handle *ops.Disk
 }
 
 // backRenamesOn gives the folders' renames of the view that stand which a disk this pass walked missed: it holds at the
-// old name the folder its entry records at either name, and nothing at the new.
+// old name the folder its entry records at either name, and nothing at the new. The last of a chain, to the chain's
+// end in one rename, which the chain's operations do not hold (flaws 44 and 45, the maintainer's remedy of
+// 2026-12-05, "wait then follow").
 func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.FolderJob, error) {
 	var jobs []catalog.FolderJob
-	for _, v := range p.keptOps {
+	for _, s := range p.keptOps {
+		v := s.op
 		if v.Disk == d.ID || !v.HeldOn(d.ID) {
 			continue
 		}
-		old, found, looked, err := p.statLooked(ctx, d.ID, v.Path)
+		old, found, looked, err := p.statLooked(ctx, d.ID, s.chain.From)
 		if err != nil {
 			return nil, err
 		}
 		if !looked || !found || old.Kind != fsx.KindDir {
 			continue
 		}
-		_, taken, _, err := p.statLooked(ctx, d.ID, v.Path2)
+		_, taken, _, err := p.statLooked(ctx, d.ID, s.chain.End)
 		if err != nil {
 			return nil, err
 		}
 		if taken {
 			continue
 		}
-		key := strconv.FormatUint(old.Ino, 10)
-		records := false
-		for _, path := range []string{v.Path, v.Path2} {
-			known, err := catalog.EntryKeyAt(ctx, p.db, d.ID, path)
-			if err != nil {
-				return nil, fmt.Errorf("catalog: %w", err)
-			}
-			records = records || known == key
+		records, err := p.recordsAny(ctx, d.ID, &old, append([]string{v.Path, s.chain.From}, s.chain.Names...))
+		if err != nil {
+			return nil, err
 		}
 		if records {
-			jobs = append(jobs, catalog.FolderJob{From: v.Path, To: v.Path2})
+			jobs = append(jobs, catalog.FolderJob{From: s.chain.From, To: s.chain.End, Chain: true})
 		}
 	}
 	return jobs, nil
@@ -449,12 +504,16 @@ func (p *pass) configured(disk string) bool {
 }
 
 // missedOn says that a folder's rename through the view, the last operation of the view at its names and done on the
-// disk its journal names, was missed by another disk that holds it: see missedViewOps.
-func (p *pass) missedOn(ctx context.Context, v *catalog.ViewOp, holders []string) (bool, error) {
-	if v.FileKey == "" || p.touchedLater(v) {
+// disk its journal names, was missed by another disk that holds it: see missedViewOps. The last of its chain among
+// open, at the chain's end: a later rename of the view that carried it on leaves it missed by a disk that holds the
+// folder at its old name, and nothing at that end (flaw 44, the maintainer's remedy of 2026-12-05, "wait then
+// follow").
+func (p *pass) missedOn(ctx context.Context, open []catalog.ViewOp, v *catalog.ViewOp, holders []string) (bool, error) {
+	chain := catalog.ViewChainOf(open, v)
+	if v.FileKey == "" || !chain.Whole || chain.End == chain.From {
 		return false, nil
 	}
-	st, there, looked, err := p.statLooked(ctx, v.Disk, v.Path2)
+	st, there, looked, err := p.statLooked(ctx, v.Disk, chain.End)
 	if err != nil || !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.FileKey {
 		return false, err
 	}
@@ -462,29 +521,37 @@ func (p *pass) missedOn(ctx context.Context, v *catalog.ViewOp, holders []string
 		if disk == v.Disk {
 			continue
 		}
-		old, found, looked, err := p.statLooked(ctx, disk, v.Path)
+		old, found, looked, err := p.statLooked(ctx, disk, chain.From)
 		if err != nil {
 			return false, err
 		}
 		if !looked || !found || old.Kind != fsx.KindDir {
 			continue
 		}
-		_, taken, _, err := p.statLooked(ctx, disk, v.Path2)
+		_, taken, _, err := p.statLooked(ctx, disk, chain.End)
 		if err != nil {
 			return false, err
 		}
 		if taken {
 			continue
 		}
-		key := strconv.FormatUint(old.Ino, 10)
-		for _, path := range []string{v.Path, v.Path2} {
-			known, err := catalog.EntryKeyAt(ctx, p.db, disk, path)
-			if err != nil {
-				return false, fmt.Errorf("catalog: %w", err)
-			}
-			if known == key {
-				return true, nil
-			}
+		if records, err := p.recordsAny(ctx, disk, &old, append([]string{v.Path, chain.From}, chain.Names...)); err != nil || records {
+			return records, err
+		}
+	}
+	return false, nil
+}
+
+// recordsAny says whether a disk's entry at one of paths records a folder by its inode.
+func (p *pass) recordsAny(ctx context.Context, disk string, folder *fsx.Stat, paths []string) (bool, error) {
+	key := strconv.FormatUint(folder.Ino, 10)
+	for _, path := range paths {
+		known, err := catalog.EntryKeyAt(ctx, p.db, disk, path)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if known == key {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -629,6 +696,11 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	open := slices.DeleteFunc(slices.Clone(p.viewOps), func(v catalog.ViewOp) bool { return v.Kind == catalog.ViewPart })
+	// The journal as it stands now, those journaled since the pass began among them, which a folder's rename waits for
+	// and follows (underWay, folderUndone).
+	if p.viewNow, err = catalog.OpenViewOps(ctx, p.db); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
 	// A folder's rename a disk may have missed waits, as one under way does, whatever the catalog presents.
 	missed, byFiles, err := p.missedViewOps(ctx, open)
 	if err != nil {
@@ -735,15 +807,26 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 	// A disk that held none of the folder when the view renamed it undid nothing: a folder there is a user's, made
 	// since (the maintainer's remedy, 2026-12-04).
 	maps.DeleteFunc(holders, func(disk string, _ bool) bool { return !v.HeldOn(disk) })
+	// Nor at any place the later renames of the view put its new name on that disk, but the old name, where a rename
+	// back leaves it (flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow": before, a folder
+	// renamed twice in a row read as undone by its first rename alone).
 	gone := true
 	for _, disk := range slices.Sorted(maps.Keys(holders)) {
-		st, found, looked, err := p.statLooked(ctx, disk, v.Path2)
-		if err != nil {
-			return false, err
+		for _, place := range folderTrail(p.viewNow, v.Path2, disk, v.ID) {
+			if place == v.Path {
+				continue
+			}
+			st, found, looked, err := p.statLooked(ctx, disk, place)
+			if err != nil {
+				return false, err
+			}
+			held := found && st.Kind == fsx.KindDir && (disk != v.Disk || v.FileKey == "" || strconv.FormatUint(st.Ino, 10) == v.FileKey)
+			if !looked || held {
+				gone = false
+				break
+			}
 		}
-		held := found && st.Kind == fsx.KindDir && (disk != v.Disk || v.FileKey == "" || strconv.FormatUint(st.Ino, 10) == v.FileKey)
-		if !looked || held {
-			gone = false
+		if !gone {
 			break
 		}
 	}

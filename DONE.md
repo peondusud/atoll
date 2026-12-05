@@ -2,6 +2,61 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 44 and 45 fixed with the maintainer's remedy, wait then follow, and the ViewReadable candidate in its two forms, 2026-12-05 (conformance/models/README.md)
+
+For the maintainer's choices of 2026-12-05: "wait then follow" for flaws 44 and 45, and for the candidate of
+`ViewReadable`, "follow it in the code, then the safest remedy". A folder's rename of the view waits while a later one at
+its names is under way; its checks follow its names along the later renames that carried the folder on; a disk that
+missed the chain gets one rename to its end. The candidate's form with the rename back under way when a pass begins
+goes with that remedy; its form with every operation done before, which TLC reached next, with the safest remedy found,
+chosen alone under that mandate: the take-in compares a file's operation at its names and at each place the later
+folders' renames carried them to, where the view presents them.
+
+- **Code**: `catalog.ViewChainOf` gives a folder's rename's chain (the later renames, done, that carried the folder on,
+  its end and the names it passed, whether nothing else of the view touches them); `viewHoldsRename` lets a pass's rename
+  for a disk that missed a chain go past the chain's operations and those before them (`ViewHold.Chain`,
+  `FolderJob.Chain`); in `jobs`, `underWay` holds a rename while a later operation at its names is under way or was
+  journaled since the pass began (`viewNow`), `viewFolderMoves` and `viewKeeps` read a rename as standing at its chain's
+  end (`standing`), `folderTrail` and `folderUndone` read the moot check along the chain, `missedOn` and `backRenamesOn`
+  the missed one, and the disk that missed it is renamed to the end in one rename; `watch` reads a copy found at a name
+  of an operation of the view planned or under way as `unknown` (`Look.ViewPlanned`), the part of flaw 45 the model had
+  and the code had not; one of Atoll's own left planned still lets a copy moved there read `moved`, as
+  `TestAFileMovedOntoAPlannedName` pins (the race run of the first form caught it); `view.TakenIn` compares a file's
+  operation at the places the later folders' renames carried its paths to too (`carriedOn`), the candidate's remedy.
+- **specs.md**: §15.12 (the chain, the verdict `unknown`), §21.2 Taken in (the wait, the checks along the chain, a
+  file's operation compared where the later folders' renames carried its paths).
+- **Tests**, each seen failing first on the code before the remedy, or new: flaw 44's first two cases out of `flaws` as
+  `TestALaterRenameOfTheViewCarriesOnARenameBackADiskMissed`; flaw 45's as
+  `TestAFolderRenamedTwiceThroughTheViewIsPresentedWhereADiskHoldsIt`;
+  `TestADiskThatMissedAChainOfFolderRenamesFollowsItToItsEnd` (what TLC found with `follow-folder`);
+  `TestAFileRenamedInsideAFolderRenamedAndBackIsNotTakenInEarly` (the candidate, followed in the code: the view
+  presented the file at Shows/D/x.mkv from t1, which held it at Shows/D/y.mkv);
+  `TestAFileRenamedInsideAFolderRenamedAndBackBeforeAPassStaysAtItsNewName` (its form done before a pass: the view
+  presented Shows/D/x.mkv from t2 after the first pass, the user's rename undone, and nothing at Shows/D/y.mkv);
+  `TestAFileOperationIsComparedWhereLaterFolderRenamesCarriedIt` (`internal/view`, `carriedOn`);
+  `TestARenameOfTheViewNamesTheDisksOfItsOpenOperationsAsHolders` (failing before by flaw 45);
+  `TestACopyFoundAtAPlannedNameIsNotMoved` (`internal/watch`); `TestAPassRenameCarryingAChainOfTheViewIsHeldByNoneOfIt`
+  and `TestAViewChainFollowsTheLaterRenamesThatCarryAFolderOn` (`internal/catalog`);
+  `TestACopyStaysBehindARenameBackOfTheViewWhoseDiskWasAway`, which passes on the code as it was (a modelling mistake
+  below).
+- **Model**: `ViewNames.tla` holds the remedy with no switch (`Chain`, `PChain`, `StandsV`, `BackWaits`, `Missed`,
+  `Carried`, `ViewHoldsBack`, `TMoot`'s trail, `TMissed`'s chain, `TUnder`) and the candidate's (`ComparedAt`,
+  `DirTrail`), and six modelling mistakes fixed, each checked against the code: the holders a rename names
+  (`HoldersOf`, `writer.folderHolders`), the entry a walk keeps of a folder found nowhere (`watch.moveFolders`), the
+  take-in's wait for a holder its pass did not look at (`TAway`, `p.looked`), the folder model a copy's rename waits for
+  (`ModelWaits`, `jobs.folderLike`), the state of each operation of the view as the pass read it when it began
+  (`pc.dn`, `jobs.readViewOps`), and what a disk missed of a chain, read once its folder jobs ran whatever job of those
+  names was queued (`Missed`, `jobs.workOn`; `TestADiskThatFollowedAFolderRenameOfTheViewFollowsTheRenamesThatTookItBack`
+  passes on the code). Flaw 44's
+  `FlawViewFolderBackThenOnLive` (2,719,447 states), flaw 45's `FlawViewFolderChainMoot`
+  (2,719,447) and the candidate's `FlawViewFileTakenInEarly` (6,045,461) pass,
+  regression instances now; so does flaw 38's trace, `FlawViewFolderBackRefused` (848,647),
+  which the code never followed, closed by the third mistake.
+- **Open**: flaw 44's cases at the old name, a folder or a file the view makes at the rename back's old name, which the
+  model does not hold (`TestFlawALaterOperationOfTheViewAtTheNamesOfARenameBackADiskMissed`, build tag `flaws`, two
+  cases); remedies proposed to the maintainer, `made-past` and `busy-until-taken` (README.md, TODO.md).
+- **Checks**: TLC, the 34 instances of `ViewNames.tla`, each as it expects; gofmt, vet and golangci-lint of the whole module, and of `internal/jobs` and `internal/view/...` with `-tags flaws`; `go test -race` of `internal/catalog`, `internal/watch`, `internal/view/...` and `internal/jobs`; `go test ./...`, where `TestCrashPointsAreTheTable` failed by `holder-keyed`, fixed in the commit before this one; `make conformance`, 690 scenarios; the tests behind `flaws`, only flaw 44's two cases at the old name failing.
+
 ## Flaw 42's file made before a pass fixed with the maintainer's remedy, holder-keys and migration 0029, 2026-12-05 (conformance/models/README.md)
 
 For the maintainer's choice of 2026-12-05: the journal names each holder's folder by its inode, and a holder that made

@@ -289,15 +289,72 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 	return false, nil
 }
 
+// ViewChain is the chain of a folder's rename of the view (ViewChainOf).
+type ViewChain struct {
+	// From is the rename's old name and End the name the chain ends at, as the later renames of a folder above carry
+	// either; Names every name the chain passed from the rename's new name on, End last; Last the id of its last
+	// rename, the rename's own with none.
+	From, End string
+	Names     []string
+	Last      int64
+	// Whole says that no other operation of the view later than the rename renames, removes or makes something at or
+	// above the old name or a name the chain passed; a write and an extended attribute change no name.
+	Whole bool
+}
+
+// ViewChainOf gives the chain of a folder's rename of the view among ops, which are in the order of their ids: the
+// later folders' renames of the view, done, each of the folder at the name the one before left it at, or of a folder
+// above it, to a name the chain has not passed (specs.md §21.2; conformance/models/README.md, flaws 44 and 45, the
+// maintainer's remedy of 2026-12-05, "wait then follow"; Chain in ViewNames.tla, which holds no folder above another).
+// An operation strictly inside the folder, a file's, is passed: it leaves the rename the last of the view there.
+func ViewChainOf(ops []ViewOp, v *ViewOp) ViewChain {
+	c := ViewChain{From: v.Path, End: v.Path2, Names: []string{v.Path2}, Last: v.ID, Whole: true}
+	for i := range ops {
+		w := &ops[i]
+		if w.ID <= v.ID {
+			continue
+		}
+		if w.Kind == ViewRename && w.Folder && w.State == OpDone && w.Path2 != "" && pathAtOrBelow(c.End, w.Path) {
+			end, from := w.Path2+c.End[len(w.Path):], c.From
+			if pathAtOrBelow(from, w.Path) {
+				from = w.Path2 + from[len(w.Path):]
+			}
+			if !slices.Contains(c.Names, end) {
+				c.From, c.End, c.Names, c.Last = from, end, append(slices.Clone(c.Names), end), w.ID
+				continue
+			}
+		}
+		if w.Kind == ViewWrite || w.Kind == ViewXattr {
+			continue
+		}
+		for _, at := range []string{w.Path, w.Path2} {
+			if at != "" && (pathAtOrBelow(c.From, at) || slices.ContainsFunc(c.Names, func(name string) bool { return pathAtOrBelow(name, at) })) {
+				c.Whole = false
+			}
+		}
+	}
+	return c
+}
+
+// pathAtOrBelow says whether a path is a folder or below it.
+func pathAtOrBelow(path, folder string) bool {
+	return path == folder || strings.HasPrefix(path, folder+"/")
+}
+
 // viewHoldsRename says whether an operation of the view no pass has taken in, of an id at since or past it, is at, below
 // or above path or target, other than the rename of path to target itself, done (ViewHold), and other than one before
 // such a rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier
 // ones at its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24). That rename
 // still under way holds it as any other, as it would find nothing to rename where Atoll's had moved it (flaw 40, the
 // maintainer's remedy, 2026-12-04). Past such a rename, one strictly below both names holds nothing, as it leaves that
-// rename the last of the view at them (specs.md §15.12).
-func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64) (bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
+// rename the last of the view at them (specs.md §15.12). With chain, the rename of a pass for a disk that missed a
+// folder's rename of the view and the later ones that carried it on (backRenames): that rename, from path, whose chain,
+// whole, ends at target, and the renames of its chain hold nothing either, nor one before the last of them, which they
+// undo; past it, only one at or above path or target, which a whole chain leaves none of (conformance/models/README.md,
+// flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow": "a job the view's operations of that
+// chain do not hold"; ViewHoldsBack in ViewNames.tla).
+func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64, chain bool) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x''), folder FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
@@ -308,14 +365,17 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 		lpath, lpath2 string
 	}
 	var list []open
+	var all []ViewOp
 	var same int64
 	for rows.Next() {
 		var o open
 		var lpath, lpath2 []byte
-		if err := rows.Scan(&o.id, &o.kind, &o.state, &lpath, &lpath2); err != nil {
+		var folder bool
+		if err := rows.Scan(&o.id, &o.kind, &o.state, &lpath, &lpath2, &folder); err != nil {
 			return false, fmt.Errorf("view journal: %w", err)
 		}
 		o.lpath, o.lpath2 = string(lpath), string(lpath2)
+		all = append(all, ViewOp{ID: o.id, Kind: o.kind, State: o.state, Path: o.lpath, Path2: o.lpath2, Folder: folder})
 		if o.kind == ViewRename && o.state == OpDone && o.lpath == path && o.lpath2 == target {
 			same = o.id
 			continue
@@ -325,9 +385,20 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 	if err := rows.Err(); err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
+	if chain {
+		for i := range all {
+			v := &all[i]
+			if v.Kind != ViewRename || !v.Folder || v.State != OpDone {
+				continue
+			}
+			if c := ViewChainOf(all, v); c.Whole && c.From == path && c.End == target {
+				same = max(same, c.Last)
+			}
+		}
+	}
 	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
 	for _, o := range list {
-		if o.id < since || o.id < same {
+		if o.id < since || o.id <= same {
 			continue
 		}
 		for _, at := range []string{o.lpath, o.lpath2} {
@@ -350,7 +421,7 @@ func ViewHoldsRename(ctx context.Context, db *sql.DB, path, target string, hold 
 	var held bool
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		held, err = viewHoldsRename(ctx, tx, path, target, hold.Since)
+		held, err = viewHoldsRename(ctx, tx, path, target, hold.Since, hold.Chain)
 		return err
 	})
 	return held, err

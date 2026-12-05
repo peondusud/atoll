@@ -271,7 +271,9 @@ type pass struct {
 	// follows (viewFolderMoves, viewKeeps, backRenames)
 	viewMoves map[folderKey]string
 	kept      []watch.FolderMove
-	keptOps   []*catalog.ViewOp
+	keptOps   []standing
+	// the view's journal as the take-in found it, those journaled since the pass began among them (underWay)
+	viewNow []catalog.ViewOp
 	// by disk, the names of the operations left planned, which only a reprise can tell of
 	planned map[string][]string
 	// by disk, the old and new names of the renames left planned there, a folder's among them: a file with a copy on
@@ -475,7 +477,8 @@ func (p *pass) look(ctx context.Context) error {
 		}
 		// A dry run confirms nothing, and asks only whether this session still holds the disk: a look at its own
 		// folders may have lost it.
-		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), p.viewPlannedOn(d.ID)...)}
+		view := p.viewPlannedOn(d.ID)
+		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), view...), ViewPlanned: view}
 		p.planned[d.ID] = look.Planned
 		p.plannedRenames[d.ID] = renamesOn(planned, d.ID)
 		looking, asked := toWalk[d.ID]

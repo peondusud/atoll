@@ -237,6 +237,9 @@ type Look struct {
 	Write bool
 	// Planned holds the paths of operations left planned on this disk, which the reprise could not reach.
 	Planned []string
+	// ViewPlanned holds those of them the view's operations left planned or under way: a copy found moved to one says
+	// nothing yet of where it went, which only that operation can say (specs.md §15.12).
+	ViewPlanned []string
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -474,7 +477,7 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 		r.Files++
 		r.Bytes += f.Size
 	}
-	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), r: r, found: found,
+	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), r: r, found: found,
 		quiet: look.Own != nil, named: named, tooLong: len(w.TooLong) > 0}
 	next := 0
 	each := func(fn func(*catalog.KnownCopy)) error { return catalog.EachKnownCopy(ctx, db, d.ID, fn) }

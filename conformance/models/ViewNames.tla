@@ -83,6 +83,7 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ Fixes \subseteq FixNames
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
+Max(S) == CHOOSE x \in S : \A y \in S : x >= y
 NoKids == [n \in Names |-> 0]
 NoCopy == [st |-> "none", obj |-> 0, old |-> None]
 (* An operation of the view: kind, the disk it names (a folder's, below), its two paths (a folder's <<F, 0>>), the
@@ -232,8 +233,19 @@ PresentFolder(F, os) == LET s == Resolved(<<F, 0>>, os) IN s.k = "cat" /\ DirPat
 
 (* The disks that hold a folder the view presents, as the catalog's entries say of every path it resolves to
    (writer.folderHolders). *)
+(* A folder name f carried by the folders' renames of the view in os from the id w on (writer.folderHolders). *)
+RECURSIVE DirFol(_, _, _)
+DirFol(f, w, os) == IF w > MaxView THEN f
+                    ELSE DirFol(IF w \in os /\ vops[w].k = "mvdir" /\ vops[w].p[1] = f THEN vops[w].q[1] ELSE f, w + 1, os)
+(* The disks that hold a folder, as writer.folderHolders reads them: those of the catalog's entries at the names it
+   resolves to, and the disk of each operation of the view not taken in, but a removal, whose target, carried by the
+   later folders' renames, is at or below it. Before, the entries alone: a walk that waited at the names of a folder's
+   rename under way leaves its disk no entry at the old name, and a later rename named one holder fewer, which never
+   followed it (TLC, ViewNamesSettled and EventuallySettled, 2026-12-05, a modelling mistake, README.md). *)
 HoldersOf(F) == LET s == Resolved(<<F, 0>>, OpenOps) IN
-                IF s.k # "cat" THEN {} ELSE {e \in Disks : \E i \in 1..Len(s.ps) : ce[e][s.ps[i][1]] # 0}
+                (IF s.k # "cat" THEN {} ELSE {e \in Disks : \E i \in 1..Len(s.ps) : ce[e][s.ps[i][1]] # 0})
+                \cup {vops[v].d : v \in {v \in OpenOps : /\ vops[v].k \in {"rename", "replace", "mvdir"}
+                                                        /\ DirFol(vops[v].q[1], v + 1, OpenOps) = F}}
 
 -----------------------------------------------------------------------------
 (* The start. Objects 1..2*NFolders are each disk's folders, by disk then name; then each file's copy on each disk. *)
@@ -671,6 +683,30 @@ FMovesFound(d) == {m \in FNames \X FNames :
                  /\ m[1] # m[2] /\ ce[d][m[1]] # 0 /\ root[d][m[1]] # ce[d][m[1]]
                  /\ root[d][m[2]] = ce[d][m[1]] /\ ce[d][m[2]] = 0
                  /\ ~Waited(d, <<m[1], 0>>) /\ ~Waited(d, <<m[2], 0>>)}
+(* "wait then follow", flaws 44 and 45's remedy, the maintainer's of 2026-12-05 (README.md; jobs.viewChain): the chain
+   of a folder's rename i of the view, the later folder renames of the view in os, done, each from the name the one
+   before left the folder at, to a name the chain has not passed, in the order of their ids: the name it ends at
+   (end), every name it passed from the new name on (names), its renames (steps), and whether no other operation of
+   os later than i is at the old name or at a name the chain passed, at folder level (ok); an operation strictly
+   inside the folder, a file's, is passed, as touchedLater passes it. With no such rename, the new name, as before. *)
+RECURSIVE ChainOn(_, _, _, _, _)
+ChainOn(i, w, os, ds, c) ==
+    IF w > MaxView THEN c
+    ELSE IF w \notin os THEN ChainOn(i, w + 1, os, ds, c)
+    ELSE LET o == vops[w]
+             at == \E x \in {o.p, o.q} \ {None} : x[2] = 0 /\ x[1] \in c.names \cup {vops[i].p[1]}
+         IN IF o.k = "mvdir" /\ w \in ds /\ o.p[1] = c.end /\ o.q[1] \notin c.names
+            THEN ChainOn(i, w + 1, os, ds, [c EXCEPT !.end = o.q[1], !.names = @ \cup {o.q[1]}, !.steps = @ \cup {w}])
+            ELSE ChainOn(i, w + 1, os, ds, [c EXCEPT !.ok = @ /\ ~at])
+ChainInit(i) == [end |-> vops[i].q[1], names |-> {vops[i].q[1]}, steps |-> {}, ok |-> TRUE]
+\* the journal as it stands, as a rename's transaction reads it (catalog.viewHoldsRename)
+Chain(i, os) == ChainOn(i, i + 1, os, {w \in os : vops[w].st = "done"}, ChainInit(i))
+(* The operations the pass read when it began, those its walks, what follows and its take-in read, each done if it was
+   done then (jobs.readViewOps, catalog.ViewChainOf on p.viewOps): before, the model counted one done since as a step,
+   and a pass took a folder's rename in while its rename back, planned when the pass began, was its chain's end (TLC,
+   ViewReadable, 2026-12-05, a modelling mistake, README.md). *)
+PChain(i) == ChainOn(i, i + 1, {w \in OpenOps : w < pc.top}, pc.dn, ChainInit(i))
+
 (* Flaw 23's remedy (README.md; jobs.viewFolderMoves, viewKeeps, backRenames): the last folder's rename of the view at
    its names, done and not taken in, stands while its disk, which the pass walked, or of a disk this pass has not
    walked yet, would walk, holds the folder it names at the new name; the last there as no later operation of the view
@@ -678,14 +714,16 @@ FMovesFound(d) == {m \in FNames \X FNames :
    leaving it the last (jobs.touchedLater, the maintainer's remedy of 2026-12-04); a folder found renamed, but one the
    view made there, and a copy found moved, from at or below that new name to at or below its old name, is its disk
    having missed it, and waits, as observation 5's ViewKept has a copy's rename wait; the pass makes that rename there
-   (BackRename). *)
+   (BackRename). With "wait then follow", the last of a chain: a later folder rename of the view at its names that
+   carries the folder on, from where the rename left it, leaves it standing at the chain's end, from any name the
+   chain passed to its old name, and the pass takes a disk that missed it there in one rename. *)
 HolderSeen(h) == IF pc.ph = "walk" THEN (\E w \in pc.wk : w[1] = h) \/ (h >= pc.d /\ Up(h))
                  ELSE \E w \in pc.wk : w[1] = h
 StandsV(v) ==
-    /\ v \in OpenOps /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].key # 0
-    /\ HolderSeen(vops[v].d) /\ root[vops[v].d][vops[v].q[1]] = vops[v].key
-    /\ ~\E w \in OpenOps : w > v /\ w < pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {vops[v].p[1], vops[v].q[1]}
-BackWaits(from, to) == \E v \in OpenOps : StandsV(v) /\ from[1] = vops[v].q[1] /\ to[1] = vops[v].p[1]
+    /\ v \in OpenOps /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ v \in pc.dn /\ vops[v].key # 0
+    /\ HolderSeen(vops[v].d) /\ root[vops[v].d][PChain(v).end] = vops[v].key
+    /\ PChain(v).ok /\ PChain(v).end # vops[v].p[1]
+BackWaits(from, to) == \E v \in OpenOps : StandsV(v) /\ from[1] \in PChain(v).names /\ to[1] = vops[v].p[1]
 FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
                  /\ ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = m[1] /\ OtherWaits(f, d)
                  /\ ~BackWaits(<<m[1], 0>>, <<m[2], 0>>)}
@@ -813,10 +851,16 @@ PassWalk ==
        IN /\ IF Up(d)
              THEN /\ cf' = [f \in FileIds |-> [on |-> W[f].on, path |-> W[f].path, st |-> W[f].st]]
                   /\ cc' = [f \in FileIds |-> W[f].rows]
-                  \* a folder found renamed and not yet due keeps its entry, and its new name gets none
+                  \* a folder found renamed and not yet due keeps its entry, and its new name gets none; so does a
+                  \* folder found at neither name, nothing at its own and found by its inode nowhere the walk could
+                  \* read, as at a name it waits at, while a copy of that disk's rows sits below it
+                  \* (watch.moveFolders, UnfoundFolders: a modelling mistake, README.md, 2026-12-05)
                   /\ LET held == {F \in FNames : \E m \in FMovesFound(d) \ FMoves(d) : F \in {m[1], m[2]}}
+                         unfound == {F \in FNames : /\ ce[d][F] # 0 /\ root[d][F] = 0
+                                                    /\ ~\E m \in FMovesFound(d) : m[1] = F
+                                                    /\ \E f \in FileIds : cc[f][d].st # "none" /\ Place(f, d)[1] = F}
                      IN ce' = [ce EXCEPT ![d] = [F \in FNames |->
-                                 IF Waited(d, <<F, 0>>) \/ F \in held THEN ce[d][F] ELSE root[d][F]]]
+                                 IF Waited(d, <<F, 0>>) \/ F \in held \/ F \in unfound THEN ce[d][F] ELSE root[d][F]]]
                   /\ fseen' = [fseen EXCEPT ![d] = FMovesFound(d) \ FMoves(d)]
                   \* a change's clock runs from the walk that first found it until a decision takes it
                   /\ vseen' = [vseen EXCEPT ![d] = {SeenKey(f, d) : f \in {g \in FileIds :
@@ -869,11 +913,19 @@ ViewBackFile(f, d, P, Q) ==
    its new, the folder its entry records at either name, gets that rename, made by this pass (pc.bj), never queued
    as a job that could outlive it. *)
 Missed(v, e) ==
-    /\ StandsV(v) /\ vops[v].d # e /\ e \in vops[v].h /\ \E w \in pc.wk : w[1] = e
-    /\ root[e][vops[v].p[1]] # 0 /\ root[e][vops[v].q[1]] = 0
-    /\ root[e][vops[v].p[1]] \in {ce[e][vops[v].p[1]], ce[e][vops[v].q[1]]}
-    /\ ~\E j \in fj[e] : j[1] = vops[v].p[1] /\ j[2] = vops[v].q[1]
-BackRenames(e) == {<<vops[v].p[1], vops[v].q[1]>> : v \in {v \in VIds : Missed(v, e)}}
+    LET P == vops[v].p[1]
+        c == PChain(v)
+    IN /\ StandsV(v) /\ vops[v].d # e /\ e \in vops[v].h /\ \E w \in pc.wk : w[1] = e
+       /\ root[e][P] # 0 /\ root[e][c.end] = 0
+       \* the folder its entry records at the old name or at a name the chain passed
+       /\ \E n \in c.names \cup {P} : root[e][P] = ce[e][n]
+       \* whatever folder's job of those names is queued for e: the code reads what a disk missed once its folder jobs
+       \* ran (jobs.workOn: runFolderJobs, then backRenames), and BackRename, made once e's jobs ran, finds nothing to
+       \* make when one took the folder. Before, the model left it out while such a job was queued, which an operation
+       \* of the chain or one before it held, and which went (TLC, liveness, FlawViewFolderBackThenOnLive, 2026-12-05,
+       \* a modelling mistake, README.md)
+\* "wait then follow": to the chain's end, in one rename
+BackRenames(e) == {<<vops[v].p[1], PChain(v).end>> : v \in {v \in VIds : Missed(v, e)}}
 
 PassViewBack ==
     /\ pc.ph = "view"
@@ -974,11 +1026,25 @@ Source(f, d) == {e \in Disks \ {d} : CopyAtPath(f, e) /\ Up(e) /\ At(e, cf[f].pa
    the rename stands on that disk, and the catalog comes to it. The last of the operations the pass read when it began,
    as the code's pass reads them once (jobs.readViewOps; README.md, flaw 40's modelling mistake). *)
 ViewKept(from, to) == \E v \in OpenOps :
-    /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].key # 0
-    /\ from[1] = vops[v].q[1] /\ to[1] = vops[v].p[1]
+    /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ v \in pc.dn /\ vops[v].key # 0
+    \* "wait then follow": from any name its chain passed, the chain's end holding the folder
+    /\ from[1] \in PChain(v).names /\ to[1] = vops[v].p[1] /\ PChain(v).ok /\ PChain(v).end # to[1]
     /\ \E w \in pc.wk : w[1] = vops[v].d
-    /\ root[vops[v].d][vops[v].q[1]] = vops[v].key
-    /\ ~\E w \in OpenOps : w > v /\ w < pc.top /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {from[1], to[1]}
+    /\ root[vops[v].d][PChain(v).end] = vops[v].key
+    /\ ~\E w \in OpenOps : w > v /\ w < pc.top /\ w \notin PChain(v).steps
+                          /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {from[1], to[1]}
+
+(* The folder G a copy's rename makes on d, missing there, takes its mode from the folder at that name on the first
+   disk whose copy of f is at the target, or else on any disk, and waits while one of them that may hold it was not
+   looked at by this pass, or was lost since (jobs.makeParents, folderLike; Rename.tla). Before, the model made it at
+   once: TLC found a copy taken below a folder of Atoll's own against a folder's rename back of the view whose disk was
+   away at its walk, which the code holds (a modelling mistake, README.md, 2026-12-05). *)
+ModelWaits(f, d, G) ==
+    LET H == {e \in Disks \ {d} : CopyAtPath(f, e)}
+        has(S) == \E e \in S : Workable(e) /\ root[e][G] # 0
+        away(S) == \E e \in S : ~Workable(e)
+    IN /\ root[d][G] = 0 /\ ~has(H)
+       /\ away(H) \/ (~has(Disks \ {d}) /\ away(Disks \ {d}))
 
 (* What follows on d for one file, as one step: a copy behind renamed to its file's path when that is free; a copy to
    delete sent to the trash when it is as its row says; one to make again or to refresh made from a copy in sync, the
@@ -991,6 +1057,7 @@ FollowFile(f, d) ==
               IF At(d, r.old) = r.obj /\ At(d, path) = 0 /\ ~Waited(d, path) /\ ~Waited(d, r.old)
                  /\ ~ViewHolds(r.old, path, pc.n)
                  /\ ~ViewKept(r.old, path)
+                 /\ ~ModelWaits(f, d, path[1])
                  \* "follow-copy", tried for flaw 38: nor while the view presents the file elsewhere than its path
                  /\ ("follow-copy" \notin Fixes \/ Fol(path, OpenOps) = path)
               THEN LET m == MoveToBy(d, r.old, path, TRUE)
@@ -1033,13 +1100,27 @@ FollowFile(f, d) ==
    once its folder jobs ran: on the folder at the old name its entry records at either name, the new name free, the
    rename still standing and nothing of the view holding it back, as a folder's job runs (jobs.runFolderJob, at once
    in jobs.backRenames); otherwise it is not made, and a later pass finds it again if it is still to make. *)
+(* "wait then follow": the operations of the view that a pass's rename of a folder from F to G carries out on a disk
+   that missed them, a folder's rename of the view from F, done, whose chain, which nothing else of the view touches,
+   ends at G, and its chain's renames. None of them holds that rename back, nor one before the last of them, which
+   they undo; after it, one at either name, which a chain whole leaves none of. With none, as before (ViewHolds). *)
+Carried(F, G) == UNION {{v} \cup Chain(v, OpenOps).steps :
+                        v \in {v \in OpenOps : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].p[1] = F
+                                               /\ Chain(v, OpenOps).end = G /\ Chain(v, OpenOps).ok}}
+ViewHoldsBack(F, G) == IF Carried(F, G) = {} THEN ViewHolds(<<F, 0>>, <<G, 0>>, 1)
+                       ELSE \E v \in OpenOps : v > Max(Carried(F, G))
+                                              /\ \E x \in {vops[v].p, vops[v].q} \ {None} : x[2] = 0 /\ x[1] \in {F, G}
 BackRename(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] = {} /\ pc.bj[d] # {}
     /\ LET j == CHOOSE j \in pc.bj[d] : TRUE
            F == j[1]
            G == j[2]
-           ready == /\ root[d][F] # 0 /\ root[d][G] = 0 /\ root[d][F] \in {ce[d][F], ce[d][G]}
-                    /\ BackWaits(<<G, 0>>, <<F, 0>>) /\ ~ViewHolds(<<F, 0>>, <<G, 0>>, 1)
+           \* the rename still standing, its chain ending at G, on the folder its entry records at the old name or at
+           \* a name the chain passed
+           ready == /\ root[d][F] # 0 /\ root[d][G] = 0
+                    /\ \E v \in OpenOps : /\ StandsV(v) /\ vops[v].p[1] = F /\ PChain(v).end = G
+                                          /\ \E n \in PChain(v).names \cup {F} : root[d][F] = ce[d][n]
+                    /\ ~ViewHoldsBack(F, G)
        IN /\ pc' = [pc EXCEPT !.bj[d] = @ \ {j}]
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
@@ -1065,7 +1146,7 @@ PassFollow ==
 PassFollowNext ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks
     /\ ~Workable(pc.d) \/ (fj[pc.d] = {} /\ pc.bj[pc.d] = {} /\ ~\E f \in FileIds \ pc.done : Work(f, pc.d))
-    /\ pc' = IF pc.d < NDisks THEN [pc EXCEPT !.d = pc.d + 1, !.done = {}] ELSE [ph |-> "takein", top |-> pc.top, dn |-> pc.dn]
+    /\ pc' = IF pc.d < NDisks THEN [pc EXCEPT !.d = pc.d + 1, !.done = {}] ELSE [ph |-> "takein", top |-> pc.top, dn |-> pc.dn, wk |-> pc.wk]
     /\ UNCHANGED <<disk, cat, view, cnt, nver, ghost>>
 
 (* view.TakenIn: each operation done, in the order of their ids, once the catalog alone presents at each path it
@@ -1120,7 +1201,10 @@ TMoot(i) ==
     LET o == vops[i]
         F == o.p[1]
         G == o.q[1]
-        gone(e) == IF e = o.d /\ o.key # 0 THEN root[e][G] # o.key ELSE root[e][G] = 0
+        \* "wait then follow": nor at any place the later renames of the view put its new name on that disk, but the
+        \* old name, where a rename back leaves it (flaws 44 and 45, the maintainer's remedy of 2026-12-05)
+        gone(e) == \A y \in Trail(o.q, i + 1, e, OpenOps) \ {o.p} :
+                       IF e = o.d /\ o.key # 0 THEN root[e][y[1]] # o.key ELSE root[e][y[1]] = 0
         emptyHere(e) == ~\E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F
         \* the catalog's entry there recording that folder: while it records another, the folder the view renamed
         \* found moved from there and not yet decided, the rename waits for that decision, which its holders bound;
@@ -1143,15 +1227,26 @@ TMoot(i) ==
 TMissed(i) ==
     LET o == vops[i]
         F == o.p[1]
-        G == o.q[1]
-    IN /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][G] = o.key
-       /\ ~\E w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[2] = 0 /\ x[1] \in {F, G}
-       /\ \E e \in HeldBy(o) \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][G] = 0
-                                      /\ root[e][F] \in {ce[e][F], ce[e][G]}
+        \* "wait then follow": the last of its chain, at the chain's end (flaw 44)
+        c == PChain(i)
+    IN /\ o.k = "mvdir" /\ o.key # 0 /\ Up(o.d) /\ root[o.d][c.end] = o.key /\ c.ok /\ c.end # F
+       /\ \E e \in HeldBy(o) \ {o.d} : /\ Up(e) /\ root[e][F] # 0 /\ root[e][c.end] = 0
+                                      /\ \E n \in c.names \cup {F} : root[e][F] = ce[e][n]
+
+(* "wait then follow", flaws 44 and 45's remedy, the maintainer's of 2026-12-05 (README.md; jobs.underWay): a folder's
+   rename waits while a later operation of the view at its old name or at a name its chain passed, at folder level, is
+   under way, or was journaled since the pass began, which the pass did not read. *)
+TUnder(i) == vops[i].k = "mvdir" /\
+             \E w \in OpenOps : /\ w > i /\ (w \notin pc.dn \/ w >= pc.top)
+                                /\ \E x \in {vops[w].p, vops[w].q} \ {None} :
+                                       x[2] = 0 /\ x[1] \in PChain(i).names \cup {vops[i].p[1]}
 
 (* And a folder's rename waits for every disk that holds the folder, by the catalog's entries at either name, to be
    looked at, not only those the pass could read: one away may have missed it. *)
-TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e)
+(* A holder this pass did not look at, as one away at its walk and back since (jobs.missedViewOps, p.looked): before,
+   only one away at the take-in, and a disk back between its walk and the take-in let a rename it missed be taken in
+   (TLC, ViewNamesKept, 2026-12-05, a modelling mistake, README.md). *)
+TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e) \/ ~\E w \in pc.wk : w[1] = e
 
 (* Flaw 23's remedy: a folder's rename waits while the catalog holds a file below its old name on a disk that held the
    folder, which the view presents at the new one, as the take-in compares the folder's names alone. *)
@@ -1175,7 +1270,19 @@ RenameBack(i) ==
        ELSE LET w == Min(at) IN IF vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q /\ vops[w].q = o.p
                                 THEN w ELSE 0
 Pair(i) == vops[i].k = "mvdir" /\ TBelow(i) /\
-           LET w == RenameBack(i) IN w # 0 /\ w \in pc.dn /\ TMoot(w) /\ ~TMissed(w) /\ ~TAway(w)
+           LET w == RenameBack(i) IN w # 0 /\ w \in pc.dn /\ TMoot(w) /\ ~TMissed(w) /\ ~TAway(w) /\ ~TUnder(w)
+
+(* The ViewReadable candidate's remedy, the safest, under the maintainer's choice of 2026-12-05, "follow it in the code,
+   then the safest remedy" (README.md; view.TakenIn, carriedOn): a file's operation is compared at its names and at each
+   place the later folders' renames of the pass carried them to, where the view presents them. Before, a file renamed
+   inside a folder renamed and back agreed at names the rename back left empty, and the pass took it in while the
+   catalog still held the file at its old name, which the view presented then from a disk that held it at the new. *)
+RECURSIVE DirTrail(_, _)
+DirTrail(x, w) ==
+    IF w > MaxView THEN {x}
+    ELSE {x} \cup DirTrail(IF w \in PassOps /\ vops[w].k = "mvdir" /\ x[1] = vops[w].p[1]
+                           THEN <<vops[w].q[1], x[2]>> ELSE x, w + 1)
+ComparedAt(i) == UNION {IF x[2] = 0 THEN {x} ELSE DirTrail(x, i + 1) : x \in {vops[i].p, vops[i].q} \ {None}}
 
 RECURSIVE TakeSet(_, _, _)
 TakeSet(i, held, taken) ==
@@ -1184,8 +1291,8 @@ TakeSet(i, held, taken) ==
     ELSE LET o == vops[i]
              ps == {o.p, o.q} \ {None}
              blocked == \E x \in ps, h \in held : AtOrBelow(x, h) \/ AtOrBelow(h, x)
-         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i)
-               /\ (TMoot(i) \/ Pair(i) \/ (~TBelow(i) /\ \A x \in ps : Agrees(x, PassOps)))
+         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i)
+               /\ (TMoot(i) \/ Pair(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, PassOps)))
             THEN TakeSet(i + 1, held, taken \cup {i})
             ELSE TakeSet(i + 1, held \cup ps, taken)
 

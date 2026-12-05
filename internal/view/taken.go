@@ -67,8 +67,12 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 			return slices.ContainsFunc(held, func(h string) bool { return at(p, h) || at(h, p) })
 		})
 		ok := !blocked && v.State == catalog.OpDone && (!v.Folder || walkedAll)
-		for j := 0; ok && !moot[v.ID] && j < len(paths); j++ {
-			if ok, err = t.agrees(ctx, disks, ops, paths[j], look); err != nil {
+		compare := paths
+		if !v.Folder {
+			compare = carriedOn(open[i+1:], paths)
+		}
+		for j := 0; ok && !moot[v.ID] && j < len(compare); j++ {
+			if ok, err = t.agrees(ctx, disks, ops, compare[j], look); err != nil {
 				return nil, err
 			}
 		}
@@ -79,6 +83,26 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 		}
 	}
 	return taken, nil
+}
+
+// carriedOn gives the paths of a file's operation of the view and each place the later folders' renames of the view
+// carried them to, in their order (ComparedAt in ViewNames.tla): the view presents the file's names there, which the
+// catalog alone must present too before the operation is taken in. Before, a file renamed through the view inside a
+// folder renamed and back agreed at names the rename back left empty, and a pass took it in while the catalog still
+// held the file at its old name, which the view presented then, the user's rename undone, from a disk that held it at
+// its new name (conformance/models/README.md, the ViewReadable candidate of 2026-12-05).
+func carriedOn(later []catalog.ViewOp, paths []string) []string {
+	var places []string
+	for _, path := range paths {
+		places = append(places, path)
+		for i := range later {
+			if w := &later[i]; w.Kind == catalog.ViewRename && w.Folder && w.Path2 != "" && at(path, w.Path) {
+				path = w.Path2 + path[len(w.Path):]
+				places = append(places, path)
+			}
+		}
+	}
+	return places
 }
 
 // unheld is a folder's rename of the view that journaled the disks that held the folder: its old name, and those disks.
