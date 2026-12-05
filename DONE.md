@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The collectors' test once a week on GitHub, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
+
+- **What**: `.github/workflows/collectors.yml` runs `make test-collectors` (`test/collectors/run.sh`), the OTLP export
+  of the metrics and the log on a real OpenTelemetry Collector (contrib), Elastic Agent (EDOT) and Vector, each in its
+  vendor's image, as `mediaservers.yml` runs the media servers: Mondays at 05:47 UTC on `beta`, after the media
+  servers', and on demand on the branch it is started on; never on a push, as it pulls about 0.8 GB and watches the
+  vendors' images change. `contents: read` alone, no secret, the checkout pinned by its commit as in the other
+  workflows.
+- **Left to the maintainer**: the line of CLAUDE.md that lists the workflows, his to change.
+- **Checks**: none run on GitHub yet: its first run is the next Monday's, or a dispatch.
+
 ## The CI's model check in four parts, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
 
 - **Why**: made-past's four instances (DONE.md, below) add about 6 minutes to the model check on the maintainer's
