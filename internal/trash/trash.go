@@ -908,7 +908,7 @@ func (s *Session) sendFor(ctx context.Context, f *catalog.FileRow, c *catalog.Co
 		hash = nil
 	}
 	op, err := catalog.BeginTrash(ctx, s.db, &catalog.TrashStart{
-		Disk: c.Disk, Path: place, FileKey: c.FileKey.String, Size: c.Size, Hash: hash, Reason: reason,
+		Disk: c.Disk, Path: place, FileKey: c.FileKey.String, Size: c.Size, MtimeNS: c.MtimeNS, Hash: hash, Reason: reason,
 		NowNS: s.now, ExpiresNS: ops.AddRetention(s.now, s.retention), ViewFree: viewFree, HeldFree: heldFree,
 	})
 	if errors.Is(err, catalog.ErrViewHolds) {

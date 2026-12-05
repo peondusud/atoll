@@ -1583,10 +1583,12 @@ A model of its own, `Trash.tla` with `MCTrash.tla` (2026-11-25), of §17, §17.1
 
 - a pass, simplified: each file decided from what its disks hold, a deletion propagated through the trash to the other copy unchanged since in sync (`deleted`), a modification making the other copy stale and refreshing it through the trash (`overwritten`), a copy the catalog has not recorded taken in or its file made again; then its jobs, each move to the trash journaled with its trash row, the copy compared with its row right before the move, then the commit (§17.1); a copy, one step (`Replication.tla`'s); then, with the link guard, each disk's links decided from one read (`solver.PlanLinks`) and changed one at a time, kept, removed by `ops.DropLink` only when the data has another name, sent to the trash from the link, `deleted` or `overwritten`, or made (§17);
 - `atoll prune` (§17.3), the copy that stays looked at, then the surplus copy to the trash (`trash.Session.Prune`); with `atonce`, purged from there at once once the other disk's copy is looked at again, as the SSD cache's transfer (§19) and the view's move (§21.2) purge theirs; with `inplace`, removed at its path after that look, as the view's move does when the trash has no room; and `atoll balance` (§13.3), its old copy to the trash the same way, as `rebalance` (`trash.Session.Retire`);
-- `atoll trash restore` (§17.4), the newest entry of a path, the path looked at, the entry moved back without replacing anything (`ops.FromTrash`), the commit;
-- a purge (§17, §17.4): what reached its expiry; with `room`, what goes for room too, `surplus`, `rebalance` and `overwritten`, as the trash may hold more than `trash.max_size` at any time, a `surplus` or `rebalance` entry only once a look finds its version on the other disk (`trash.Session.purgeFor`); with `older`, anything, as `--older-than` does, the user's choice; never an entry the same run's reprise sent there; for each, the links of the guard that lead to it removed first (`ops.OwnLinksOf`, each an operation of its own), then the operation `unlink` journaled, the name removed if it holds the entry's inode (`ops.PurgeEntry`), the commit (`catalog.FinishPurge`).
+- `atoll trash restore` (§17.4), the newest entry of a path, the path looked at, the entry moved back without replacing anything when its name holds the entry's file (`ops.FromTrash`), the commit;
+- a purge (§17, §17.4): what reached its expiry; with `room`, what goes for room too, `surplus`, `rebalance` and `overwritten`, as the trash may hold more than `trash.max_size` at any time, a `surplus` or `rebalance` entry only once a look finds its version on the other disk (`trash.Session.purgeFor`); with `older`, anything, as `--older-than` does, the user's choice; never an entry the same run's reprise sent there; for each, the links of the guard that lead to it removed first (`ops.OwnLinksOf`, each an operation of its own), then the operation `unlink` journaled, the name removed if it holds the entry's file (`ops.PurgeEntry`), the commit (`catalog.FinishPurge`).
 
-A user acts directly on a disk at any moment: deletes, replaces by an atomic save, edits in place or makes a copy; edits, removes or takes back by hand an entry of the trash; unmounts a disk or mounts it read-only; and Atoll's process may be killed between any two steps.
+An entry's file is known by its inode and, since migration `0031` (2026-12-05), by the size and the modification time its entry records, those of the copy's row, which the move compared it with (§9, §17.2): each object has what its size and modification time say of it, which the move records as its entry's; an entry of a link of the guard records none, its move knowing it by its inode alone, and is known so still (`EntryIs`).
+
+A user acts directly on a disk at any moment: deletes, replaces by an atomic save, edits in place or makes a copy; edits by hand an entry of the trash, its size or modification time moved (`tedit`) or both kept (`tkeep`, which only its content tells), removes it or takes it back; unmounts a disk or mounts it read-only; and Atoll's process may be killed between any two steps.
 
 | Invariant | Checks |
 |---|---|
@@ -1594,6 +1596,7 @@ A user acts directly on a disk at any moment: deletes, replaces by an atomic sav
 | `RestoreExact` | §17.4: a restore that finishes puts back the very file its entry holds, as a user left it there, or nothing |
 | `OneAtATime` | §17.2: never a purge of an entry while a restore of it, or another purge of it, is planned |
 | `JournaledFirst` | invariant 12: every name Atoll takes away, from the root, a trash or a links folder, is taken by a step of an operation planned in the journal |
+| `TrashEditKept` | §17.2, §9 (migration `0031`): what a user wrote by hand into an entry of a copy, its size or modification time moved, is never taken by Atoll while the entry holds it, by expiry, for room or with `--older-than`, as it is no longer the entry Atoll put there; a restore leaves it there too |
 | `PurgedStaysPurged` | §17, A purge: what a purge took from the trash keeps no link of the guard, which would keep its data once purged and send it back to the trash at the next pass |
 | `PurgeSettles` | liveness: an operation of a purge, a removal at its path or a link's removal never stays planned, Atoll fair and a disk coming back |
 
@@ -1604,9 +1607,9 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers, once flaw 28's remedy 
 | Instance | Expects | What it explores | States | Time |
 |---|---|---|---|---|
 | `TrashPurge` | pass | one file on two disks; a user deleting, replacing or editing a copy, unmounting a disk, or Atoll killed, three times in all; the purge by expiry and for room | 1,002,630 | 17 s |
-| `TrashRestore` | pass | `atoll trash restore` and the purge by expiry; a user deleting a copy, making a file at the path, editing, removing or taking back an entry of the trash by hand, unmounting a disk, or Atoll killed, three times in all | 84,148 | 3 s |
+| `TrashRestore` | pass | `atoll trash restore` and the purge by expiry; a user deleting a copy, making a file at the path, editing, removing or taking back an entry of the trash by hand, unmounting a disk, or Atoll killed, three times in all | 118,284 | 5 s |
 | `TrashGuard` | pass | the link guard: a user deleting or replacing a copy around Atoll, or Atoll killed, three times in all; the purge for room | 817,450 | 17 s |
-| `TrashGuardRestore` | pass | the link guard with restores, the purge for room and `--older-than`; a user deleting or replacing a copy, editing, removing or taking back an entry by hand, or Atoll killed, three times in all | 4,360,072 | 1 min 20 s |
+| `TrashGuardRestore` | pass | the link guard with restores, the purge for room and `--older-than`; a user deleting or replacing a copy, editing, removing or taking back an entry by hand, or Atoll killed, three times in all | 4,509,078 | 1 min 19 s |
 | `TrashDisks` | pass | a disk lost or mounted read-only at any step: the link guard, restores and purges; a user deleting a copy, unmounting a disk, mounting one read-only, or Atoll killed, three times in all | 2,424,934 | 44 s |
 | `TrashInodes` | pass | two files, an inode given again: the link guard and the purge by expiry; a user deleting a copy, making a file, removing an entry by hand, or Atoll killed, three times in all | 463,266 | 13 s |
 | `TrashPrune` | pass | `atoll prune` and `atoll balance` with the link guard, disk 1's copy surplus; a user deleting or editing a copy, or Atoll killed, twice in all; the purge for room | 208,232 | 5 s |
@@ -1618,6 +1621,8 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers, once flaw 28's remedy 
 | `FlawTrashRebalanced` | pass | flaw 28, fixed: balance, the guard off | 35,692 | 2 s |
 
 `TrashLive` checks `PurgeSettles` under `LiveSpec`: each of Atoll's steps weakly fair, a disk coming back. A journal of the instance full ends the command that would journal, as a stop does: the bound of the model, not of Atoll.
+
+Run again on 2026-12-05 once migration `0031` was what every instance of `Trash.tla` does, `test/tla/run.sh`, 2 workers: the thirteen instances of that module pass, `TrashEditKept` with the rest; `TrashRestore` and `TrashGuardRestore`, where a user edits an entry by hand, reach 118,284 and 4,509,078 states, the eleven others the very same states as before. The entry known by its inode alone, as before the migration, in a copy of the module not kept, breaks `TrashEditKept` in `TrashRestore` (30,656 states) and `TrashGuardRestore` (38,363): an entry a user wrote into by hand, its size or modification time moved, taken by Atoll as its own.
 
 ### Flaw 28: a surplus copy sent to the trash while a user deletes the copy that stays is purged for room before a deletion's retention
 

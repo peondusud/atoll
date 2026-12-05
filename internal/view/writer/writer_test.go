@@ -334,6 +334,12 @@ func TestWriter(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Reason != "deleted" || entries[0].Disk != "t1" {
 		t.Errorf("the trash: %+v, %v", entries, err)
 	}
+	// The entry records the modification time of the copy it holds, its row's (migration 0031).
+	for _, e := range entries {
+		if !e.MtimeNS.Valid {
+			t.Errorf("an entry of the view's records no modification time: %+v", e)
+		}
+	}
 
 	b.create("Movies/a.nfo", "old nfo")
 	b.create("Movies/a.nfo.tmp", "new nfo")
@@ -348,6 +354,11 @@ func TestWriter(t *testing.T) {
 	}
 	if entries, err = catalog.TrashEntries(ctx, b.w.db); err != nil || len(entries) != 2 {
 		t.Errorf("the trash after a replacement: %+v, %v", entries, err)
+	}
+	for _, e := range entries {
+		if !e.MtimeNS.Valid {
+			t.Errorf("an entry of the view's records no modification time: %+v", e)
+		}
 	}
 	if err := b.w.Rename(ctx, "Movies/a.nfo", "Movies/a.mkv", false, root); !errors.Is(err, ErrCrossDisk) {
 		t.Errorf("onto a name presented from another disk: %v", err)

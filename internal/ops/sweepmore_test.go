@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"maps"
 	"os"
@@ -301,7 +302,7 @@ func TestLooksSayNothingOfWhatTheyCannotRead(t *testing.T) {
 		still := false
 		return swept{
 			op: func(d *Disk) error {
-				f, st, err := d.OpenTrashSource("2026-01-01/7/a", key)
+				f, st, err := d.OpenTrashSource("2026-01-01/7/a", key, sql.NullInt64{}, sql.NullInt64{})
 				if err != nil {
 					return err
 				}

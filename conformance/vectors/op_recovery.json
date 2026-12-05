@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a717.2",
-  "description": "What a reprise does with an operation left planned, from what each name holds, compared with ops.file_key.",
+  "description": "What a reprise does with an operation left planned, from what each name holds, compared with ops.file_key. changed says, of the name that alone holds that inode, that its size or modification time is not what the copy's row records, for trash, or what the entry records, for restore and unlink, from migration 0031 on; an entry from before it records none, and is known by its inode alone.",
   "cases": [
     {
       "kind": "trash",
@@ -286,6 +286,90 @@
       "note": "neither is"
     },
     {
+      "kind": "restore",
+      "target": "same",
+      "source": "same",
+      "changed": false,
+      "action": "finish",
+      "remove_source": true,
+      "remove_target": false,
+      "move_back": false,
+      "warn": false,
+      "note": "link was interrupted, and the file is what its entry records"
+    },
+    {
+      "kind": "restore",
+      "target": "same",
+      "source": "same",
+      "changed": true,
+      "action": "finish",
+      "remove_source": true,
+      "remove_target": false,
+      "move_back": false,
+      "warn": false,
+      "note": "both names lead to one file, the entry's, edited in place since: the name in the trash goes, the one at the path stays"
+    },
+    {
+      "kind": "restore",
+      "target": "same",
+      "source": "absent",
+      "changed": false,
+      "action": "finish",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": false,
+      "note": "the move was done, and the file at the path is what its entry records"
+    },
+    {
+      "kind": "restore",
+      "target": "same",
+      "source": "absent",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "the entry's inode alone at the path, with another size or modification time: a file that took that inode number, or one written since, is not the entry; a path is anyone's, so it stays"
+    },
+    {
+      "kind": "restore",
+      "target": "same",
+      "source": "other",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "not the entry either, and another file in the trash: neither is"
+    },
+    {
+      "kind": "restore",
+      "target": "absent",
+      "source": "same",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "the entry's inode alone in the trash, with another size or modification time: a file that took that inode number, or the entry written in the trash, is not the entry, and stays where it is"
+    },
+    {
+      "kind": "restore",
+      "target": "other",
+      "source": "same",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "changed is of the name that alone holds the inode, the one in the trash: neither is"
+    },
+    {
       "kind": "unlink",
       "source": "absent",
       "action": "finish",
@@ -314,6 +398,28 @@
       "move_back": false,
       "warn": true,
       "note": "another file at that name"
+    },
+    {
+      "kind": "unlink",
+      "source": "same",
+      "changed": false,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": false,
+      "note": "nothing happened, and the file is what its entry records"
+    },
+    {
+      "kind": "unlink",
+      "source": "same",
+      "changed": true,
+      "action": "undo",
+      "remove_source": false,
+      "remove_target": false,
+      "move_back": false,
+      "warn": true,
+      "note": "the entry's inode with another size or modification time: a file that took that inode number, or the entry written in the trash, is not the entry, and is never removed"
     },
     {
       "kind": "mkdir",

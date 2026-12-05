@@ -446,7 +446,7 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 			e := &found[j]
 			deleted := min(e.Day.AddDate(0, 0, 1).UnixNano(), now)
 			list = append(list, catalog.FoundTrash{OpID: e.OpID, Chunks: e.Chunks, Path: e.Path, TrashPath: e.TrashPath, Size: e.Size,
-				FileKey: e.FileKey, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)})
+				FileKey: e.FileKey, MtimeNS: e.MtimeNS, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)})
 		}
 		if err := catalog.ListTrashAgain(ctx, db, d.ID, list); err != nil {
 			return listed, fmt.Errorf("%w", err)

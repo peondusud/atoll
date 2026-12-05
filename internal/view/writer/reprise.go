@@ -383,7 +383,8 @@ func (w *Writer) repriseMoveCreate(ctx context.Context, v *catalog.ViewOp, op *c
 		}
 		now := w.now()
 		trashed, err := catalog.ViewMoveTrash(ctx, w.db, v, &catalog.TrashStart{
-			Disk: v.Disk2, Path: v.Path, FileKey: v.FileKey, Size: row.Size, Reason: catalog.ReasonSurplus, NowNS: now, ExpiresNS: expires(now, w.retention),
+			Disk: v.Disk2, Path: v.Path, FileKey: v.FileKey, Size: row.Size, MtimeNS: row.MtimeNS, Reason: catalog.ReasonSurplus, NowNS: now,
+			ExpiresNS: expires(now, w.retention),
 		})
 		if err != nil {
 			return fmt.Errorf("%w", err)

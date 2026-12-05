@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -8,8 +9,9 @@ import (
 )
 
 // OpenTrashSource opens the file of a trash entry for reading, after a look that its name holds the entry's file, by
-// inode (specs.md §17.4). ErrGone means it no longer does.
-func (d *Disk) OpenTrashSource(trashPath, fileKey string) (fsx.File, fsx.Stat, error) {
+// inode, and by size and modification time where the entry records them (migration 0031, specs.md §17.2, §17.4).
+// ErrGone means it no longer does.
+func (d *Disk) OpenTrashSource(trashPath, fileKey string, size, mtime sql.NullInt64) (fsx.File, fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return nil, fsx.Stat{}, err
 	}
@@ -23,7 +25,7 @@ func (d *Disk) OpenTrashSource(trashPath, fileKey string) (fsx.File, fsx.Stat, e
 	}
 	defer dir.close()
 	name := path[len(path)-1]
-	st, err := holds(dir.Dir, name, byKey(fileKey))
+	st, err := holds(dir.Dir, name, func(st *fsx.Stat) bool { return keyOf(st) == fileKey && !entryChanged(size, mtime, st) })
 	if err != nil {
 		return nil, fsx.Stat{}, err
 	}

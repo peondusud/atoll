@@ -71,6 +71,15 @@ func TestFoundTrash(t *testing.T) {
 		if e.Chunks != strings.Contains(e.TrashPath, ".chunks/") {
 			t.Errorf("%+v", e)
 		}
+		// A file's modification time, as found, which its entry records (migration 0031); none for chunks.
+		if e.Chunks {
+			if e.MtimeNS.Valid {
+				t.Errorf("chunks with a modification time: %+v", e)
+			}
+		} else if st, err := os.Stat(filepath.Join(trash, filepath.FromSlash(e.TrashPath))); err != nil || !e.MtimeNS.Valid ||
+			e.MtimeNS.Int64 != st.ModTime().UnixNano() {
+			t.Errorf("%+v: the file's modification time, %v", e, err)
+		}
 	}
 	want := []string{
 		"2026-01-01 2026-01-01/2/i i inode 15",

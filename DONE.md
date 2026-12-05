@@ -2,6 +2,55 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The trash's entries known by their size and modification time, through migration 0031, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §17.2, §17.4)
+
+- **What was so**: a restore, a purge, their reprises and `restore --to` knew the file of an entry of the trash by its
+  inode alone, as the `trash` table recorded its size and no modification time, and nothing but Atoll was taken to
+  write in its trash. A file that took the inode number of an entry gone, at its name, or the entry written in the
+  trash by hand since, edited in place, was taken for the entry: purged, or put back at its path as the entry
+  (TODO.md, what still knows a file by its inode alone).
+- **The change, the maintainer's rule**: "restore and purge by inode+size+mtime; NULL = inode alone", a column noted
+  for format version 2, built as a migration of version 1, as he approved for those items: `0031_trash_mtime.sql`
+  adds `trash.mtime_ns`, nullable. An entry records the modification time of its file: for a copy sent to the trash,
+  its row's, which the look right before the move compared the copy with and the move keeps; for an entry a catalog
+  rebuild lists again, the one its walk finds. A restore, a purge, their reprises and a restore to another disk then
+  know the entry's file by its inode, its size and that time, compared exactly, as all three are its own disk's
+  (`ops.byEntry`, `ops.entryChanged`, `catalog.EntryOf` for a reprise). Not as it records them: `changed`, with an
+  `op-undone` event, the file left where it is, the entry listed.
+- **The reprise's table** (`op_recovery.json`, 65 cases, 9 new): `ResolveRestore` and `ResolveUnlink` take `changed`,
+  of the name that alone holds the inode, which makes it `other`: a restore whose path alone holds the inode, not as
+  recorded, is undone and leaves that file at the path, as a path is anyone's; whose trash name alone holds it, not as
+  recorded, is undone and leaves it there; both names holding it are one file, and it finishes. A purge whose name in
+  the trash holds the inode, not as recorded, is undone with an event, never removed.
+- **The TLA+ model**: `Trash.tla` gives each object what its size and modification time say, which the move records
+  as its entry's, a link's none; a restore, a purge and the reprise of a restore compare it with the inode
+  (`EntryIs`); a user edits an entry by hand moving its size or time (`tedit`) or keeping both (`tkeep`, which only
+  its content tells); and a new invariant, `TrashEditKept`: what a user wrote by hand into an entry of a copy, its
+  size or time moved, is never taken by Atoll while the entry holds it, by expiry, for room or with `--older-than`.
+  Every instance of the module passes, `TrashEditKept` with the rest (`TrashRestore` 118,284 states,
+  `TrashGuardRestore` 4,509,078, the eleven others as before); an entry known by its inode alone, as before the
+  migration, breaks `TrashEditKept` in `TrashRestore` (30,656 states) and `TrashGuardRestore` (38,363).
+- **Choices made alone, to confirm**:
+  - An entry of a link of the guard records no modification time, NULL, and is known by its inode alone, as its move
+    knows it (§17.2): a link has no row to be compared with. The chunks of a repair too, as before.
+  - `changed` is of the name that alone holds the entry's inode: both names holding it are one file, edited in place
+    or not, and a restore whose reprise finds them so finishes, as what the user asked back is there.
+  - An entry written in the trash since is never purged, by expiry, for room or with `--older-than`: each purge is
+    `changed`, undone with an `op-undone` event, and the entry stays listed, until the user takes it back or removes it
+    by hand, as an inode found other is today. Its room in the trash stays counted.
+  - A restore reprise that finds the file at the path, moved there, then written since, leaves it there, the restore
+    undone with an event, the entry listed; the next scan takes the file in as a new copy.
+  - A catalog rebuild records, for each entry it lists again, the modification time its walk finds.
+  - `--json` unchanged: `trash list` says nothing of the time, and `changed` is an outcome the schemas have.
+- **Tests, each seen failing with the check taken out** (`entryChanged` neutralized: 10 subtests and both scenarios):
+  `TestAnEntryRecordsTheModificationTimeOfItsFile`, `TestAnEntryNoLongerAsItRecordsItIsNeitherPurgedNorRestored`,
+  `TestAnEntryFromBeforeTheMigrationIsKnownByItsInodeAlone`, `TestARepriseKnowsAnEntryByMoreThanItsInode` (a purge
+  and a restore stopped when journaled, a restore stopped once moved, with an edit of each kind, and as recorded),
+  `TestARestoreToOfAnEntryNoLongerAsItRecordsIt` (`internal/trash/entrytime_test.go`); `TestFoundTrash` checks the
+  rebuild's time, `TestWriter` the view's entries, `TestTheGuardSendsWhatLostItsName` a link's NULL;
+  `op_recovery.json` through `TestRecoveryVectors` and `FuzzResolve`; scenarios `trash-purge-entry-touched` (its time alone
+  moved) and `trash-restore-entry-written` (written in place).
+
 ## A part written in parallel follows a rename of the view made after its close, 2026-12-05 (the maintainer's choice of that day; specs.md §21.2)
 
 - **What was so**: a part the view wrote in parallel, handed over once the program closed its file, went only to the

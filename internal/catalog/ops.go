@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -37,14 +38,24 @@ type Op struct {
 	// Link is the id of the file whose link in <workdir>/links/ the operation is about, 0 for any other: the source of
 	// a trash, or what a link or unlink makes or removes (specs.md §17).
 	Link int64
+	// EntrySize and EntryMtimeNS are, for a restore or a purge, the size and the modification time its entry of the
+	// trash records of the file (migration 0031), which with the inode know it (specs.md §17.2): BeginFromTrash gives
+	// them, and a reprise reads them (EntryOf). An entry that records no modification time, from before that migration,
+	// of a link of the link guard or of the chunks of a repair, is known by its inode alone.
+	EntrySize    sql.NullInt64
+	EntryMtimeNS sql.NullInt64
 }
 
 // TrashStart is what sending a copy to the trash needs.
 type TrashStart struct {
-	Disk      string
-	Path      string
-	FileKey   string
-	Size      sql.NullInt64
+	Disk    string
+	Path    string
+	FileKey string
+	Size    sql.NullInt64
+	// MtimeNS is the copy's modification time as its row says it, which the move to the trash compares the file with
+	// (specs.md §17.1, step 4), and its entry records (migration 0031); NULL for a move that knows the file by its inode
+	// alone, as a link of the link guard.
+	MtimeNS   sql.NullInt64
 	Hash      []byte
 	Reason    string
 	NowNS     int64
@@ -147,9 +158,9 @@ func beginTrashTx(ctx context.Context, tx *sql.Tx, s *TrashStart) (*Op, error) {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		[]byte(s.Path), s.Disk, []byte(op.Path2), op.ID, s.Size, s.Hash, s.Reason, s.NowNS, s.ExpiresNS)
+		INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns, mtime_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[]byte(s.Path), s.Disk, []byte(op.Path2), op.ID, s.Size, s.Hash, s.Reason, s.NowNS, s.ExpiresNS, s.MtimeNS)
 	if err != nil {
 		return nil, fmt.Errorf("trash: %w", err)
 	}
@@ -754,6 +765,8 @@ type TrashEntry struct {
 	DeletedNS int64
 	ExpiresNS int64
 	FileKey   string
+	// MtimeNS is the modification time the entry records of its file (migration 0031), NULL for one that records none.
+	MtimeNS sql.NullInt64
 }
 
 // What finds an entry of the trash names its path, with its operation or its place: trash_by_path holds the entries by
@@ -767,8 +780,10 @@ const (
 	staleTrashSQL   = "SELECT reason, deleted_ns FROM trash WHERE lpath = ?1 AND op_id = ?2"
 	repairedSizeSQL = "UPDATE trash SET size = ?1 WHERE lpath = ?2 AND op_id = ?3"
 	dropTrashRowSQL = "DELETE FROM trash WHERE lpath = ?1 AND disk_id = ?2 AND trash_path = ?3"
+	entryOfSQL      = "SELECT size, mtime_ns FROM trash WHERE lpath = ?1 AND disk_id = ?2 AND trash_path = ?3"
 	trashEntrySQL   = `
-		SELECT t.id, t.lpath, t.disk_id, t.trash_path, t.op_id, t.size, t.blake3, t.reason, t.deleted_ns, t.expires_ns, COALESCE(o.file_key, '')
+		SELECT t.id, t.lpath, t.disk_id, t.trash_path, t.op_id, t.size, t.blake3, t.reason, t.deleted_ns, t.expires_ns, COALESCE(o.file_key, ''),
+			t.mtime_ns
 		FROM trash t JOIN ops o ON o.id = t.op_id
 		WHERE o.state = 'done'`
 	// A page of the list, in the index's own order: no sort, and nothing read before the page.
@@ -830,7 +845,8 @@ func trashEntries(ctx context.Context, db *sql.DB, query string, args ...any) ([
 	for rows.Next() {
 		var e TrashEntry
 		var path, trashPath []byte
-		if err := rows.Scan(&e.RowID, &path, &e.Disk, &trashPath, &e.OpID, &e.Size, &e.Hash, &e.Reason, &e.DeletedNS, &e.ExpiresNS, &e.FileKey); err != nil {
+		if err := rows.Scan(&e.RowID, &path, &e.Disk, &trashPath, &e.OpID, &e.Size, &e.Hash, &e.Reason, &e.DeletedNS, &e.ExpiresNS, &e.FileKey,
+			&e.MtimeNS); err != nil {
 			return nil, fmt.Errorf("trash: %w", err)
 		}
 		e.Path, e.TrashPath = string(path), string(trashPath)
@@ -1006,7 +1022,7 @@ func TrashWeightsOn(ctx context.Context, db *sql.DB, disk string) ([]TrashWeight
 
 // BeginFromTrash journals an operation on an entry of the trash: a restore, or a purge.
 func BeginFromTrash(ctx context.Context, db *sql.DB, kind string, e *TrashEntry, nowNS int64) (*Op, error) {
-	op := &Op{Disk: e.Disk, Kind: kind, Path: e.Path, Path2: e.TrashPath, FileKey: e.FileKey}
+	op := &Op{Disk: e.Disk, Kind: kind, Path: e.Path, Path2: e.TrashPath, FileKey: e.FileKey, EntrySize: e.Size, EntryMtimeNS: e.MtimeNS}
 	event := "purge"
 	if kind == OpRestore {
 		event = "restore"
@@ -1026,6 +1042,18 @@ func BeginFromTrash(ctx context.Context, db *sql.DB, kind string, e *TrashEntry,
 		return nil, fmt.Errorf("%q: %w", e.Path, err)
 	}
 	return op, nil
+}
+
+// EntryOf gives a restore or a purge, left planned for a reprise, what its entry records of its file: its size and its
+// modification time, both NULL when the entry is gone, as for an entry that records none (specs.md §17.2). Its entry is
+// the one at the operation's path and place in the trash, which an operation's id names alone.
+func EntryOf(ctx context.Context, db *sql.DB, op *Op) error {
+	op.EntrySize, op.EntryMtimeNS = sql.NullInt64{}, sql.NullInt64{}
+	err := db.QueryRowContext(ctx, entryOfSQL, []byte(op.Path), op.Disk, []byte(op.Path2)).Scan(&op.EntrySize, &op.EntryMtimeNS)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("trash: %q: %w", op.Path, err)
+	}
+	return nil
 }
 
 func dropTrashRow(ctx context.Context, tx *sql.Tx, op *Op) error {

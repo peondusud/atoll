@@ -32,7 +32,7 @@ func resolveVector(v *recoveryVector) (Decision, error) {
 		}
 	case "restore":
 		if moves {
-			return ResolveRestore(*v.Target, *v.Source)
+			return ResolveRestore(*v.Target, *v.Source, v.Changed)
 		}
 	case "rename":
 		if moves {
@@ -40,7 +40,7 @@ func resolveVector(v *recoveryVector) (Decision, error) {
 		}
 	case "unlink":
 		if v.Source != nil && v.Target == nil {
-			return ResolveUnlink(*v.Source)
+			return ResolveUnlink(*v.Source, v.Changed)
 		}
 	case "mkdir":
 		if v.Source == nil && v.Target != nil {

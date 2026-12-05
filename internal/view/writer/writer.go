@@ -1099,7 +1099,8 @@ func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason st
 		now := w.now()
 		v.FileKey, v.AtNS = row.FileKey.String, now
 		op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
-			Disk: v.Disk, Path: path, FileKey: row.FileKey.String, Size: row.Size, Reason: reason, NowNS: now, ExpiresNS: expires(now, w.retention),
+			Disk: v.Disk, Path: path, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: reason, NowNS: now,
+			ExpiresNS: expires(now, w.retention),
 		})
 		if err != nil {
 			return fmt.Errorf("%w", err)
@@ -1381,7 +1382,8 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 	now := w.now()
 	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker()}
 	op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
-		Disk: d.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, Reason: "overwritten", NowNS: now, ExpiresNS: expires(now, w.retention),
+		Disk: d.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: "overwritten", NowNS: now,
+		ExpiresNS: expires(now, w.retention),
 	})
 	if err != nil {
 		return fmt.Errorf("%w", err)
