@@ -2,6 +2,27 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The last two mutants of `followers` killed, 2026-12-05 (specs.md §15.12, §21.2, §27)
+
+- **What was so**: two mutants of `followers` (`internal/jobs/pass.go:1711:20` and `1711:48`, each `&&` made `||` in
+  the line that says whether a copy of the disk the view renamed a folder on sits where the view put it) lived through
+  every test, and twelve scenarios, ten of 2026-12-04 and two of the day, told neither from the code. The maintainer
+  chose on the evening of 2026-12-04 a test for each that a real case tells from the code, otherwise its argument as an
+  equivalent.
+- **The case that tells them apart**: below a folder the view renamed back on one disk alone, the other missing it, a
+  copy of that disk the user changes by hand where the view put it, removed, moved out of the folder or within it. The
+  code holds it: its file is decided on what that copy did, and the folder's other files follow the rename back in the
+  first pass that decides it. Under either mutant, that copy follows the folder, whose rename then waits for its clock,
+  every file with it: e1 stays at the old name two passes longer. Nothing ends otherwise.
+- **The test**: `TestACopyChangedByHandWhereTheViewPutItHoldsBackNothingElse` (`internal/jobs/followersview_test.go`),
+  three subtests on `renamedBackIn`'s pool: the first pass renames e1 back, on both disks. It passes on the code and
+  fails under each mutant (both seen killed). `followers` has no live mutant left.
+- **Seen on the way, by design**: the copy removed there, which sits where its row's old path says, is not a deletion
+  (`isDeletion`: a copy gone that sits elsewhere than its file's path never is), and the file is made again on that
+  disk; a dry run made then lists the file's rename back a pass before the real pass makes it, as a dry run takes
+  every clock as due (`isDue`). Neither is new.
+- **Checks**: gofmt, `go vet`; the test on the code and under both mutants.
+
 ## Who answered a guard, in its event, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §15.6, §25.1)
 
 - **What was so**: since G7 (2026-11-22), the daemon's log said which account and which process answered a guard over
