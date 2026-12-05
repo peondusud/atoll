@@ -163,18 +163,19 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 	return nil, first
 }
 
-// oldNames gives the names a path had below the folders the view renamed that no pass has taken in, the oldest first,
-// the path itself left out: none when no such rename is at or above it, or when it presents what is not the catalog's.
+// oldNames gives the names a path had below the folders the view renamed that no pass has taken in, in the order
+// Resolve reads them, the path itself left out: none when no such rename is at or above it, or when it presents what
+// is not the catalog's.
 func (t *Tree) oldNames(ctx context.Context, path string) ([]string, error) {
 	ops, err := t.ops(ctx)
 	if err != nil {
 		return nil, err
 	}
 	s := Resolve(ops, path)
-	if s.Kind != FromCatalog || len(s.Paths) < 2 {
+	if s.Kind != FromCatalog {
 		return nil, nil
 	}
-	return s.Paths[:len(s.Paths)-1], nil
+	return slices.DeleteFunc(slices.Clone(s.Paths), func(p string) bool { return p == path }), nil
 }
 
 // nextCopies gives the disks of the other copies that hold a file at its path, those Open did not try, in the order of

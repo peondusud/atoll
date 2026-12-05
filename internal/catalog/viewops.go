@@ -293,10 +293,11 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 type ViewChain struct {
 	// From is the rename's old name and End the name the chain ends at, as the later renames of a folder above carry
 	// either; Names every name the chain passed from the rename's new name on, End last; Last the id of its last
-	// rename, the rename's own with none.
+	// rename, the rename's own with none; Steps the ids of the later renames the chain took, in order.
 	From, End string
 	Names     []string
 	Last      int64
+	Steps     []int64
 	// Whole says that no other operation of the view later than the rename renames, removes or makes something at or
 	// above the old name or a name the chain passed; a write and an extended attribute change no name.
 	Whole bool
@@ -306,9 +307,14 @@ type ViewChain struct {
 // later folders' renames of the view, done, each of the folder at the name the one before left it at, or of a folder
 // above it, to a name the chain has not passed (specs.md §21.2; conformance/models/README.md, flaws 44 and 45, the
 // maintainer's remedy of 2026-12-05, "wait then follow"; Chain in ViewNames.tla, which holds no folder above another).
-// An operation strictly inside the folder, a file's, is passed: it leaves the rename the last of the view there.
+// An operation strictly inside the folder, a file's, is passed: it leaves the rename the last of the view there. So is
+// one that puts something at the chain's old name, or takes away what the view put there, by that name (MadePast).
 func ViewChainOf(ops []ViewOp, v *ViewOp) ViewChain {
 	c := ViewChain{From: v.Path, End: v.Path2, Names: []string{v.Path2}, Last: v.ID, Whole: true}
+	reads := func(at string) bool {
+		return at != "" && (pathAtOrBelow(c.From, at) || slices.ContainsFunc(c.Names, func(name string) bool { return pathAtOrBelow(name, at) }))
+	}
+	made := false
 	for i := range ops {
 		w := &ops[i]
 		if w.ID <= v.ID {
@@ -321,19 +327,52 @@ func ViewChainOf(ops []ViewOp, v *ViewOp) ViewChain {
 			}
 			if !slices.Contains(c.Names, end) {
 				c.From, c.End, c.Names, c.Last = from, end, append(slices.Clone(c.Names), end), w.ID
+				c.Steps = append(slices.Clone(c.Steps), w.ID)
 				continue
 			}
 		}
 		if w.Kind == ViewWrite || w.Kind == ViewXattr {
 			continue
 		}
+		past, after, rest := MadePast(w.Kind, w.Path, w.Path2, c.From, made)
+		if past {
+			made = after
+			if reads(rest) {
+				c.Whole = false
+			}
+			continue
+		}
 		for _, at := range []string{w.Path, w.Path2} {
-			if at != "" && (pathAtOrBelow(c.From, at) || slices.ContainsFunc(c.Names, func(name string) bool { return pathAtOrBelow(name, at) })) {
+			if reads(at) {
 				c.Whole = false
 			}
 		}
 	}
 	return c
+}
+
+// MadePast reads an operation of the view later than a folder's rename against what the view put at that rename's old
+// name since, name; made says whether something the view put there is there before it (specs.md §21.2; flaw 44's cases
+// at the old name, the maintainer's remedy of 2026-12-05, "made-past", and its extension of that day). past says that
+// the operation puts something there, a folder, a file or a symbolic link made there, or something renamed there or a
+// hard link given that name, or takes away by that name what the view put there, deleted, removed or renamed
+// elsewhere: the view's own, made for the user after the rename, no undoing of it. after says whether something the
+// view put there is there after it; rest is the operation's other name, which still counts as any: where what it put
+// there came from, or where it took it to. Its removal (a choice made without the maintainer on 2026-12-05, the
+// safest) and its rename elsewhere (the maintainer's extension) would otherwise break a chain there, and leave the
+// rename back to no disk, its operations never taken in.
+func MadePast(kind, path, path2, name string, made bool) (past, after bool, rest string) {
+	switch {
+	case (kind == ViewCreate || kind == ViewMkdir || kind == ViewSymlink) && path == name:
+		return true, true, ""
+	case (kind == ViewLink || kind == ViewRename || kind == ViewReplace) && path2 == name:
+		return true, true, path
+	case made && (kind == ViewUnlink || kind == ViewRmdir) && path == name:
+		return true, false, ""
+	case made && (kind == ViewRename || kind == ViewReplace) && path == name:
+		return true, false, path2
+	}
+	return false, made, ""
 }
 
 // pathAtOrBelow says whether a path is a folder or below it.
@@ -385,6 +424,8 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 	if err := rows.Err(); err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
+	chained, start := false, int64(0)
+	var steps []int64
 	if chain {
 		for i := range all {
 			v := &all[i]
@@ -392,16 +433,33 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 				continue
 			}
 			if c := ViewChainOf(all, v); c.Whole && c.From == path && c.End == target {
-				same = max(same, c.Last)
+				if !chained || v.ID < start {
+					start = v.ID
+				}
+				same, chained = max(same, c.Last), true
+				steps = append(steps, c.Steps...)
 			}
 		}
 	}
 	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
+	made := false
 	for _, o := range list {
+		names := []string{o.lpath, o.lpath2}
+		// Past the start of a whole chain, what the view put at its old name since, or took away from it, which the
+		// chain passes, by that name: the view's own, which the disk that missed the chain does not hold, its folder
+		// still there (flaw 44's cases at the old name, the maintainer's remedy of 2026-12-05, "made-past"; MadePast).
+		// The chain's own renames are none of it: a rename back puts the folder itself there.
+		if chained && o.id > start && !slices.Contains(steps, o.id) {
+			var past bool
+			var rest string
+			if past, made, rest = MadePast(o.kind, o.lpath, o.lpath2, path, made); past {
+				names = []string{rest}
+			}
+		}
 		if o.id < since || o.id <= same {
 			continue
 		}
-		for _, at := range []string{o.lpath, o.lpath2} {
+		for _, at := range names {
 			for _, p := range []string{path, target} {
 				// Past that rename, only an operation at or above one of its names holds it: one strictly inside, a
 				// file made, written, deleted or renamed below them, leaves it the last of the view there (specs.md

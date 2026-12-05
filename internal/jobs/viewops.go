@@ -423,9 +423,16 @@ func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, 
 }
 
 // filesBelow says that the catalog holds a file of the folder below the old name of a folder's rename of the view no
-// user undid (heldBelow).
+// user undid (heldBelow). A holder that made the rename and holds at its old name a folder a later operation of the view
+// made there holds below it the view's own, made for the user after the rename: none of the folder's, which stay where
+// the user put them (madeOn, viewMadeAt; flaw 44's cases at the old name, the maintainer's remedy of 2026-12-05,
+// "made-past").
 func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) {
-	below, err := heldBelow(ctx, p.db, v, nil)
+	past := map[string]bool{}
+	for disk, made := range p.made[v.ID] {
+		past[disk] = made && p.viewMadeAt(v, disk, v.Path)
+	}
+	below, err := heldBelow(ctx, p.db, v, past)
 	if err != nil || !below {
 		return false, err
 	}
@@ -802,7 +809,11 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 	maps.DeleteFunc(holders, func(disk string, _ bool) bool { return !v.HeldOn(disk) })
 	// Nor at any place the later renames of the view put its new name on that disk, but the old name, where a rename
 	// back leaves it (flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow": before, a folder
-	// renamed twice in a row read as undone by its first rename alone).
+	// renamed twice in a row read as undone by its first rename alone). Nor, on a disk read by any folder, one a later
+	// operation of the view put at such a place since, past the chain, which left it: the view's own, no folder it
+	// renamed ("made-past" read at the chain's places, conformance/models/README.md, flaw 46, 2026-12-05: before, a
+	// folder the view made at the new name of a rename it renamed back, on a disk other than the rename's, held the
+	// rename standing there, which its rename back, no longer moot, paired never, the operations never taken in).
 	gone := true
 	for _, disk := range slices.Sorted(maps.Keys(holders)) {
 		for _, place := range folderTrail(p.viewNow, v.Path2, disk, v.ID) {
@@ -813,7 +824,14 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 			if err != nil {
 				return false, err
 			}
-			held := found && st.Kind == fsx.KindDir && (disk != v.Disk || v.FileKey == "" || strconv.FormatUint(st.Ino, 10) == v.FileKey)
+			var held bool
+			if found && st.Kind == fsx.KindDir {
+				if disk == v.Disk && v.FileKey != "" {
+					held = strconv.FormatUint(st.Ino, 10) == v.FileKey
+				} else {
+					held = !p.viewMadeAt(v, disk, place)
+				}
+			}
 			if !looked || held {
 				gone = false
 				break
@@ -856,6 +874,12 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 		if known != strconv.FormatUint(st.Ino, 10) {
 			continue
 		}
+		// Nor a folder a later operation of the view made at the old name on that disk: the view's own, made for the
+		// user after the rename, no undoing of it (specs.md §21.2; flaw 44's cases at the old name, the maintainer's
+		// remedy of 2026-12-05, "made-past"). What the user puts in it stays there (madeOn).
+		if p.viewMadeAt(v, disk, v.Path) {
+			continue
+		}
 		if disk == v.Disk && v.FileKey != "" && strconv.FormatUint(st.Ino, 10) != v.FileKey {
 			return true, nil
 		}
@@ -878,6 +902,27 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 		}
 	}
 	return false, nil
+}
+
+// viewMadeAt says that the operations of the view later than a folder's rename, the journal as it stands now, leave at
+// a name on a disk something they put there: made there, or renamed there, and not taken away since (catalog.MadePast;
+// made-past and its extension, the maintainer's remedies of 2026-12-05). The name is that rename's old name, or a place
+// its chain passed (folderUndone). An operation reaches the disk it names, a folder's rename every disk it journaled as
+// a holder, and a folder's removal every disk. The renames of the rename's chain are none of it: a rename back puts the
+// folder itself at the old name, no thing of the view's own (catalog.ViewChainOf).
+func (p *pass) viewMadeAt(v *catalog.ViewOp, disk, name string) bool {
+	steps := catalog.ViewChainOf(p.viewNow, v).Steps
+	made := false
+	for i := range p.viewNow {
+		w := &p.viewNow[i]
+		if w.ID <= v.ID || w.State == catalog.OpUndone || slices.Contains(steps, w.ID) {
+			continue
+		}
+		if w.Disk == disk || w.Kind == catalog.ViewRmdir || w.Kind == catalog.ViewRename && w.Folder && w.HeldOn(disk) {
+			_, made, _ = catalog.MadePast(w.Kind, w.Path, w.Path2, name, made)
+		}
+	}
+	return made
 }
 
 // statLooked looks at a path on a disk this pass walked or spared; looked is false on another.

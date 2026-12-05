@@ -2,6 +2,61 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 44's cases at the old name fixed with the maintainer's remedy, made-past, and its extension, checked by TLC, 2026-12-05 (conformance/models/README.md)
+
+- **What failed**: Shows/D on t1 and t2; the view renames it to Shows/E on both, then back, made on t1 alone, t2
+  missing it; then the view puts something at the rename back's old name, Shows/E. A folder made there read as a
+  user's undoing of the rename back (`madeOn`), and the passes took the files back to Shows/E on both disks; a file, a
+  link, or anything made there and removed again, broke the rename back's chain, and t2 was given nothing, two to four
+  operations of the view never taken in; a folder the view renamed there read as an undoing too, and the files went
+  into it; a file renamed there was presented by the folder at its new name once a pass had taken it in, and the
+  rename back was never taken in. Nothing was lost.
+- **The remedy, the maintainer's (2026-12-05, `made-past`)**: what a later operation of the view puts at the old name
+  of a folder's rename, or at the old name its chain carried it to, is the view's own, no undoing of the rename; its
+  removal through the view, or its rename elsewhere, is no undoing either. `catalog.MadePast` reads the operations at
+  a name in their order; `catalog.ViewChainOf` and `catalog.viewHoldsRename` pass them, as one strictly inside the
+  folder; `jobs.folderUndone` reads a folder the view left at the old name, on a disk that made the rename, as no
+  user's undoing (`viewMadeAt`), and `filesBelow` leaves what that disk holds below it where the user put it; and
+  `view.Resolve` reads the catalog at such an old name last, after the folder's later names
+  (`conformance/vectors/view_resolve.json`, eight cases).
+- **Choices**: the removal of what the view made there, made without the maintainer, the safest, which he confirmed
+  the same day; the renames there and away, his extension of the same day. A limit, recorded in
+  `conformance/models/README.md`: while the rename stays open, a folder the view made at the old name, with a file in
+  it, lists that file in the folder at its new name too, as the catalog's rows at the old name are read last, not
+  left out, so that the folder presents its files before any pass.
+- **The model, the maintainer's choice of the same day**: `ViewNames.tla`'s view makes a folder on one disk (`VMkdir`,
+  `VMkdirDo`), and `made-past` runs through its passes, its take-in and what it presents (`Past`, `MadeThru`,
+  `ViewMadeAt`, `Res`, `ChainOn`, `ViewHoldsBack`, `TBelow`, `TMoot`). Four instances: `ViewNamesMadePast`
+  (2,566,278 states, 2 min 7 s), `ViewNamesMadePastRmdir` (76,240, 8 s) and `ViewNamesMadePastLive` (591,435,
+  2 min 7 s) pass, `FlawViewRmdirLostMadePast` gives `ViewReadable` (2,102,466 states), observation 10. With
+  `made-past` taken out of a copy of the model, `ViewNamesMadePast` fails `ViewReadable` (158,690 states): the
+  instance holds the remedy. All in the CI's `tla` job, by `make model-check`. `ViewNamesMadePastLive` checks three
+  operations of the view at most, which hold flaw 44's case at the old name and flaw 46's; with four it passed too,
+  run once (2,566,278 states, 18 min 40 s), too long for a part of the CI, where a liveness instance takes about twice
+  as long: a choice made without the maintainer, to confirm.
+- **What checking it found**: (1) a part the build had wrong, by the full suite of the code: a rename back of the
+  rename's own chain read as something the view put at its old name; the chain's renames are none of it now
+  (`catalog.ViewChain.Steps`, skipped by `viewMadeAt` and `viewHoldsRename`; `Chain(i, OpenOps).steps` in the model).
+  (2) Two modelling mistakes: the model's view made a folder at, or renamed one onto, a name its own operation held on
+  a disk lost, which the code refuses (`writer.free`, invariant 4), `Unreadable` guarding `VMkdir` and `VMvDir` now
+  (`TestTheViewMakesNothingAtANameItsOwnFolderHoldsOnADiskItCannotRead`); and its reprise took a folder made, left
+  planned by a disk lost, as done, though nothing was made, which the code resolves undone (`writer.resolve`). (3) Observation 10, open, the maintainer's
+  (TODO.md): a folder the view made at the old name, whose removal a disk lost left planned, resolved done though still
+  there, reads as a user's undoing; the code does not follow the trace so far
+  (`TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheRenameUntilTheCatalogFollows`). (4) Flaw
+  46, by `ViewNamesMadePastLive`: a folder the view made at the new name of a rename it renamed back, on the disk that
+  did not make the rename, held that rename standing there, and its rename back, no undoing then, paired it never: the
+  three operations were never taken in, which `4ee6f27` takes in. Fixed in the build: `made-past` read at the chain's
+  places too (`jobs.viewMadeAt` given the name, in `folderUndone`'s look at the new name; `ViewMadeAtName` in `TMoot`;
+  specs.md §21.2), a choice made without the maintainer, the safest reading of his remedy, to confirm
+  (`TestAFolderTheViewMakesAtTheNewNameOfARenameItRenamedBackOnAnotherDiskHoldsNothing`, which failed before it).
+- **Tests**: `TestWhatTheViewMakesAtTheOldNameOfARenameBackADiskMissedIsNoUndoing`, nine cases, the flaw's two out of
+  the build tag `flaws` (`internal/jobs/flaws_test.go`, now empty, removed); all nine fail at `4ee6f27`. The three
+  tests above, in `internal/jobs/viewmadepast_test.go`. The chain's table and the pass's rename in
+  `internal/catalog/viewchain_test.go`.
+- **Checks**: specs.md §15.12 and §21.2, their fingerprints; `go test -race` of `jobs`, `catalog` and `view`; the four
+  instances, and every instance of `ViewNames.tla` by `make model-check`.
+
 ## The CI's model check in three parts, 2026-12-05 (specs.md §27)
 
 - **What failed**: the CI run 47494830876 on `e75ded3` cancelled its second half of the model check at its
