@@ -3,6 +3,7 @@
 package jobs
 
 import (
+	"context"
 	"slices"
 	"testing"
 )
@@ -232,5 +233,77 @@ func TestFlawAFileRenamedThroughTheViewAndBackDuringTwoPassesInsideARenamedFolde
 				t.Errorf("operations of the view not taken in: %+v", open)
 			}
 		})
+	}
+}
+
+// A flaw found on 2026-12-05 by TLC with three folder names (FlawViewFolderChainMoot), open: a folder renamed through
+// the view twice in a row, Shows/D to Shows/E then Shows/E to Shows/F, the second under way when a pass begins. That
+// pass reads it planned, and the files found at its names wait; its take-in reads the first rename moot, no disk
+// holding Shows/E any more (folderUndone, flaws 20 and 21's remedy), as it looks at the rename's new name alone, not
+// where the later renames of the view took it, as a file's rename does (fileUndone, flaw 36). The catalog still holds
+// Shows/D/x.mkv, where no disk holds it, the second rename laid over it leaving it there: the model's view presents the
+// file there, where it cannot be opened (ViewReadable); the code's, which presents no copy a disk does not hold,
+// presents it nowhere, until the next pass takes the file to Shows/F/x.mkv and the second rename in. A media server
+// scanning in between finds the file gone. Nothing is lost. It fails until the maintainer's remedy is in.
+func TestFlawAFolderRenamedTwiceThroughTheViewLeavesItsFileWhereNoDiskHoldsIt(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	// The second rename, made on t1, held at its rename on t2 until the first walk of the pass, which read it planned.
+	at, release := make(chan struct{}), make(chan struct{})
+	held := false
+	b.fail[b.dirs["t2"]] = func(call, name string) error {
+		if (call == "rename" || call == "plainrename") && name == "F" && !held {
+			held = true
+			close(at)
+			<-release
+		}
+		return nil
+	}
+	second := make(chan error, 1)
+	go func() { second <- w.Rename(context.WithoutCancel(t.Context()), "Shows/E", "Shows/F", false, viewer) }()
+	select {
+	case <-at:
+	case err := <-second:
+		t.Fatalf("the second rename ended before its rename on t2: %v", err)
+	}
+	walked := false
+	b.walkFail[b.dirs["t1"]] = func(string, string) error {
+		if !walked {
+			walked = true
+			close(release)
+			if err := <-second; err != nil {
+				t.Errorf("the second rename: %v", err)
+			}
+		}
+		return nil
+	}
+	b.passes(1)
+	b.walkFail[b.dirs["t1"]] = nil
+	b.fail[b.dirs["t2"]] = nil
+	if !walked {
+		t.Fatal("no walk of t1")
+	}
+	presented := false
+	for _, path := range []string{"Shows/D/x.mkv", "Shows/E/x.mkv", "Shows/F/x.mkv"} {
+		n, err := b.viewOf().Tree().Lookup(t.Context(), path)
+		if err != nil || n == nil {
+			continue
+		}
+		presented = true
+		if !b.exists(n.Disk, "media/"+path) {
+			t.Errorf("the view presents %s from %s, which does not hold it: t1 %s, t2 %s; open %+v",
+				path, n.Disk, b.tree("t1", "media", 1), b.tree("t2", "media", 1), b.openViewOps())
+		}
+	}
+	if !presented {
+		t.Errorf("the view presents the file nowhere: the catalog holds %s; open %+v", b.filesOf(), b.openViewOps())
 	}
 }

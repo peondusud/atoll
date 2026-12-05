@@ -70,7 +70,7 @@ VIds == 1..MaxView
    "inside-past"; for flaw 43, "journaled-since". *)
 FixNames == {"holders-wait", "follow-copy", "inside-past", "journaled-since"}
 
-ASSUME /\ NFolders \in 1..2 /\ NNames \in 1..2 /\ NFiles \in 1..2
+ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
        /\ StartDirs \in [Disks -> SUBSET FNames]
        /\ \A f \in FileIds, d \in Disks : d \in StartOn[f] => StartPath[f][1] \in StartDirs[d]
