@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's qemu job, failing since bee1cac, fixed in its test, 2026-12-05
+
+- `TestAFolderRenameThroughTheViewRepriseOnEachDriver` (`test/loopdev/viewnames_test.go`) failed on every driver in the CI's qemu job since bee1cac: it expected the journal of a folder's rename that failed with EIO on both disks to name v, its last try, where the writer, since 9bb904e (flaw 39's variant, the maintainer's remedy (a)), names the first holder lost once named, k, as its own tests check. The loop-device tests had not been replayed in qemu after that fix: the full check runs none of them, qemu alone does. The test now has k refuse the rename with EPERM, which is no disk lost, and v fail with EIO, so that the rename stays planned of v and the rest of the test, a folder of another inode at the new name, still reads the driver under test. No code changes. Checks: gofmt, vet and golangci-lint of `test/loopdev`; the test in qemu on Linux 6.12 and 7.3, each driver passing (the type ntfs absent from Debian's kernel, as always).
+
 ## Flaw 42's variant confirmed, flaw 43 found, and a walk's follow read from its pass's operations, 2026-12-05 (conformance/models/README.md)
 
 The night's work after `later-reached`, for the maintainer's choices of 2026-12-04 (below): flaw 42's variant checked by TLC, as that entry left it; nothing of the code changed, the remedies proposed only.
