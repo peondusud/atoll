@@ -132,48 +132,6 @@ func TestFlawAFolderRenamedThroughTheViewAndBackThenMadeAgainWithAFileBeforeAPas
 	}
 }
 
-// A flaw candidate found on 2026-12-04 while the mutants of back-pair's lines were argued, not by TLC, open: an
-// operation of the view strictly inside a folder between its rename and its rename back. Shows/D on t1 and t2, a file
-// each; the view renames Shows/D to Shows/E, makes Shows/E/n.mkv, and renames Shows/E back to Shows/D, on both disks;
-// then a user makes Shows/E again directly on t2. back-pair takes a rename in with its rename back only when that is
-// the next operation of the view at, below or above either of its names, as the model's RenameBack does; the file made
-// inside comes first, and neither rename is ever taken in, as in flaw 42 before back-pair. Nothing is lost. It fails
-// until the maintainer's remedy is in.
-func TestFlawAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemUnpaired(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
-	b.write("t1", "Shows/D/x.mkv", "the episode")
-	b.write("t2", "Shows/D/f.mkv", "t2's own")
-	b.scan(true)
-	b.now += 60_000_000_000
-	w := b.viewOf()
-	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
-		t.Fatal(err)
-	}
-	f, _, err := w.Create(t.Context(), "Shows/E/n.mkv", 0o644, viewer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteAt([]byte("a new episode"), 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
-		t.Fatal(err)
-	}
-	b.mkdir("t2", "Shows/E")
-	b.passes(7)
-	for _, path := range []string{"Shows/D/f.mkv", "Shows/D/n.mkv", "Shows/D/x.mkv", "Shows/E"} {
-		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
-			t.Errorf("the view presents nothing at %s (%v)", path, err)
-		}
-	}
-	if open := b.openViewOps(); len(open) != 0 {
-		t.Errorf("operations of the view not taken in: %+v", open)
-	}
-}
-
 // Flaw 43 of conformance/models/README.md, found in the code on 2026-12-05, following a trace TLC gave in a pool of
 // ViewNames.tla with a file's operations of the view, open: a file renamed through the view and back while two passes
 // run, inside a folder the view renamed, is split in two. Shows/D/x.mkv on t1 and t2; the view renames Shows/D to

@@ -117,14 +117,19 @@ func touchesEither(v *catalog.ViewOp, path string) bool {
 // which change no name (specs.md §21.2; the maintainer's remedy, 2026-12-04: before, an operation inside the folder
 // let a rename back that a disk missed go, and that disk's folder then took the catalog back to the name the user left).
 func (p *pass) touchedLater(v *catalog.ViewOp) bool {
-	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
-		if w.ID <= v.ID || w.Kind == catalog.ViewWrite || w.Kind == catalog.ViewXattr {
-			return false
-		}
-		return slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool {
-			return path != "" && slices.ContainsFunc([]string{v.Path, v.Path2}, func(name string) bool {
-				return name != "" && isAtOrBelow(name, path)
-			})
+	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool { return w.ID > v.ID && atOrAbove(&w, v) })
+}
+
+// atOrAbove says whether an operation of the view renames, removes or makes something at or above either name of
+// another; one strictly below them, inside the folder, does not, nor does a write or an extended attribute, which
+// change no name.
+func atOrAbove(w, v *catalog.ViewOp) bool {
+	if w.Kind == catalog.ViewWrite || w.Kind == catalog.ViewXattr {
+		return false
+	}
+	return slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool {
+		return path != "" && slices.ContainsFunc([]string{v.Path, v.Path2}, func(name string) bool {
+			return name != "" && isAtOrBelow(name, path)
 		})
 	})
 }
@@ -736,15 +741,17 @@ func (p *pass) lookForView(ctx context.Context, disk, path string) (*view.Node, 
 	return view.NodeOfStat(disk, &st, target), true, nil
 }
 
-// renameBack gives the rename back of a folder's rename of the view: the next operation of the view at, below or above
-// either of its names, when it is a folder's rename from its new name to its old; nil when there is none. That it is
-// done, the caller reads in moot, which holds only operations done; an operation with no second name touches by its
-// first alone, as touchesEither finds no name at or above an empty one.
+// renameBack gives the rename back of a folder's rename of the view: the next operation of the view at or above either
+// of its names, past those strictly inside the folder, when it is a folder's rename from its new name to its old; nil
+// when there is none. That it is done, the caller reads in moot, which holds only operations done; an operation with
+// no second name touches by its first alone (specs.md §21.2; conformance/models/README.md, flaw 42's variant, the
+// maintainer's remedy of 2026-12-05, "inside-past": before, a file made inside the folder between the two came first,
+// and neither rename was ever taken in).
 func renameBack(open []catalog.ViewOp, i int) *catalog.ViewOp {
 	v := &open[i]
 	for j := i + 1; j < len(open); j++ {
 		w := &open[j]
-		if !slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool { return touchesEither(v, path) }) {
+		if !atOrAbove(w, v) {
 			continue
 		}
 		if (viewNames{w.Kind, w.Folder, w.Path, w.Path2}) == (viewNames{catalog.ViewRename, true, v.Path2, v.Path}) {

@@ -191,3 +191,46 @@ func TestTwoRenamesAndTheirRenamesBackAreTakenInByOnePass(t *testing.T) {
 		}
 	}
 }
+
+// Flaw 42's variant of conformance/models/README.md, fixed with the maintainer's remedy of 2026-12-05, inside-past
+// (renameBack, touchedLater, atOrAbove; specs.md §21.2): an operation of the view strictly inside a folder between its
+// rename and its rename back. Shows/D on t1 and t2, a file each; the view renames Shows/D to Shows/E, makes
+// Shows/E/n.mkv, and renames Shows/E back to Shows/D, on both disks; then a user makes Shows/E again directly on t2.
+// The rename back is the next operation of the view at or above either name past the file made inside, and the two
+// renames are taken in together; the view presents every file at Shows/D and the user's Shows/E. Before, back-pair
+// looked for it as the next at, below or above either name, the file made inside came first, and neither rename was
+// ever taken in.
+func TestAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemPaired(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Shows/D/f.mkv", "t2's own")
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := w.Create(t.Context(), "Shows/E/n.mkv", 0o644, viewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("a new episode"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.mkdir("t2", "Shows/E")
+	b.passes(7)
+	for _, path := range []string{"Shows/D/f.mkv", "Shows/D/n.mkv", "Shows/D/x.mkv", "Shows/E"} {
+		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+			t.Errorf("the view presents nothing at %s (%v)", path, err)
+		}
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}

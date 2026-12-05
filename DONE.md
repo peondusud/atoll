@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 42's variant fixed with the maintainer's remedy, inside-past, 2026-12-05 (conformance/models/README.md)
+
+For the maintainer's choice of 2026-12-05: an operation of the view strictly inside a folder between its rename and its
+rename back, as a file made in it, no longer keeps `back-pair` from pairing the two.
+
+- **Code**: `renameBack` looks for the rename back as the next operation of the view at or above either name, past
+  those strictly inside the folder, as `touchedLater` reads a later operation; both read one test, `atOrAbove`, an
+  operation that renames, removes or makes something at or above either name, not a write nor an extended attribute
+  (`internal/jobs/viewops.go`).
+- **Test**: the variant's, out of the build tag `flaws` as
+  `TestAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemPaired` (`internal/jobs/viewbackpair_test.go`), seen
+  failing before the change: both renames are taken in, and the view presents every file at Shows/D and the user's
+  Shows/E.
+- **Model and specs**: `ViewNames.tla` passes them with no switch (`inside`), `inside-past` out of `FixNames`;
+  `FlawViewFolderInsideBetweenLive.cfg` is the variant's regression instance, expecting `pass` (21,994 states);
+  specs.md §21.2 says so, its fingerprint updated.
+- **Checks**: TLC, the 34 instances of `ViewNames.tla`, each as it expects; gofmt, vet and golangci-lint of
+  `internal/jobs`, with and without `-tags flaws`; `go test -race` of `internal/jobs` and `internal/view/...`; the
+  flaw tests behind `flaws` fail as recorded, and none other.
+
 ## Flaws 44 and 45 found with three folder names, 2026-12-05 (conformance/models/README.md)
 
 For the maintainer's choice of 2026-12-04 to model the candidate of a rename back made on one disk, then a later operation of the view at its names: `ViewNames.tla`'s `ASSUME` allows three folder names, its instances before having two at most. Nothing of the code changed; the remedies are proposed only.

@@ -66,9 +66,8 @@ FileIds == 1..NFiles
 VIds == 1..MaxView
 
 (* The remedies proposed for the flaws still open (README.md): "holders-wait", tried for flaw 38 (jobs.viewPlannedOn),
-   which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 42's variant,
-   "inside-past"; for flaw 43, "journaled-since". *)
-FixNames == {"holders-wait", "follow-copy", "inside-past", "journaled-since"}
+   which does not hold alone, and "follow-copy", tried for it with "holders-wait"; for flaw 43, "journaled-since". *)
+FixNames == {"holders-wait", "follow-copy", "journaled-since"}
 
 ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ StartPath \in [FileIds -> Paths] /\ StartOn \in [FileIds -> (SUBSET Disks) \ {{}}]
@@ -1151,9 +1150,9 @@ TBelow(i) == LET o == vops[i] IN
    (FlawViewFolderThirdRename, 2026-12-04). *)
 RenameBack(i) ==
     LET o == vops[i]
-        \* "inside-past", tried for flaw 42's variant (README.md): an operation strictly inside the folder, a file's at
-        \* either name, is passed, as touchedLater passes it (jobs.touchedLater)
-        inside(x) == "inside-past" \in Fixes /\ x[2] # 0
+        \* flaw 42's variant's remedy, the maintainer's of 2026-12-05, "inside-past" (README.md): an operation strictly
+        \* inside the folder, a file's at either name, is passed, as touchedLater passes it (jobs.renameBack, atOrAbove)
+        inside(x) == x[2] # 0
         at == {w \in PassOps : w > i /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {o.p[1], o.q[1]} /\ ~inside(x)}
     IN IF at = {} THEN 0
        ELSE LET w == Min(at) IN IF vops[w].k = "mvdir" /\ vops[w].st = "done" /\ vops[w].p = o.q /\ vops[w].q = o.p
