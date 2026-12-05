@@ -171,6 +171,50 @@ type eventRow struct {
 	Answered bool `json:"answered,omitempty"`
 	// Window is, for a modify-guard event and the answer to it, WindowDay when the day's count tripped the guard.
 	Window string `json:"window,omitempty"`
+	// Via, ByUID, ByPID and ByAddr say, of an answer to a guard, who gave it (Answerer): none in an answer recorded
+	// before 2026-12-05.
+	Via    string `json:"via,omitempty"`
+	ByUID  *int64 `json:"by_uid,omitempty"`
+	ByPID  *int64 `json:"by_pid,omitempty"`
+	ByAddr string `json:"by_addr,omitempty"`
+}
+
+// How an answer to a guard came (Answerer.Via).
+const (
+	// ViaCLI is atoll guard confirm or reject, run on the machine.
+	ViaCLI = "cli"
+	// ViaSocket is the local API over its Unix socket.
+	ViaSocket = "socket"
+	// ViaTCP is the local API over api.listen, with its token.
+	ViaTCP = "tcp"
+)
+
+// Answerer is who gave an answer to a guard, which its event records (specs.md §9, §15.6, §25.1): how it came, Via;
+// for ViaCLI the account and the process of the command, its effective uid and its pid; for ViaSocket those the kernel
+// recorded at the connection (SO_PEERCRED), which may have ended since, its number given to another; for ViaTCP the
+// request's remote address, as the token alone says the answer may be given.
+type Answerer struct {
+	Via  string
+	UID  sql.NullInt64
+	PID  sql.NullInt64
+	Addr string
+}
+
+// answeredBy gives the event of an answer what it says of who gave it; nil says nothing.
+func (e *eventRow) answeredBy(by *Answerer) *eventRow {
+	if by == nil {
+		return e
+	}
+	e.Via, e.ByAddr = by.Via, by.Addr
+	if by.UID.Valid {
+		uid := by.UID.Int64
+		e.ByUID = &uid
+	}
+	if by.PID.Valid {
+		pid := by.PID.Int64
+		e.ByPID = &pid
+	}
+	return e
 }
 
 func (e *eventRow) setPath(p string) {
@@ -1507,6 +1551,11 @@ func GuardPaths(ctx context.Context, db *sql.DB, disk string, upTo sql.NullInt64
 // refused rename would send gets its job, as it has no time to be compared with. It says nothing was
 // valid when there was nothing to confirm.
 func ConfirmGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy) (sql.NullInt64, error) {
+	return ConfirmGuardBy(ctx, db, disk, nowNS, refused, nil)
+}
+
+// ConfirmGuardBy is ConfirmGuard, its event saying who gave the answer.
+func ConfirmGuardBy(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy, by *Answerer) (sql.NullInt64, error) {
 	var upTo sql.NullInt64
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
@@ -1527,7 +1576,7 @@ func ConfirmGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, ref
 		if err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}
-		return insertEvent(ctx, tx, nowNS, "info", EventGuardConfirm, &eventRow{Disk: disk, UpTo: &upTo.Int64})
+		return insertEvent(ctx, tx, nowNS, "info", EventGuardConfirm, (&eventRow{Disk: disk, UpTo: &upTo.Int64}).answeredBy(by))
 	})
 	if err != nil {
 		return upTo, fmt.Errorf("guard of %q: %w", disk, err)
@@ -1563,6 +1612,11 @@ type RefusedCopy struct {
 // send is told never to go. The overwrite of a stale copy that the guard held is no deletion (specs.md §15.6): its
 // job stays, from the copy that changed, and runs once the guard no longer stands.
 func RejectGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy) (sql.NullInt64, error) {
+	return RejectGuardBy(ctx, db, disk, nowNS, refused, nil)
+}
+
+// RejectGuardBy is RejectGuard, its event saying who gave the answer.
+func RejectGuardBy(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy, by *Answerer) (sql.NullInt64, error) {
 	var upTo sql.NullInt64
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
@@ -1584,7 +1638,7 @@ func RejectGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refu
 				return fmt.Errorf("job: %w", err)
 			}
 		}
-		return insertEvent(ctx, tx, nowNS, "info", EventGuardReject, &eventRow{Disk: disk, UpTo: &upTo.Int64})
+		return insertEvent(ctx, tx, nowNS, "info", EventGuardReject, (&eventRow{Disk: disk, UpTo: &upTo.Int64}).answeredBy(by))
 	})
 	if err != nil {
 		return upTo, fmt.Errorf("guard of %q: %w", disk, err)

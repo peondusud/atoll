@@ -2,6 +2,37 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Who answered a guard, in its event, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §15.6, §25.1)
+
+- **What was so**: since G7 (2026-11-22), the daemon's log said which account and which process answered a guard over
+  the local API's socket, as the kernel recorded them at the connection (`SO_PEERCRED`), and the request's address
+  over TCP; the events held none of it, a change noted for format version 2 (TODO.md, the threat model's low gaps).
+- **The change**: every answer's event, `guard-confirm`, `guard-reject`, `modify-guard-confirm` and
+  `modify-guard-reject`, says who gave it, as keys of its `data`, which an answer from before lacks: `via`, `cli` for
+  `atoll guard confirm` or `reject`, `socket` or `tcp` for the local API; `by_uid` and `by_pid`, for `cli` the
+  command's effective account and process, for `socket` the peer the kernel recorded, none when it said none; and
+  `by_addr`, for `tcp`, the request's remote address. `catalog.Answerer`, `ConfirmGuardBy`, `RejectGuardBy` and
+  `AnswerModifyGuardBy` (the functions without `By` write none, as before); `cmd/atoll`'s `cliAnswerer` and
+  `answererOf`, the socket's connections marked as such (`socketKey`) whether the kernel says the peer or not.
+- **Choices made alone, to confirm**:
+  - Keys of `events.data`, not columns of `events` through a migration: §9 lists `data`'s keys by kind, nothing reads
+    them but the catalog's own queries, and an older answer reads as today's, with none; the format stays version 1
+    and nothing of `--json`, the API or the frozen contracts changes.
+  - The names `by_uid`, `by_pid` and `by_addr`, beside `uid` and `gid`, which `chown` and `mkdir` give the owner of a
+    file, so that neither is read for the other.
+  - The command line's answer says its account and process too, `via` `cli`, so that every answer says who gave it,
+    not those of the API alone; the effective uid, as the kernel gives the socket's (`os.Geteuid`), so an answer run
+    under `sudo` says 0.
+  - Over TCP, the address alone: the token says who may answer, not who did.
+- **Tests, each seen failing without the change** (`answeredBy` neutralized): `TestAGuardAnswerSaysWhoGaveIt`
+  (`internal/catalog/answerer_test.go`: each way, an account of 0, the socket with no peer, none from a caller that
+  says none, none in a guard event), `TestTheLogAndTheEventSayWhoAnsweredOverTheSocket` (which was
+  `TestTheLogSaysWhoAnsweredOverTheSocket`, and checked that no event held it), `TestTheAPIAnswerOverTCP`; the
+  comparisons of the API's answers with the command's leave who answered aside (`tables`,
+  `TestTheAPIAnswersTheModifyGuardAsTheCommand`); the scenario `guard-answer-says-who`, which failed on the code
+  before. The TLA+ models that cite §9 and §15.6 (`Replication.tla`, `Conflicts.tla`, `Trash.tla`, `Guards.tla`,
+  `Rebuild.tla`) model no account: unchanged, their fingerprints updated.
+
 ## The trash's entries known by their size and modification time, through migration 0031, 2026-12-05 (the maintainer's choice of that day; specs.md §9, §17.2, §17.4)
 
 - **What was so**: a restore, a purge, their reprises and `restore --to` knew the file of an entry of the trash by its
