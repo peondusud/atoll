@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 41 fixed with `later-reached`, 2026-12-05 (conformance/models/README.md)
+
+The second of the remedies the maintainer chose on the night of 2026-12-04 (below): (b) `later-reached` for flaw 41, `journal-limit` set aside.
+
+- **What**: the reprise of `atoll mount` and its check every 30 s resolve a folder's rename left planned done too when a later folder's rename of the view, done, took a folder from its new name on a disk the first journaled as a holder, any disk for a row that names none: that one found the folder there, which only the first put there, so it reached one (`writer.resolve`, `reachedLater`, reading the journal's operations no pass has taken in, among which every such rename is while the first is planned). Before, a folder's rename left planned of a disk lost, reversed through the view and made again, was resolved undone once that disk was back, though it was made on both disks; what it left was right, the journal's verdict was not.
+- **Test**, seen failing first: `TestAFolderRenameLeftPlannedReversedAndMadeAgainIsResolvedDone` (`internal/jobs/viewlaterreached_test.go`), which was the flaw's test behind the build tag `flaws`, renamed.
+- **Model**: `later-reached` is what every instance does, no longer among `Fixes`; `journal-limit` taken out of the model, its text kept in the README; `FlawViewFolderUndoneRedone.cfg` expects `pass`, a regression instance. `specs.md` §21.2, the reprise, and its fingerprint; of the other models citing §21.2, none has the view's reprise of a folder's rename, unchanged.
+- **Mutants**: the mutants gremlins' operators make on the new lines, applied one by one against the tests of `internal/view/writer` and the view's tests of `internal/jobs`: eleven of twelve killed, by `TestAFolderRenameLeftPlannedIsReachedOnlyByALaterRenameFromItsNewNameOnAHolder` (`internal/view/writer/laterreached_test.go`), eight cases of what the journal may hold: a later rename from the new name on a holder, or of a row that names none, resolving it done; a rename before it, one still planned, one elsewhere, a file's, a folder made at the new name, and one on a disk that held none of it, leaving it undone. The twelfth, `l.ID >= v.ID` for `l.ID > v.ID`, is equivalent: at the equality `l` is the row being resolved, which is planned while it is, never done. `writer` has no mutation gate, so it is argued here, not in `test/ci/mutation-equivalents.txt`.
+- **Checks**: TLC, the 29 instances of `ViewNames.tla`, each as it expects; gofmt, vet and golangci-lint, with `-tags flaws` too; `go test ./...`; `go test -race` of `internal/jobs/...` and `internal/view/...`; the tests behind `flaws`, the three still open failing as before.
+
 ## Flaws 38 and 42's take-in fixed with `back-pair`, 2026-12-04 (conformance/models/README.md)
 
 The maintainer chose on the night of 2026-12-04 the recommended remedy for each: `back-pair` for flaws 38 and 42, (b) `later-reached` for flaw 41, the analysis of the schema change flaw 42's file made before a pass needs, and the followers candidate to model, confirm by TLC and remedy. This entry is `back-pair`.
