@@ -2,6 +2,51 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The mutants of `viewops.go` that lived after the day's remedies, 2026-12-05 (specs.md §27)
+
+The day's remedies grew `internal/jobs/viewops.go`, and its mutants, measured locally with the weekly run's four
+sweeps left out as it does, were 260 killed, 65 lived, 8 of them named, and 5 not covered (the entry below). Each of
+the 57 that lived unnamed was applied by hand against the tests that reach it; tests only, no code of the program
+changed.
+
+- **Killed by unit tests**, 25 (`internal/jobs/viewopsof_test.go`): the places a folder's path takes through the
+  view's renames (`folderTrail`: past the operation given, on another holder, from the first, elsewhere, past every
+  one), a path at a folder's own old name as a file named like it (`viewTrail`); a folder's rename waiting for a later
+  one at its names (`underWay`: under way at its new name, above its old name, elsewhere, earlier, done, journaled
+  since the pass began or read when it began); a file touched by an operation journaled since the pass began
+  (`touchedSince`: at its path, above it, where a walk found a copy moved, a copy found at its place, elsewhere); what a
+  folder's rename left to take (`missedBy`: an empty folder below it on a holder, on a disk that held none of it, on a
+  holder that made it, with a job of another rename from that name or of that rename; `recordsAny` by the folder's own
+  inode and another); and the disks that may follow a folder found renamed (`viewHolders`: none journaled, its own past
+  a file's rename and a folder's from another name, from before migration 0028).
+- **Killed by scenarios**, 10, each seen passing on the code and failing under its mutants:
+  `TestTwoChainsOfTheViewAreFollowedPastARenameAtOtherNames` (`viewchain_test.go`; 98:4, 106:4, 111:4), two of flaw
+  44's chains in one pass past a folder's rename at other names, its new name empty on t1 or a move the walk found;
+  `TestAFolderRenamedThroughTheViewAndBackThenMadeAgainIsTakenInPastWhatElseWasDone` (`viewbackpair_test.go`; 72:4,
+  405:4), flaw 42's case past a file made through the view before, or t1's folder renamed directly after;
+  `TestAFolderRenameOfTheViewWhoseNewNameAUserGaveAFileIsNotFollowed` (97:24, 510:37),
+  `TestAFilesRenameOfTheViewIsNoFoldersRename` (82:35) and
+  `TestAFilesRenameOfTheViewIsTakenInPastAnOperationJournaledSince` (290:35, 290:48), in the new
+  `viewopskeys_test.go`. The first two of those write into the journal by hand the inode a filesystem that reuses
+  inodes would leave there.
+- **Named equivalents**, 4 (`test/ci/mutation-equivalents.txt`): `71:35` and `71:48`, as holder keys come only from
+  `view_holders`, which the journal writes for folders' renames alone, and an empty map reads like none; `404:14` and
+  `411:14`, as `statLooked` gives found false whenever looked is false.
+- **Live still**, 19, each named with what it changes in TODO.md, with what was tried: `viewFolderMoves`' own path for
+  observation 5, which `missedViewOps` follows the same way in every scenario tried; `missedViewOps`' loop ended at the
+  first operation held; `madeOn` and `OwnFolder`'s case, found by TLC, which no Go test reaches yet; `missedOn`, two of
+  them in flaw 44's open cases at the old name; and `folderUndone`. Four that a first try counted killed were not: the
+  scenario failed on the code as well; with its assertion set to what the code does, all four live.
+- **Two observations**, not changed, to check (TODO.md): a folder renamed through the view on both disks, then
+  directly on one before any pass, ends split for good, each name with one copy; a holder that missed a folder's
+  rename of the view sees a folder a user made again at the old name follow it.
+- **Measured again** with gremlins, as before: 276 killed, 31 lived, the 19 above and the 12 named, 5 not covered and
+  19 timed out, the race detector running beside it, each of them killed by the first measure. For this file alone,
+  93.56 % of efficacy and 98.40 % of mutator coverage. `jobs`' gate, 98, is of the whole package, which the weekly run
+  measures: its last measure, 2,132 killed and 27 unnamed lived, 15 of them in `viewops.go`, would give about 98.6 %
+  with this file's 19, if the rest of the package's mutants did not change. To confirm by the next weekly run.
+- **Checks**: gofmt, `go vet` and golangci-lint of `internal/jobs`; `go test -race ./internal/jobs/`.
+
 ## The named equivalents brought back to their lines, `touchedLater` taken out, and two more tries at `followers`' mutants, 2026-12-05 (specs.md §27)
 
 - **Named equivalents**: 25 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, which the
@@ -29,7 +74,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 - **The day's files mutated locally**, each package's tests against the files the day changed: `internal/watch`
   passes its gate, 539 killed, 8 lived, each of them named; `internal/catalog`'s `viewops.go`, no gate, 152 killed and
   17 lived; `internal/view`, no gate, 694 killed and 254 lived, most in the writer. `internal/jobs`' `viewops.go`,
-  with the weekly's four sweeps left out as it does, 260 killed, 65 lived (8 named), 5 not covered: the next entry.
+  with the weekly's four sweeps left out as it does, 260 killed, 65 lived (8 named), 5 not covered: the entry above.
 - **Checks**: gofmt and golangci-lint of `internal/jobs`, with `-tags flaws` too; `go test -race ./internal/jobs/`;
   `bash -n test/ci/mutation.sh`.
 

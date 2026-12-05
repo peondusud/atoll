@@ -275,3 +275,56 @@ func TestAFolderRenamedThroughTheViewAndBackThenMadeAgainWithAFileBeforeAPassIsT
 		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
+
+// The same past what else was done (viewFolderMoves, madeOn): a file made through the view before the renames, past
+// which each folder's rename is read for the holders that made it; or t1's folder renamed directly to Shows/X after
+// them, a user's rename that t2 follows, t1 holding nothing at Shows/D any more and t2 read past it. Either way the
+// user's folder and file on t2 stay where they made them, and both renames are taken in.
+func TestAFolderRenamedThroughTheViewAndBackThenMadeAgainIsTakenInPastWhatElseWasDone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"a file made through the view before", []string{"Shows/D/f.mkv", "Shows/D/x.mkv", "Shows/E/u.mkv", "n.mkv"}},
+		{"t1's folder renamed after", []string{"Shows/E/u.mkv", "Shows/X/f.mkv", "Shows/X/x.mkv"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+			b.write("t1", "Shows/D/x.mkv", "the episode")
+			b.write("t2", "Shows/D/f.mkv", "t2's own")
+			b.scan(true)
+			b.now += 60_000_000_000
+			w := b.viewOf()
+			if tc.want[len(tc.want)-1] == "n.mkv" {
+				f, _, err := w.Create(t.Context(), "n.mkv", 0o644, viewer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.mkdir("t2", "Shows/E")
+			b.write("t2", "Shows/E/u.mkv", "the user's")
+			if tc.want[0] != "Shows/D/f.mkv" {
+				b.rename("t1", "Shows/D", "Shows/X")
+			}
+			b.passes(7)
+			if !b.exists("t2", "media/Shows/E/u.mkv") {
+				t.Errorf("the user's file is not where they made it: %s", b.tree("t2", "media", 1))
+			}
+			if got := b.filesOf(); got != joinPaths(tc.want) {
+				t.Errorf("the catalog holds %s, not %s", got, joinPaths(tc.want))
+			}
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("operations of the view not taken in: %+v", open)
+			}
+		})
+	}
+}

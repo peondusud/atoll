@@ -198,3 +198,73 @@ func TestADiskThatMissedAChainOfFolderRenamesFollowsItToItsEnd(t *testing.T) {
 		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
+
+// Two chains of flaw 44's in one pass, past a folder's rename of the view at other names journaled before them
+// (viewFolderMoves; specs.md §21.2): Films/D and Shows/D on t1 and t2, each renamed through the view to E on both
+// disks, then back, made on t1 alone, then on to F; before them, Other/D renamed through the view to Other/B, which a
+// user then renames directly to Other/C on t1, or not. The rename back of each stands at its chain's end, and t2
+// follows both there within two passes: the other folder's rename, its new name empty on t1 or a move the walk found
+// there, is read past, at none of their names.
+func TestTwoChainsOfTheViewAreFollowedPastARenameAtOtherNames(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		t.Run(map[bool]string{false: "renamed", true: "moved on by a user"}[moved], func(t *testing.T) {
+			folders := []string{"Films", "Shows"}
+			b := newBench(t, "t1", "t2")
+			for _, top := range append([]string{"Other"}, folders...) {
+				for _, id := range []string{"t1", "t2"} {
+					b.write(id, top+"/D/e1.mkv", "the episode")
+				}
+			}
+			b.scan(true)
+			b.now += 60_000_000_000
+			w := b.viewOf()
+			if err := w.Rename(t.Context(), "Other/D", "Other/B", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			if moved {
+				b.rename("t1", "Other/B", "Other/C")
+			}
+			for _, top := range folders {
+				if err := w.Rename(t.Context(), top+"/D", top+"/E", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.fail[b.dirs["t2"]] = func(call, name string) error {
+				if call == "rename" && name == "D" {
+					return syscall.EIO
+				}
+				return nil
+			}
+			for _, top := range folders {
+				if err := w.Rename(t.Context(), top+"/E", top+"/D", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.fail[b.dirs["t2"]] = nil
+			if err := b.viewOf().Reprise(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, top := range folders {
+				if err := b.viewOf().Rename(t.Context(), top+"/D", top+"/F", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.passes(2)
+			for _, top := range folders {
+				if got := b.count("SELECT count(*) FROM files WHERE lpath = CAST(? AS BLOB)", top+"/F/e1.mkv"); got != 1 {
+					t.Errorf("the catalog holds %s", b.filesOf())
+				}
+				for _, id := range []string{"t1", "t2"} {
+					if !b.exists(id, "media/"+top+"/F/e1.mkv") || b.exists(id, "media/"+top+"/D") || b.exists(id, "media/"+top+"/E") {
+						t.Errorf("%s does not hold %s/D at %s/F alone: %s", id, top, top, b.tree(id, "media", 2))
+					}
+				}
+			}
+			for _, v := range b.openViewOps() {
+				if !isAtOrBelow(v.Path, "Other") {
+					t.Errorf("an operation of the view at their names not taken in: %+v", v)
+				}
+			}
+		})
+	}
+}
