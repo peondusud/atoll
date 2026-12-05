@@ -71,10 +71,11 @@ func logsFor(stderr io.Writer) *telemetry.Logs {
 }
 
 // softMemoryLimit keeps the process under the 200 MB of specs.md §26 at 200,000 files a disk, with what is outside
-// the Go heap: SQLite's own allocator, about 10 MiB, and the binary's pages, about 15. It costs no time there,
-// measured, as the collector only works harder near the limit. A larger pool goes past it and is slowed down, not
-// stopped: GOMEMLIMIT raises it.
-const softMemoryLimit = 155 << 20
+// the Go heap: SQLite's own allocator, about 10 MiB, and the binary's pages, about 23 since the OTLP exporters brought
+// gRPC and protobuf in, where they were 15 when the limit was 155 MiB. It costs no time there, measured, as the
+// collector only works harder near the limit. A larger pool goes past it and is slowed down, not stopped: GOMEMLIMIT
+// raises it.
+const softMemoryLimit = 148 << 20
 
 // limitMemory sets the soft limit, and turns transparent huge pages off for the process and what it starts: the
 // kernel kept in them memory the runtime had given back, up to 43 MiB past the limit at that size, and the peaks moved

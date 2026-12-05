@@ -61,6 +61,8 @@ type compared struct {
 	unreached []solver.FileLook
 	// planned holds the names only a reprise can tell of.
 	planned map[string]bool
+	// viewPlanned holds those of them the view's operations left planned or under way.
+	viewPlanned map[string]bool
 	// behind holds the paths of files whose copy on this disk still sits elsewhere.
 	behind map[string]bool
 	clocks []catalog.CopyClock
@@ -298,6 +300,15 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		}
 		v, target := solver.VerdictOf(&in)
 		if v == solver.VerdictGone && carriedOutOfReach(c.r.FolderMoves, c.notReached, o.k.path) {
+			v = solver.VerdictUnknown
+		}
+		// Found at a name of an operation of the view left planned or under way on this disk, it says nothing yet of
+		// where it went: only that operation can say what it put there, as at its old name (Waited(d, to) in Verdict,
+		// ViewNames.tla). The walk of a folder renamed through the view twice in a row, the second rename under way,
+		// read its copies as moved by the first, and the view presented them nowhere for a pass
+		// (conformance/models/README.md, flaw 45). One of Atoll's own left planned, as a pass killed in its rename
+		// leaves one, holds only what its own names hold: a copy moved there is moved.
+		if v == solver.VerdictMoved && atOrBelow(c.viewPlanned, target) {
 			v = solver.VerdictUnknown
 		}
 		o.verdict = v

@@ -128,6 +128,10 @@ type PropCopy struct {
 	// when no other copy is there, and the trash refuses its job of a deletion, which its file then waits for (specs.md
 	// §15.8).
 	Left bool
+	// ViewMoved says that the copy moved where the renames of the view no pass took in put it on its disk, from its row's
+	// place or from its file's path: the view's doing, not a user's (specs.md §15.12, §21.2; the maintainer's remedy,
+	// 2026-12-04, "follow", flaws 36 and 37).
+	ViewMoved bool
 }
 
 // PropFile is one file to decide about. Follow is the new path it takes because a folder above it was
@@ -142,7 +146,10 @@ type PropFile struct {
 	// Running says that a job of the file is running: its operation is left planned, and only a reprise can say what
 	// is at its target. Nothing is decided of the file until then, as of its modifications (specs.md §14.1, §15.12).
 	Running bool
-	Copies  []PropCopy
+	// ViewPath is where the view presents the file, its path followed through every rename of the view no pass took in,
+	// when a copy moved where those renames put it (ViewMoved): the file goes there, and nowhere else such a copy is.
+	ViewPath string
+	Copies   []PropCopy
 }
 
 // PropInput is what the decisions need. Taken lists the paths held by file rows that are not among the
@@ -183,13 +190,14 @@ const (
 	ActKeepGone    PropAction = "keep-gone"    // gone, under a guard: its row stays, with old_lpath where it was
 	ActTrash       PropAction = "trash"        // a trash job
 	ActRestore     PropAction = "restore"      // gone, with deletes.direct = "restore": made again in its place, from Src
+	ActBehind      PropAction = "behind"       // the view moved it short of the target: its row follows it there, behind
 )
 
 // PropCopyAction is what happens to one copy.
 type PropCopyAction struct {
 	Disk   string
 	Action PropAction
-	Target string // of other-target
+	Target string // of other-target, and of behind: where it is
 }
 
 // PropDecision is what was decided about one file, and its copies by position.
@@ -254,12 +262,16 @@ func isRenameCandidate(f *PropFile) bool {
 	return moved || (f.Follow != "" && !slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
 }
 
-// wanted gives the targets of a file, by the position of the copies that moved there.
+// wanted gives the targets of a file: where the view presents it, when a copy moved where the view put it, then by the
+// position of the copies a user moved there.
 func wanted(f *PropFile) []string {
 	var list []string
+	if f.ViewPath != "" {
+		list = append(list, f.ViewPath)
+	}
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		if c.Verdict == VerdictMoved && !slices.Contains(list, c.Target) {
+		if c.Verdict == VerdictMoved && !c.ViewMoved && !slices.Contains(list, c.Target) {
 			list = append(list, c.Target)
 		}
 	}
@@ -382,6 +394,12 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 		case c.Verdict == VerdictMoved && c.Target == target:
 			action.Action = ActFollow
 			left = append(left, c)
+		case c.Verdict == VerdictMoved && c.ViewMoved:
+			// Moved where the view put it on its disk, short of where the view presents the file: its row follows it there,
+			// behind, for it to catch up with its file as any copy behind (the maintainer's remedy, 2026-12-04, "follow",
+			// flaws 36 and 37: before, a file renamed through the view, then its folder, was split in two).
+			action.Action, action.Target = ActBehind, c.Target
+			left = append(left, c)
 		case c.Verdict == VerdictMoved && targets.other[f.Path][c.Target]:
 			action.Action, action.Target = ActOtherTarget, c.Target
 			parted = true
@@ -403,7 +421,9 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 		case goneLike(c.Verdict):
 			action.Action = ActDrop
 			dropped = append(dropped, c)
-		case moved && c.OldPath == nil && c.FirstSeenNS >= leftSince && !atTarget(c):
+		// Only a user's copy can be a file made at the old name since: Atoll copies the file alone, from a copy its row
+		// held, so a copy of its own first seen since, as one its reprise finished, follows (specs.md §15.12).
+		case moved && c.OldPath == nil && c.FirstSeenNS >= leftSince && c.CreatedBy != CreatedByAtoll && !atTarget(c):
 			action.Action = ActOwnFile
 			parted = true
 		case atTarget(c):
@@ -573,12 +593,17 @@ func checkProp(in *PropInput) error {
 func checkPropCopies(f *PropFile) error {
 	disks := make(map[string]bool, len(f.Copies))
 	positions := make(map[int]bool, len(f.Copies))
+	viewMoved := false
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		if disks[c.Disk] || positions[c.Position] {
 			return fmt.Errorf("propagation: disk %q or position %d appears twice", c.Disk, c.Position)
 		}
 		disks[c.Disk], positions[c.Position] = true, true
+		if c.ViewMoved && c.Verdict != VerdictMoved {
+			return fmt.Errorf("propagation: %q: a copy the view moved did not move", f.Path)
+		}
+		viewMoved = viewMoved || c.ViewMoved
 		switch c.Verdict {
 		case VerdictMoved:
 			if c.Target == "" {
@@ -591,6 +616,10 @@ func checkPropCopies(f *PropFile) error {
 		if c.CreatedBy != CreatedByUser && c.CreatedBy != CreatedByAtoll {
 			return fmt.Errorf("propagation: created by %q", c.CreatedBy)
 		}
+	}
+	// A path the view presents the file at goes with a copy the view moved, each with the other.
+	if viewMoved != (f.ViewPath != "") {
+		return fmt.Errorf("propagation: %q: a path the view presents it at, %q, and a copy the view moved go together", f.Path, f.ViewPath)
 	}
 	return nil
 }

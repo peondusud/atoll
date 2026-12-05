@@ -325,28 +325,33 @@ func (d *planDisk) writable() bool {
 	return d.Role == RoleData && (d.State == DiskOnline || d.State == DiskStandby)
 }
 
-// planFile is a file and what the plan has done to it so far.
+// planFile is a file and what the plan has done to it so far. A plan of the whole pool holds one for each file, all at
+// once, and the first pass of a pool of 400,000 copies holds them within its 200 MB (specs.md §26): what its input
+// gives is read from it (level, planner.want), its counters are 32 bits, and its words come first, so that it takes
+// 128 bytes.
 type planFile struct {
 	*File
-	level    int         // the copies it wants
-	want     int         // the copies on data disks it may have now: its level, but on the SSD cache (planner.want)
-	holding  []*planDisk // the disks with a copy of it, in any state, or one planned
-	counted  []*planDisk // the disks whose copy counts and is kept
-	covered  []string    // the domains its copies cover
-	source   *planDisk   // the disk to read it from, or nil
-	jobs     int         // jobs planned
-	pending  int         // pending copies kept
-	reached  int         // copies that count, on a disk that is not missing
+	holding []*planDisk // the disks with a copy of it, in any state, or one planned
+	counted []*planDisk // the disks whose copy counts and is kept
+	covered []string    // the domains its copies cover
+	source  *planDisk   // the disk to read it from, or nil
+	marks   *fileMarks  // nil for most files
+	// rare is nil for most files too.
+	rare     *fileRare
+	jobs     int32       // jobs planned
+	pending  int32       // pending copies kept
+	reached  int32       // copies that count, on a disk that is not missing
 	index    int32       // its place in the input's files
 	lost     bool        // it holds a copy that does not count
 	overflow bool        // a copy went to a disk the rule did not list
 	refused  nameRefusal // what the searches for a disk met
 	stale    nameRefusal // what a refresh met
 	held     bool        // it has a copy the plan leaves as it is (leftAsItIs)
-	marks    *fileMarks  // nil for most files
-	// rare is nil for most files too: a plan of the whole pool holds a planFile for each file, all at once, and the
-	// first pass of a pool of 400,000 copies holds them within its 200 MB (specs.md §26).
-	rare *fileRare
+}
+
+// level is the copies it wants.
+func (f *planFile) level() int {
+	return f.Placement.Replicas + 1
 }
 
 // fileRare holds what a file needs only in a plan of atoll balance, or on the SSD cache.
@@ -510,6 +515,8 @@ func checkDisk(d *Disk) error {
 }
 
 func (p *planner) addFiles(in Input) error {
+	// Sized once: grown file by file, the list is for a moment both its old size and its new one (specs.md §26).
+	p.files = make([]*planFile, 0, len(in.Files))
 	for i := range in.Files {
 		f := &in.Files[i]
 		if err := checkFile(f); err != nil {
@@ -518,8 +525,7 @@ func (p *planner) addFiles(in Input) error {
 		if p.byPath[f.Path] != nil {
 			return fmt.Errorf("plan: path %q appears twice", f.Path)
 		}
-		pf := &planFile{File: f, level: f.Placement.Replicas + 1, index: int32(i)} //nolint:gosec // far fewer files than 2^31
-		pf.want = p.want(pf)
+		pf := &planFile{File: f, index: int32(i)} //nolint:gosec // far fewer files than 2^31
 		p.byPath[f.Path] = pf
 		p.files = append(p.files, pf)
 		if err := p.addCopies(pf); err != nil {
@@ -691,21 +697,21 @@ func cancelable(c *Copy) bool {
 // cache.mirror, never past its level (specs.md §19).
 func (p *planner) cacheWant(f *planFile) int {
 	if p.mirror {
-		return min(2, f.level)
+		return min(2, f.level())
 	}
-	return min(1, f.level)
+	return min(1, f.level())
 }
 
 // want is how many copies on data disks a file may have now: its level, but for a file resident on the SSD cache, one
 // with cache.replicate_early within its level, after what cacheWant leaves, and none otherwise (specs.md §19).
 func (p *planner) want(f *planFile) int {
 	if f.Cache != CacheResident {
-		return f.level
+		return f.level()
 	}
 	if !p.early {
 		return 0
 	}
-	return max(0, min(1, f.level-p.cacheWant(f)))
+	return max(0, min(1, f.level()-p.cacheWant(f)))
 }
 
 func checkCopy(c *Copy) error {
@@ -804,7 +810,7 @@ func (f *planFile) keep(counted []countedCopy) {
 	}
 	if f.Placement.Spread == SpreadDomain {
 		for _, c := range byRank {
-			if len(f.counted) < f.level && !slices.Contains(f.covered, c.disk.domain) && !slices.ContainsFunc(f.counted, c.disk.sharesWith) {
+			if len(f.counted) < f.level() && !slices.Contains(f.covered, c.disk.domain) && !slices.ContainsFunc(f.counted, c.disk.sharesWith) {
 				take(c.disk)
 			}
 		}
@@ -812,7 +818,7 @@ func (f *planFile) keep(counted []countedCopy) {
 	// A copy beside one kept on the same physical disk counts for nothing (R-06).
 	besideKept := func(d *planDisk) bool { return slices.ContainsFunc(f.counted, d.sharesWith) }
 	for _, c := range byRank {
-		if len(f.counted) < f.level && !slices.Contains(f.counted, c.disk) && !besideKept(c.disk) {
+		if len(f.counted) < f.level() && !slices.Contains(f.counted, c.disk) && !besideKept(c.disk) {
 			take(c.disk)
 		}
 	}
@@ -1029,8 +1035,8 @@ func compareFiles(a, b *planFile) int {
 }
 
 // missing is how many copies the file still needs.
-func (f *planFile) missing() int {
-	return f.want - len(f.counted) - f.jobs
+func (p *planner) missing(f *planFile) int {
+	return p.want(f) - len(f.counted) - int(f.jobs)
 }
 
 func (f *planFile) place(d *planDisk) {
@@ -1063,7 +1069,7 @@ func (p *planner) refresh(f *planFile, jobs []Job) ([]Job, error) {
 			return nil, err
 		}
 		f.stale.add(refusal)
-		if !refusal.any() && f.missing() > 0 && f.Size <= d.room {
+		if !refusal.any() && p.missing(f) > 0 && f.Size <= d.room {
 			f.place(d)
 			refreshed = append(refreshed, d)
 			jobs = append(jobs, Job{Kind: JobRefresh, Path: f.Path, Src: f.source.ID, Dst: d.ID})
@@ -1083,7 +1089,7 @@ func (p *planner) create(f *planFile, jobs []Job) ([]Job, error) {
 			return nil, err
 		}
 	}
-	for f.missing() > 0 {
+	for p.missing(f) > 0 {
 		d, overflow, err := p.pick(f)
 		if err != nil {
 			return nil, err
@@ -1127,7 +1133,7 @@ func (p *planner) mirrorCopy(f *planFile, jobs []Job) ([]Job, error) {
 	}
 	r := f.rare
 	// Never past its level, all its copies counted: one already on the data disks may leave no room for it.
-	for len(r.cached)+r.cacheJobs < p.cacheWant(f) && len(f.counted)+f.jobs+len(r.cached)+r.cacheJobs < f.level {
+	for len(r.cached)+r.cacheJobs < p.cacheWant(f) && len(f.counted)+int(f.jobs)+len(r.cached)+r.cacheJobs < f.level() {
 		var best *planDisk
 		for _, d := range p.disks {
 			if d.Role != RoleCache || d.State != DiskOnline && d.State != DiskStandby || slices.Contains(f.holding, d) ||
@@ -1164,7 +1170,7 @@ func (p *planner) mirrorCopy(f *planFile, jobs []Job) ([]Job, error) {
 // job and no pending copy. A copy on a cache disk goes when it is ok or surplus, at its path, on a disk online or
 // standby; by position.
 func (p *planner) transfers(f *planFile, jobs []Job) []Job {
-	if f.jobs > 0 || f.pending > 0 || len(f.counted) < f.level {
+	if f.jobs > 0 || f.pending > 0 || len(f.counted) < f.level() {
 		return jobs
 	}
 	var from []*planDisk
@@ -1240,7 +1246,7 @@ func (p *planner) misplaced(f *planFile) []*planDisk {
 		kept = append(kept, held{c, d})
 	}
 	// Below its level, a file's next copies go to the domains it lacks, as strict spreading has them: nothing to move.
-	if f.Placement.SpreadMode != ModeStrict || len(kept)+len(out) < f.level {
+	if f.Placement.SpreadMode != ModeStrict || len(kept)+len(out) < f.level() {
 		return out
 	}
 	domains := p.domainsOf(f)
@@ -1250,7 +1256,7 @@ func (p *planner) misplaced(f *planFile) []*planDisk {
 			covered = appendNew(covered, h.d.domain)
 		}
 	}
-	short := min(f.level, len(domains)) - len(covered)
+	short := min(f.level(), len(domains)) - len(covered)
 	if short <= 0 {
 		return out
 	}
@@ -1289,7 +1295,7 @@ func (p *planner) domainsLeft(f *planFile) int {
 			covered++
 		}
 	}
-	return min(f.level, len(domains)) - covered
+	return min(f.level(), len(domains)) - covered
 }
 
 // pick returns the best candidate for one more copy, or nil. overflow says that it is
@@ -1299,7 +1305,7 @@ func (p *planner) pick(f *planFile) (best *planDisk, overflow bool, err error) {
 	mustCover := false
 	if place.SpreadMode == ModeStrict {
 		left := p.domainsLeft(f)
-		mustCover = left > 0 && left >= f.missing()
+		mustCover = left > 0 && left >= p.missing(f)
 	}
 	var bestListed, bestNew bool
 	bestTogether := 0
@@ -1483,14 +1489,14 @@ func (p *planner) result(f *planFile) Result {
 		r.Back = disksByPosition(f.marks.back)
 		r.Cancel = disksByPosition(f.marks.cancel)
 	}
-	below := f.missing() > 0
+	below := p.missing(f) > 0
 	// A file on the SSD cache counts its copies there that can be read: they protect it as any copy (specs.md §19).
 	cacheReached, cacheJobs := f.cacheCounts()
-	reached := f.reached + f.jobs + cacheJobs + cacheReached
+	reached := int(f.reached) + int(f.jobs) + cacheJobs + cacheReached
 	notCovered := f.Placement.SpreadMode == ModeStrict && p.domainsLeft(f) > 0
-	waiting := f.Hold && reached < f.level
+	waiting := f.Hold && reached < f.level()
 	// Resident below its level, it waits for its transfer, which brings its copies.
-	resident := f.Cache == CacheResident && reached < f.level
+	resident := f.Cache == CacheResident && reached < f.level()
 	add := func(applies bool, s State) {
 		if applies {
 			r.States = append(r.States, s)
@@ -1501,7 +1507,7 @@ func (p *planner) result(f *planFile) Result {
 	add(f.source == nil && !f.held, StateUnavailable)
 	add(below && f.refused.incompatible || f.stale.incompatible || f.held, StateNameIncompatible)
 	add(below && f.refused.collision || f.stale.collision, StateNameCollision)
-	add(!waiting && !resident && (reached < f.level || notCovered), StateDegraded)
+	add(!waiting && !resident && (reached < f.level() || notCovered), StateDegraded)
 	add(f.jobs > 0 || cacheJobs > 0 || f.pending > 0 || resident, StatePending)
 	add(f.Placement.Replicas == 0 || waiting, StateUnprotected)
 	return r

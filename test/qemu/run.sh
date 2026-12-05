@@ -151,6 +151,8 @@ fi
 [ -n "${SOAK:-}" ] && args+=(-atoll.soak="$SOAK" -atoll.soak-files="${SOAK_FILES:-2000}")
 # What grows with the pool and no other test reaches (test/loopdev/scale_test.go): SCALE=200000 files a disk.
 [ -n "${SCALE:-}" ] && args+=(-atoll.scale="$SCALE")
+# The same with the OTLP export of the metrics and the log on, every second (specs.md §23.2): SCALE_OTLP=1.
+[ -n "${SCALE:-}" ] && [ "${SCALE_OTLP:-}" = 1 ] && args+=(-atoll.scale-otlp)
 printf '%s\n' "${args[@]}" >/opt/atoll/args
 
 initramfs() {

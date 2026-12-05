@@ -1358,22 +1358,37 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 }
 
 func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to string, who Caller) error {
-	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true}
+	// Its journal names the disks that hold the folder now: one that holds none of it never follows it, and a folder a
+	// user makes at the old name there since stays theirs (specs.md §21.2; the maintainer's remedy, 2026-12-04).
+	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true, Holders: slices.Clone(holders)}
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}
 	moved := 0
-	var failed error
+	var failed, unreached error
+	// lost and lostKey: the first holder lost during its rename once the journal named it, and its folder's inode there.
+	var lost, lostKey string
 	for _, id := range holders {
+		var key string
 		err := w.handles.Use(id, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(from)
 			switch {
+			case errors.Is(err, ops.ErrDiskLost):
+				return fmt.Errorf("%w: %w", errUnreached, err)
 			case err != nil:
 				return err //nolint:wrapcheck // ops says what failed
 			case !found || st.Kind != fsx.KindDir:
 				return ops.ErrGone
 			}
-			key := fmt.Sprintf("%d", st.Ino)
+			key = fmt.Sprintf("%d", st.Ino)
+			// The journal names each holder's folder, by its inode, before the view renames it there: a holder that
+			// holds that folder at the new name made the rename, and a folder at the old name there since is a user's
+			// (specs.md §21.2; conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05,
+			// "holder-keys").
+			if err := catalog.KeyViewHolder(ctx, w.db, v.ID, id, key); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			w.machine.Checkpoint("holder-keyed")
 			// Until a rename went through, the journal names the disk and the folder, by its inode, of the one about to
 			// run, before it runs: what the reprise looks for at the new name (specs.md §21.2; conformance/models/
 			// README.md, flaw 19, the maintainer's remedy, 2026-11-24).
@@ -1390,16 +1405,46 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		case err == nil:
 			moved++
 		case errors.Is(err, ops.ErrGone), errors.Is(err, ErrNoHandle):
+		case errors.Is(err, errUnreached):
+			// Lost before the view named it, the disk is skipped as one it holds no handle on: no rename was tried there,
+			// and the folder follows there once a pass finds the disk back, as on one the view could not reach
+			// (specs.md §21.2; conformance/models/README.md, flaw 39, the maintainer's remedy, 2026-12-04).
+			w.log.Warn("a folder renamed through the view stays at its old name on a disk lost before the view looked there",
+				"disk", id, "from", from, "to", to, "error", err)
+			unreached = errors.Join(unreached, err)
 		default:
+			if lost == "" && v.Disk == id && v.FileKey == key && errors.Is(err, ops.ErrDiskLost) {
+				lost, lostKey = id, key
+			}
 			w.log.Warn("a folder renamed through the view stays at its old name on a disk", "disk", id, "from", from, "to", to, "error", err)
 			failed = errors.Join(failed, err)
 		}
+	}
+	if moved == 0 && lost != "" && (v.Disk != lost || v.FileKey != lostKey) {
+		// A holder lost during its rename once the journal named it may have made it: no later holder having made it, the
+		// journal names that holder again, and the operation stays planned of it, resolved once it is back (specs.md
+		// §21.2; conformance/models/README.md, flaw 39's variant, the maintainer's remedy (a), 2026-12-04). Before, it
+		// stayed planned of the last holder named, never lost, until atoll mount started again.
+		if err := catalog.NameViewFolder(ctx, w.db, v.ID, lost, lostKey); err != nil {
+			return errors.Join(failed, fmt.Errorf("%w", err))
+		}
+		v.Disk, v.FileKey = lost, lostKey
+	}
+	if moved == 0 && failed == nil && unreached != nil {
+		// No holder could be looked at: nothing was tried, and the caller is told a disk is lost.
+		if err := w.finish(ctx, v, ErrNotFound); !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return unreached
 	}
 	if moved == 0 {
 		return w.finish(ctx, v, cmp.Or(failed, ErrNotFound))
 	}
 	return w.finish(ctx, v, nil)
 }
+
+// errUnreached says that a holder of a folder the view renames was lost before the view looked at its folder there.
+var errUnreached = errors.New("the disk was lost before the view looked at the folder")
 
 // fileHolders gives the disks that hold a copy of the file a path presents: those the catalog's rows say hold it, and
 // the disk of what the view made or wrote there.

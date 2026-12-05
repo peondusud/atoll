@@ -401,10 +401,11 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 		return err
 	}
 	// A job that meets an operation of the view no pass has taken in, at, below or above its names, but the very rename
-	// it carries out, goes, read in the transaction that would journal it: it may have been decided before that
-	// operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
-	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24).
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{})
+	// it carries out once done, goes, read in the transaction that would journal it: it may have been decided before
+	// that operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
+	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24; that very rename
+	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04).
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, &catalog.ViewHold{Chain: job.Chain})
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)
@@ -1321,6 +1322,12 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 			p.leftBelow(plan, a.Disk, c.Place(f))
 		case solver.ActFollow, solver.ActOtherTarget:
 			p.leftBelow(plan, a.Disk, c.Place(f))
+		case solver.ActBehind:
+			// Its row follows where the view put it, from where its rename to the file's new path then runs.
+			p.leftBelow(plan, a.Disk, c.Place(f))
+			plan.renames = append(plan.renames, catalog.RenameRow{
+				FileID: f.ID, Place: a.Target, Target: d.Target, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, BtimeNS: c.BtimeNS, FileKey: c.FileKey, Verified: c.VerifiedNS,
+			})
 		case solver.ActClear, solver.ActOwnFile, solver.ActStay:
 		}
 	}

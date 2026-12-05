@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -66,6 +67,20 @@ type ViewOp struct {
 	// Asker is who asked it, as the kernel named the caller of its FUSE request: nil for a row written outside one,
 	// and for one from before migration 0025 (specs.md §9, §21.2).
 	Asker *ViewAsker
+	// Holders are, for a folder's rename, the disks that held the folder when it was journaled, in byte order
+	// (view_holders): nil for one from before migration 0028, and for any other operation (specs.md §9, §21.2).
+	Holders []string
+	// HolderKeys gives, of those holders, the inode of the folder each held at the old name, in decimal, written before
+	// the view renamed it there (view_holders.folder_key): none for a holder the view did not look at yet, and for one
+	// from before migration 0029 (specs.md §9, §21.2; the maintainer's remedy of 2026-12-05, "holder-keys").
+	HolderKeys map[string]string
+}
+
+// HeldOn says whether a disk may follow a folder's rename of the view: one that held the folder when the rename was
+// journaled, or any, for a rename from before migration 0028. A disk that held none of that folder never follows it:
+// a folder a user made at the old name there since is theirs (specs.md §21.2; the maintainer's remedy of 2026-12-04).
+func (v *ViewOp) HeldOn(disk string) bool {
+	return v.Holders == nil || slices.Contains(v.Holders, disk)
 }
 
 // ViewAsker is who asked an operation of the view: the account, and the thread, 0 when the kernel named none.
@@ -109,6 +124,15 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	}
 	if v.ID, err = result.LastInsertId(); err != nil {
 		return fmt.Errorf("view journal: %w", err)
+	}
+	if v.Kind != ViewRename || !v.Folder {
+		return nil
+	}
+	v.Holders = slices.Compact(slices.Sorted(slices.Values(v.Holders)))
+	for _, disk := range v.Holders {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO view_holders(view_op_id, disk_id) VALUES (?, ?)", v.ID, disk); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
 	}
 	return nil
 }
@@ -265,31 +289,94 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 	return false, nil
 }
 
+// ViewChain is the chain of a folder's rename of the view (ViewChainOf).
+type ViewChain struct {
+	// From is the rename's old name and End the name the chain ends at, as the later renames of a folder above carry
+	// either; Names every name the chain passed from the rename's new name on, End last; Last the id of its last
+	// rename, the rename's own with none.
+	From, End string
+	Names     []string
+	Last      int64
+	// Whole says that no other operation of the view later than the rename renames, removes or makes something at or
+	// above the old name or a name the chain passed; a write and an extended attribute change no name.
+	Whole bool
+}
+
+// ViewChainOf gives the chain of a folder's rename of the view among ops, which are in the order of their ids: the
+// later folders' renames of the view, done, each of the folder at the name the one before left it at, or of a folder
+// above it, to a name the chain has not passed (specs.md §21.2; conformance/models/README.md, flaws 44 and 45, the
+// maintainer's remedy of 2026-12-05, "wait then follow"; Chain in ViewNames.tla, which holds no folder above another).
+// An operation strictly inside the folder, a file's, is passed: it leaves the rename the last of the view there.
+func ViewChainOf(ops []ViewOp, v *ViewOp) ViewChain {
+	c := ViewChain{From: v.Path, End: v.Path2, Names: []string{v.Path2}, Last: v.ID, Whole: true}
+	for i := range ops {
+		w := &ops[i]
+		if w.ID <= v.ID {
+			continue
+		}
+		if w.Kind == ViewRename && w.Folder && w.State == OpDone && w.Path2 != "" && pathAtOrBelow(c.End, w.Path) {
+			end, from := w.Path2+c.End[len(w.Path):], c.From
+			if pathAtOrBelow(from, w.Path) {
+				from = w.Path2 + from[len(w.Path):]
+			}
+			if !slices.Contains(c.Names, end) {
+				c.From, c.End, c.Names, c.Last = from, end, append(slices.Clone(c.Names), end), w.ID
+				continue
+			}
+		}
+		if w.Kind == ViewWrite || w.Kind == ViewXattr {
+			continue
+		}
+		for _, at := range []string{w.Path, w.Path2} {
+			if at != "" && (pathAtOrBelow(c.From, at) || slices.ContainsFunc(c.Names, func(name string) bool { return pathAtOrBelow(name, at) })) {
+				c.Whole = false
+			}
+		}
+	}
+	return c
+}
+
+// pathAtOrBelow says whether a path is a folder or below it.
+func pathAtOrBelow(path, folder string) bool {
+	return path == folder || strings.HasPrefix(path, folder+"/")
+}
+
 // viewHoldsRename says whether an operation of the view no pass has taken in, of an id at since or past it, is at, below
-// or above path or target, other than the rename of path to target itself (ViewHold), and other than one before such a
-// rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier ones at
-// its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24).
-func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64) (bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id, kind, lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
+// or above path or target, other than the rename of path to target itself, done (ViewHold), and other than one before
+// such a rename not taken in: what Atoll's rename carries out then is that rename of the view, which undoes the earlier
+// ones at its names (conformance/models/README.md, observation 5, the maintainer's choice, 2026-11-24). That rename
+// still under way holds it as any other, as it would find nothing to rename where Atoll's had moved it (flaw 40, the
+// maintainer's remedy, 2026-12-04). Past such a rename, one strictly below both names holds nothing, as it leaves that
+// rename the last of the view at them (specs.md §15.12). With chain, the rename of a pass for a disk that missed a
+// folder's rename of the view and the later ones that carried it on (backRenames): that rename, from path, whose chain,
+// whole, ends at target, and the renames of its chain hold nothing either, nor one before the last of them, which they
+// undo; past it, only one at or above path or target, which a whole chain leaves none of (conformance/models/README.md,
+// flaws 44 and 45, the maintainer's remedy of 2026-12-05, "wait then follow": "a job the view's operations of that
+// chain do not hold"; ViewHoldsBack in ViewNames.tla).
+func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since int64, chain bool) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x''), folder FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	type open struct {
 		id            int64
-		kind          string
+		kind, state   string
 		lpath, lpath2 string
 	}
 	var list []open
+	var all []ViewOp
 	var same int64
 	for rows.Next() {
 		var o open
 		var lpath, lpath2 []byte
-		if err := rows.Scan(&o.id, &o.kind, &lpath, &lpath2); err != nil {
+		var folder bool
+		if err := rows.Scan(&o.id, &o.kind, &o.state, &lpath, &lpath2, &folder); err != nil {
 			return false, fmt.Errorf("view journal: %w", err)
 		}
 		o.lpath, o.lpath2 = string(lpath), string(lpath2)
-		if o.kind == ViewRename && o.lpath == path && o.lpath2 == target {
+		all = append(all, ViewOp{ID: o.id, Kind: o.kind, State: o.state, Path: o.lpath, Path2: o.lpath2, Folder: folder})
+		if o.kind == ViewRename && o.state == OpDone && o.lpath == path && o.lpath2 == target {
 			same = o.id
 			continue
 		}
@@ -298,14 +385,28 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, since
 	if err := rows.Err(); err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
+	if chain {
+		for i := range all {
+			v := &all[i]
+			if v.Kind != ViewRename || !v.Folder || v.State != OpDone {
+				continue
+			}
+			if c := ViewChainOf(all, v); c.Whole && c.From == path && c.End == target {
+				same = max(same, c.Last)
+			}
+		}
+	}
 	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
 	for _, o := range list {
-		if o.id < since || o.id < same {
+		if o.id < since || o.id <= same {
 			continue
 		}
 		for _, at := range []string{o.lpath, o.lpath2} {
 			for _, p := range []string{path, target} {
-				if at != "" && (below(p, at) || below(at, p)) {
+				// Past that rename, only an operation at or above one of its names holds it: one strictly inside, a
+				// file made, written, deleted or renamed below them, leaves it the last of the view there (specs.md
+				// §15.12; the maintainer's remedy, 2026-12-04).
+				if at != "" && (below(p, at) || same == 0 && below(at, p)) {
 					return true, nil
 				}
 			}
@@ -320,7 +421,7 @@ func ViewHoldsRename(ctx context.Context, db *sql.DB, path, target string, hold 
 	var held bool
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		held, err = viewHoldsRename(ctx, tx, path, target, hold.Since)
+		held, err = viewHoldsRename(ctx, tx, path, target, hold.Since, hold.Chain)
 		return err
 	})
 	return held, err
@@ -340,6 +441,19 @@ func NextViewOp(ctx context.Context, db *sql.DB) (int64, error) {
 // §9, §21.2; conformance/models/README.md, flaw 19, the maintainer's remedy, 2026-11-24).
 func NameViewFolder(ctx context.Context, db *sql.DB, id int64, disk, fileKey string) error {
 	if _, err := db.ExecContext(ctx, "UPDATE view_ops SET disk_id = ?, file_key = ? WHERE id = ? AND state = 'planned'", disk, fileKey, id); err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	return nil
+}
+
+// KeyViewHolder says, of a folder's rename through the view still planned, the inode of the folder a holder holds at
+// the old name, committed before the view renames it there: a holder that holds that folder at the new name made the
+// rename, and what it holds below the old name since is a user's (specs.md §9, §21.2; conformance/models/README.md,
+// flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys").
+func KeyViewHolder(ctx context.Context, db *sql.DB, id int64, disk, folderKey string) error {
+	const keySQL = `UPDATE view_holders SET folder_key = ?
+		WHERE view_op_id = ? AND disk_id = ? AND EXISTS (SELECT 1 FROM view_ops WHERE id = ? AND state = 'planned')`
+	if _, err := db.ExecContext(ctx, keySQL, folderKey, id, disk, id); err != nil {
 		return fmt.Errorf("view journal: %w", err)
 	}
 	return nil
@@ -424,7 +538,47 @@ func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("view journal: %w", err)
 	}
+	if err := readHolders(ctx, db, list); err != nil {
+		return nil, err
+	}
 	return list, nil
+}
+
+// readHolders gives each folder's rename of a list of the view's open operations, in the order of their ids, the disks
+// journaled as holding the folder, and the folder's inode the view journaled on each before it renamed it there. Those rows never change once their rename is journaled, so it reads them from the
+// first id of the list on, whatever a pass took in since the list was read.
+func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
+	if len(list) == 0 {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, "SELECT view_op_id, disk_id, folder_key FROM view_holders WHERE view_op_id >= ? ORDER BY view_op_id, disk_id", list[0].ID)
+	if err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		var disk string
+		var key sql.NullString
+		if err := rows.Scan(&id, &disk, &key); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
+		at, found := slices.BinarySearchFunc(list, id, func(v ViewOp, id int64) int { return cmp.Compare(v.ID, id) })
+		if !found {
+			continue
+		}
+		list[at].Holders = append(list[at].Holders, disk)
+		if key.Valid && key.String != "" {
+			if list[at].HolderKeys == nil {
+				list[at].HolderKeys = map[string]string{}
+			}
+			list[at].HolderKeys[disk] = key.String
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	return nil
 }
 
 // TakeViewOps says that a pass took operations of the view in (specs.md §21.2).

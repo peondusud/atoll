@@ -95,9 +95,20 @@ func (s *Session) Resolve(ctx context.Context, path, keep string, each func(*Res
 		}
 		return nil
 	}
+	// The pending copy of a job that runs, its operation left planned on a disk this run could not resolve it on, is as a
+	// copy on a disk that cannot be reached: only that reprise can say what stands at its name, and nothing else takes
+	// the job's pending copy away, so it stays, and so does the conflict (specs.md §14.1, §15.7; the maintainer,
+	// 2026-12-02). The resolve dropped it as a copy gone, or brought its row to what it found, and could keep it.
+	running, err := catalog.RunningCopies(ctx, s.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	seen := make([]*catalog.SeenCopy, len(f.Copies))
 	reached := make([]bool, len(f.Copies))
 	for i := range f.Copies {
+		if c := &f.Copies[i]; c.State == string(solver.CopyPending) && slices.Contains(running[f.ID], c.Disk) {
+			continue
+		}
 		if seen[i], reached[i], err = s.lookNow(ctx, f, &f.Copies[i]); err != nil {
 			return nil, err
 		}

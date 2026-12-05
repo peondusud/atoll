@@ -113,6 +113,12 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 	if err != nil {
 		return nil, err
 	}
+	// What an operation left planned names, only its reprise can tell of, which a scan does not run: it gets no row, as
+	// in a pass, and a copy there is not absent (specs.md §15.10, §17.2).
+	planned, err := catalog.PlannedOps(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
 		d := &c.Disks[i]
@@ -121,7 +127,8 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 			continue
 		}
 		// Confirmed as a pass's look is, and every time, as a scan records what it found (specs.md §10, §15.10).
-		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true})
+		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID)}
+		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
 		}
@@ -230,6 +237,9 @@ type Look struct {
 	Write bool
 	// Planned holds the paths of operations left planned on this disk, which the reprise could not reach.
 	Planned []string
+	// ViewPlanned holds those of them the view's operations left planned or under way: a copy found moved to one says
+	// nothing yet of where it went, which only that operation can say (specs.md §15.12).
+	ViewPlanned []string
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -467,7 +477,7 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 		r.Files++
 		r.Bytes += f.Size
 	}
-	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), r: r, found: found,
+	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), r: r, found: found,
 		quiet: look.Own != nil, named: named, tooLong: len(w.TooLong) > 0}
 	next := 0
 	each := func(fn func(*catalog.KnownCopy)) error { return catalog.EachKnownCopy(ctx, db, d.ID, fn) }
@@ -948,11 +958,7 @@ func filesForPlan(ctx context.Context, db *sql.DB, c *config.Config, diskList []
 				return nil, err
 			}
 			input.Files = append(input.Files, file)
-			entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
-			if fileChanged(f, &update) {
-				entry.update = &update
-			}
-			remembered = append(remembered, entry)
+			remembered = append(remembered, remember(f, update))
 		}
 	}
 }
@@ -1057,13 +1063,20 @@ func filesOnly(ctx context.Context, db *sql.DB, c *config.Config, diskList []cat
 			return nil, err
 		}
 		input.Files = append(input.Files, file)
-		entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
-		if fileChanged(f, &update) {
-			entry.update = &update
-		}
-		remembered = append(remembered, entry)
+		remembered = append(remembered, remember(f, update))
 	}
 	return remembered, nil
+}
+
+// remember gives what a plan must remember of a file (settled), its update only when its row changed. Only then is
+// the update copied to the heap: kept by its address, the variable went there at every file of every pass, 22 MB at
+// 200,000 files of a pass with nothing to do (specs.md §26).
+func remember(f *catalog.FileRow, update catalog.FileUpdate) settled {
+	entry := settled{id: f.ID, state: f.State, held: f.ConflictHeld, firstSeen: f.FirstSeenNS}
+	if fileChanged(f, &update) {
+		entry.update = new(update)
+	}
+	return entry
 }
 
 // colocateOf gives a file's colocate, as its plan reads it: its policy's, or the pool's for a file a rule now ignores.

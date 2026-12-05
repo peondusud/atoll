@@ -12,8 +12,10 @@ func TestIsMountCommand(t *testing.T) {
 		"atoll\x00--config=/etc/a.toml\x00mount\x00":        true,
 		"atoll\x00daemon\x00":                               false,
 		"atoll\x00--config\x00mount\x00daemon\x00":          false,
-		"atoll\x00": false,
-		"":          false,
+		// A path named mount, as the third word of another command.
+		"atoll\x00rules\x00explain\x00mount\x00": false,
+		"atoll\x00":                              false,
+		"":                                       false,
 		// --config and its value, and no command after them.
 		"atoll\x00--config=/etc/a.toml\x00": false,
 	} {

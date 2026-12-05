@@ -43,6 +43,7 @@
     {"note": "a candidate that took the inode, while the name holds another file", "row": {"inode": "5", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "at_name": {"inode": "6", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "candidates": [{"name": "q", "look": {"inode": "5", "size": 100, "mtime": 10, "ctime": 20, "btime": 31}}], "verdict": "replaced"},
     {"note": "a reused inode found elsewhere does not say own", "row": {"inode": "5", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "candidates": [{"name": "q", "look": {"inode": "5", "size": 100, "mtime": 10, "ctime": 20, "btime": 31}}], "own": true, "verdict": "own"},
     {"note": "a row with no inode is never the same", "row": {"inode": "", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "candidates": [{"name": "q", "look": {"inode": "", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}}], "verdict": "gone"},
+    {"note": "a row with no inode nor creation time is never the same, nor doubtful", "row": {"inode": "", "size": 100, "mtime": 10, "ctime": 20}, "candidates": [{"name": "q", "look": {"inode": "", "size": 100, "mtime": 10, "ctime": 20}}], "verdict": "gone"},
     {"note": "a row with no inode, at a name with no inode", "row": {"inode": "", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "at_name": {"inode": "", "size": 100, "mtime": 10, "ctime": 20, "btime": 30}, "verdict": "replaced"}
   ]
 }

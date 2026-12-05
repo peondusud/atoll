@@ -188,11 +188,20 @@ type pass struct {
 	viewOps     []catalog.ViewOp
 	throughView map[string]bool
 	viewSince   int64
-	db          *sql.DB
-	config      *config.Config
-	machine     disks.Machine
-	session     *trash.Session
-	apply       bool
+	// viewNext is the id the next operation of the view took when the pass began, and viewLater the operations of the
+	// view journaled since, read once its walks ran, before it decides (specs.md §21.2; flaw 43, the maintainer's
+	// remedy of 2026-12-05, "journaled-since").
+	viewNext  int64
+	viewLater []catalog.ViewOp
+	// made gives, of each folder's rename of the view whose journal keys its holders, those that made it and hold a
+	// folder at its old name again, a user's, read once the walks ran (madeOn; the maintainer's remedy of 2026-12-05,
+	// "holder-keys").
+	made    map[int64]map[string]bool
+	db      *sql.DB
+	config  *config.Config
+	machine disks.Machine
+	session *trash.Session
+	apply   bool
 	// scope is the disks this pass is asked to walk, nil for every disk, and spared those it left unwalked as nothing
 	// called for a look at them: their copies read as their rows say (specs.md §15.13).
 	scope  Scope
@@ -262,7 +271,9 @@ type pass struct {
 	// follows (viewFolderMoves, viewKeeps, backRenames)
 	viewMoves map[folderKey]string
 	kept      []watch.FolderMove
-	keptOps   []*catalog.ViewOp
+	keptOps   []standing
+	// the view's journal as the take-in found it, those journaled since the pass began among them (underWay)
+	viewNow []catalog.ViewOp
 	// by disk, the names of the operations left planned, which only a reprise can tell of
 	planned map[string][]string
 	// by disk, the old and new names of the renames left planned there, a folder's among them: a file with a copy on
@@ -466,7 +477,8 @@ func (p *pass) look(ctx context.Context) error {
 		}
 		// A dry run confirms nothing, and asks only whether this session still holds the disk: a look at its own
 		// folders may have lost it.
-		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(plannedOn(planned, d.ID), p.viewPlannedOn(d.ID)...)}
+		view := p.viewPlannedOn(d.ID)
+		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), view...), ViewPlanned: view}
 		p.planned[d.ID] = look.Planned
 		p.plannedRenames[d.ID] = renamesOn(planned, d.ID)
 		looking, asked := toWalk[d.ID]
@@ -629,9 +641,6 @@ func firstRefused(names []string) (int64, []string) {
 	return int64(len(names)), first[:min(len(first), RefusedShown)]
 }
 
-// plannedOn gives the logical paths of the operations left planned on a disk, which are only left on a
-// disk the reprise could not write to. Only a reprise can tell where those stand, and what a walk finds
-// there is no user's doing.
 // renamesOn gives the old and new names of the renames of ops left planned on a disk.
 func renamesOn(list []catalog.Op, disk string) []string {
 	var paths []string
@@ -662,24 +671,6 @@ func (p *pass) belowAPlannedRename(f *catalog.FileRow) bool {
 		}
 	}
 	return false
-}
-
-func plannedOn(list []catalog.Op, disk string) []string {
-	var paths []string
-	for i := range list {
-		op := &list[i]
-		// What the link guard does leaves the root as it is.
-		if op.Disk != disk || op.Link != 0 {
-			continue
-		}
-		switch op.Kind {
-		case catalog.OpRename:
-			paths = append(paths, op.Path, op.Path2)
-		case catalog.OpTrash, catalog.OpRestore, catalog.OpMkdir, catalog.OpRmdir, catalog.OpCreate, catalog.OpUtimens, catalog.OpChmod, catalog.OpChown, catalog.OpXattr:
-			paths = append(paths, op.Path)
-		}
-	}
-	return paths
 }
 
 // cleanJobs forgets what a rejection said of a copy no longer behind, however it caught up: a later
@@ -974,8 +965,12 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
-			Left: p.leftAsItIs(c.Disk, c.Place(f)),
+			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
 		})
+	}
+	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
+	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ViewMoved }) {
+		file.ViewPath = p.viewPath(f.Path)
 	}
 	return file
 }
@@ -1007,6 +1002,9 @@ func (p *pass) positions(ctx context.Context) (map[string]int, error) {
 // decide goes over the files with a copy whose name no longer holds it, a page at a time. Files that
 // hold each other's target come together, at the turn of the first (specs.md §15.12).
 func (p *pass) decide(ctx context.Context) error {
+	if err := p.readViewLater(ctx); err != nil {
+		return err
+	}
 	positions, err := p.positions(ctx)
 	if err != nil {
 		return err
@@ -1110,8 +1108,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 	for _, f := range queue {
 		file := p.propFile(f, "", positions)
 		// A file with a job running waits for its decisions: what that job makes may be at its target, and only the
-		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned.
-		file.Running = p.running[f.ID] || p.belowAPlannedRename(f)
+		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned,
+		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
+		file.Running = p.running[f.ID] || p.belowAPlannedRename(f) || p.touchedSince(f)
 		p.holdLanding(&file)
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f
@@ -1125,10 +1124,22 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 
 func targetsOf(p *pass, f *catalog.FileRow) []string {
 	var list []string
+	viewMoved := false
 	for i := range f.Copies {
-		if s := p.verdictOf(f, &f.Copies[i]); s.Verdict == solver.VerdictMoved && s.Target != f.Path {
+		c := &f.Copies[i]
+		s := p.verdictOf(f, c)
+		if s.Verdict != solver.VerdictMoved {
+			continue
+		}
+		if s.Target != f.Path {
 			list = append(list, s.Target)
 		}
+		viewMoved = viewMoved || p.viewMoved(f, c, s.Target)
+	}
+	// Where the view presents it, which a copy the view moved takes it to. The caller skips the file's own path, and a
+	// path listed twice finds what it found the first time.
+	if viewMoved {
+		list = append(list, p.viewPath(f.Path))
 	}
 	return list
 }
@@ -1262,6 +1273,11 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 		switch a.Action {
 		case solver.ActFollow:
 			followOf(&row, c, s, followers < len(d.Copies))
+		case solver.ActBehind:
+			// Moved where the view put it, short of the file's new path: its row follows it there, behind, its rename to
+			// that path left to the passes as any copy behind (flaws 36 and 37, "follow").
+			followOf(&row, c, s, false)
+			row.FollowTo = a.Target
 		case solver.ActPending:
 			row.Pending = c.Place(f)
 		case solver.ActClear:
@@ -1414,10 +1430,12 @@ func (p *pass) readFolders(ctx context.Context) error {
 }
 
 // readHeld works out, before the files are decided, the folders found renamed that wait for what no decision of this
-// pass ends: a clock of a copy below them on another disk, the guard, or a look that cannot get there. A copy that
-// moved to a name at or below the old name of one of them waits for it, as it would otherwise take that name before
-// the one that waits leaves it; a folder renamed to there waits with its copies. Only a wait of that kind holds
-// anything back, so that what waits never waits for itself (specs.md §15.12).
+// pass ends: a clock of a copy below them not yet due, on another disk or their own, the guard's hold on one, or a look
+// that cannot get there. A copy that moved to a name at or below the old name of one of them waits for it, as it would
+// otherwise take that name before the one that waits leaves it, and the next look would read that folder as never
+// renamed, a file being at home below its old name; a folder renamed to there waits with its copies. Only a wait of
+// that kind holds anything back, so that what waits never waits for itself (specs.md §15.12; the folder's own disk,
+// the maintainer's remedy, 2026-12-04).
 func (p *pass) readHeld(ctx context.Context) error {
 	positions, err := p.positions(ctx)
 	if err != nil {
@@ -1434,6 +1452,11 @@ func (p *pass) readHeld(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			if !waits {
+				if waits, err = p.ownWaits(ctx, id, move.From); err != nil {
+					return err
+				}
+			}
 			if waits {
 				held[id] = append(held[id], move)
 			}
@@ -1441,6 +1464,24 @@ func (p *pass) readHeld(ctx context.Context) error {
 	}
 	p.held = held
 	return nil
+}
+
+// ownWaits says whether a folder renamed on a disk waits for one of that disk's own copies below its old name that no
+// decision of this pass ends: one whose clock runs, not yet due, or one gone that the guard holds, until it is
+// answered (readHeld). It only reads.
+func (p *pass) ownWaits(ctx context.Context, disk, folder string) (bool, error) {
+	waits := false
+	err := catalog.EachClockedBelow(ctx, p.db, disk, folder, func(k *catalog.ClockedCopy) bool {
+		f := catalog.FileRow{ID: k.FileID}
+		c := catalog.CopyRow{Disk: disk, GoneNS: sql.NullInt64{Int64: k.GoneNS, Valid: true}, GoneKind: k.GoneKind}
+		v := p.verdictOf(&f, &c).Verdict
+		waits = (v == solver.VerdictMoved || isGoneLike(v)) && !p.isDue(&c) || v == solver.VerdictGone && p.heldBy(disk, p.goneSince(&c, v))
+		return !waits
+	})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return waits, nil
 }
 
 // landsIn says whether a name is at or below the old name of one of those folders.
@@ -1525,10 +1566,11 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	// A copy found back where it was stays there: an operation would carry it away, as of a job already queued.
-	others = slices.DeleteFunc(others, func(id string) bool {
+	// A copy found back where it was stays there: an operation would carry it away, as of a job already queued. A disk
+	// that held none of a folder the view renamed never follows it (viewHolders).
+	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
-	})
+	}))
 	if !p.apply {
 		p.moveFolderJobs(move)
 		for _, other := range others {
@@ -1633,8 +1675,14 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 	in = &solver.PropInput{Direct: p.direct}
 	rows = make(map[string]*catalog.FileRow, len(page))
 	_, byView := p.viewMoves[folderKey{disk, move.From}]
+	holders, journaled := p.viewHolders(move)
 	for i := range page {
 		f := &page[i]
+		// One that no disk that held a folder the view renamed holds a copy of was made below the old name since, a
+		// user's, and stays there (viewHolders).
+		if journaled && !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return slices.Contains(holders, c.Disk) }) {
+			continue
+		}
 		target := move.To + strings.TrimPrefix(f.Path, move.From)
 		held := slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 			if c.Disk != disk {

@@ -37,9 +37,9 @@ func TestOriginIsAskedAgain(t *testing.T) {
 	if o := w.origin(pid); o != OriginAtoll {
 		t.Errorf("right after, %q: a process is not asked about for each of its events", o)
 	}
-	now += time.Minute.Nanoseconds()
+	now += originKept.Nanoseconds()
 	if o := w.origin(pid); o != OriginUser {
-		t.Errorf("a minute later, %q: the answer was kept past the life of a process", o)
+		t.Errorf("%s later, %q: the answer was kept past the life of a process", originKept, o)
 	}
 }
 

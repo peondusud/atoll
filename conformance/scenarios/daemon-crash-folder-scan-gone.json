@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12, \u00a717.2",
-  "description": "A folder's rename left planned, a copy it carried then removed, and a scan before the reprise: that row reads as gone, and stays where it says. It is Kept, and never reads as a deletion at the file's new name.",
+  "description": "A folder's rename left planned, a copy it carried then removed, and a scan before the reprise, which reads nothing below the names the rename left planned: once the reprise has finished the rename, the next pass reads that row as gone, and it stays where it says. It is Kept, a debounce later, and never reads as a deletion at the file's new name.",
   "disks": [
     {
       "id": "t1",
@@ -94,6 +94,21 @@
       "do": "atoll",
       "args": [
         "scan"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "30s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"decisions\": []"
       ]
     },
     {

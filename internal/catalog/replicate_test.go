@@ -296,6 +296,38 @@ func TestARunningJobKeepsItsPendingCopy(t *testing.T) {
 			t.Errorf("%s", got)
 		}
 	})
+	// What a walk, a restore or its reprise finds at the path, the copy the job left there among them, is recorded for
+	// no file whose job to that disk runs, and takes nothing away: atoll scan took Atoll's copy for a user's, its job and
+	// pending copy with it, and the decisions the job held then went on (specs.md §14.1, the maintainer's remedy,
+	// 2026-12-02). Of another size, it makes no conflict either. On a disk whose job of the file is only queued, what is
+	// found takes the pending copy's place, its job with it, as before.
+	t.Run("a copy found at its path", func(t *testing.T) {
+		for _, size := range []int64{1, 2} {
+			b, _ := running(t)
+			err := inTransaction(t.Context(), b.sql(), func(tx *sql.Tx) error {
+				return writeCopies(t.Context(), tx, "u2", 70, []NewCopy{{Path: "a", Size: size, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := left(b); got != "u1 ok,u2 pending,u3 pending | u2 running,u3 queued" {
+				t.Errorf("of size %d: %s", size, got)
+			}
+			if got := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); got != 0 {
+				t.Errorf("of size %d: a conflict", size)
+			}
+		}
+		b, _ := running(t)
+		err := inTransaction(t.Context(), b.sql(), func(tx *sql.Tx) error {
+			return writeCopies(t.Context(), tx, "u3", 70, []NewCopy{{Path: "a", Size: 1, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := left(b); got != "u1 ok,u2 pending,u3 ok | u2 running" {
+			t.Errorf("on a disk whose job is queued: %s", got)
+		}
+	})
 }
 
 // A job that ends goes with its pending copy, and a copy found where one was pending takes its place, with

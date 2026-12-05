@@ -175,7 +175,9 @@ func (s *Session) copyFromTrash(ctx context.Context, dst, src *ops.Disk, op *cat
 			return s.copyFailed(ctx, dst, op, true, err)
 		}
 	}
-	// A restored copy is a user copy, unverified: no change time is recorded for its reprise (specs.md §17.4).
+	// A restored copy is a user copy, unverified: no change time is recorded for its reprise (specs.md §17.4). It is
+	// recorded from the look right after its rename, not the one after the syncs: its name is in the library from the
+	// rename on, and a write into it since must read as an edit at the next look (the maintainer, 2026-12-02).
 	moved, err := dst.PlacePart(op, e.Path, nil)
 	switch {
 	case errors.Is(err, ops.ErrPathTaken):
@@ -183,7 +185,7 @@ func (s *Session) copyFromTrash(ctx context.Context, dst, src *ops.Disk, op *cat
 	case err != nil:
 		return s.copyFailed(ctx, dst, op, true, err)
 	}
-	found, err := watch.FileFrom(e.Path, &moved.Stat)
+	found, err := watch.FileFrom(e.Path, &moved.Placed)
 	if err != nil {
 		return "", fmt.Errorf("%w", err)
 	}

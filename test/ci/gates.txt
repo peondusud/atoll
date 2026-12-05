@@ -4,15 +4,21 @@
 # mutation <package> <efficacy> <mutator coverage>: test/ci/mutation.sh, each night (.github/workflows/mutation.yml)
 # or each week (.github/workflows/mutation-weekly.yml), through test/ci/mutation-gate.sh: efficacy with the mutants test/ci/mutation-equivalents.txt names left out, mutator
 # coverage as gremlins counts it. 95 and 85 for each package of the pure core; names and integrity at the coverage
-# measured on 2026-11-21, as gremlins counts a mutant in the condition of a switch's case as one no test reaches, and
-# their switches stay switches.
-mutation ./internal/config 95 85
-mutation ./internal/glob 95 85
-mutation ./internal/integrity 95 69.77
-mutation ./internal/names 95 83.25
-mutation ./internal/rules 95 85
-mutation ./internal/solver 95 85
-mutation ./internal/value 95 85
+# measured on 2026-11-21, as gremlins v0.6.0 counted a mutant in the condition of a switch's case as one no test
+# reaches, and their switches stay switches. gremlins v0.7.0 counts such a condition reached when its clause's body
+# ran, or a later one's: each package raised on 2026-12-03, the maintainer away, to confirm (DONE.md), to its measure
+# rounded down, lowered while that leaves fewer than two mutants of margin, as 2026-11-22 and 2026-11-24 did. The pure
+# core as the nightly run 47007869102 measured it on b4a7fb5, its named equivalents left out: 100.00 % of efficacy
+# each, and of coverage config 94.30, glob 100.00, integrity 97.78, names 98.65, rules 100.00, solver 98.93 and value
+# 95.53. The margins, in mutants that live and in mutants no test reaches: config 3 and 5, glob 3 and 3, integrity 2
+# and 2, names 2 and 3, rules 3 and 3, solver 10 and 10, value 2 and 4.
+mutation ./internal/config 99 93
+mutation ./internal/glob 98 98
+mutation ./internal/integrity 95 93
+mutation ./internal/names 99 97
+mutation ./internal/rules 99 99
+mutation ./internal/solver 99 98
+mutation ./internal/value 99 94
 #
 # The packages that act on the disks, each week (.github/workflows/mutation-weekly.yml), each at its measure rounded down
 # to a whole percent, set on 2026-11-22 at 83 and 53, 82 and 90, 82 and 79, and raised the same day by tests, the
@@ -25,17 +31,54 @@ mutation ./internal/value 95 85
 # other files (93.89 with two more mutants those tests kill, checked by hand). ops raised on 2026-12-01, as the
 # maintainer chose, by the tests of its margin (DONE.md): gremlins on 4d3cc13, 98.94 and 85.03 with its 11 named
 # equivalents left out; the coverage one under its measure rounded down, as 85 would leave no mutant of margin, 84
-# leaving 17, and the efficacy 13.
-mutation ./internal/ops 98 84
-mutation ./internal/trash 93 90
-mutation ./internal/watch 93 80
+# leaving 17, and the efficacy 13. trash raised on 2026-12-02, as the maintainer chose, by the tests of its margin
+# (DONE.md): gremlins on 734fe1a, 100.00 and 91.84 with its 33 named equivalents left out; the efficacy one under its
+# measure rounded down, as 100 would leave no mutant of margin, 99 leaving 6, and the coverage 6. All three raised on
+# 2026-12-03 under gremlins v0.7.0, the maintainer away, to confirm (DONE.md), as the pure core above: the weekly run
+# 46999281319 on b4a7fb5, then the tests and the named equivalents of 5b32be9 and of the entry's own commit, each mutant
+# they kill checked by hand. ops 100.00 and 97.14 (1,614 killed, 15 named, 48 not covered), margins 16 and 2; trash
+# 100.00 and 99.45, as measured, margins 6 and 3; watch 99.18 and 88.82 (1,207 killed, 10 lived, 30 named, 157 not
+# covered), margins 2 and 13. The weekly run 47117513238 on a64cc51 passed each: ops 99.94 and 97.14, a mutant that
+# lived for the order a folder listed its names in, killed since by a test that does not depend on it; trash as above;
+# watch 99.10 and 88.82, one mutant of margin, two with a mutant every test of ParallelTargets kills, which gremlins
+# counted lived (DONE.md); kept at 99, as a gate is never lowered, to confirm. On 2026-12-04 a test of a marker past a
+# folder of another mount killed one more: watch 99.18 and 88.82 (1,208 killed, 10 lived), two of margin, three with
+# the mutant gremlins miscounted.
+mutation ./internal/ops 99 97
+mutation ./internal/trash 99 99
+mutation ./internal/watch 99 88
 # jobs, each week in 14 parts by test, its four sweeps of a whole pass left out, merged into one score (jobs-score), at
 # its first measure rounded down (the maintainer, 2026-11-23): run 45195450459 on a68c6de, 82.61 % and 88.61 %. Raised
 # on 2026-11-24 by tests, to confirm (DONE.md): run 45455893963 on 2c05cf4 measured 80.58 % and 89.02 %, under the gate,
 # the code of flaws 18 to 23 in; the same 14 parts measured locally with the tests and the 5 equivalents named, 1,762
 # killed, 339 lived, 254 not covered, 38 timed out, 84.06 % and 89.21 %. The efficacy stays at 83: 84 would leave one
-# mutant of margin, 83 leaves 26, and the coverage 5.
-mutation ./internal/jobs 83 89
+# mutant of margin, 83 leaves 26, and the coverage 5. Raised on 2026-12-03 under gremlins v0.7.0, the maintainer away,
+# to confirm (DONE.md): run 46999281319 on b4a7fb5, 84.56 % and 93.74 %; with the tests and the named equivalents of the
+# entry's commit, each mutant they kill checked by hand, 1,864 killed, 327 lived, 9 named, 147 not covered, 85.08 %
+# and 93.74 %. The efficacy at 84, as 85 would leave one mutant of margin, 84 leaving 28, and the coverage 18. Raised
+# again the same day by the tests of repair.go and scrub.go and 3 more named equivalents, each mutant they kill checked
+# by hand, the maintainer away, to confirm (DONE.md): 1,898 killed, 290 lived, 12 named, 86.75 % and 93.74 %; the
+# efficacy at 86, leaving 18. Raised again the same day by the tests of transfer.go, passcopies.go, modify.go,
+# metadata.go and modguard.go and 2 more named equivalents, to confirm (DONE.md): 1,916 killed, 270 lived, 14 named,
+# 87.65 % and 93.74 %; the efficacy at 87, leaving 16. Then by those of balance.go, backup.go and xattrs.go, 2 more
+# named, to confirm (DONE.md): 1,929 killed, 255 lived, 16 named, 88.32 % and 93.74 %; the efficacy at 88, leaving 8.
+# Then by those of viewparts.go and replicate.go and 5 more named, to confirm (DONE.md): 1,947 killed, 232 lived, 21
+# named, 89.35 % and 93.74 %; the efficacy at 89, leaving 8. The weekly run 47117513238 on a64cc51 passed it: 89.85 %
+# and 93.78 %, 1,956 killed, 221 unnamed lived, 24 named, 146 not covered, margins 20 and 19 (DONE.md). Raised on
+# 2026-12-04 by the tests of a pass and 1 more named, each mutant they kill checked by hand, to confirm (DONE.md): that
+# run with them, 1,997 killed, 179 unnamed lived, 25 named, 91.77 % and 93.78 %; the efficacy at 91, leaving 18, as 92
+# would leave none. Then by those of the view's operations and 7 more named, each mutant they kill checked by hand, to
+# confirm (DONE.md): 2,037 killed, 132 unnamed lived, 32 named, 93.91 % and 93.78 %; the efficacy at 93, leaving 21, as
+# 94 would leave none. Then by those of a pass's folders, decisions and guards and 6 more named, each mutant they kill
+# checked by hand, to confirm (DONE.md): 2,081 killed, 82 unnamed lived, 38 named, 96.21 % and 93.78 %; the efficacy at
+# 96, leaving 4. Then by those of jobs' work on each disk, its renames, refusals and dry run, each mutant they kill
+# checked by hand, to confirm (DONE.md): 2,104 killed, 59 unnamed lived, 38 named, 97.27 % and 93.78 %; the efficacy at
+# 97, leaving 6. Then by those of copies at once and a copy's disks and 2 more named, each mutant they kill checked by
+# hand, to confirm (DONE.md): 2,120 killed, 41 unnamed lived, 40 named, 98.10 % and 93.78 %; the efficacy at 98,
+# leaving 2. Then by those of modifications, extended attributes, a slice's answer, a transfer undone and parts, and 2
+# more named, each mutant they kill checked by hand: 2,132 killed, 27 unnamed lived, 42 named, 98.75 % and 93.78 %; the
+# efficacy stays at 98, leaving 16, as 99 would leave none.
+mutation ./internal/jobs 98 93
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

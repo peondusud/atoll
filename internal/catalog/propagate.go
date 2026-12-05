@@ -201,6 +201,9 @@ type RowChange struct {
 	FollowCtime sql.NullInt64 // what to record, when it should change
 	Unverify    bool
 	MakeUser    bool
+	// FollowTo, with Follow, is where the view moved it short of the file's new path: its row follows behind there
+	// (the maintainer's remedy, 2026-12-04, "follow", flaws 36 and 37).
+	FollowTo string
 	// Pending: it stays where it is, and says so. Clear: it sits where the file now is. ClearedFrom says that its
 	// row said so of where it sits only now, as a rename back leaves it.
 	Pending     string
@@ -398,13 +401,17 @@ func dropJobsAbove(ctx context.Context, tx *sql.Tx, disk, place string) error {
 }
 
 func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) error {
+	var behind, behindKey any
+	if r.FollowTo != "" {
+		behind, behindKey = []byte(r.FollowTo), keyOf(r.FollowTo)
+	}
 	_, err := tx.ExecContext(ctx, `
-		UPDATE copies SET old_lpath = NULL, old_lpath_key = NULL, gone_ns = NULL, gone_kind = NULL, nlink = ?1,
+		UPDATE copies SET old_lpath = ?7, old_lpath_key = ?8, gone_ns = NULL, gone_kind = NULL, nlink = ?1,
 			ctime_ns = CASE WHEN ?2 IS NULL THEN ctime_ns ELSE ?2 END,
 			verified_ns = CASE WHEN ?3 THEN NULL ELSE verified_ns END,
 			created_by = CASE WHEN ?4 THEN 'user' ELSE created_by END
 		WHERE file_id = ?5 AND disk_id = ?6`,
-		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk)
+		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk, behind, behindKey)
 	if err != nil {
 		return fmt.Errorf("follow: %w", err)
 	}
@@ -600,6 +607,12 @@ const (
 	madeBelowSQL = `
 		SELECT (SELECT count(*) FROM files f CROSS JOIN copies c ON c.file_id = f.id WHERE c.disk_id = ?1 AND c.state <> 'pending' AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
 			+ (SELECT count(*) FROM copies WHERE disk_id = ?1 AND old_lpath >= ?2 AND old_lpath < ?3)`
+	// The copies of a disk below a folder whose clock runs, those yet to make left out: copies_gone holds them.
+	clockedBelowSQL = `
+		SELECT c.file_id, c.gone_ns, c.gone_kind FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.gone_ns IS NOT NULL AND c.state <> 'pending'
+			AND ((c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3) OR (c.old_lpath >= ?2 AND c.old_lpath < ?3))
+		ORDER BY c.file_id`
 	settledBelowSQL = `
 		SELECT (SELECT count(*) FROM files f CROSS JOIN copies c ON c.file_id = f.id WHERE c.disk_id = ?1 AND c.gone_ns IS NULL AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
 			+ (SELECT count(*) FROM copies WHERE disk_id = ?1 AND gone_ns IS NULL AND old_lpath >= ?2 AND old_lpath < ?3)`
@@ -669,6 +682,37 @@ func MadeBelow(ctx context.Context, db *sql.DB, disk, folder string) (int64, err
 		return 0, fmt.Errorf("copies: %w", err)
 	}
 	return count, nil
+}
+
+// ClockedCopy is a copy whose clock runs: its file, and since when and as what it went (gone_ns, gone_kind).
+type ClockedCopy struct {
+	FileID   int64
+	GoneNS   int64
+	GoneKind sql.NullString
+}
+
+// EachClockedBelow gives, one at a time, each copy of a disk that sits below a folder with a clock running, leaving out
+// those yet to make, until fn says to stop. A folder renamed on that disk may wait for one of them (specs.md §15.12).
+func EachClockedBelow(ctx context.Context, db *sql.DB, disk, folder string, fn func(*ClockedCopy) bool) error {
+	lo, hi := folderRange(folder)
+	rows, err := db.QueryContext(ctx, clockedBelowSQL, disk, lo, hi)
+	if err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k ClockedCopy
+		if err := rows.Scan(&k.FileID, &k.GoneNS, &k.GoneKind); err != nil {
+			return fmt.Errorf("copies: %w", err)
+		}
+		if !fn(&k) {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	return nil
 }
 
 // SettledBelow counts the copies of a disk that sit below a folder with no clock running: none of these
@@ -814,6 +858,9 @@ type FolderJob struct {
 	ID       int64
 	Src, Dst string
 	From, To string
+	// Chain says that it is a pass's rename for a disk that missed a folder's rename of the view and the later renames
+	// that carried it on, never queued (jobs.backRenames; ViewHold.Chain).
+	Chain bool
 }
 
 // EntryKeyAt gives the inode a disk's entry at a path records, as its last walk found it: "" when there is no entry, or
@@ -1004,9 +1051,14 @@ func BeginRename(ctx context.Context, db *sql.DB, disk, path, target, fileKey st
 
 // ViewHold is what a rename of a pass waits for of Atoll's own view (specs.md §15.12, §21.2; conformance/models/
 // README.md, flaw 22, the maintainer's remedy, 2026-11-24): an operation of the view no pass has taken in, at, below or
-// above either name, of an id at Since or past it, other than the same rename, which is what the pass carries out.
+// above either name, of an id at Since or past it, other than the same rename once done, which is what the pass
+// carries out; under way, it holds as any other (flaw 40, the maintainer's remedy, 2026-12-04).
 type ViewHold struct {
 	Since int64
+	// Chain says that the rename carries out, on a disk that missed them, a folder's rename of the view and the later
+	// renames that carried it on: those do not hold it (viewHoldsRename; the maintainer's remedy of 2026-12-05, "wait
+	// then follow").
+	Chain bool
 }
 
 // BeginHeldRename is BeginRename, which first reads, in its transaction, what hold asks of the view's journal:
@@ -1032,7 +1084,7 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if hold != nil {
 			for _, r := range renames {
-				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold.Since); err != nil || held {
+				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold.Since, hold.Chain); err != nil || held {
 					return cmpErr(err, ErrViewHolds)
 				}
 			}

@@ -54,6 +54,7 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	for i := range open {
 		ops = append(ops, OpOf(&open[i]))
 	}
+	t.unheld = unheldOf(open)
 	var held []string
 	var taken []int64
 	for i := range open {
@@ -66,8 +67,12 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 			return slices.ContainsFunc(held, func(h string) bool { return at(p, h) || at(h, p) })
 		})
 		ok := !blocked && v.State == catalog.OpDone && (!v.Folder || walkedAll)
-		for j := 0; ok && !moot[v.ID] && j < len(paths); j++ {
-			if ok, err = t.agrees(ctx, disks, ops, paths[j], look); err != nil {
+		compare := paths
+		if !v.Folder {
+			compare = carriedOn(open[i+1:], paths)
+		}
+		for j := 0; ok && !moot[v.ID] && j < len(compare); j++ {
+			if ok, err = t.agrees(ctx, disks, ops, compare[j], look); err != nil {
 				return nil, err
 			}
 		}
@@ -80,12 +85,76 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	return taken, nil
 }
 
-// agrees says whether the catalog alone presents at a path what the view presents with its operations.
+// carriedOn gives the paths of a file's operation of the view and each place the later folders' renames of the view
+// carried them to, in their order (ComparedAt in ViewNames.tla): the view presents the file's names there, which the
+// catalog alone must present too before the operation is taken in. Before, a file renamed through the view inside a
+// folder renamed and back agreed at names the rename back left empty, and a pass took it in while the catalog still
+// held the file at its old name, which the view presented then, the user's rename undone, from a disk that held it at
+// its new name (conformance/models/README.md, the ViewReadable candidate of 2026-12-05).
+func carriedOn(later []catalog.ViewOp, paths []string) []string {
+	var places []string
+	for _, path := range paths {
+		places = append(places, path)
+		for i := range later {
+			if w := &later[i]; w.Kind == catalog.ViewRename && w.Folder && w.Path2 != "" && at(path, w.Path) {
+				path = w.Path2 + path[len(w.Path):]
+				places = append(places, path)
+			}
+		}
+	}
+	return places
+}
+
+// unheld is a folder's rename of the view that journaled the disks that held the folder: its old name, and those disks.
+type unheld struct {
+	from    string
+	holders []string
+}
+
+// unheldOf gives the folders' renames among the view's operations that journaled their holders (specs.md §21.2).
+func unheldOf(open []catalog.ViewOp) []unheld {
+	var list []unheld
+	for i := range open {
+		if v := &open[i]; v.Kind == catalog.ViewRename && v.Folder && v.Holders != nil {
+			list = append(list, unheld{from: v.Path, holders: v.Holders})
+		}
+	}
+	return list
+}
+
+// dropUnheld leaves out of the catalog's rows at or below the old name of a folder's rename of the view what a disk
+// that held none of that folder then holds: a folder or a file made there since, a user's, which the rename never
+// takes, and which the catalog alone presents once the rename is taken in, as the view does not before (specs.md §21.2;
+// the maintainer's remedy, 2026-12-04).
+func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
+	for path, row := range rows {
+		for _, u := range t.unheld {
+			if !at(path, u.from) {
+				continue
+			}
+			kept := func(disk string) bool { return slices.Contains(u.holders, disk) }
+			row.Entries = slices.DeleteFunc(slices.Clone(row.Entries), func(e catalog.ViewEntry) bool { return !kept(e.Disk) })
+			if row.File != nil {
+				f := *row.File
+				f.Copies = slices.DeleteFunc(slices.Clone(f.Copies), func(c catalog.ViewCopy) bool { return !kept(c.Disk) })
+				row.File = &f
+				if len(f.Copies) == 0 {
+					row.File = nil
+				}
+			}
+		}
+		rows[path] = row
+	}
+}
+
+// agrees says whether the catalog alone presents at a path what the view presents with its operations, but for what
+// a disk that held none of a folder the view renamed holds below its old name (dropUnheld).
 func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, look Look) (bool, error) {
 	rows, err := catalog.ViewRowsOf(ctx, t.db, []string{path})
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
+	t.dropUnheld(rows)
 	alone, err := t.present(disks, Source{Kind: FromCatalog, Paths: []string{path}}, path, rows)
 	if err != nil {
 		return false, err
@@ -93,12 +162,17 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 	s := Resolve(ops, path)
 	switch s.Kind {
 	case Absent:
-		return alone == nil, nil
+		// A file the catalog holds there, a copy of which a look found moved and no pass has decided yet, has not left:
+		// where it goes is still to decide (conformance/models/README.md, flaw 36, the maintainer's remedy, 2026-12-04,
+		// "follow"). Its rows present nothing meanwhile, as the clock of that copy runs; a file renamed through the view,
+		// then its folder, presents nothing at either of the file's names, and its rename was taken in before the move.
+		return alone == nil && !moveUndecided(rows[path].File), nil
 	case FromCatalog:
 		over, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
+		t.dropUnheld(over)
 		with, err := t.present(disks, s, path, over)
 		if err != nil {
 			return false, err
@@ -124,14 +198,23 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 		return live.Target == alone.Target, nil
 	case NodeFile:
 	}
-	if alone.Size != live.Size || alone.MtimeNS != live.MtimeNS {
+	if alone.Size != live.Size {
 		return false, nil
 	}
 	// The catalog may present another copy than the one the view wrote, as the original moved to a copy of the same
 	// version with an older creation time, or the only one known: a part written in parallel, on a disk whose time of
 	// creation statx gives, beside one where it gives none (ntfs-3g). Nothing presented changes in a byte then, once the
-	// catalog holds the copy the view wrote in sync, at the size and time a look finds there (specs.md §7, §21.2).
-	return alone.Disk == live.Disk || inSyncOn(rows[path].File, live), nil
+	// catalog holds the copy the view wrote in sync, at the size and time a look finds there, whatever time the copy it
+	// presents holds: a copy of one version in sync may hold another, as one on NTFS holds it to 100 ns (specs.md §7,
+	// §21.2). Before, that copy's time was compared first, and an operation of the view on another copy than the
+	// original, at another time, was never taken in (internal/jobs/viewsince_test.go, the copies 4 ms apart).
+	return alone.Disk == live.Disk && alone.MtimeNS == live.MtimeNS || inSyncOn(rows[path].File, live), nil
+}
+
+// moveUndecided says that the catalog holds a file a copy of which a look found moved, its clock still running: the
+// catalog has not said yet where that file goes.
+func moveUndecided(file *catalog.ViewFile) bool {
+	return file != nil && slices.ContainsFunc(file.Copies, func(c catalog.ViewCopy) bool { return c.GoneKind == string(solver.VerdictMoved) })
 }
 
 // inSyncOn says whether the catalog holds a file's copy on a disk in sync, where it is, at the size and time a look

@@ -65,6 +65,23 @@ func TestARestoreThatCollidesOnNTFS(t *testing.T) {
 	}
 }
 
+// The catalog's names count as the disk's: a name it holds on an NTFS disk, gone from the disk behind Atoll's back,
+// still keeps a path with its key from being restored there, until a look finds it gone (specs.md §15.7).
+func TestARestoreThatCollidesWithANameOnlyTheCatalogHolds(t *testing.T) {
+	b := newBenchOf(t, "ntfs3")
+	b.prune()
+	b.write("t3", "A", "w")
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(b.dirs["t3"], "media", "A")); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.restoredBy("a", true); !slices.Equal(got, []string{OutcomeNameCollision}) || b.sourceThere() {
+		t.Errorf("%v", got)
+	}
+}
+
 // A restore the reprise of this run finished is what this run was asked for: an older entry of that path stays in the
 // trash, where a retry would otherwise restore it too (specs.md §17.2).
 func TestARestoreFinishedByTheRepriseCountsForItsPath(t *testing.T) {

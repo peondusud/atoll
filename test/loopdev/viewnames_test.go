@@ -92,11 +92,13 @@ func TestAReplacementThroughTheViewOnEachDriver(t *testing.T) {
 	}
 }
 
-// TestAFolderRenameThroughTheViewRepriseOnEachDriver: a folder renamed through the view whose rename fails on both
-// disks, EIO, stays planned, its journal naming the disk of its last try, v, and that folder's inode there; a user then
-// makes a folder at the new name directly on v. The view's next start finds there a folder of another inode, and calls
-// the rename undone: through the view, the file below the old name is there (specs.md §21.2; flaw 19). Without the
-// fault, the rename goes through on both, the journal naming k and its folder, and the passes take it in.
+// TestAFolderRenameThroughTheViewRepriseOnEachDriver: a folder renamed through the view that k refuses, EPERM, which
+// is no disk lost, and whose rename fails on v, EIO, stays planned of v, the holder lost during its rename once the
+// journal named it, its journal naming that folder's inode there (flaw 39's variant, the maintainer's remedy (a): with
+// both lost, it would name the first, k, a plain folder, not the driver under test); a user then makes a folder at the
+// new name directly on v. The view's next start finds there a folder of another inode, and calls the rename undone:
+// through the view, the file below the old name is there (specs.md §21.2; flaw 19). Without the fault, the rename goes
+// through on both, the journal naming k and its folder, and the passes take it in.
 func TestAFolderRenameThroughTheViewRepriseOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
@@ -107,14 +109,16 @@ func TestAFolderRenameThroughTheViewRepriseOnEachDriver(t *testing.T) {
 			mountVolume(t, v, tc.driver, at, options...)
 			b := viewedPool(t, v, at, benchGuards, "Shows/D/e1.mkv", "the episode")
 			armed := true
-			fail := func(call, name string) error {
-				if armed && (call == "rename" || call == "plainrename") && name == "E" {
-					return syscall.EIO
+			failWith := func(errno syscall.Errno) func(string, string) error {
+				return func(call, name string) error {
+					if armed && (call == "rename" || call == "plainrename") && name == "E" {
+						return errno
+					}
+					return nil
 				}
-				return nil
 			}
 			machine := b.machine
-			b.machine = &faultTop{Machine: machine, fail: map[string]func(string, string) error{b.keep: fail, at: fail}}
+			b.machine = &faultTop{Machine: machine, fail: map[string]func(string, string) error{b.keep: failWith(syscall.EPERM), at: failWith(syscall.EIO)}}
 			point, s := viewPoint(t, b)
 			if err := os.Rename(filepath.Join(point, "Shows", "D"), filepath.Join(point, "Shows", "E")); !errors.Is(err, syscall.EIO) {
 				t.Errorf("the rename through the view: %v, want EIO", err)

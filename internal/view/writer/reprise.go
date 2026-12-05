@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -92,7 +93,7 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 		var warn bool
 		err := w.handles.Use(v.Disk, func(d *ops.Disk) error {
 			var err error
-			state, warn, err = w.resolve(ctx, d, v)
+			state, warn, err = w.resolve(ctx, d, v, open)
 			return err
 		})
 		if err != nil {
@@ -109,8 +110,8 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 }
 
 // resolve says what became of an operation left planned on its disk, and whether what was found is what the view
-// leaves.
-func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp) (state string, warn bool, err error) {
+// leaves; open is the journal's operations no pass has taken in, as the reprise read them.
+func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, open []catalog.ViewOp) (state string, warn bool, err error) {
 	switch v.Kind {
 	case catalog.ViewCreate, catalog.ViewMkdir, catalog.ViewSymlink:
 		_, found, err := d.StatRoot(v.Path)
@@ -121,12 +122,15 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp) (s
 		// A hard link is done when its new name leads to the file it linked, and undone otherwise. A folder's rename
 		// is done when the disk the journal names holds at the new name the folder it names by its inode; one that
 		// names none renamed nothing (specs.md §21.2; conformance/models/README.md, flaw 19, the maintainer's remedy,
-		// 2026-11-24).
+		// 2026-11-24). It is done too when a later rename of the view, done, took a folder from its new name on a disk
+		// it journaled as a holder: that one found it there, which only this rename put there, so it reached one
+		// (conformance/models/README.md, flaw 41, the maintainer's remedy, 2026-12-04, "later-reached": before, a
+		// rename left planned of a disk lost, reversed and made again, was resolved undone, though made on both).
 		if v.Folder && v.FileKey == "" {
 			return catalog.OpUndone, false, nil
 		}
 		at, err := holdsAt(d, v.Path2, v.FileKey)
-		return doneIf(at), false, err
+		return doneIf(at || v.Folder && reachedLater(v, open)), false, err
 	case catalog.ViewUnlink:
 		if v.OpID == 0 {
 			_, found, err := d.StatRoot(v.Path)
@@ -152,6 +156,16 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp) (s
 		return catalog.OpUndone, false, nil
 	}
 	return catalog.OpDone, false, nil
+}
+
+// reachedLater says that a later folder's rename of the view, done, took a folder from the new name of a folder's
+// rename on a disk that one journaled as a holder. Every such rename is in open while that one is planned, as an
+// operation not taken in holds back the later ones at its names.
+func reachedLater(v *catalog.ViewOp, open []catalog.ViewOp) bool {
+	return slices.ContainsFunc(open, func(l catalog.ViewOp) bool {
+		return l.ID > v.ID && l.Kind == catalog.ViewRename && l.Folder && l.State == catalog.OpDone && l.Path == v.Path2 &&
+			v.HeldOn(l.Disk)
+	})
 }
 
 // resolveTrash resolves the move to the trash of a deletion or a replacement of the view by the table of §17.2, the

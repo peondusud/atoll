@@ -13,14 +13,14 @@
 # 3 GiB, so that it leaves the machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The
 # exit code is 0 when every instance gave what it expects, 1 otherwise, and 2 when nothing could run.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's two halves run
+# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's three parts run
 # them at once. With instances named, it changes nothing.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.
 export MSYS_NO_PATHCONV=1
 
 # .github/workflows/ci.yml and test/ci/run.sh name the same image, by its digest, its tag after it.
-image=eclipse-temurin@sha256:2ec98aa522c472deadfd2b7c5b39bca680e33ef522a53a72f10789bdf89a6bb5 # 25.0.5.1_2-jre-noble
+image=eclipse-temurin@sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a # 25.0.5.1_2-jre-noble
 version=1.7.4
 sum=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 url=https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar

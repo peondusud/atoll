@@ -3,21 +3,33 @@
 package loopdev
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/jobs"
+	"github.com/peondusud/atoll/internal/metrics"
+	"github.com/peondusud/atoll/internal/telemetry"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
-var scaleFiles = flag.Int("atoll.scale", 0, "run TestScale with this many files a disk; 0 skips it")
+var (
+	scaleFiles = flag.Int("atoll.scale", 0, "run TestScale with this many files a disk; 0 skips it")
+	scaleOTLP  = flag.Bool("atoll.scale-otlp", false, "with -atoll.scale, export the metrics and the log over OTLP/HTTP every second")
+)
 
 // TestScale measures, at -atoll.scale files a disk on two disks, what grows with the pool and no other test reaches
 // (specs.md §26): the first pass, which finds every copy of a catalog that knows none, as the daemon's first does; a
@@ -27,13 +39,16 @@ var scaleFiles = flag.Int("atoll.scale", 0, "run TestScale with this many files 
 // Each is logged with the memory the process holds then, and the most it held during that step: resident, of which
 // what the Go runtime held, which the soft limit bounds, and what the heap held live after a collection, which no
 // limit can lower. In qemu without KVM every instruction is emulated: the times say how each grows, not what a machine
-// takes.
+// takes. With -atoll.scale-otlp, every step runs with the export of §23.2 on (exportEverySecond).
 func TestScale(t *testing.T) {
 	needRoot(t)
 	if *scaleFiles <= 0 {
 		t.Skip("-atoll.scale is not set")
 	}
 	asTheBinary(t)
+	if *scaleOTLP {
+		exportEverySecond(t)
+	}
 	n := *scaleFiles
 	v := sizedVolume(t, n)
 	at := mountPoint(t)
@@ -115,4 +130,41 @@ func TestScale(t *testing.T) {
 			t.Errorf("%s: the links folder stays: %v", top, err)
 		}
 	}
+}
+
+// exportEverySecond turns on, for the rest of a test, what [telemetry] turns on in the daemon with otlp_metrics,
+// otlp_logs and otlp_interval = "1s", its shortest (specs.md §23.2): the metrics and the log sent over OTLP/HTTP, the
+// process's log through the export's handler, every record queued for the collector. The collector is a server in
+// the test's own process that reads each request and keeps nothing, so that the process's memory holds what the export
+// holds, as the daemon's would, and what the server reads of one request at a time besides.
+func exportEverySecond(t *testing.T) {
+	t.Helper()
+	var requests, bytes atomic.Int64
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		requests.Add(1)
+		bytes.Add(n)
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	logs := telemetry.NewLogs(io.Discard)
+	before := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	export := telemetry.NewManager(telemetry.Options{Logs: logs, Metrics: metrics.NewRecorder("scale"), Version: "scale"})
+	settings := config.Telemetry{LogFormat: config.LogJSON, Endpoint: collector.URL, Metrics: true, Logs: true,
+		Interval: time.Second, Timeout: 10 * time.Second}
+	if err := export.Apply(t.Context(), settings); err != nil {
+		collector.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := export.Shutdown(ctx); err != nil {
+			t.Errorf("the export: %v", err)
+		}
+		slog.SetDefault(before)
+		collector.Close()
+		t.Logf("the export sent %d requests, %.1f MiB", requests.Load(), float64(bytes.Load())/(1<<20))
+	})
 }
