@@ -64,3 +64,53 @@ func TestAFolderRenameOfTheViewJournalsItsHolders(t *testing.T) {
 		t.Errorf("past the take-in, the journal holds %d of the folder's holders, not 2", got)
 	}
 }
+
+// The view journals each holder's folder by its inode before it renames it there, while the rename is planned, and
+// OpenViewOps gives the keys back with the holders: none for a holder not keyed yet, as for a rename from before
+// migration 0029; a rename no longer planned keeps the keys it had (specs.md §9, §21.2; conformance/models/README.md,
+// flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys").
+func TestAFolderRenameOfTheViewKeysEachHolderBeforeItsRename(t *testing.T) {
+	b := openForOps(t)
+	ctx := t.Context()
+	folder := &ViewOp{Kind: ViewRename, Disk: "u1", Path: "Shows/D", Path2: "Shows/E", Folder: true, Holders: []string{"u1", "u2", "u3"}, AtNS: 10}
+	if err := BeginViewOp(ctx, b.sql(), folder); err != nil {
+		t.Fatal(err)
+	}
+	keys := func() map[string]string {
+		t.Helper()
+		open, err := OpenViewOps(ctx, b.sql())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(open) != 1 {
+			t.Fatalf("the view has %d operations open, not 1", len(open))
+		}
+		return open[0].HolderKeys
+	}
+	if got := keys(); got != nil {
+		t.Errorf("a holder is keyed before the view looked at it: %v", got)
+	}
+	for disk, key := range map[string]string{"u1": "11", "u3": "33"} {
+		if err := KeyViewHolder(ctx, b.sql(), folder.ID, disk, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := KeyViewHolder(ctx, b.sql(), folder.ID, "u9", "99"); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); len(got) != 2 || got["u1"] != "11" || got["u3"] != "33" {
+		t.Errorf("the holders' keys are %v, not u1 11 and u3 33", got)
+	}
+	if got := b.count("SELECT count(*) FROM view_holders WHERE view_op_id = ?", folder.ID); got != 3 {
+		t.Errorf("keying a disk that is no holder made a row: %d rows", got)
+	}
+	if err := FinishViewOp(ctx, b.sql(), folder, OpDone, false, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := KeyViewHolder(ctx, b.sql(), folder.ID, "u2", "22"); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); len(got) != 2 || got["u2"] != "" {
+		t.Errorf("a holder is keyed once the rename is done: %v", got)
+	}
+}

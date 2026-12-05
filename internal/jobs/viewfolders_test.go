@@ -85,6 +85,19 @@ func TestTheRepriseOfAFolderRenameKnowsItsFolder(t *testing.T) {
 				b.at["folder-named"] = func() { panic(errStopped) } //nolint:forbidigo // what stands for kill -9
 				b.stopped(func() { _ = w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer) })
 			}, "undone", "D", "D"},
+		{"stopped once the first holder's folder was keyed, before it was named", nil, nil,
+			func(b *bench, w *writer.Writer) {
+				b.at["holder-keyed"] = func() { panic(errStopped) } //nolint:forbidigo // what stands for kill -9
+				b.stopped(func() { _ = w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer) })
+			}, "undone", "D", "D"},
+		{"stopped once the second holder's folder was keyed, the first renamed", nil, nil,
+			func(b *bench, w *writer.Writer) {
+				// A hook fires once: the first holder's arms the second's.
+				b.at["holder-keyed"] = func() {
+					b.at["holder-keyed"] = func() { panic(errStopped) } //nolint:forbidigo // what stands for kill -9
+				}
+				b.stopped(func() { _ = w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer) })
+			}, "done", "E", "D"},
 		{"stopped once the first holder renamed it", nil, nil,
 			func(b *bench, w *writer.Writer) {
 				b.fail[b.dirs["t2"]] = func(string, string) error {

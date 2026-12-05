@@ -234,3 +234,44 @@ func TestAnOperationInsideBetweenARenameAndItsRenameBackLeavesThemPaired(t *test
 		t.Errorf("operations of the view not taken in: %+v", open)
 	}
 }
+
+// Flaw 42 of conformance/models/README.md, its file made before a pass, fixed with the maintainer's remedy of
+// 2026-12-05, holder-keys (missedBy, madeOn, writer.renameFolder; specs.md §21.2): a folder renamed through the view
+// and back, then made again directly at its new name on a disk that made both, with a file before a pass. Shows/D on t1
+// and t2, a file each; the view renames Shows/D to Shows/E and back, on both disks, journaling each holder's folder by
+// its inode before it renames it there; then a user makes Shows/E again directly on t2, with a file, before any pass.
+// t2 holds at Shows/D the folder the rename back's journal names for it: it made the rename back, and its Shows/E is
+// the user's, which stays where they made it, both renames taken in. Before, the pass read t2's Shows/E as the folder
+// the rename back left behind, and moved the user's file to Shows/D, as the view's rename back would carry it.
+func TestAFolderRenamedThroughTheViewAndBackThenMadeAgainWithAFileBeforeAPassIsTakenIn(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Shows/D/f.mkv", "t2's own")
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.mkdir("t2", "Shows/E")
+	b.write("t2", "Shows/E/u.mkv", "the user's")
+	b.passes(7)
+	want := []string{"Shows/D/f.mkv", "Shows/D/x.mkv", "Shows/E/u.mkv"}
+	if !b.exists("t2", "media/Shows/E/u.mkv") {
+		t.Errorf("the user's file is not where they made it: %s", b.tree("t2", "media", 1))
+	}
+	if got := b.filesOf(); got != joinPaths(want) {
+		t.Errorf("the catalog holds %s, not %s", got, joinPaths(want))
+	}
+	for _, path := range append(want, "Shows/E") {
+		if n, err := b.viewOf().Tree().Lookup(t.Context(), path); err != nil || n == nil {
+			t.Errorf("the view presents nothing at %s (%v)", path, err)
+		}
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}

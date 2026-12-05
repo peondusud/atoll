@@ -2,6 +2,31 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 42's file made before a pass fixed with the maintainer's remedy, holder-keys and migration 0029, 2026-12-05 (conformance/models/README.md)
+
+For the maintainer's choice of 2026-12-05: the journal names each holder's folder by its inode, and a holder that made
+a folder's rename of the view, holding that folder at the new name, keeps a folder a user made at the old name since,
+with what they put in it.
+
+- **Schema**: migration `0029_view_holders_folder_key.sql`, `view_holders.folder_key`, NULL until the view looked at
+  that holder's folder, and for a row from before it, read as before; a conformance vector of the column
+  (`conformance/vectors/catalog.json`); specs.md §9 and §21.2.
+- **Writer**: `renameFolder` names each holder's folder, found by `StatRoot`, in a transaction of its own before it
+  renames it there (`catalog.KeyViewHolder`, which keys only a holder of a rename still planned), checkpoint
+  `holder-keyed`; `OpenViewOps` gives the keys back (`HolderKeys`).
+- **Passes**: once its walks ran, a pass reads the holders that made a rename and hold a folder at its old name again
+  (`madeOn`, `pass.made`), and leaves them out of what the rename missed (`missedBy`, `heldBelow`) and of the disks
+  and files that follow it (`viewHolders`); the take-in reads the rename as undone there by that user
+  (`folderUndone`). A folder Atoll made at the old name itself, for a copy's rename of its own, is no user's
+  (`catalog.OwnFolder`): found by TLC while this was built (`FlawViewFolderBackLostLive`, `EventuallySettled`).
+- **Tests**, each seen failing first or new: the flaw's file made before a pass, out of `flaws` as
+  `TestAFolderRenamedThroughTheViewAndBackThenMadeAgainWithAFileBeforeAPassIsTakenIn`;
+  `TestAFolderRenameOfTheViewKeysEachHolderBeforeItsRename` (`internal/catalog`); kill -9 at `holder-keyed`, the first holder's and the second's
+  (`TestTheRepriseOfAFolderRenameKnowsItsFolder`).
+- **Model**: `ViewNames.tla` journals each holder's folder once looked at (`hk`), and `Made` leaves the holders that
+  made a rename and hold a folder at its old name again out of `ViewBack` and `MayFollow`.
+- **Checks**: every ViewNames instance gives what it expects (34); go test -race ./internal/catalog/ ./internal/view/... ./internal/jobs/ passes; golangci-lint 0 issues, with the flaws tag too; only the open flaws' tests fail, 44's and 45's. The other models citing §9 and §21.2 (Replication, Conflicts, Rebuild, Copies, ViewMove, Trash) hold no folder's holders: confirmed unchanged, their fingerprints moved.
+
 ## Flaw 43 fixed with the maintainer's remedy, journaled-since, and its random case settled, 2026-12-05 (conformance/models/README.md)
 
 For the maintainer's choice of 2026-12-05: a pass reads the view's operations again once its walks ran, and a file

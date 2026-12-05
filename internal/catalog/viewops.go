@@ -70,6 +70,10 @@ type ViewOp struct {
 	// Holders are, for a folder's rename, the disks that held the folder when it was journaled, in byte order
 	// (view_holders): nil for one from before migration 0028, and for any other operation (specs.md §9, §21.2).
 	Holders []string
+	// HolderKeys gives, of those holders, the inode of the folder each held at the old name, in decimal, written before
+	// the view renamed it there (view_holders.folder_key): none for a holder the view did not look at yet, and for one
+	// from before migration 0029 (specs.md §9, §21.2; the maintainer's remedy of 2026-12-05, "holder-keys").
+	HolderKeys map[string]string
 }
 
 // HeldOn says whether a disk may follow a folder's rename of the view: one that held the folder when the rename was
@@ -371,6 +375,19 @@ func NameViewFolder(ctx context.Context, db *sql.DB, id int64, disk, fileKey str
 	return nil
 }
 
+// KeyViewHolder says, of a folder's rename through the view still planned, the inode of the folder a holder holds at
+// the old name, committed before the view renames it there: a holder that holds that folder at the new name made the
+// rename, and what it holds below the old name since is a user's (specs.md §9, §21.2; conformance/models/README.md,
+// flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys").
+func KeyViewHolder(ctx context.Context, db *sql.DB, id int64, disk, folderKey string) error {
+	const keySQL = `UPDATE view_holders SET folder_key = ?
+		WHERE view_op_id = ? AND disk_id = ? AND EXISTS (SELECT 1 FROM view_ops WHERE id = ? AND state = 'planned')`
+	if _, err := db.ExecContext(ctx, keySQL, folderKey, id, disk, id); err != nil {
+		return fmt.Errorf("view journal: %w", err)
+	}
+	return nil
+}
+
 // HoldViewOp says that the view holds open again a write or a new file it journaled, done and not taken in yet. It
 // waits, as a new held write does, while a move of Atoll's own of that copy is planned: ErrMovePlanned. No such move
 // is journaled while the row is not taken in (TrashStart.ViewFree), and this keeps it so whatever journaled one.
@@ -457,13 +474,13 @@ func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
 }
 
 // readHolders gives each folder's rename of a list of the view's open operations, in the order of their ids, the disks
-// journaled as holding the folder. Those rows never change once their rename is journaled, so it reads them from the
+// journaled as holding the folder, and the folder's inode the view journaled on each before it renamed it there. Those rows never change once their rename is journaled, so it reads them from the
 // first id of the list on, whatever a pass took in since the list was read.
 func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
 	if len(list) == 0 {
 		return nil
 	}
-	rows, err := db.QueryContext(ctx, "SELECT view_op_id, disk_id FROM view_holders WHERE view_op_id >= ? ORDER BY view_op_id, disk_id", list[0].ID)
+	rows, err := db.QueryContext(ctx, "SELECT view_op_id, disk_id, folder_key FROM view_holders WHERE view_op_id >= ? ORDER BY view_op_id, disk_id", list[0].ID)
 	if err != nil {
 		return fmt.Errorf("view journal: %w", err)
 	}
@@ -471,12 +488,20 @@ func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
 	for rows.Next() {
 		var id int64
 		var disk string
-		if err := rows.Scan(&id, &disk); err != nil {
+		var key sql.NullString
+		if err := rows.Scan(&id, &disk, &key); err != nil {
 			return fmt.Errorf("view journal: %w", err)
 		}
 		at, found := slices.BinarySearchFunc(list, id, func(v ViewOp, id int64) int { return cmp.Compare(v.ID, id) })
-		if found {
-			list[at].Holders = append(list[at].Holders, disk)
+		if !found {
+			continue
+		}
+		list[at].Holders = append(list[at].Holders, disk)
+		if key.Valid && key.String != "" {
+			if list[at].HolderKeys == nil {
+				list[at].HolderKeys = map[string]string{}
+			}
+			list[at].HolderKeys[disk] = key.String
 		}
 	}
 	if err := rows.Err(); err != nil {

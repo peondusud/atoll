@@ -63,6 +63,20 @@ func (p *pass) readViewOps(ctx context.Context) error {
 // true waits for the next pass, and meanwhile no copy goes against it (viewKeeps). It also gives those operations whose
 // disk holds the folder they name at the new name, which viewKeeps reads.
 func (p *pass) viewFolderMoves(ctx context.Context) error {
+	// The holders that made a rename and hold a folder at its old name again, a user's, as the walks left them
+	// (madeOn): left out of what it missed and of what follows it.
+	p.made = map[int64]map[string]bool{}
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Kind != catalog.ViewRename || !v.Folder || len(v.HolderKeys) == 0 {
+			continue
+		}
+		made, err := p.madeOn(ctx, v)
+		if err != nil {
+			return err
+		}
+		p.made[v.ID] = made
+	}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.FileKey == "" || !p.walked[v.Disk] ||
@@ -171,16 +185,20 @@ func atOrAbove(w, v *catalog.ViewOp) bool {
 
 // missedBy says whether a folder's rename through the view has something left to take: a file of the folder the
 // catalog holds below the old name (heldBelow), or a copy or an entry another disk that held the folder holds below it
-// with no job of that rename.
+// with no job of that rename. A holder that made the rename, holding at the new name the folder the journal names for
+// it, and at the old name another, missed nothing: what it holds below the old name is a user's, made there since,
+// which stays where they made it (madeOn; specs.md §21.2; conformance/models/README.md, flaw 42, the maintainer's
+// remedy of 2026-12-05, "holder-keys").
 func (p *pass) missedBy(ctx context.Context, v *catalog.ViewOp) (bool, error) {
-	if below, err := heldBelow(ctx, p.db, v); err != nil || below {
+	made := p.made[v.ID]
+	if below, err := heldBelow(ctx, p.db, v, made); err != nil || below {
 		return below, err
 	}
 	others, err := catalog.DisksBelow(ctx, p.db, v.Path, v.Disk)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	for _, other := range slices.DeleteFunc(others, func(id string) bool { return !v.HeldOn(id) }) {
+	for _, other := range slices.DeleteFunc(others, func(id string) bool { return !v.HeldOn(id) || made[id] }) {
 		jobs, err := catalog.FolderJobs(ctx, p.db, other)
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
@@ -322,10 +340,44 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 	return jobs, nil
 }
 
+// madeOn gives the holders of a folder's rename of the view that made it and hold a folder at the old name again: each
+// holds at the new name, walked or spared by this pass, the folder the journal names for it by its inode, and at the
+// old name another, a user's, made there since, whose files stay where they made them (specs.md §21.2;
+// conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys"). A holder that holds
+// nothing at the old name is not among them: what the catalog holds of it there is the folder's, still to follow. None
+// for a rename from before migration 0029.
+func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, error) {
+	made := map[string]bool{}
+	for _, disk := range slices.Sorted(maps.Keys(v.HolderKeys)) {
+		st, there, looked, err := p.statLooked(ctx, disk, v.Path2)
+		if err != nil {
+			return nil, err
+		}
+		if !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.HolderKeys[disk] {
+			continue
+		}
+		old, found, looked, err := p.statLooked(ctx, disk, v.Path)
+		if err != nil {
+			return nil, err
+		}
+		if !looked || !found || old.Kind != fsx.KindDir {
+			continue
+		}
+		// Nor a folder Atoll made there itself, for a copy's rename of its own that followed the catalog below the old
+		// name: no user's, and what it holds follows the rename (TLC, FlawViewFolderBackLostLive, 2026-12-05).
+		key, own, err := catalog.OwnFolder(ctx, p.db, disk, v.Path)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		made[disk] = !own || key != strconv.FormatUint(old.Ino, 10)
+	}
+	return made, nil
+}
+
 // filesBelow says that the catalog holds a file of the folder below the old name of a folder's rename of the view no
 // user undid (heldBelow).
 func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) {
-	below, err := heldBelow(ctx, p.db, v)
+	below, err := heldBelow(ctx, p.db, v, nil)
 	if err != nil || !below {
 		return false, err
 	}
@@ -338,8 +390,9 @@ func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 
 // heldBelow says that the catalog holds a file below the old name of a folder's rename of the view with a copy on a
 // disk that held the folder when the view renamed it: one a disk that held none of it alone holds was made there
-// since, a user's, and stays where it is (specs.md §21.2; the maintainer's remedy, 2026-12-04).
-func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp) (bool, error) {
+// since, a user's, and stays where it is (specs.md §21.2; the maintainer's remedy, 2026-12-04); so is one a holder
+// that made the rename alone holds, made names those (madeOn).
+func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[string]bool) (bool, error) {
 	reader := catalog.NewFileReader(db)
 	for {
 		page, err := catalog.FilesBelow(ctx, reader, v.Path)
@@ -350,7 +403,7 @@ func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp) (bool, error)
 			return false, nil
 		}
 		if slices.ContainsFunc(page, func(f catalog.FileRow) bool {
-			return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return v.HeldOn(c.Disk) })
+			return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return v.HeldOn(c.Disk) && !made[c.Disk] })
 		}) {
 			return true, nil
 		}
@@ -358,9 +411,10 @@ func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp) (bool, error)
 }
 
 // viewHolders gives the disks that may follow a folder found renamed, as the view's renames of that folder from that
-// name to that one journaled them, those no pass has taken in: the disks that held it then. journaled is false when
-// none did, as for a folder a user renamed directly on a disk, or a rename from before migration 0028: every disk may
-// then (specs.md §21.2; the maintainer's remedy, 2026-12-04).
+// name to that one journaled them, those no pass has taken in: the disks that held it then, but those that made it
+// and hold a folder at the old name again, a user's (madeOn; the maintainer's remedy of 2026-12-05, "holder-keys").
+// journaled is false when none did, as for a folder a user renamed directly on a disk, or a rename from before
+// migration 0028: every disk may then (specs.md §21.2; the maintainer's remedy, 2026-12-04).
 func (p *pass) viewHolders(move watch.FolderMove) (holders []string, journaled bool) {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
@@ -370,7 +424,12 @@ func (p *pass) viewHolders(move watch.FolderMove) (holders []string, journaled b
 		if v.Holders == nil {
 			return nil, false
 		}
-		holders, journaled = append(holders, v.Holders...), true
+		journaled = true
+		for _, disk := range v.Holders {
+			if !p.made[v.ID][disk] {
+				holders = append(holders, disk)
+			}
+		}
 	}
 	return holders, journaled
 }
@@ -722,6 +781,16 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 			continue
 		}
 		if disk == v.Disk && v.FileKey != "" && strconv.FormatUint(st.Ino, 10) != v.FileKey {
+			return true, nil
+		}
+		// A holder that made the rename, holding at the new name the folder the journal names for it, holds at the old
+		// name a user's, made since, whatever they put in it (madeOn; conformance/models/README.md, flaw 42, the
+		// maintainer's remedy of 2026-12-05, "holder-keys").
+		made, err := p.madeOn(ctx, v)
+		if err != nil {
+			return false, err
+		}
+		if made[disk] {
 			return true, nil
 		}
 		left, err := catalog.MadeBelow(ctx, p.db, disk, v.Path)

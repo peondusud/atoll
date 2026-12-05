@@ -193,11 +193,15 @@ type pass struct {
 	// remedy of 2026-12-05, "journaled-since").
 	viewNext  int64
 	viewLater []catalog.ViewOp
-	db        *sql.DB
-	config    *config.Config
-	machine   disks.Machine
-	session   *trash.Session
-	apply     bool
+	// made gives, of each folder's rename of the view whose journal keys its holders, those that made it and hold a
+	// folder at its old name again, a user's, read once the walks ran (madeOn; the maintainer's remedy of 2026-12-05,
+	// "holder-keys").
+	made    map[int64]map[string]bool
+	db      *sql.DB
+	config  *config.Config
+	machine disks.Machine
+	session *trash.Session
+	apply   bool
 	// scope is the disks this pass is asked to walk, nil for every disk, and spared those it left unwalked as nothing
 	// called for a look at them: their copies read as their rows say (specs.md §15.13).
 	scope  Scope

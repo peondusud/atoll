@@ -1381,6 +1381,14 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 				return ops.ErrGone
 			}
 			key = fmt.Sprintf("%d", st.Ino)
+			// The journal names each holder's folder, by its inode, before the view renames it there: a holder that
+			// holds that folder at the new name made the rename, and a folder at the old name there since is a user's
+			// (specs.md §21.2; conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05,
+			// "holder-keys").
+			if err := catalog.KeyViewHolder(ctx, w.db, v.ID, id, key); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			w.machine.Checkpoint("holder-keyed")
 			// Until a rename went through, the journal names the disk and the folder, by its inode, of the one about to
 			// run, before it runs: what the reprise looks for at the new name (specs.md §21.2; conformance/models/
 			// README.md, flaw 19, the maintainer's remedy, 2026-11-24).
