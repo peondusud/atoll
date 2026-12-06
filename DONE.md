@@ -2,6 +2,32 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The weekly gates of `internal/ops` and `internal/watch` met again, 2026-12-06 (specs.md §27)
+
+- **What was so**: the weekly mutation runs of `a8648b4` and `cba6eb3` (runs 47577349499 and 47584371439) left
+  `internal/ops` under its coverage gate, 96.78% against 97, and `internal/watch` under its, 86.09% against 88
+  (`test/ci/gates.txt`). No test of `ops` recorded an entry of the trash with its file's size and modification time
+  (migration 0031), so `entryChanged` never compared them, and no purge ever met a file other than its entry (`disk.go`
+  `413`, `426`, `1535`). No test of `watch` reached `xattrs.go`, the reads of `user.` attributes of `3d38b09`
+  (`view.xattrs_from_catalog`), tested from `internal/jobs` alone: 48 mutants not covered. The run of `cba6eb3` also
+  found `internal/jobs`'s list of equivalents out of date, at `work.go:1623:9`, which `b0f7ba2` fixed.
+- **The tests of `ops`**: `TestAnEntryKnowsItsFileByItsSizeAndTime` (`internal/ops/entrytime_test.go`) restores and
+  purges an entry that records its file's size and time, the file unchanged, its time set, written to with its time set
+  back, or replaced by another file of the same size and time. Each of the ten mutants of `entryChanged`, `byEntry` and
+  `PurgeEntry`'s case, applied alone, fails it.
+- **The tests of `watch`**, eight, in `internal/watch/xattrs_test.go`: a walk reads each file and folder, and never a
+  link; a later walk reads again only a read of another inode or another change time; a look at names reads nothing the
+  catalog holds as it is, the folders on its way included; the 64 KiB bound, at it and past it; a name changed between
+  the walk and its read; a folder held open between its names' reads; a read that fails; and the key off. gremlins on
+  `xattrs.go` alone killed 46 of its 51 mutants; the key off's, `43:68`, which also lived through the weekly run, is
+  killed since; one is not covered, the constant `maxXattrBytes`. `newBenchView` (`internal/watch/scan_test.go`) gives a
+  bench more of the view's table.
+- **Named equivalents**, three, in `test/ci/mutation-equivalents.txt`: `xattrs.go` `56:53` and `130:50`, as a logical
+  path's last `/` is never at 0; and `101:52`, as `named.go:139:52`, as a walk gives a key to every folder it records
+  and to nothing else.
+- **Checks**: gofmt, `go vet`, `golangci-lint`, `go test -race ./internal/ops/ ./internal/watch/`. The next weekly run
+  measures both packages.
+
 ## Flaw 49 fixed with the maintainer's remedy, caught-up-behind, 2026-12-06 (specs.md §15.12)
 
 - **What was so** (found by TLC on 2026-12-05, `NoSplit`, while observation 1's remedy was checked; no view needed in
