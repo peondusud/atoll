@@ -2,6 +2,32 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 4 fixed with the maintainer's remedy, one-per-name, 2026-12-06 (specs.md §15.12)
+
+- **What was so** (found on 2026-12-05 by the tests of `pass.go`'s mutants): a user renames Other/D to Other/E on t1 and
+  to Other/F on t2. Once the moves are due, a dry run said that the pass renames t3's folder twice, to Other/E and to
+  Other/F; the pass renames it once, to Other/E, and finds no folder at Other/D for the second, which goes. Nothing was
+  lost: the dry run said more than the pass does.
+- **The remedy, the maintainer's** (2026-12-06, `one-per-name`): a dry run lists one rename of a folder name per disk,
+  the first, as the pass makes it. In the code, `listOn` lists no folder's job whose folder a job listed before it on
+  that disk takes away, the pass finding nothing there when it comes to it; its copies follow one by one, listed so.
+- **Found on the way, fixed by the same rule, to confirm**: a user renames Other/A to Other/X on t1 and Other/B to
+  Other/X on t2. The pass renames t3's Other/A, the first by name whichever disk's rename it reads first, and finds
+  Other/X taken for Other/B, whose copies follow one by one; the dry run listed both folders renamed. `listOn` lists no
+  folder's job whose new name a job listed before it takes, the safest reading of the remedy: the dry run says what the
+  pass does. `pass.go:1594:99`'s mutant, which the remedy named, keeps the first such job as the moves come and not as
+  the pass orders them, and says the wrong one when t1's rename is of Other/B.
+- **Tests, written before the code**: `TestADryRunListsTheFoldersRenamesThePassMakes` (`dryfolderonce_test.go`), the dry
+  run's renames and folders' renames against the pass's, in both cases, the second with each disk's rename read first;
+  the scenario `daemon-dry-run-folder-renamed-twice.json`, the first case through the binary, which failed before.
+  `TestFlawADryRunListsTwoRenamesOfAFolderThePassMakesOnce` (build tag `flaws`) taken out, passing now.
+- **Mutants**: `pass.go:1594:99`, the last that lived of the weekly run of `cc860a3`, and the two of the new line of
+  `work.go` (`1560:103`, `1560:113`), each seen killed by the new test.
+- **specs.md unchanged**: a dry run already "answers as if every difference it sees were due" (§15.12); the code now
+  does. No model cites dry runs.
+- **Checks**: gofmt, `go vet` (with `-tags flaws` too), `golangci-lint` (0 issues), the scenario alone and the
+  conformance suite; `go test -race ./internal/jobs/`.
+
 ## The maintainer's answers of 2026-12-06: the remedies of flaws 47 to 51 and observations 3, 4 and 10, racy-conflict kept, migration 0033 approved
 
 - **Remedies chosen**, each the one put first (TODO.md, `conformance/models/README.md`), to build one at a time, each

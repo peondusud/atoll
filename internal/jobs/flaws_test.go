@@ -5,7 +5,6 @@ package jobs
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 )
@@ -194,37 +193,5 @@ func TestFlawAFileMadeAnewAtTheOldNameOfAFolderRenamedIsCarriedToTheNewName(t *t
 		if !b.exists(id, "media/Shows/D/x.mkv") || b.read(id, "Shows/D/x.mkv") != "x, made anew" {
 			t.Errorf("%s does not hold the user's new x at Shows/D/x.mkv: %s", id, b.tree(id, "media", 0))
 		}
-	}
-}
-
-// Observation 4 of 2026-12-05, open: found by the tests of pass.go's mutants (1594:99 lives until it is decided). A
-// user renames Other/D to Other/E on t1 and to Other/F on t2. Once the moves are due, a dry run says that the pass
-// renames t3's folder twice, to Other/E and to Other/F; the pass renames it once, to Other/E, the first, and the file
-// is then two, Other/E/e1.mkv on t1 and t3 and Other/F/e1.mkv on t2, as the passes after it leave it. Nothing is lost:
-// the dry run says more than the pass does. It fails until the maintainer's remedy is in.
-func TestFlawADryRunListsTwoRenamesOfAFolderThePassMakesOnce(t *testing.T) {
-	b := newBench(t, "t1", "t2", "t3")
-	for _, id := range []string{"t1", "t2", "t3"} {
-		b.write(id, "Other/D/e1.mkv", "the episode")
-	}
-	b.scan(true)
-	b.now += 60_000_000_000
-	b.rename("t1", "Other/D", "Other/E")
-	b.rename("t2", "Other/D", "Other/F")
-	b.pass()
-	b.now += 60_000_000_000
-	on := func(out *Outcome) []string {
-		var list []string
-		for _, op := range out.Operations {
-			if op.Kind == KindFolder && op.Disk == "t3" && op.Outcome != OutcomeUnavailable {
-				list = append(list, op.Path+" > "+op.To)
-			}
-		}
-		return list
-	}
-	dry := on(b.dryPass())
-	real := on(b.pass())
-	if !slices.Equal(dry, real) {
-		t.Errorf("the dry run renames t3's folder %q, the pass %q", dry, real)
 	}
 }

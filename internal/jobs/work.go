@@ -1554,6 +1554,12 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 			waiting = append(waiting, *job)
 			continue
 		}
+		// A folder a job before it takes away, or a name a job before it takes, the pass finds so when it comes to this
+		// one, which goes, its copies following one by one (specs.md §15.12; observation 4 of 2026-12-05, the
+		// maintainer's remedy, one-per-name).
+		if slices.ContainsFunc(whole, func(k catalog.FolderJob) bool { return isAtOrBelow(job.From, k.From) || job.To == k.To }) {
+			continue
+		}
 		ready, _, err := p.folderReady(ctx, d, handle, job)
 		switch {
 		case errors.Is(err, errLook):
