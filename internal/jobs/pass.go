@@ -1845,6 +1845,11 @@ func (p *pass) finish(ctx context.Context) error {
 	if err := p.takeInViewOps(ctx); err != nil {
 		return err
 	}
+	// A copy a pass could not give the view's set of attributes to, its disk away or read-only then, gets it once this
+	// pass can write there (specs.md §21.2).
+	if err := p.giveOwedXattrs(ctx); err != nil {
+		return err
+	}
 	if err := p.linkGuard(ctx); err != nil {
 		return err
 	}

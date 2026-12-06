@@ -2,6 +2,39 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## An attribute change reaches a copy whose disk was away once it is back, through migration 0033, 2026-12-06 (the maintainer's choice of 2026-12-05; specs.md §9, §21.2)
+
+- **What was so**: a pass that gave the set of `user.` attributes Atoll's own view changed on one copy to the file's
+  other copies left a copy on a disk it could not write to, away or read-only, with its own set, `disk-unavailable`,
+  and took the view's operation in: nothing gave it the new set later, a limit of §21.2. Where the view then
+  presented that copy, as the original once its disk was back, it presented the old set, the user's change undone
+  there.
+- **Now** (migration `0033`, format version 1, approved by the maintainer on 2026-12-06): such a copy is owed the set
+  of the copy changed, `copies.xattrs_from` naming that copy's disk (nullable, `ON DELETE SET NULL`, the partial index
+  `copies_xattrs_from`). At the end of each pass, once the view's operations are taken in, a copy owed a set whose disk
+  the pass can write to, and whose source's disk it read, both copies `ok` or `surplus` and as their rows say, gets the
+  set that copy holds then, one operation `xattr` with that disk as its source, and is owed nothing any more
+  (`giveOwedXattrs`); so is a copy given another set by a later change of the view, and the copy the view changes
+  itself. A file in `conflict` or `corrupt` keeps what is owed until that ends; a copy owed from a copy its file no
+  longer has keeps its own set, with a line of the log. Vectors in `conformance/vectors/catalog.json` (the column, a
+  disk it must name, a disk taken out, the partial index).
+- **To confirm**, each the safest reading:
+  1. Until a pass gives it, the view presents the copy's own set where it presents that copy; a change through the
+     view made on it then is the user's last, and goes to the others as it is, what it was owed included or not.
+  2. A copy owed from a copy its file no longer has keeps its own set, the debt forgotten with a line of the log,
+     rather than taking the set of another copy, as nothing says which set it should hold.
+  3. A file in `conflict` or `corrupt` keeps the debt, given once that ends, as no attribute crosses from one version
+     to another; a catalog rebuilt from the disks owes nothing, as every row from before the migration.
+- **Tests** (`internal/jobs/xattrsowed_test.go`), each failing without the change: the set given once the disk is back,
+  away or read-only, the second attribute set meanwhile included; the copy the view changes owed nothing any more; a
+  file in conflict, a source whose clock runs or whose disk this pass did not look at, and a source gone. Mutants made
+  by hand of every new condition and call, 16, killed.
+- **Checks**: `go test ./...`; `go test -race` of `catalog` and `jobs`; `golangci-lint` (0 issues);
+  `test/ci/mutation-equivalents.sh`, the named equivalents `pass.go:1879:34`, `pass.go:2019:5` and `xattrs.go:45:23`
+  followed to `1884`, `2024` and `46`; the fingerprints of §9 and §21.2, the models that cite them (`Replication.tla`,
+  `Copies.tla`, `Conflicts.tla`, `Trash.tla`, `Rebuild.tla`, `ViewMove.tla`, `ViewNames.tla`) modelling no extended
+  attribute, unchanged.
+
 ## A folder the view made again after its removal stays, an observation of 2026-12-06 (specs.md §21.2)
 
 - **What was so** (found with observation 10's test, 2026-12-06): a pass took a folder the view removed, done, away
