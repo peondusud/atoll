@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's qemu job split by kernel, 2026-12-06 (specs.md §26)
+
+- **Why**: the maintainer's question of 2026-12-06; `qemu` ran both kernels one after the other, 83 to 85 minutes.
+- **What**: `ci.yml`'s `qemu-part`, one job per kernel (`KERNELS` of `test/qemu/run.sh`, debian and mainline), side by
+  side, each with its own cache key; `qemu`, the check the branch's protection asks for by name, passes only when both
+  did. `make test-qemu` and `test/ci/run.sh` unchanged. `ci.yml` parsed with go.yaml.in/yaml/v3, every job there; not
+  yet run on GitHub.
+
 ## The CI's race job split in four parts, 2026-12-06 (specs.md §26)
 
 - **Why**: run 47655153418 (d209dcd) cancelled `race` at its 45 minutes, no test failing: `internal/jobs` under

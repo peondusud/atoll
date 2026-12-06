@@ -234,10 +234,16 @@ jobs:
       - run: go version
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
-  qemu:
+  # The loop-device tests as root in qemu, one job per kernel (test/qemu/run.sh's KERNELS), side by side: both in one
+  # job took 85 minutes.
+  qemu-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: [debian, mainline]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -253,7 +259,7 @@ jobs:
             echo "/dev/kvm is there: the guests run with KVM"
             ls -l /dev/kvm
           else
-            echo "no /dev/kvm: qemu emulates the processor, about 20 minutes for both kernels"
+            echo "no /dev/kvm: qemu emulates the processor, about 10 minutes for its kernel"
           fi
       # What test/qemu/run.sh downloads, Debian's packages and the mainline kernel, kept from a run to the next: make
       # test-qemu reads QEMU_CACHE. A new key each month keeps newer packages; apt drops those it can no longer download.
@@ -265,15 +271,31 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/atoll-qemu
-          key: qemu-${{ hashFiles('test/qemu/run.sh') }}-${{ steps.cache.outputs.month }}
+          key: qemu-${{ matrix.kernel }}-${{ hashFiles('test/qemu/run.sh') }}-${{ steps.cache.outputs.month }}
           restore-keys: |
-            qemu-${{ hashFiles('test/qemu/run.sh') }}-
-            qemu-
+            qemu-${{ matrix.kernel }}-${{ hashFiles('test/qemu/run.sh') }}-
+            qemu-${{ matrix.kernel }}-
       - run: make test-qemu
+        env:
+          KERNELS: ${{ matrix.kernel }}
       # The container wrote the cache as root, and apt closes its partial/ to other accounts: the cache's own step,
       # after this one, reads it as the runner's account.
       - if: always()
         run: sudo chown -R "$(id -u):$(id -g)" "$QEMU_CACHE"
+
+  # The check the branch's protection asks for, by its name: it passes only when both kernels did.
+  qemu:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: qemu-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both kernels passed
+        env:
+          RESULT: ${{ needs.qemu-part.result }}
+        run: |
+          echo "the kernels: $RESULT"
+          test "$RESULT" = success
 
   # The unit tests and the conformance vectors on arm64, BLAKE3's NEON and SVE2 code included, and its throughput there.
   arm64:
