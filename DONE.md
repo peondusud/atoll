@@ -2,6 +2,27 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A folder the view made again after its removal stays, an observation of 2026-12-06 (specs.md §21.2)
+
+- **What was so** (found with observation 10's test, 2026-12-06): a pass took a folder the view removed, done, away
+  from each disk where it was not empty yet, a disk that refused its removal included, once the catalog held nothing
+  of that disk below it (`RemoveUserFolder`), whatever stood at its name then: a folder the view made again at that
+  name since, for the user, went too, as what the removal left there. Empty, nothing in it was lost; the user's folder
+  was.
+- **Now**: what a later operation of the view, the journal as it stands when the pass takes in, left at that name on
+  a disk is the view's own, made for the user after the removal, and stays there (`removeLeftFolders`, `madeSince`,
+  the reading of `made-past` the take-in already makes of a folder's rename, §21.2).
+- **To confirm**, the safest reading: an operation of the view not undone counts, planned or under way included, as a
+  folder made there may be one the view just made and not yet journaled done; the folder at the name is not looked at
+  by its inode, as the journal of a `mkdir` names none.
+- **Tests**: `TestAFolderTheViewMakesAgainAfterItsRemovalStays` (`internal/jobs/madeagain_test.go`), removed from both
+  disks or with t2 refusing its removal, then made again on t1, each failing before the fix. Mutants made by hand (the
+  removal made whatever was made since, the check negated, the journal never read), killed.
+- **Checks**: `go test ./...`; `go test -race` of `catalog` and `jobs`; `golangci-lint` (0 issues);
+  `test/ci/mutation-equivalents.sh`, `viewops.go:1138:14` followed to `1157`; the fingerprint of §21.2, the models that
+  cite it modelling no removal of what a removal of the view left on a disk (`ViewNames.tla`'s passes take no such
+  folder away), unchanged.
+
 ## Observation 10 fixed with the maintainer's remedy, rmdir-reached, 2026-12-06 (specs.md §21.2); flaw 53 found
 
 - **What was so** (found on 2026-12-05 by TLC, `ViewReadable`, while `made-past` was checked): a folder the view made

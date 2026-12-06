@@ -938,22 +938,8 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	if len(p.viewOps) == 0 {
 		return nil
 	}
-	for i := range p.viewOps {
-		v := &p.viewOps[i]
-		if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone {
-			continue
-		}
-		left, err := catalog.FolderDisks(ctx, p.db, v.Path)
-		if err != nil {
-			return fmt.Errorf("catalog: %w", err)
-		}
-		for _, disk := range left {
-			if p.looked(disk) {
-				if err := p.session.RemoveUserFolder(ctx, disk, v.Path); err != nil {
-					return fmt.Errorf("%w", err)
-				}
-			}
-		}
+	if err := p.removeLeftFolders(ctx); err != nil {
+		return err
 	}
 	walkedAll := true
 	for i := range p.config.Disks {
@@ -1018,6 +1004,39 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	}
 	if err := catalog.TakeViewOps(ctx, p.db, taken, p.now); err != nil {
 		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
+// removeLeftFolders takes an empty folder the view removed, done, away from each disk this pass looked at where it was
+// not empty yet, once the catalog holds nothing of that disk below it (specs.md §21.2), but from a disk where a later
+// operation of the view, the journal as it stands now, left something at its name: the view's own, made for the user
+// after the removal, which stays (madeSince; an observation of 2026-12-06, the safest reading, to confirm: before, a
+// folder the view made again at that name was taken away too, as what the removal left there).
+func (p *pass) removeLeftFolders(ctx context.Context) error {
+	var now []catalog.ViewOp
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone {
+			continue
+		}
+		if now == nil {
+			var err error
+			if now, err = catalog.OpenViewOps(ctx, p.db); err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+		}
+		left, err := catalog.FolderDisks(ctx, p.db, v.Path)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		for _, disk := range left {
+			if p.looked(disk) && !madeSince(now, v, disk, v.Path, nil) {
+				if err := p.session.RemoveUserFolder(ctx, disk, v.Path); err != nil {
+					return fmt.Errorf("%w", err)
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -1237,11 +1256,18 @@ func keyedHolders(v *catalog.ViewOp) map[string]string {
 // a holder, and a folder's removal every disk. The renames of the rename's chain are none of it: a rename back puts the
 // folder itself at the old name, no thing of the view's own (catalog.ViewChainOf).
 func (p *pass) viewMadeAt(v *catalog.ViewOp, disk, name string) bool {
-	steps := catalog.ViewChainOf(p.viewNow, v).Steps
+	return madeSince(p.viewNow, v, disk, name, catalog.ViewChainOf(p.viewNow, v).Steps)
+}
+
+// madeSince says that the operations of the view later than one, in a journal, leave at a name on a disk something
+// they put there: made there, or renamed there, and not taken away since (catalog.MadePast). An operation reaches the
+// disk it names, a folder's rename every disk it journaled as a holder, and a folder's removal every disk; one undone
+// reaches none, and those skip names are none of it.
+func madeSince(journal []catalog.ViewOp, v *catalog.ViewOp, disk, name string, skip []int64) bool {
 	made := false
-	for i := range p.viewNow {
-		w := &p.viewNow[i]
-		if w.ID <= v.ID || w.State == catalog.OpUndone || slices.Contains(steps, w.ID) {
+	for i := range journal {
+		w := &journal[i]
+		if w.ID <= v.ID || w.State == catalog.OpUndone || slices.Contains(skip, w.ID) {
 			continue
 		}
 		if w.Disk == disk || w.Kind == catalog.ViewRmdir || w.Kind == catalog.ViewRename && w.Folder && w.HeldOn(disk) {
