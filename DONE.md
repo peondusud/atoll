@@ -2,6 +2,33 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 49 fixed with the maintainer's remedy, caught-up-behind, 2026-12-06 (specs.md §15.12)
+
+- **What was so** (found by TLC on 2026-12-05, `NoSplit`, while observation 1's remedy was checked; no view needed in
+  the code): Other/D holds a file on t1 and t2; a user renames t1's folder to Other/E directly while t2 is away, and the
+  file follows there, t2's copy behind at Other/D. Once t2 is back, a user renames t2's folder to Other/E by hand, and
+  t1's on to Other/F. The next pass finds t2's copy at its file's path, caught up, and t1's moved to Other/F. The solver
+  listed every target the copies moved to by their position, the file's own path among them, and the file split in two,
+  Other/E/e1.mkv t2's copy alone and Other/F/e1.mkv t1's. Nothing was lost.
+- **The remedy, the maintainer's** (2026-12-06, `caught-up-behind`): a copy found at its file's path, caught up, names
+  no target of its own while another copy moved elsewhere; that path comes after every other target, for when none of
+  those is free, and the copy follows behind where it is, as a copy the view moved does (`solver.wanted`, `caughtUp`,
+  `decideRename`'s `behind`; the file's own path is never another target, `chooseTargets`). specs.md §15.12 says so.
+- **The models**: `ViewNames.tla` reads such a copy as `caught`, which takes the file nowhere and splits nothing, from
+  the path the file had when the pass began (`Caught`, `p0`), as the code decides every copy of a file at once (before,
+  a walk after the one that took the file on read that copy as a user's move back, and took the file back there, which
+  the code never does); `Folders.tla`, `Nested.tla` and `Rename.tla` take a file's target from its first moved copy but
+  one caught up, which gets `old_lpath` where it sits. `FlawCopyCaughtUpSplit` passes now (60,772 states; 59,831 before,
+  `NoSplit`).
+- **Tests**: four vectors of `conformance/vectors/propagation.json`, the two orders of the copies, a target taken, and a
+  second file that takes the path the first leaves; the first two failed before the code.
+  `TestFlawACopyCaughtUpByHandAndAUserRenameElsewhereSplitTheFile` (build tag `flaws`) passes and is now
+  `TestACopyCaughtUpByHandAndAUserRenameElsewhereKeepTheFileWhole` without the tag.
+- **Checks**: gofmt, `go vet`, `golangci-lint` (0 issues), the mutants' entries, the conformance suite (696 scenarios);
+  `go test -race ./internal/solver/ ./internal/jobs/`; TLC on the 52 instances of `MCViewNames.tla` and the 30 of
+  `MCFolders.tla`, `MCNested.tla` and `MCRename.tla`, each giving what it expects, their new counts in
+  `conformance/models/README.md`; the fingerprint of §15.12.
+
 ## Observation 3 fixed with the maintainer's remedy, stays-by-file, 2026-12-06 (specs.md §15.12)
 
 - **What was so** (found on 2026-12-05 by the test of `followers`' mutants; no view, no disk lost, as old as

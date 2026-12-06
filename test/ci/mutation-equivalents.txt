@@ -131,8 +131,8 @@ internal/solver/plan.go:1311:20	CONDITIONALS_BOUNDARY	mustCover = left > 0 && le
 internal/solver/plan.go:1347:5	CONDITIONALS_BOUNDARY	) < 0 {	<= 0: two candidates compare equal only on their positions, which never repeat
 internal/solver/plan.go:1378:8	CONDITIONALS_BOUNDARY	if i < 0 {	i <= 0: a group is a prefix of a checked logical path, which never starts with /
 internal/solver/plan.go:1432:18	CONDITIONALS_BOUNDARY	if y <= 0 || x < 0 {	x <= 0: a share of 0 over y > 0 becomes 0 over 1, which compares with any share as 0 over y does
-internal/solver/propagate.go:394:94	CONDITIONALS_BOUNDARY	if c := &f.Copies[i]; c.Verdict == VerdictMoved && c.OldPath == nil && (!moved || c.GoneNS < leftSince) {	c.GoneNS <= leftSince: an equal time set again
-internal/solver/propagate.go:511:9	CONDITIONALS_BOUNDARY	if at < 0 {	at <= 0: at 0, the copy found is there, so that the second search, of any copy there, finds that one first again
+internal/solver/propagate.go:411:94	CONDITIONALS_BOUNDARY	if c := &f.Copies[i]; c.Verdict == VerdictMoved && c.OldPath == nil && (!moved || c.GoneNS < leftSince) {	c.GoneNS <= leftSince: an equal time set again
+internal/solver/propagate.go:534:9	CONDITIONALS_BOUNDARY	if at < 0 {	at <= 0: at 0, the copy found is there, so that the second search, of any copy there, finds that one first again
 internal/solver/prune.go:89:13	INCREMENT_DECREMENT	stay.user++	stay.user--: the count is only ever compared with 0, and goes as far below as it went above
 internal/solver/purge.go:230:7	CONDITIONALS_BOUNDARY	if b > math.MaxInt64-a {	b >= MaxInt64-a: at the equality, a+b is MaxInt64 exactly, what the mutant returns
 internal/solver/purge.go:238:7	CONDITIONALS_BOUNDARY	if b > 0 && a < math.MinInt64+b {	b >= 0: with b 0, a < MinInt64 never holds

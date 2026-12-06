@@ -906,12 +906,22 @@ Behind(f, d, q) == [e \in Disks |->
     IF e # d /\ cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]
     ELSE cc[f][e]]
 
+(* "caught-up-behind", flaw 49's remedy, the maintainer's of 2026-12-06 (README.md): a copy found at the path its file
+   had when the pass began, from its row's place, where no rename of the view not taken in put it, caught up with its
+   file. It names no target of its own: the code decides every copy of a file at once, once every walk ran, and a copy a
+   user moved elsewhere takes the file, this one behind where it is (solver.caughtUp); alone, it no longer is behind.
+   p0 is that path, as a walk of this pass may have taken the file on already (before, the model read such a copy, its
+   file taken on by the walk of a disk before it, as a user's move back, and took the file back there, which the code
+   never does). *)
+Caught(f, d, to) == /\ to = pc.p0[f] /\ ~PastCopy(f, d, to)
+                    /\ FolOn(Place(f, d), 1, d, {v \in OpenOps : v < pc.top}) # to
+
 (* What the walk of d decides of a file: [on, path, st, rows]. *)
 WalkFile(f, d) ==
     LET r == cc[f][d]
         vd == Verdict(f, d)
-        \* k: what a decision of this walk took the file by: a copy the view moved, or one found at its file's path,
-        \* which no rename of the view moves, caught up ("follow"); one a user moved past where the view put it
+        \* k: what a decision of this walk took the file by: a copy the view moved ("follow"); one found at its file's
+        \* path, caught up ("caught", which takes the file nowhere); one a user moved past where the view put it
         \* ("past", observation 1's remedy); one a user moved ("user"); or none
         same == [on |-> cf[f].on, path |-> cf[f].path, st |-> cf[f].st, rows |-> cc[f], k |-> "none"]
         takenBy(q) == \E g \in FileIds \ {f} : cf[g].on /\ cf[g].path = q
@@ -926,6 +936,10 @@ WalkFile(f, d) ==
             ELSE same
        ELSE CASE vd.v \in {"unknown", "there"} \/ ~Due(f, d) -> same
               [] vd.v = "moved" /\ BackWaits(Place(f, d), vd.to) -> same
+              \* "caught-up-behind": the file stays where it is, its copy here behind where it is, or no longer behind
+              [] vd.v = "moved" /\ Caught(f, d, vd.to) ->
+                   [same EXCEPT !.k = "caught",
+                                !.rows = [cc[f] EXCEPT ![d].old = IF vd.to = cf[f].path THEN None ELSE vd.to]]
               \* "follow": the file goes where the view presents it, its copy here behind where it is
               [] vd.v = "moved" /\ Follows(f, d, vd.to) ->
                    \* observation 1's remedy: once a walk of this pass took the file past where the view put it, it
@@ -1001,9 +1015,10 @@ PassStart ==
     \* top, dn, pl: the operations of the view the pass read at its start, those done then, those planned then
     \* (jobs.readViewOps)
     \* dec: what the walks of this pass decided so far, each file with the kind of its decision (WalkFile) and the path
-    \* it took the file to; pj: the renames of observation 1's remedy the pass makes on each disk (PastRename)
+    \* it took the file to; pj: the renames of observation 1's remedy the pass makes on each disk (PastRename); p0: the
+    \* path of each file when the pass began, which the code decides from (Caught)
     /\ pc' = [ph |-> "walk", d |-> 1, n |-> DecidedN, w |-> [e \in Disks |-> {}], wk |-> {}, top |-> nextV, dec |-> {},
-              pj |-> [e \in Disks |-> {}],
+              pj |-> [e \in Disks |-> {}], p0 |-> [f \in FileIds |-> cf[f].path],
               dn |-> {v \in VIds : vops[v].st = "done"}, pl |-> {v \in VIds : vops[v].st = "planned"},
               vb |-> {v \in VIds : ViewBack(v, {e \in Disks : Up(e)})}]
     /\ UNCHANGED <<disk, cat, view, cnt, nver, ghost>>
@@ -1051,9 +1066,10 @@ PassWalk ==
              the view put it and another a user moved, in one pass, split the file there, the view's place first and
              the other copy a file of its own at its target (solver.wanted, assignTargets), when the two take it to
              different paths, which the model, with a fixed set of files, flags (modelling mistake, 2026-12-05: the
-             model decided at each walk, and never split). A copy found at its file's path, caught up, is "follow"
-             here: the code lists that path among the targets of the copies moved, by the copy's position, which a
-             user's move elsewhere splits too (flaw 49, open, README.md). *)
+             model decided at each walk, and never split). A copy found at its file's path, caught up, splits nothing:
+             it names no target of its own, and follows behind (Caught; flaw 49, the maintainer's remedy of 2026-12-06,
+             "caught-up-behind": before, the code listed that path among the targets of the copies moved, by the
+             copy's position, which a user's move elsewhere split). *)
           /\ ghost' = Flag(ghost, "split", Up(d) /\ \E f \in FileIds, x \in pc.dec :
                                              x[1] = f /\ {x[2], W[f].k} = {"follow", "user"} /\ x[3] # W[f].path)
           /\ LET wk == IF Up(d) THEN pc.wk \cup {<<d, mgen[d]>>} ELSE pc.wk

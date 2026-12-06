@@ -195,7 +195,7 @@ const (
 	ActKeepGone    PropAction = "keep-gone"    // gone, under a guard: its row stays, with old_lpath where it was
 	ActTrash       PropAction = "trash"        // a trash job
 	ActRestore     PropAction = "restore"      // gone, with deletes.direct = "restore": made again in its place, from Src
-	ActBehind      PropAction = "behind"       // the view moved it short of the target: its row follows it there, behind
+	ActBehind      PropAction = "behind"       // short of the target, by the view or caught up: its row follows it there, behind
 )
 
 // PropCopyAction is what happens to one copy.
@@ -271,7 +271,9 @@ func isRenameCandidate(f *PropFile) bool {
 // view presents it, when a copy moved where the view put it; then by the position of the copies a user moved there.
 // Where the view presents the file is no target of it once a user moved its folder on from there: a copy the view
 // moved catches up with the file behind (observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's
-// direct rename").
+// direct rename"). A copy that caught up with the file's own path names no target of its own while another copy
+// moved elsewhere: that path comes last, for when no other is free (flaw 49, the maintainer's remedy, 2026-12-06,
+// "caught-up-behind").
 func wanted(f *PropFile) []string {
 	var list []string
 	for i := range f.Copies {
@@ -283,16 +285,30 @@ func wanted(f *PropFile) []string {
 	if f.ViewPath != "" && len(list) == 0 {
 		list = append(list, f.ViewPath)
 	}
+	caught := false
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		if c.Verdict == VerdictMoved && !c.ViewMoved && !c.PastView && !slices.Contains(list, c.Target) {
+		switch {
+		case c.Verdict != VerdictMoved || c.ViewMoved || c.PastView:
+		case caughtUp(f, c):
+			caught = true
+		case !slices.Contains(list, c.Target):
 			list = append(list, c.Target)
 		}
+	}
+	if caught && !slices.Contains(list, f.Path) {
+		list = append(list, f.Path)
 	}
 	if len(list) == 0 && f.Follow != "" {
 		list = append(list, f.Follow)
 	}
 	return list
+}
+
+// caughtUp says that a copy moved to its file's own path, from an old name its row held: it caught up with its file,
+// and says nothing of where the file goes. A copy the view moved is the view's before it is this (wanted, decideRename).
+func caughtUp(f *PropFile, c *PropCopy) bool {
+	return c.Verdict == VerdictMoved && c.Target == f.Path
 }
 
 // targetChoice says which name each file takes, and which other targets its copies keep to themselves.
@@ -368,8 +384,9 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 		if !in[f.Path] {
 			continue
 		}
+		// The file's own path is never a file of its own beside it: a copy there only caught up (flaw 49).
 		for _, t := range wanted(f) {
-			if t != choice.main[f.Path] && !used[t] && isFree(t, f, holder, in, taken) {
+			if t != choice.main[f.Path] && t != f.Path && !used[t] && isFree(t, f, holder, in, taken) {
 				if choice.other[f.Path] == nil {
 					choice.other[f.Path] = map[string]bool{}
 				}
@@ -412,6 +429,12 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 			// Moved where the view put it on its disk, short of where the view presents the file: its row follows it there,
 			// behind, for it to catch up with its file as any copy behind (the maintainer's remedy, 2026-12-04, "follow",
 			// flaws 36 and 37: before, a file renamed through the view, then its folder, was split in two).
+			action.Action, action.Target = ActBehind, c.Target
+			left = append(left, c)
+		case caughtUp(f, c):
+			// Caught up with the path the file leaves for another copy's target: its row follows it there, behind, as
+			// one the view moved does (the maintainer's remedy, 2026-12-06, "caught-up-behind", flaw 49: before, it was a
+			// file of its own there, and the file split in two).
 			action.Action, action.Target = ActBehind, c.Target
 			left = append(left, c)
 		case c.Verdict == VerdictMoved && targets.other[f.Path][c.Target]:
