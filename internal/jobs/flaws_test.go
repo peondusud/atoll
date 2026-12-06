@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // Flaw 47 of conformance/models/README.md, open: TLC gave it on 2026-12-05 while observation 2's remedy was checked.
@@ -158,40 +157,4 @@ func TestFlawADiskThatMissedALaterRenameOfAChainSplitsTheFile(t *testing.T) {
 	b := missedLater(t)
 	b.passes(8)
 	b.heldOnceAt("Other/E", "Other/D", "Other/F")
-}
-
-// Observation 3 of 2026-12-05, open: found by the test of followers' mutants, no view, no disk lost, and older than
-// any of the day's remedies. Shows/D holds e1.mkv and x.mkv on t1 and t2; a user renames t2's folder to Shows/E, then
-// removes Shows/E/x.mkv there and writes a new x.mkv at Shows/D, its old place. t2's x is replaced, which nothing
-// decides away, so it no longer holds the folder back (cannotLeave): the folder's job takes t1's whole Shows/D to
-// Shows/E, x.mkv with it, though the pass decides x modified at Shows/D, whose trash of t1's old copy then finds no
-// name. The next passes read t1's copy at Shows/E/x.mkv, put there by Atoll's own job, as the file's move, and take the
-// user's new x.mkv from Shows/D to Shows/E on t2 too. Nothing is lost: the old x goes to the trash. The file should
-// stay where the user wrote it, at Shows/D/x.mkv, as it does when its copy is moved back there rather than made anew.
-// It fails until the maintainer's remedy is in.
-func TestFlawAFileMadeAnewAtTheOldNameOfAFolderRenamedIsCarriedToTheNewName(t *testing.T) {
-	b := newBench(t, "t1", "t2")
-	// The change times are the machine's: the clock goes past them, so that a change settles.
-	b.now = time.Now().UnixNano()
-	for _, id := range []string{"t1", "t2"} {
-		b.write(id, "Shows/D/e1.mkv", "the episode")
-		b.write(id, "Shows/D/x.mkv", "x")
-	}
-	b.scan(true)
-	b.now += 60_000_000_000
-	b.rename("t2", "Shows/D", "Shows/E")
-	b.remove("t2", "Shows/E/x.mkv")
-	b.write("t2", "Shows/D/x.mkv", "x, made anew")
-	for range 6 {
-		b.pass()
-		b.now += 600_000_000_000
-	}
-	if got, want := b.filesOf(), "Shows/D/x.mkv, Shows/E/e1.mkv"; got != want {
-		t.Errorf("the catalog holds %s, not %s", got, want)
-	}
-	for _, id := range []string{"t1", "t2"} {
-		if !b.exists(id, "media/Shows/D/x.mkv") || b.read(id, "Shows/D/x.mkv") != "x, made anew" {
-			t.Errorf("%s does not hold the user's new x at Shows/D/x.mkv: %s", id, b.tree(id, "media", 0))
-		}
-	}
 }

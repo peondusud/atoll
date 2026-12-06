@@ -1608,14 +1608,17 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 }
 
 // cannotLeave counts the copies of a disk below a folder that no pass can take from there, and so hold it back
-// for nothing: one replaced, which nothing decides, one moved to a name another file holds, and one this pass
-// decided in from elsewhere, which never sat in the folder renamed (specs.md §15.12).
+// for nothing: one moved to a name another file holds, and one this pass decided in from elsewhere, which never sat
+// in the folder renamed (specs.md §15.12). One replaced by a regular file holds the folder, as one at its path does: a
+// user made that file anew at the old name, where it stays (the maintainer's remedy, 2026-12-06, stays-by-file). One
+// replaced by no file, as by a link at its folder's old name, holds nothing back: nothing was made anew at its name,
+// and nothing decides it.
 func (p *pass) cannotLeave(ctx context.Context, disk, folder string) (int64, error) {
 	var count int64
 	list := p.seen[disk]
 	for i := range list {
 		s := &list[i]
-		stays := s.Verdict == solver.VerdictReplaced || p.stuck[disk][s.FileID]
+		stays := (s.Verdict == solver.VerdictReplaced && !s.Regular) || p.stuck[disk][s.FileID]
 		if !stays && !strings.HasPrefix(s.Target, folder+"/") {
 			continue
 		}

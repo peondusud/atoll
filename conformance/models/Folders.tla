@@ -55,7 +55,7 @@ CONSTANTS
     MaxCut,     \* how many power cuts
     MaxDrop,    \* how many times a disk is lost
     MaxOps,     \* how many operations Atoll may journal
-    UserActs,   \* some of "mvdir", "swapdir", "mv", "swap", "create", "delete", "replace", "mkdir", "rmdir"
+    UserActs,   \* some of "mvdir", "swapdir", "mv", "swap", "create", "anew", "delete", "replace", "mkdir", "rmdir"
     Fixes       \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
 
 NDisks == 2
@@ -66,7 +66,7 @@ Paths == FNames \X Names
 None == <<0, 0>>
 FileIds == 1..NFiles
 OpIds == 1..MaxOps
-Acts == {"mvdir", "swapdir", "mv", "swap", "create", "delete", "replace", "mkdir", "rmdir"}
+Acts == {"mvdir", "swapdir", "mv", "swap", "create", "anew", "delete", "replace", "mkdir", "rmdir"}
 
 ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..3
        /\ StartPath \in [FileIds -> Paths \cup {None}] /\ StartOn \in [FileIds -> SUBSET Disks]
@@ -276,6 +276,16 @@ UCreate(d, p) ==
            t == root1[d][p[1]]
        IN UserDo(d, [Append(objs1, NewFile(d, nver + 1)) EXCEPT ![t].kids[p[2]] = n], root1, 0, nver + 1, {})
 
+(* Observation 3 of 2026-12-05, as one change: a file removed from below the name a user gave its folder, G, and made
+   anew at the folder's old name on that disk, a folder the disk held at first and no longer does, made again. *)
+UAnew(d, G, p) ==
+    /\ Allowed("anew") /\ Up(d) /\ G # p[1] /\ p[1] \in StartDirs[d] /\ root[d][p[1]] = 0 /\ root[d][G] # 0
+    /\ At(d, <<G, p[2]>>) # 0
+    /\ LET objs1 == Append([objs EXCEPT ![root[d][G]].kids[p[2]] = 0], NewDir(d))
+           n == Len(objs1) + 1
+       IN UserDo(d, [Append(objs1, NewFile(d, nver + 1)) EXCEPT ![Len(objs) + 1].kids[p[2]] = n],
+                 [root EXCEPT ![d][p[1]] = Len(objs) + 1], objs[At(d, <<G, p[2]>>)].ver, nver + 1, {})
+
 UDelete(d, p) ==
     /\ Allowed("delete") /\ Up(d) /\ At(d, p) # 0
     /\ UserDo(d, [objs EXCEPT ![root[d][p[1]]].kids[p[2]] = 0], root, objs[At(d, p)].ver, 0, {})
@@ -327,6 +337,7 @@ World ==
     \/ \E d \in Disks, F, G \in FNames : UMvDir(d, F, G) \/ USwapDir(d, F, G)
     \/ \E d \in Disks, p, q \in Paths : UMv(d, p, q) \/ USwap(d, p, q)
     \/ \E d \in Disks, p \in Paths : UCreate(d, p) \/ UDelete(d, p) \/ UReplace(d, p)
+    \/ \E d \in Disks, G \in FNames, p \in Paths : UAnew(d, G, p)
     \/ \E d \in Disks, F \in FNames : UMkdir(d, F) \/ URmdir(d, F)
     \/ \E d \in Disks : Drop(d) \/ Return(d)
     \/ Crash \/ PowerCut
@@ -592,8 +603,10 @@ DecideFiles ==
                 ELSE IF f \in R THEN [cf[f] EXCEPT !.path = Tgt(f)] ELSE cf[f]]
           /\ pc' = [ph |-> "folders",
                     left |-> UNION {{<<d, m, RealMove(d, m)>> : m \in moves[d]} : d \in Session},
-                    \* what no pass can take from below a folder: replaced, or moved to a name another file holds
-                    stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ (cc[f][d].v = "replaced" \/ (cc[f][d].v = "moved" /\ f \notin R))},
+                    \* what no pass can take from below a folder: moved to a name another file holds; one replaced
+                    \* there holds it, as one at its path does (stays-by-file, the maintainer's remedy, 2026-12-06):
+                    \* every replacement here is a regular file made anew, as no link takes a folder's place here
+                    stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ cc[f][d].v = "moved" /\ f \notin R},
                     moved |-> S0]
           \* a file takes only a path a user moved one of its copies to, or the latest name a user gave its folder; a
           \* copy that caught up with its file's own path is no rename

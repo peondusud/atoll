@@ -2,6 +2,45 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 3 fixed with the maintainer's remedy, stays-by-file, 2026-12-06 (specs.md §15.12)
+
+- **What was so** (found on 2026-12-05 by the test of `followers`' mutants; no view, no disk lost, as old as
+  `cannotLeave`): a user renames Shows/D to Shows/E on t2, then removes Shows/E/x.mkv there and writes a new x.mkv at
+  Shows/D, its old place. t2's copy of x, `replaced`, held nothing back, as §15.12 said ("one `replaced`, as nothing
+  decides that"), and the folder's job took t1's whole Shows/D to Shows/E, x.mkv with it, though the pass decided x
+  modified at Shows/D; the next passes read t1's copy, put at Shows/E/x.mkv by Atoll's own job, as the file's move, and
+  took the user's new x.mkv from Shows/D to Shows/E on t2 too. Nothing was lost: the old x went to the trash.
+- **The remedy, the maintainer's** (2026-12-06, `stays-by-file`): a copy `replaced` below the old name holds the folder,
+  as a copy found at its path does, so that each file follows by its own decision, the one the user made anew staying
+  where the user wrote it. specs.md §15.12 says so; `cannotLeave` no longer counts a copy `replaced` by a regular file.
+  A copy replaced on a disk the folder was not renamed on held nothing there before and still does: the folder's job
+  takes it along, its new content with it (`TestACopySavedAnewBelowAFolderRenamedOnAnotherDiskFollowsIt`, which passed
+  before too).
+- **To confirm** (a choice made alone, the safest reading of the remedy): only a copy `replaced` by a regular file holds
+  the folder. One `replaced` by no file, as when a link took the folder's place at its old name, holds nothing back, as
+  before: nothing was made anew at its name, and nothing ever decides it, so that holding the folder for it would keep
+  the folder's rename from every other disk for good. The scenario `daemon-folder-link-row-stays.json` pins that case;
+  it failed with the remedy read as every copy `replaced`, and `TestWhichCopiesCannotLeaveAFolder` has a case of its own
+  for it, which failed before the change.
+- **The model** (`conformance/models/README.md`, "A file made anew at its folder's old name"): `Folders.tla`'s `stay` no
+  longer holds a copy `replaced`, and a user's change of its own, `anew` (`UAnew`), removes a file below a folder's new
+  name and makes it anew at the old name, the folder made again there. Two new instances: `FolderMadeAnew` passes either
+  way (72,752 states, 79,140 without the remedy), its ghost taking the folder's latest name as a user's;
+  `FolderMadeAnewLive` gives `liveness` without the remedy, on the observation's trace, and passes with it (77,287
+  states), with six operations, as a crash, a disk lost and a user's rename back each leave one undone. The thirteen
+  other instances of `MCFolders.tla` give what they expect, with the same states.
+- **Found on the way, open** (TODO.md): flaw 52, which a draft of the instances with three renames of a user reached,
+  with the remedy or without it: a folder renamed and back on one disk, its job lost with the other disk, then renamed
+  on that other disk, is taken back to its old name by Atoll (`FlawFolderBackThenAgain` expects `RenamesAreUsers`).
+- **Tests**: `TestFlawAFileMadeAnewAtTheOldNameOfAFolderRenamedIsCarriedToTheNewName` (build tag `flaws`), which failed
+  since 2026-12-05, passes, and is now `TestAFileMadeAnewAtTheOldNameOfAFolderRenamedStaysThere` without the tag;
+  `TestWhichCopiesCannotLeaveAFolder`'s case of a copy `replaced` counts none now; the scenario
+  `daemon-folder-renamed-file-made-anew.json`, its clock past the files' change times and its day guard open, so that
+  the folder's rename and x's replacement are decided in one pass, as the observation needs. Each failed before the
+  code.
+- **Checks**: gofmt, `go vet`, `golangci-lint` (0 issues), the conformance suite; `go test -race ./internal/jobs/`; TLC
+  on the sixteen instances of `MCFolders.tla`; the fingerprint of §15.12.
+
 ## Observation 4 fixed with the maintainer's remedy, one-per-name, 2026-12-06 (specs.md §15.12)
 
 - **What was so** (found on 2026-12-05 by the tests of `pass.go`'s mutants): a user renames Other/D to Other/E on t1 and
