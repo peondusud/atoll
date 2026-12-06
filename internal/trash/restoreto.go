@@ -113,7 +113,7 @@ func (s *Session) copyFromTrash(ctx context.Context, dst, src *ops.Disk, op *cat
 	if err := catalog.SetCreateKey(ctx, s.db, op, strconv.FormatUint(part.Stat.Ino, 10)); err != nil {
 		return "", fmt.Errorf("catalog: %w", err)
 	}
-	source, read, err := src.OpenTrashSource(e.TrashPath, e.FileKey)
+	source, read, err := src.OpenTrashSource(e.TrashPath, e.FileKey, e.Size, e.MtimeNS)
 	switch {
 	case errors.Is(err, ops.ErrGone):
 		return s.copyEnded(ctx, dst, op, OutcomeChanged, true)

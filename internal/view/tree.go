@@ -29,6 +29,9 @@ type Tree struct {
 	cacheInView bool
 	// unheld are, for a take-in, the folders' renames of the view that journaled their holders (TakenIn).
 	unheld []unheld
+	// xattrsFromCatalog says that it gives the user. attributes of a file or a folder from a look's read the catalog
+	// vouches for, view.xattrs_from_catalog (specs.md §21.2).
+	xattrsFromCatalog bool
 }
 
 // NewTree makes the tree of a view, mounted at mountedNS, whose own process is owned by self.
@@ -256,7 +259,7 @@ func fileOf(f *catalog.ViewFile) *File {
 		out.Copies = append(out.Copies, Copy{
 			Disk: c.Disk, State: solver.CopyState(c.State), Size: int64Of(c.Size), MtimeNS: int64Of(c.MtimeNS), Nlink: int64Of(c.Nlink),
 			Mode: uint32Of(c.Mode), UID: uint32Of(c.UID), GID: uint32Of(c.GID), CreationNS: int64Of(c.BtimeNS), FirstSeenNS: c.FirstSeenNS,
-			GoneKind: c.GoneKind, OldPath: c.OldPath,
+			GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey,
 		})
 	}
 	return out

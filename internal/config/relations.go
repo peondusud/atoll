@@ -490,6 +490,10 @@ func noEffect(tree map[string]any, set map[string]any) []Problem {
 		if set["view.move_on_enospc"] == true {
 			out = append(out, Problem{Key: "view.move_on_enospc", Message: `no effect with view.engine = "mergerfs": only Atoll's own view moves a file whose write runs out of space`})
 		}
+		// Only Atoll's own view gives attributes from the catalog: with mergerfs, the view beside it, if any (§21.2).
+		if set["view.xattrs_from_catalog"] == true && text(table(tree, "view"), "readonly_mount") == "" {
+			out = append(out, Problem{Key: "view.xattrs_from_catalog", Message: `no effect with view.engine = "mergerfs" and no view.readonly_mount: only Atoll's own view gives attributes from the catalog`})
+		}
 	}
 	// An endpoint with neither signal sends nothing (specs.md §23.2).
 	if t := table(tree, "telemetry"); text(t, "otlp_endpoint") != "" && t["otlp_metrics"] != true && t["otlp_logs"] != true {

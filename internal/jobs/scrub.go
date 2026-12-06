@@ -248,12 +248,14 @@ func (s *scrubber) scrubDisk(ctx context.Context, d *config.Disk, sd *ScrubDisk)
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
-		start := int64(0)
-		if found && cp.Size == cursor.Size && cp.MtimeNS == cursor.MtimeNS && cp.CtimeNS == cursor.CtimeNS {
-			start = cursor.Chunk
+		// A cursor from before migration 0030 does not say when the read of its copy began: that copy is read again
+		// from its start, as one that changed is (racy-conflict, specs.md §16).
+		start, began := int64(0), sql.NullInt64{}
+		if found && cp.Size == cursor.Size && cp.MtimeNS == cursor.MtimeNS && cp.CtimeNS == cursor.CtimeNS && cursor.BeganNS.Valid {
+			start, began = cursor.Chunk, cursor.BeganNS
 		}
 		if found && underPath(cp.Path, s.opts.Under) {
-			if spent, err := s.scrubCopy(ctx, d, handle, &cp, start, sd); spent || err != nil {
+			if spent, err := s.scrubCopy(ctx, d, handle, &cp, start, began, sd); spent || err != nil {
 				sd.Left = spent
 				return spent, err
 			}
@@ -282,7 +284,7 @@ func (s *scrubber) scrubDisk(ctx context.Context, d *config.Disk, sd *ScrubDisk)
 			if resume && cp.FileID == cursor.FileID {
 				continue
 			}
-			if spent, err := s.scrubCopy(ctx, d, handle, cp, 0, sd); spent || err != nil {
+			if spent, err := s.scrubCopy(ctx, d, handle, cp, 0, sql.NullInt64{}, sd); spent || err != nil {
 				sd.Left = spent
 				return spent, err
 			}
@@ -290,8 +292,9 @@ func (s *scrubber) scrubDisk(ctx context.Context, d *config.Disk, sd *ScrubDisk)
 	}
 }
 
-// scrubCopy reads a copy from a chunk on, and says whether the budget ran out before its end.
-func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Disk, cp *catalog.ScrubCopy, start int64, sd *ScrubDisk) (bool, error) {
+// scrubCopy reads a copy from a chunk on, and says whether the budget ran out before its end. began is when the read of
+// the copy began, in the slice that began it, for a read resumed from a chunk past its first.
+func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Disk, cp *catalog.ScrubCopy, start int64, began sql.NullInt64, sd *ScrubDisk) (bool, error) {
 	n := chunks(cp.Size)
 	if int64(len(cp.Chunks)) != n*integrity.HashSize {
 		// No chunk hashes yet: reading the file's hash is not the scrub's.
@@ -299,6 +302,20 @@ func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Di
 	}
 	known := &catalog.KnownCopy{Path: cp.Path, FileID: cp.FileID, Size: sql.NullInt64{Int64: cp.Size, Valid: true},
 		MtimeNS: sql.NullInt64{Int64: cp.MtimeNS, Valid: true}, CtimeNS: sql.NullInt64{Int64: cp.CtimeNS, Valid: true}, FileKey: cp.FileKey}
+	// The read begins before the look that finds the copy's size and times its row's: what the copy holds from then on,
+	// read whole and matching, is its file's content, unless an edit within the disk's precision, or the kernel's tick,
+	// of its last change carries its times (racy-conflict, specs.md §16). The budget's look at the clock before the
+	// first chunk is that beginning.
+	now := s.machine.Now()
+	if !began.Valid {
+		began = sql.NullInt64{Int64: now, Valid: true}
+	}
+	if now >= s.deadline {
+		if err := s.stopAt(ctx, d.ID, cp, start, began); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 	f, st, err := handle.OpenSource(cp.Path, known)
 	switch {
 	case err == nil:
@@ -322,12 +339,9 @@ func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Di
 		if err := ctx.Err(); err != nil {
 			return false, fmt.Errorf("scrub: %w", err)
 		}
-		if s.machine.Now() >= s.deadline {
-			if s.opts.Apply {
-				if err := catalog.WriteScrubCursor(ctx, s.db, &catalog.ScrubCursor{Disk: d.ID, FileID: cp.FileID, Chunk: i,
-					Size: cp.Size, MtimeNS: cp.MtimeNS, CtimeNS: cp.CtimeNS}); err != nil {
-					return false, fmt.Errorf("catalog: %w", err)
-				}
+		if i > start && s.machine.Now() >= s.deadline {
+			if err := s.stopAt(ctx, d.ID, cp, i, began); err != nil {
+				return false, err
 			}
 			return true, nil
 		}
@@ -361,9 +375,10 @@ func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Di
 				match = false
 			}
 			if !match {
-				// A copy never verified, or on a disk whose times cannot tell an edit made in the second of the copy's last
-				// change from none, holds another version for all anyone knows: a conflict, nothing written (specs.md §16).
-				if integrity.ScrubMismatch(cp.VerifiedNS.Valid, s.session.TimePrecision(d.ID)) == integrity.MismatchConflict {
+				// A copy never verified, or whose times do not tell an edit made within the disk's precision, or the
+				// kernel's tick, of its last change from none since the read that verified it began, holds another version
+				// for all anyone knows: a conflict, nothing written (racy-conflict, specs.md §16).
+				if integrity.ScrubMismatch(cp.VerifiedNS.Valid, beganOf(cp.VerifyBeganNS), cp.CtimeNS, s.session.TimePrecision(d.ID)) == integrity.MismatchConflict {
 					return false, s.conflict(ctx, d, cp, sd)
 				}
 				return false, s.corrupt(ctx, d, cp, sd)
@@ -382,7 +397,7 @@ func (s *scrubber) scrubCopy(ctx context.Context, d *config.Disk, handle *ops.Di
 	}
 	sd.Read++
 	if s.opts.Apply {
-		if err := catalog.SetCopyVerified(ctx, s.db, cp.FileID, d.ID, s.machine.Now()); err != nil {
+		if err := catalog.SetCopyVerified(ctx, s.db, cp.FileID, d.ID, s.machine.Now(), began.Int64); err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
 	}
@@ -408,14 +423,16 @@ func (s *scrubber) readChunk(f fsx.File, size, i int64, want []byte) (bool, erro
 // sends it to the trash (specs.md §16, §16.1): the file is then degraded, and replication makes the copy again. With
 // none, it stays, and alerts say so.
 // conflict records that a copy does not hold its file's content where nothing tells rot from another version: a copy
-// never verified, as nothing says it ever held it, or one on a disk that holds a time to a second or coarser, where an
-// edit in place made in the second of the copy's last change leaves the times its row has (specs.md §10, §16). The
+// never verified, as nothing says it ever held it, or one whose read that verified it began within a second and the
+// disk's time precision of its last change, as an edit in place made within that precision, or the kernel's tick, of
+// that change leaves the times its row has (racy-conflict, specs.md §10, §16). The
 // file becomes a conflict, with every version kept (specs.md §15.7, §16): the copy is neither repaired nor moved, as a
 // corrupt one would be, which would lose the version it holds.
 func (s *scrubber) conflict(ctx context.Context, d *config.Disk, cp *catalog.ScrubCopy, sd *ScrubDisk) error {
 	sd.Conflict = append(sd.Conflict, cp.Path)
 	slog.Warn("a copy holds another content than its file's, which nothing tells from rot: a conflict", "disk", d.ID, "path", cp.Path,
-		"verified", cp.VerifiedNS.Valid, "time_precision_ns", s.session.TimePrecision(d.ID))
+		"verified", cp.VerifiedNS.Valid, "verify_began_ns", beganOf(cp.VerifyBeganNS), "ctime_ns", cp.CtimeNS,
+		"time_precision_ns", s.session.TimePrecision(d.ID))
 	s.changed = true
 	if s.opts.Apply {
 		if err := catalog.WriteHashes(ctx, s.db, s.now, &catalog.HashWrite{FileID: cp.FileID, Conflict: true}); err != nil {
@@ -703,4 +720,27 @@ func underPath(p, under string) bool {
 // chunks gives how many chunks a file of size bytes has: none when it is empty (specs.md §16).
 func chunks(size int64) int64 {
 	return (size + integrity.ChunkSize - 1) / integrity.ChunkSize
+}
+
+// stopAt records where the scrub of a copy stopped when its budget ran out: the copy, the next chunk, the size and times
+// its row had, and when its read began (specs.md §16).
+func (s *scrubber) stopAt(ctx context.Context, disk string, cp *catalog.ScrubCopy, chunk int64, began sql.NullInt64) error {
+	if !s.opts.Apply {
+		return nil
+	}
+	if err := catalog.WriteScrubCursor(ctx, s.db, &catalog.ScrubCursor{Disk: disk, FileID: cp.FileID, Chunk: chunk,
+		Size: cp.Size, MtimeNS: cp.MtimeNS, CtimeNS: cp.CtimeNS, BeganNS: began}); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
+// beganOf gives when the read that last verified a copy began, at most, or nil for a row from before migration 0030,
+// which does not say (specs.md §16).
+func beganOf(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	began := v.Int64
+	return &began
 }

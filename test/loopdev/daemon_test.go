@@ -4,6 +4,7 @@ package loopdev
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -328,11 +330,13 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 // serves, until the view's check, finding the disk lost, lets go of its handles; the daemon's next check, the disk still
 // missing, unmounts that and mounts again, a superblock of its own, a new process serving it. Either way the disk is
 // back, and the view's check, finding it on a mount of its own and confirmed, resolves the deletion: nothing moved, so it
-// is undone, the copy at its name.
+// is undone, the copy at its name. A third reset kills the process while a program holds a file open through the view,
+// whose copy the view holds open on the disk: its check lets go of it with its handles (§21.2, §22; the maintainer,
+// 2026-12-05), and the disk is back as when killed, the program's reads failing with EIO.
 func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 	needRoot(t)
 	for _, driver := range []string{"ntfs-3g", "lowntfs-3g"} {
-		for _, reset := range []string{"renamed", "killed"} {
+		for _, reset := range []string{"renamed", "killed", "held"} {
 			t.Run(driver+"/"+reset, func(t *testing.T) {
 				// Where mount(8) looks for the helper of an fstab entry's type.
 				if _, err := os.Stat("/sbin/mount." + driver); err != nil {
@@ -351,6 +355,12 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 					})
 				}
 				b := viewPool(t, m.volume, at)
+				if reset == "held" {
+					write(t, at, "Films/b.mkv", "another film")
+					b.scan(false)
+					catchUp(b)
+					b.scan(false)
+				}
 				fstab := filepath.Join(t.TempDir(), "fstab")
 				mustDo(t, os.WriteFile(fstab, []byte(source+" "+at+" "+driver+" defaults 0 0\n"), 0o644))
 				point := filepath.Join(t.TempDir(), "view")
@@ -363,6 +373,21 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				if got := b.viewOps(); got != "unlink planned" {
 					t.Fatalf("the view's journal once the disk failed: %s\n%s", got, view.said())
 				}
+				copyOnV := filepath.Join(at, "media", "Films", "b.mkv")
+				var held *os.File
+				if reset == "held" {
+					var err error
+					held, err = os.Open(filepath.Join(point, "Films", "b.mkv"))
+					mustDo(t, err)
+					t.Cleanup(func() { _ = held.Close() })
+					data := make([]byte, 7)
+					if n, err := held.ReadAt(data, 0); err != nil || string(data[:n]) != "another" {
+						t.Fatalf("the file read through the view: %q, %v", data[:n], err)
+					}
+					if !holds(view.cmd.Process.Pid, copyOnV) {
+						t.Fatalf("the view holds no descriptor of %s", copyOnV)
+					}
+				}
 
 				passes, stop := runDaemon(t, b, fstab)
 				waitPass(t, passes, daemon.BecauseStart)
@@ -371,7 +396,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				case "renamed":
 					must(t, "dmsetup", "rename", m.name, m.name+"-again")
 					must(t, "dmsetup", "mknodes")
-				case "killed":
+				case "killed", "held":
 					for _, pid := range before {
 						mustDo(t, syscall.Kill(pid, syscall.SIGKILL))
 					}
@@ -388,11 +413,24 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				if len(after) == 0 {
 					t.Errorf("no %s process serves the disk once back", driver)
 				}
-				if reset == "killed" && slices.ContainsFunc(after, func(pid int) bool { return slices.Contains(before, pid) }) {
+				if reset != "renamed" && slices.ContainsFunc(after, func(pid int) bool { return slices.Contains(before, pid) }) {
 					t.Errorf("a process killed serves the disk: %v", after)
 				}
 				if data, err := os.ReadFile(filepath.Join(at, "media", "Films", "a.mkv")); err != nil || string(data) != "a film" {
 					t.Errorf("the copy once back: %q, %v", data, err)
+				}
+				if held != nil {
+					if holds(view.cmd.Process.Pid, copyOnV) {
+						t.Errorf("the view still holds a descriptor of %s once the disk is back", copyOnV)
+					}
+					// Past the kernel's page cache of the view's file, which the first read filled: a read reaches the view.
+					mustDo(t, unix.Fadvise(int(held.Fd()), 0, 0, unix.FADV_DONTNEED))
+					if _, err := held.ReadAt(make([]byte, 7), 0); !errors.Is(err, syscall.EIO) {
+						t.Errorf("a read of the file held open through the view, once its disk was lost: %v", err)
+					}
+					if err := held.Close(); err != nil {
+						t.Errorf("its close: %v", err)
+					}
 				}
 
 				// The daemon gone, the bench reads the catalog again, and the view resolves the deletion.
@@ -403,6 +441,10 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				waitFor(t, "the deletion resolved by the view's check", func() bool { return !strings.Contains(b.viewOps(), "planned") })
 				if got := b.viewOps(); got != "unlink undone" {
 					t.Errorf("the view's journal once the disk is back: %s\n%s", got, view.said())
+				}
+				// The view's check found the disk on a mount of its own: the file opened again is read from it.
+				if data, err := os.ReadFile(filepath.Join(point, "Films", "b.mkv")); held != nil && (err != nil || string(data) != "another film") {
+					t.Errorf("the file opened again through the view: %q, %v", data, err)
 				}
 				if got := readOr(filepath.Join(at, "media", "Films", "a.mkv")); got != "a film" {
 					t.Errorf("v holds %q at the copy's name", got)
@@ -416,6 +458,21 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 			})
 		}
 	}
+}
+
+// holds says whether a process holds a descriptor of a file at a path, as /proc names it.
+func holds(pid int, path string) bool {
+	dir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if target, err := os.Readlink(filepath.Join(dir, e.Name())); err == nil && strings.TrimSuffix(target, " (deleted)") == path {
+			return true
+		}
+	}
+	return false
 }
 
 // unitCapabilities are those deploy/atoll.service gives the dedicated user, and no others.

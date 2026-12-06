@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"os"
@@ -35,6 +36,8 @@ func (b *bench) cursorAt(disk, path string, chunk, sizeOff int64) {
 		b.t.Fatal(err)
 	}
 	c.Size += sizeOff
+	// The read of the copy began in the slice before, a minute ago (scrub_cursor.began_ns, racy-conflict, specs.md §16).
+	c.BeganNS = sql.NullInt64{Int64: b.now - int64(time.Minute), Valid: true}
 	if err := catalog.WriteScrubCursor(b.t.Context(), b.db, &c); err != nil {
 		b.t.Fatal(err)
 	}

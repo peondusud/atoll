@@ -14,6 +14,7 @@ import (
 func viewFolderPool(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t, "t1", "t2")
+	b.realClock()
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Shows/D/e1.mkv", "the episode")
 	}

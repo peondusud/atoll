@@ -111,11 +111,26 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 
 // child is the node of a path below this one, which presents v.
 func (n *node) child(ctx context.Context, p string, v *view.Node) *fs.Inode {
-	return n.NewInode(ctx, &node{tree: n.tree, w: n.w}, fs.StableAttr{Mode: kindMode(v.Kind), Ino: inoOf(p)})
+	return n.NewInode(ctx, &node{tree: n.tree, w: n.w}, stableOf(p, v))
 }
 
-// inoOf numbers a path the same at each lookup, so that go-fuse gives the kernel the node it already knows once its
-// 1 s are over, rather than a new one at each lookup: FNV-1a of the logical path, past the numbers FUSE reserves.
+// stableOf is how go-fuse knows the node of a path, whose Ino it gives the kernel as the path's inode number (specs.md
+// §21.2, conformance/vectors/view_number.json). A file whose copy has more than one link is numbered by the disk the
+// view presents it from and that copy's file key, its inode there, so that the names of a hard link share their number
+// as on the disk, and programs that look for hard links by it find them; Gen, its path's, keeps each name a node of its
+// own, as go-fuse knows a node by all three, so that what is asked of either is made at its own path. Anything else is
+// numbered by its path. The numbers of a path and of a hard link are hashes of strings that never meet, as a path holds
+// no NUL.
+func stableOf(p string, v *view.Node) fs.StableAttr {
+	if v.Kind == view.NodeFile && v.Nlink > 1 && v.FileKey != "" {
+		return fs.StableAttr{Mode: syscall.S_IFREG, Ino: inoOf("\x00" + v.Disk + "\x00" + v.FileKey), Gen: inoOf(p)}
+	}
+	return fs.StableAttr{Mode: kindMode(v.Kind), Ino: inoOf(p)}
+}
+
+// inoOf numbers a path, or a hard link's disk and key, the same at each lookup, so that go-fuse gives the kernel the
+// node it already knows once its 1 s are over, rather than a new one at each lookup: FNV-1a, past the numbers FUSE
+// reserves.
 func inoOf(p string) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(p))
@@ -141,8 +156,10 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		return nil, failed("the view cannot list a folder", n.logical(), err)
 	}
 	entries := make([]fuse.DirEntry, 0, len(children))
+	dir := n.logical()
 	for i := range children {
-		entries = append(entries, fuse.DirEntry{Name: children[i].Name, Mode: kindMode(children[i].Node.Kind)})
+		c := &children[i]
+		entries = append(entries, fuse.DirEntry{Name: c.Name, Mode: kindMode(c.Node.Kind), Ino: stableOf(join(dir, c.Name), &c.Node).Ino})
 	}
 	return fs.NewListDirStream(entries), 0
 }

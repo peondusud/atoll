@@ -21,8 +21,11 @@ type ScrubCopy struct {
 	CtimeNS    int64
 	FileKey    sql.NullString
 	VerifiedNS sql.NullInt64
-	Hash       []byte
-	Chunks     []byte // the hash of each chunk, concatenated; none for an empty file
+	// VerifyBeganNS is when the read that last verified it began, at most; NULL for a row from before migration 0030
+	// (specs.md §16).
+	VerifyBeganNS sql.NullInt64
+	Hash          []byte
+	Chunks        []byte // the hash of each chunk, concatenated; none for an empty file
 }
 
 // ScrubKey is where a page of due copies ends: the next page starts after it.
@@ -32,8 +35,8 @@ type ScrubKey struct {
 }
 
 // scrubColumns reads a ScrubCopy, from copies c, files f and file_chunks fc.
-const scrubColumns = `c.file_id, COALESCE(c.old_lpath, f.lpath), c.size, c.mtime_ns, c.ctime_ns, c.file_key, c.verified_ns, f.blake3,
-	COALESCE(fc.chunks, x'')`
+const scrubColumns = `c.file_id, COALESCE(c.old_lpath, f.lpath), c.size, c.mtime_ns, c.ctime_ns, c.file_key, c.verified_ns,
+	c.verify_began_ns, f.blake3, COALESCE(fc.chunks, x'')`
 
 // scrubDue is the condition of a copy c of a disk ?1 the scrub has to read: one that counts, of a file hashed and not
 // in conflict, nor corrupt and holding one, never verified or verified at or before ?2, its size and times known. The
@@ -92,7 +95,7 @@ type scanner interface{ Scan(dest ...any) error }
 func scanScrubCopy(s scanner) (ScrubCopy, error) {
 	var cp ScrubCopy
 	var path []byte
-	err := s.Scan(&cp.FileID, &path, &cp.Size, &cp.MtimeNS, &cp.CtimeNS, &cp.FileKey, &cp.VerifiedNS, &cp.Hash, &cp.Chunks)
+	err := s.Scan(&cp.FileID, &path, &cp.Size, &cp.MtimeNS, &cp.CtimeNS, &cp.FileKey, &cp.VerifiedNS, &cp.VerifyBeganNS, &cp.Hash, &cp.Chunks)
 	cp.Path = string(path)
 	return cp, err //nolint:wrapcheck // the callers say what was read
 }
@@ -105,13 +108,16 @@ type ScrubCursor struct {
 	Size    int64
 	MtimeNS int64
 	CtimeNS int64
+	// BeganNS is when the read of the copy began, in the slice that began it; NULL for a row from before migration
+	// 0030, whose copy is read again from its start.
+	BeganNS sql.NullInt64
 }
 
 // ReadScrubCursor gives where the scrub of a disk stopped, or false when it ended between two copies.
 func ReadScrubCursor(ctx context.Context, db *sql.DB, disk string) (ScrubCursor, bool, error) {
 	c := ScrubCursor{Disk: disk}
-	err := db.QueryRowContext(ctx, "SELECT file_id, chunk, size, mtime_ns, ctime_ns FROM scrub_cursor WHERE disk_id = ?", disk).
-		Scan(&c.FileID, &c.Chunk, &c.Size, &c.MtimeNS, &c.CtimeNS)
+	err := db.QueryRowContext(ctx, "SELECT file_id, chunk, size, mtime_ns, ctime_ns, began_ns FROM scrub_cursor WHERE disk_id = ?", disk).
+		Scan(&c.FileID, &c.Chunk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BeganNS)
 	switch {
 	case isNoRows(err):
 		return ScrubCursor{}, false, nil
@@ -123,8 +129,8 @@ func ReadScrubCursor(ctx context.Context, db *sql.DB, disk string) (ScrubCursor,
 
 // WriteScrubCursor records where the scrub of a disk stopped.
 func WriteScrubCursor(ctx context.Context, db *sql.DB, c *ScrubCursor) error {
-	if _, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO scrub_cursor(disk_id, file_id, chunk, size, mtime_ns, ctime_ns)
-		VALUES (?, ?, ?, ?, ?, ?)`, c.Disk, c.FileID, c.Chunk, c.Size, c.MtimeNS, c.CtimeNS); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO scrub_cursor(disk_id, file_id, chunk, size, mtime_ns, ctime_ns, began_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, c.Disk, c.FileID, c.Chunk, c.Size, c.MtimeNS, c.CtimeNS, c.BeganNS); err != nil {
 		return fmt.Errorf("scrub of %q: %w", c.Disk, err)
 	}
 	return nil
@@ -138,9 +144,11 @@ func ClearScrubCursor(ctx context.Context, db *sql.DB, disk string) error {
 	return nil
 }
 
-// SetCopyVerified records that a copy was read whole and matched its file's hashes.
-func SetCopyVerified(ctx context.Context, db *sql.DB, fileID int64, disk string, nowNS int64) error {
-	if _, err := db.ExecContext(ctx, "UPDATE copies SET verified_ns = ? WHERE file_id = ? AND disk_id = ?", nowNS, fileID, disk); err != nil {
+// SetCopyVerified records that a copy was read whole and matched its file's hashes, in a read that began at beganNS,
+// once a look found its size and times its row's (specs.md §16).
+func SetCopyVerified(ctx context.Context, db *sql.DB, fileID int64, disk string, nowNS, beganNS int64) error {
+	if _, err := db.ExecContext(ctx, "UPDATE copies SET verified_ns = ?, verify_began_ns = ? WHERE file_id = ? AND disk_id = ?",
+		nowNS, beganNS, fileID, disk); err != nil {
 		return fmt.Errorf("copy of %d on %q: %w", fileID, disk, err)
 	}
 	return nil
@@ -148,7 +156,8 @@ func SetCopyVerified(ctx context.Context, db *sql.DB, fileID int64, disk string,
 
 // MarkCopyCorrupt records that a copy no longer holds its file's content, its size and times unchanged: the copy
 // is corrupt, and so is its file, which nothing else remembers (specs.md §4, §16); a file in conflict holds the
-// conflict. The event comes first.
+// conflict. The event comes first. The copy keeps when the read that last verified it began, so that a repair that
+// takes it again reads what this scrub did of its times (specs.md §16.1).
 func MarkCopyCorrupt(ctx context.Context, db *sql.DB, fileID int64, disk, path string, nowNS int64) error {
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {
 		data := &eventRow{Disk: disk}

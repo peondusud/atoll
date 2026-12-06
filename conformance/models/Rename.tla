@@ -399,13 +399,18 @@ WalkDone ==
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions, in one step: a file with a copy moved takes its target when no other file row holds
-   it; its copy moved loses old_lpath, the others there, unknown or replaced at the path it leaves get it; a copy gone
+   it, the target of its first moved copy but one caught up with its path; its copy moved there loses old_lpath, one
+   caught up gets it where it sits, the others there, unknown or replaced at the path it leaves get it; a copy gone
    has its row go (Kept: nothing goes to the trash in this model), and a file with no copy left goes. *)
 
 Decide ==
     /\ pc.ph = "decide"
     /\ LET moved(f) == {d \in Disks : InSess(d) /\ cc[f][d].st = "ok" /\ cc[f][d].v = "moved"}
-           target(f) == cc[f][Min(moved(f))].to
+           \* "caught-up-behind", flaw 49's remedy, the maintainer's of 2026-12-06 (README.md): a copy moved to its
+           \* file's own path caught up, and names no target of its own while another copy moved elsewhere, behind
+           \* where it is (solver.wanted, caughtUp); before, the first moved copy by position gave the target
+           movers(f) == {d \in moved(f) : cc[f][d].to # cf[f].path}
+           target(f) == IF movers(f) = {} THEN cf[f].path ELSE cc[f][Min(movers(f))].to
            renames(f) == cf[f].on /\ moved(f) # {} /\ ~\E g \in FileIds : g # f /\ cf[g].on /\ cf[g].path = target(f)
            \* a disk away has its copies unknown: they get old_lpath, as it keeps it until it is back (§15.12)
            row(f, d) ==
@@ -414,6 +419,7 @@ Decide ==
                ELSE IF ~InSess(d) THEN IF renames(f) /\ Place(f, d) # target(f) THEN [r EXCEPT !.old = Place(f, d)] ELSE r
                ELSE IF renames(f)
                THEN CASE r.v = "moved" /\ r.to = target(f) -> [r EXCEPT !.old = 0, !.v = "none"]
+                      [] r.v = "moved" /\ r.to = cf[f].path -> [r EXCEPT !.old = r.to, !.v = "none"]
                       [] r.v = "gone" -> NoCopy
                       [] r.v = "moved" -> [r EXCEPT !.v = "none"]
                       [] OTHER -> [r EXCEPT !.old = IF Place(f, d) = target(f) THEN 0 ELSE Place(f, d), !.v = "none"]
@@ -428,7 +434,7 @@ Decide ==
           \* is no rename
           /\ ghost' = Flag(ghost, "rename-reverted",
                            \E f \in FileIds : renames(f) /\ target(f) # cf[f].path
-                                              /\ <<cc[f][Min(moved(f))].obj, target(f)>> \notin ghost.umoved)
+                                              /\ <<cc[f][Min(movers(f))].obj, target(f)>> \notin ghost.umoved)
     /\ pc' = [ph |-> "rename", d |-> NextIn(0, {e \in Disks : InSess(e)})]
     /\ UNCHANGED <<disk, ce, cdisk, ops, nextOp, sess, cnt, nver>>
 

@@ -228,8 +228,8 @@ func TestMigrationsLeaveAValidCatalog(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 15 {
-		t.Errorf("%d tables, want 15", tables)
+	if tables != 17 {
+		t.Errorf("%d tables, want 17", tables)
 	}
 }
 

@@ -156,6 +156,11 @@ func WriteModifyGuardEvent(ctx context.Context, db *sql.DB, disk, window string,
 // time of the modify-guard event that stands, and whose window is that event's. It says nothing was valid when none
 // stands.
 func AnswerModifyGuard(ctx context.Context, db *sql.DB, disk, kind string, nowNS int64) (sql.NullInt64, error) {
+	return AnswerModifyGuardBy(ctx, db, disk, kind, nowNS, nil)
+}
+
+// AnswerModifyGuardBy is AnswerModifyGuard, its event saying who gave the answer.
+func AnswerModifyGuardBy(ctx context.Context, db *sql.DB, disk, kind string, nowNS int64, by *Answerer) (sql.NullInt64, error) {
 	var upTo sql.NullInt64
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var last int64
@@ -174,7 +179,7 @@ func AnswerModifyGuard(ctx context.Context, db *sql.DB, disk, kind string, nowNS
 			return fmt.Errorf("read: %w", err)
 		}
 		upTo = sql.NullInt64{Int64: at, Valid: true}
-		return insertEvent(ctx, tx, nowNS, "info", kind, &eventRow{Disk: disk, UpTo: &at, Window: window})
+		return insertEvent(ctx, tx, nowNS, "info", kind, (&eventRow{Disk: disk, UpTo: &at, Window: window}).answeredBy(by))
 	})
 	if err != nil {
 		return upTo, fmt.Errorf("guard of %q: %w", disk, err)

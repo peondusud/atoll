@@ -26,7 +26,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "44cecdd45c39f43380b008d6209cda31817933dc50d145bc66361347eb086810"
+      "sha256": "d71143af62be816515679e0de67c8b8c3df0e0eeea053c8bc78a0cd7663a045f"
     },
     {
       "section": "10",
@@ -46,12 +46,12 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "791657cbf3dcd9ef6c64f2fed6217d064d6b163010aea77f4d08c0ab8493d299"
+      "sha256": "fdd62666c01f1690ddcc2d71d30973431010ccc751e1056c370a1fd486928ea9"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "558da4d237a3abeacd9a11b187a4750fec49d9c03921b269b052ec09fee5f123"
+      "sha256": "82302109c871d8713d1ce79006150bf1d38d383d1942780f025e6c4f708349a0"
     },
     {
       "section": "14.1",
@@ -61,7 +61,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "6f38599d05d55ec214eba15d53ffeb8401936fbaf03aaca41aa9b1af8b632ded"
+      "sha256": "a3fc78640d58dafc2e9b7ea1584370da5047f51d7f9d6c1c535ad75b2961f8f1"
     },
     {
       "section": "15.3",
@@ -71,7 +71,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "0cbcd76e8381a7cfdbce2d68166e9b5df3cfa76f7beb874932077d03c67b6e88"
+      "sha256": "8d3cad6719fb9ca2eb8fbc574f1d9149714761299c8076ffe7044828c7e8077e"
     },
     {
       "section": "15.5",
@@ -81,7 +81,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "33413368cca4d36c9ffaf534cf82bef8e703344a52eee82b2c2bfdd9ffce905a"
+      "sha256": "5617af937d42e9950c9ffb21d77e65ec4723dadb7a217cc1e6a7506376f57e0c"
     },
     {
       "section": "15.7",
@@ -96,12 +96,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "4ff0644470f288c92b0807689b92cec0cfba7f59b13c6c1ca1f411657725deec"
+      "sha256": "58d984706d420a7eedc9577ad3026963a953d382353709f5d68116df9d448a69"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "ba92d791d1569cc77e1fbbbfbf048b3704fe4053162fb33b1a5cf1d65cca8172"
+      "sha256": "9b4ac8e563806b96cf05b3fcc5b041c2d9adb98d1f91b53a88175dbcdebc1f48"
     },
     {
       "section": "15.13",
@@ -111,17 +111,17 @@
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "44577a6e355a896a6ea96c9f2af684bd067e0b7a22fc912d44e36df7a5885055"
+      "sha256": "8ecd3a13a631682030928feacddf7546b786c8f772101c0f95e4595b51970bd5"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "e03936e8d0874f37cd8adc83a2ec9fc74fa5d57a208b4ca3be4d80daef41d8ca"
+      "sha256": "b6d9d7fae08fccd91b09c77acd176c6df888ab3c7f82d51f8c2c720286057f68"
     },
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "c53553eeea4fa484a7f05d3097d7a3bd500f2cd40b5e0930c91cdc2e57015791"
+      "sha256": "dee25dab5aea429bffb09a4b1f8aacb73a2169474604419540ea73f5f97ede3b"
     },
     {
       "section": "17.1",
@@ -131,7 +131,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "fd26a00656e6d16799af5538bcdc5ae4210afa786d55fba71d1256bfe3203090"
+      "sha256": "fc7a67554b3813a611ebe784dd8b5d70984fcf4e3484786a8253b8a6436d5d6c"
     },
     {
       "section": "17.3",
@@ -141,7 +141,7 @@
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "a4f52b5831b827749433907c3c10db63d15a6f411a8ce15c973f22d2ecd288f9"
+      "sha256": "64681f3ae6cbba609a9b631b505cda3d8db96267f129582548e47dbf235ac9c6"
     },
     {
       "section": "17.5",
@@ -166,12 +166,12 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "8df423a106c8df904ac926e11cb52be48c3e82d5e94b350969c355ea1889e133"
+      "sha256": "bc69cbfdc0edf1dbf44824d71bd158bfcea999fa0d5acd84e4b7393587cf67e0"
     },
     {
       "section": "22",
       "title": "## 22. Filesystems",
-      "sha256": "00d29ad175a75dff4690ee50afb77f00d558a7733e01ec568a173fbae6ca5ab2"
+      "sha256": "3b160b351db23f7368407d2ebdb251ef2446247de8994e83327d2629862483fe"
     }
   ]
 }

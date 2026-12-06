@@ -196,6 +196,10 @@ func TestTheGuardSendsWhatLostItsName(t *testing.T) {
 	if got := b.text("SELECT reason || ' ' || size || ' ' || CAST(lpath AS TEXT) FROM trash"); got != "deleted 1 a" {
 		t.Errorf("the entry is %q", got)
 	}
+	// A link's move knew it by its inode alone: its entry records no modification time (migration 0031).
+	if got := b.count("SELECT count(*) FROM trash WHERE mtime_ns IS NULL"); got != 1 {
+		t.Errorf("%d entries without a modification time", got)
+	}
 	if b.count("SELECT count(*) FROM copies") != 2 || b.count("SELECT count(*) FROM files") != 1 {
 		t.Error("a row went with the link")
 	}

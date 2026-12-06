@@ -29,6 +29,7 @@ type viewCopyVector struct {
 	FirstSeenNS int64            `json:"first_seen_ns"`
 	GoneKind    string           `json:"gone_kind"`
 	OldPath     string           `json:"old_path"`
+	FileKey     string           `json:"file_key"`
 }
 
 type viewFileVector struct {
@@ -65,6 +66,7 @@ type viewNodeVector struct {
 		Size    int64    `json:"size"`
 		MtimeNS int64    `json:"mtime_ns"`
 		Nlink   int64    `json:"nlink"`
+		FileKey string   `json:"file_key"`
 		Target  string   `json:"target"`
 		Ignored bool     `json:"ignored"`
 	} `json:"node"`
@@ -107,7 +109,7 @@ func TestPresentVectors(t *testing.T) {
 			t.Errorf("vector %d (%s): presents nothing", i, v.Note)
 		case v.Node != nil:
 			want := Node{Kind: v.Node.Kind, Disk: v.Node.Disk, Ignored: v.Node.Ignored, Mode: v.Node.Mode, UID: v.Node.UID, GID: v.Node.GID, Size: v.Node.Size,
-				MtimeNS: v.Node.MtimeNS, Nlink: v.Node.Nlink, Target: v.Node.Target}
+				MtimeNS: v.Node.MtimeNS, Nlink: v.Node.Nlink, FileKey: v.Node.FileKey, Target: v.Node.Target}
 			if *got != want {
 				t.Errorf("vector %d (%s):\n got %+v\nwant %+v", i, v.Note, *got, want)
 			}

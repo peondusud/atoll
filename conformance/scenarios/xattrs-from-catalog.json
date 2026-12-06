@@ -1,0 +1,134 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §9, §15.10, §21.2",
+  "description": "With view.xattrs_from_catalog, a scan reads the extended attributes of the user. namespace of each file and each folder it finds, and keeps each set in the catalog, an empty one too, for Atoll's own view to give without waking the disk; a set changed on the disk since is read again by the next scan, as its change time moved. With the key off, a walk of the whole disk takes every read of it out.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "xattrs": [
+            {
+              "name": "user.DOSATTRIB",
+              "text": "0x20"
+            },
+            {
+              "name": "user.org.netatalk.Metadata",
+              "text": ""
+            }
+          ]
+        },
+        {
+          "path": "media/F/b",
+          "text": "y"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\nreadonly_mount = \"${SANDBOX}/pool-ro\"\nxattrs_from_catalog = true\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT) FROM xattr_reads ORDER BY disk_id, lpath",
+      "rows": [
+        [
+          "t1",
+          "F"
+        ],
+        [
+          "t1",
+          "F/b"
+        ],
+        [
+          "t1",
+          "a"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), CAST(name AS TEXT), CAST(value AS TEXT) FROM xattr_values ORDER BY disk_id, lpath, name",
+      "rows": [
+        [
+          "t1",
+          "a",
+          "user.DOSATTRIB",
+          "0x20"
+        ],
+        [
+          "t1",
+          "a",
+          "user.org.netatalk.Metadata",
+          ""
+        ]
+      ]
+    },
+    {
+      "do": "setxattr",
+      "disk": "t1",
+      "path": "media/a",
+      "name": "user.DOSATTRIB",
+      "text": "0x21"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), CAST(name AS TEXT), CAST(value AS TEXT) FROM xattr_values ORDER BY disk_id, lpath, name",
+      "rows": [
+        [
+          "t1",
+          "a",
+          "user.DOSATTRIB",
+          "0x21"
+        ],
+        [
+          "t1",
+          "a",
+          "user.org.netatalk.Metadata",
+          ""
+        ]
+      ]
+    },
+    {
+      "do": "config",
+      "text": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM xattr_reads",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

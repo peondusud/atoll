@@ -51,6 +51,8 @@ type FoundEntry struct {
 	// Size and its owner are what Atoll's own view presents of it (specs.md §21.2).
 	Size     int64
 	UID, GID uint32
+	// CtimeNS is a folder's change time, which a look compares with the catalog's read of its attributes (§21.2).
+	CtimeNS int64
 }
 
 // Walked is what one walk found (specs.md §15.10).
@@ -408,10 +410,15 @@ func (k *walker) walkBelow(parent *frame, name, path string, st *fsx.Stat) error
 	return walkErr
 }
 
-// setIdentity gives a folder what tells it from another: a rename keeps both (specs.md §15.12).
+// setIdentity gives a folder what tells it from another: a rename keeps both (specs.md §15.12); and its change time.
 func setIdentity(e *FoundEntry, st *fsx.Stat) error {
 	key := strconv.FormatUint(st.Ino, 10)
 	e.FileKey = &key
+	ctime, err := solver.TimeNS(st.Ctime.Sec, st.Ctime.Nsec)
+	if err != nil {
+		return fmt.Errorf("change time: %w", err)
+	}
+	e.CtimeNS = ctime
 	if st.HasBirth {
 		birth, ok, err := solver.CreationTimeNS(st.Birth.Sec, st.Birth.Nsec)
 		if err != nil {

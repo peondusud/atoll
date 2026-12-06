@@ -54,8 +54,8 @@ type Source struct {
 	// Disk is, from a disk, the disk whose look at the path presents it.
 	Disk string
 	// Paths are, from the catalog, the paths whose rows present it, the first that presents something: below a folder
-	// renamed, the path below its old name, then below each later one, the path itself last, as a pass may have
-	// recorded the rename before taking it in.
+	// renamed, the path below its old name, then below each later one, then the path itself, as a pass may have
+	// recorded the rename before taking it in; and last each old name where the view made something since (Resolve).
 	Paths []string
 }
 
@@ -70,9 +70,20 @@ func at(path, p string) bool {
 // on the other yet, and what the other holds from then on; one deleted, removed, replaced or renamed from, or below a folder removed or renamed from,
 // presents nothing; any other, the catalog's rows, below a folder renamed at its old name (specs.md §21.2). A folder is
 // renamed on every disk that holds it, so a disk always holds a path at the path the view presents it at.
+//
+// An old name at or below which a later operation of the view, but for the folder's own renames, made something, or
+// renamed or hard-linked something to, and left it there, is read last: a pass that took in what the disks hold has
+// the view's own thing there, and the folder at its new name (conformance/models/README.md, flaw 44's cases at the old
+// name, the maintainer's remedy of 2026-12-05, "made-past"). Before, the folder at its new name presented that thing
+// once a pass had taken it in, a file the view renamed onto the old name among them, and the rename was never taken in.
 func Resolve(ops []Op, path string) Source {
-	q := path
-	var later []string
+	q, qMade := path, false
+	type name struct {
+		path string
+		made bool
+	}
+	var later []name
+	chain := map[int]bool{}
 	for i := len(ops) - 1; i >= 0; i-- {
 		o := &ops[i]
 		switch o.Kind {
@@ -91,8 +102,10 @@ func Resolve(ops []Op, path string) Source {
 		case OpRename, OpReplace:
 			switch {
 			case o.Folder && at(q, o.Path2):
-				later = append(later, q)
+				later = append(later, name{q, qMade})
 				q = o.Path + q[len(o.Path2):]
+				qMade = madeOver(ops, i, chain, o.Path, q)
+				chain[i] = true
 			case o.Folder && at(q, o.Path):
 				return Source{Kind: Absent}
 			case !o.Folder && q == o.Path2:
@@ -113,11 +126,55 @@ func Resolve(ops []Op, path string) Source {
 			}
 		}
 	}
-	paths := []string{q}
+	names := []name{{q, qMade}}
 	for i := len(later) - 1; i >= 0; i-- {
-		paths = append(paths, later[i])
+		names = append(names, later[i])
 	}
-	return Source{Kind: FromCatalog, Paths: paths}
+	var paths, last []string
+	for _, n := range names {
+		if n.made {
+			last = append(last, n.path)
+		} else {
+			paths = append(paths, n.path)
+		}
+	}
+	return Source{Kind: FromCatalog, Paths: append(paths, last...)}
+}
+
+// madeOver says whether an operation of the view after the folder's rename at index i, but for the renames that carried
+// the path asked (chain), made something at or above name within the folder's old name from, or renamed or hard-linked
+// something there, and left it: the catalog's rows there are that thing's once a pass took it in ("made-past").
+func madeOver(ops []Op, i int, chain map[int]bool, from, name string) bool {
+	over := func(p string) bool { return p != "" && at(name, p) && at(p, from) }
+	made := false
+	for j := i + 1; j < len(ops); j++ {
+		w := &ops[j]
+		if chain[j] {
+			continue
+		}
+		switch w.Kind {
+		case OpCreate, OpMkdir, OpSymlink:
+			if over(w.Path) {
+				made = true
+			}
+		case OpLink:
+			if over(w.Path2) {
+				made = true
+			}
+		case OpRename, OpReplace:
+			switch {
+			case over(w.Path2):
+				made = true
+			case over(w.Path):
+				made = false
+			}
+		case OpUnlink, OpRmdir:
+			if over(w.Path) {
+				made = false
+			}
+		}
+	}
+	return made
 }
 
 // Listing is what a folder's listing may hold once the view's own operations are laid over the catalog: the names the

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -12,15 +13,16 @@ import (
 )
 
 // NodeOfStat presents what a look found on a disk, as the view presents what it made or wrote there (specs.md §21.2):
-// a folder with one link, a symbolic link with its target, anything else as a file.
+// a folder with one link, a symbolic link with its target, anything else as a file, of its inode as a walk records its
+// file key.
 func NodeOfStat(disk string, st *fsx.Stat, target string) *Node {
 	n := &Node{Kind: NodeFile, Disk: disk, Mode: st.Mode, UID: st.Uid, GID: st.Gid, Size: st.Size,
-		MtimeNS: st.Mtime.Sec*1_000_000_000 + st.Mtime.Nsec, Nlink: int64(st.Nlink)}
+		MtimeNS: st.Mtime.Sec*1_000_000_000 + st.Mtime.Nsec, Nlink: int64(st.Nlink), FileKey: strconv.FormatUint(st.Ino, 10)}
 	switch st.Kind {
 	case fsx.KindDir:
-		n.Kind, n.Nlink = NodeDir, 1
+		n.Kind, n.Nlink, n.FileKey = NodeDir, 1, ""
 	case fsx.KindSymlink:
-		n.Kind, n.Target, n.Size = NodeSymlink, target, int64(len(target))
+		n.Kind, n.Target, n.Size, n.FileKey = NodeSymlink, target, int64(len(target)), ""
 	case fsx.KindFile, fsx.KindOther:
 	}
 	return n

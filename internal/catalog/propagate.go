@@ -171,6 +171,50 @@ type eventRow struct {
 	Answered bool `json:"answered,omitempty"`
 	// Window is, for a modify-guard event and the answer to it, WindowDay when the day's count tripped the guard.
 	Window string `json:"window,omitempty"`
+	// Via, ByUID, ByPID and ByAddr say, of an answer to a guard, who gave it (Answerer): none in an answer recorded
+	// before 2026-12-05.
+	Via    string `json:"via,omitempty"`
+	ByUID  *int64 `json:"by_uid,omitempty"`
+	ByPID  *int64 `json:"by_pid,omitempty"`
+	ByAddr string `json:"by_addr,omitempty"`
+}
+
+// How an answer to a guard came (Answerer.Via).
+const (
+	// ViaCLI is atoll guard confirm or reject, run on the machine.
+	ViaCLI = "cli"
+	// ViaSocket is the local API over its Unix socket.
+	ViaSocket = "socket"
+	// ViaTCP is the local API over api.listen, with its token.
+	ViaTCP = "tcp"
+)
+
+// Answerer is who gave an answer to a guard, which its event records (specs.md §9, §15.6, §25.1): how it came, Via;
+// for ViaCLI the account and the process of the command, its effective uid and its pid; for ViaSocket those the kernel
+// recorded at the connection (SO_PEERCRED), which may have ended since, its number given to another; for ViaTCP the
+// request's remote address, as the token alone says the answer may be given.
+type Answerer struct {
+	Via  string
+	UID  sql.NullInt64
+	PID  sql.NullInt64
+	Addr string
+}
+
+// answeredBy gives the event of an answer what it says of who gave it; nil says nothing.
+func (e *eventRow) answeredBy(by *Answerer) *eventRow {
+	if by == nil {
+		return e
+	}
+	e.Via, e.ByAddr = by.Via, by.Addr
+	if by.UID.Valid {
+		uid := by.UID.Int64
+		e.ByUID = &uid
+	}
+	if by.PID.Valid {
+		pid := by.PID.Int64
+		e.ByPID = &pid
+	}
+	return e
 }
 
 func (e *eventRow) setPath(p string) {
@@ -861,6 +905,11 @@ type FolderJob struct {
 	// Chain says that it is a pass's rename for a disk that missed a folder's rename of the view and the later renames
 	// that carried it on, never queued (jobs.backRenames; ViewHold.Chain).
 	Chain bool
+	// Past says that it is a pass's rename for a disk that made a folder's rename of the view, from the end of its
+	// chain to where a user renamed that folder directly on another disk, never queued (jobs.pastRenames;
+	// ViewHold.Past). Key is then the inode of the folder it takes, in decimal: the one that rename keyed for its disk.
+	Past bool
+	Key  string
 }
 
 // EntryKeyAt gives the inode a disk's entry at a path records, as its last walk found it: "" when there is no entry, or
@@ -1059,6 +1108,21 @@ type ViewHold struct {
 	// renames that carried it on: those do not hold it (viewHoldsRename; the maintainer's remedy of 2026-12-05, "wait
 	// then follow").
 	Chain bool
+	// Past says that the rename carries on, on a disk that made them, a folder's rename of the view and the later
+	// renames that carried it on, from the end of their chain, as a user renamed that folder directly from there on
+	// another disk: those do not hold it (viewHoldsRename; observation 1 of 2026-12-05, the maintainer's remedy that
+	// day, "follow t1's direct rename").
+	Past bool
+	// Back says that the rename, a folder's job, may carry back, on a disk, a folder's rename of the view and the later
+	// renames that carried it on, from the end of their chain to its old name, as a user renamed that folder back
+	// directly on another disk: while no rename of the view, done, goes from the job's old name to its new one, those
+	// do not hold it when that rename keyed the disk with the folder the job takes, and another holder in BackAt with
+	// the folder it holds at the job's new name, as that user's rename back stands there; every other operation of the
+	// view holds it as ever (viewHoldsRename; conformance/models/README.md, flaw 50, the maintainer's remedy of
+	// 2026-12-06, "back-carried").
+	Back bool
+	// BackAt gives, for Back, the inode of the folder each disk the pass looked at holds at the job's new name, by disk.
+	BackAt map[string]string
 }
 
 // BeginHeldRename is BeginRename, which first reads, in its transaction, what hold asks of the view's journal:
@@ -1084,7 +1148,7 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if hold != nil {
 			for _, r := range renames {
-				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold.Since, hold.Chain); err != nil || held {
+				if held, err := viewHoldsRename(ctx, tx, disk, r.Path, r.Target, r.FileKey, hold); err != nil || held {
 					return cmpErr(err, ErrViewHolds)
 				}
 			}
@@ -1497,6 +1561,11 @@ func GuardPaths(ctx context.Context, db *sql.DB, disk string, upTo sql.NullInt64
 // refused rename would send gets its job, as it has no time to be compared with. It says nothing was
 // valid when there was nothing to confirm.
 func ConfirmGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy) (sql.NullInt64, error) {
+	return ConfirmGuardBy(ctx, db, disk, nowNS, refused, nil)
+}
+
+// ConfirmGuardBy is ConfirmGuard, its event saying who gave the answer.
+func ConfirmGuardBy(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy, by *Answerer) (sql.NullInt64, error) {
 	var upTo sql.NullInt64
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
@@ -1517,7 +1586,7 @@ func ConfirmGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, ref
 		if err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}
-		return insertEvent(ctx, tx, nowNS, "info", EventGuardConfirm, &eventRow{Disk: disk, UpTo: &upTo.Int64})
+		return insertEvent(ctx, tx, nowNS, "info", EventGuardConfirm, (&eventRow{Disk: disk, UpTo: &upTo.Int64}).answeredBy(by))
 	})
 	if err != nil {
 		return upTo, fmt.Errorf("guard of %q: %w", disk, err)
@@ -1553,6 +1622,11 @@ type RefusedCopy struct {
 // send is told never to go. The overwrite of a stale copy that the guard held is no deletion (specs.md §15.6): its
 // job stays, from the copy that changed, and runs once the guard no longer stands.
 func RejectGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy) (sql.NullInt64, error) {
+	return RejectGuardBy(ctx, db, disk, nowNS, refused, nil)
+}
+
+// RejectGuardBy is RejectGuard, its event saying who gave the answer.
+func RejectGuardBy(ctx context.Context, db *sql.DB, disk string, nowNS int64, refused []RefusedCopy, by *Answerer) (sql.NullInt64, error) {
 	var upTo sql.NullInt64
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
@@ -1574,7 +1648,7 @@ func RejectGuard(ctx context.Context, db *sql.DB, disk string, nowNS int64, refu
 				return fmt.Errorf("job: %w", err)
 			}
 		}
-		return insertEvent(ctx, tx, nowNS, "info", EventGuardReject, &eventRow{Disk: disk, UpTo: &upTo.Int64})
+		return insertEvent(ctx, tx, nowNS, "info", EventGuardReject, (&eventRow{Disk: disk, UpTo: &upTo.Int64}).answeredBy(by))
 	})
 	if err != nil {
 		return upTo, fmt.Errorf("guard of %q: %w", disk, err)

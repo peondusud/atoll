@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -128,7 +127,12 @@ type crashSpec struct {
 }
 
 // TestCrashHelper is the process a crash test starts: a pass on the pool the test made, whose copies run at once, stopped
-// as kill -9 stops it the Count-th time a copy reaches Point: nothing after it runs, in any copy.
+// as kill -9 stops it the first time from the Count-th on that a copy reaches Point with another copy under way: nothing
+// after it runs, in any copy. A copy is under way from its point journaled, its operation planned, to its point
+// source-synced, which its commit follows; the points are told one at a time, so none of them commits meanwhile. On a
+// machine so loaded that the others finished or had not begun at the Count-th, the stop waits for a later one, rather
+// than finding one copy alone under way (TestACrashWithCopiesAtOnce, which failed so alone in the weekly mutation run of
+// 2026-12-05).
 func TestCrashHelper(t *testing.T) {
 	top := os.Getenv("ATOLL_JOBS_CRASH")
 	if top == "" {
@@ -141,10 +145,22 @@ func TestCrashHelper(t *testing.T) {
 	b := benchIn(t, top, spec.More, false, spec.IDs...)
 	b.now = spec.Now
 	p := parallelOf(b, spec.Kinds)
-	var hits atomic.Int64
+	var mu sync.Mutex
+	var hits, journaled, synced int64
 	p.stopAt = func(point string) {
-		if point == spec.Point && hits.Add(1) == spec.Count {
-			os.Exit(137)
+		mu.Lock()
+		defer mu.Unlock()
+		if point == "journaled" {
+			journaled++
+		}
+		if point == spec.Point {
+			hits++
+			if hits >= spec.Count && journaled-synced >= 2 {
+				os.Exit(137)
+			}
+		}
+		if point == "source-synced" {
+			synced++
 		}
 	}
 	_, err := Run(context.Background(), b.db, b.config, p, true)

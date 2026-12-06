@@ -66,6 +66,8 @@ func repairBench(t *testing.T, more string) (*bench, []byte) {
 		b.write(id, "a.mkv", string(data))
 	}
 	b.scan(true)
+	// A scan long after the film was written, as the bench's clock is not the files' (racy-conflict, specs.md §16).
+	b.exec("UPDATE copies SET verify_began_ns = ctime_ns + 3600000000000")
 	b.now += int64(month)
 	return b, data
 }
@@ -192,6 +194,9 @@ func TestARepairNeverOverwritesAnEdit(t *testing.T) {
 
 // A repair stopped at each step, as kill -9 would stop it, is resolved by the next command that writes: finished
 // once its writes were all done, its time set back otherwise, never another write over the copy (specs.md §16.1).
+// One stopped once it wrote leaves the copy's row the change time its writes gave, which the read that verified the
+// copy began before: the next repair cannot tell the rest of the rot from an edit within the kernel's tick of those
+// writes, and the file is a conflict (racy-conflict, specs.md §16).
 func TestARepairStoppedAtEachStep(t *testing.T) {
 	for _, tc := range []struct {
 		point string
@@ -200,13 +205,15 @@ func TestARepairStoppedAtEachStep(t *testing.T) {
 		repaired bool
 		op, copy string
 		entry    bool
+		// what the next repair makes of a copy the reprise left corrupt
+		next string
 	}{
-		{"journaled", []int64{1}, false, "undone", "corrupt", false},
-		{"chunk-saved", []int64{1}, false, "done", "corrupt", true},
-		{"chunks-saved", []int64{0, 2}, false, "done", "corrupt", true},
-		{"chunk-written", []int64{1}, true, "done", "ok", true},
-		{"chunk-written", []int64{0, 2}, false, "done", "corrupt", true},
-		{"times-set", []int64{0, 2}, true, "done", "ok", true},
+		{"journaled", []int64{1}, false, "undone", "corrupt", false, trash.OutcomeRepaired},
+		{"chunk-saved", []int64{1}, false, "done", "corrupt", true, trash.OutcomeRepaired},
+		{"chunks-saved", []int64{0, 2}, false, "done", "corrupt", true, trash.OutcomeRepaired},
+		{"chunk-written", []int64{1}, true, "done", "ok", true, ""},
+		{"chunk-written", []int64{0, 2}, false, "done", "corrupt", true, OutcomeConflict},
+		{"times-set", []int64{0, 2}, true, "done", "ok", true, ""},
 	} {
 		t.Run(tc.point+"/"+strconv.Itoa(len(tc.bad)), func(t *testing.T) {
 			b, data := repairBench(t, "")
@@ -238,17 +245,31 @@ func TestARepairStoppedAtEachStep(t *testing.T) {
 			if (b.read("t2", "a.mkv") == string(data)) != tc.repaired {
 				t.Errorf("repaired: %v", !tc.repaired)
 			}
-			// Whatever the crash left, the copy's row says again what its disk holds: a repair now finishes.
-			if !tc.repaired {
-				if done := b.repair(RepairOptions{Apply: true}); len(done.Items) != 1 || done.Items[0].Outcome != trash.OutcomeRepaired {
+			// Whatever the crash left, the copy's row says again what its disk holds: a repair now finishes, but where
+			// the crash came once it wrote.
+			if tc.next != "" {
+				before := b.read("t2", "a.mkv")
+				// Read as a version once the writes are settle old, as a copy still being written is none yet (specs.md
+				// §15.4).
+				if at := b.ctimeOf("t2", "a.mkv") + settleNS; at > b.now {
+					b.now = at
+				}
+				if done := b.repair(RepairOptions{Apply: true}); len(done.Items) != 1 || done.Items[0].Outcome != tc.next {
 					t.Fatalf("the next repair: %+v", done)
 				}
-				if b.read("t2", "a.mkv") != string(data) {
+				if tc.next == trash.OutcomeRepaired && b.read("t2", "a.mkv") != string(data) {
 					t.Error("not repaired by the next repair")
 				}
+				if tc.next == OutcomeConflict && b.read("t2", "a.mkv") != before {
+					t.Error("the copy in conflict was written")
+				}
 			}
-			if got := b.text("SELECT state FROM files"); got != "ok" {
-				t.Errorf("the file is %s", got)
+			want := "ok"
+			if tc.next == OutcomeConflict {
+				want = "conflict"
+			}
+			if got := b.text("SELECT state FROM files"); got != want {
+				t.Errorf("the file is %s, want %s", got, want)
 			}
 		})
 	}
@@ -498,10 +519,12 @@ func (f *droppedWrite) WriteAt(p []byte, off int64) (int, error) {
 
 // A write that the disk drops leaves the copy as the repair found it, but for its times, which the repair's own write
 // moved: that is no change of anyone else's. The repair stops, the copy's row says again what its disk holds, and the
-// next repair begins again (specs.md §16.1). Its row kept the times from before the write, so that every repair
-// after it found a changed copy, which it left to the next pass, and a pass leaves a corrupt file to a repair: the
-// copy stayed corrupt in media/ for good.
-func TestARepairWhoseWriteIsDroppedBeginsAgain(t *testing.T) {
+// next repair settles it (specs.md §16.1). Its row kept the times from before the write, so that every repair after it
+// found a changed copy, which it left to the next pass, and a pass leaves a corrupt file to a repair: the copy stayed
+// corrupt in media/ for good. The read that verified the copy began before that write, so that nothing tells the rot
+// from an edit within the kernel's tick of it: the next repair makes the file a conflict, for the user (racy-conflict,
+// specs.md §16).
+func TestARepairWhoseWriteIsDroppedIsSettledByTheNext(t *testing.T) {
 	b, data := repairBench(t, "")
 	rotten := b.rotChunks("t2", "a.mkv", data, 1)
 	b.scrub(ScrubOptions{Apply: true})
@@ -522,13 +545,20 @@ func TestARepairWhoseWriteIsDroppedBeginsAgain(t *testing.T) {
 	if got := b.text("SELECT group_concat(kind || ':' || state) FROM ops ORDER BY id"); got != "repair:done" {
 		t.Errorf("ops %s", got)
 	}
-	// On a disk that writes again, the next repair finds the copy its row says, and repairs it.
+	// On a disk that writes again, the next repair finds the copy its row says, once that write is settle old: a
+	// conflict, nothing written.
 	delete(b.tops, b.dirs["t2"])
-	if done := b.repair(RepairOptions{Apply: true}); len(done.Items) != 1 || done.Items[0].Outcome != trash.OutcomeRepaired {
+	if at := b.ctimeOf("t2", "a.mkv") + settleNS; at > b.now {
+		b.now = at
+	}
+	if done := b.repair(RepairOptions{Apply: true}); len(done.Items) != 1 || done.Items[0].Outcome != OutcomeConflict {
 		t.Fatalf("the next repair: %+v", done)
 	}
-	if b.read("t2", "a.mkv") != string(data) {
-		t.Error("not repaired by the next repair")
+	if b.read("t2", "a.mkv") != string(rotten) {
+		t.Error("the copy in conflict was written")
+	}
+	if got := b.text("SELECT state FROM files"); got != "conflict" {
+		t.Errorf("the file is %s", got)
 	}
 }
 

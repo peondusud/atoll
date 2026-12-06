@@ -545,12 +545,15 @@ func (r *replicator) away(id string) bool {
 	return false
 }
 
-// handles opens the target and the source, or says why a job cannot run in this run.
+// handles opens the target and the source, or says why a job cannot run in this run. The target is asked again
+// whether it can be written to once opened: the run confirms a disk as it first opens it, and one its filesystem
+// remounted read-only since the run began is found so then (the maintainer's remedy of 2026-12-05; before, the copy
+// that opened it first was journaled and went on until its first write failed, io-error).
 func (r *replicator) handles(ctx context.Context, job *catalog.ReplicateJob) (dst, src *ops.Disk, outcome string, err error) {
 	if !r.on.Writable(job.Dst) || !r.on.Readable(job.Src) {
 		return nil, nil, OutcomeUnavailable, nil
 	}
-	if dst, err = r.on.Handle(ctx, job.Dst); err != nil || dst == nil {
+	if dst, err = r.on.Handle(ctx, job.Dst); err != nil || dst == nil || !r.on.Writable(job.Dst) {
 		return nil, nil, OutcomeUnavailable, err
 	}
 	if src, err = r.on.Handle(ctx, job.Src); err != nil || src == nil {

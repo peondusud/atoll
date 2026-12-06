@@ -15,6 +15,7 @@ import (
 // in with its rename back, as a user's undoing; t2's empty Shows/E stays, the view presenting it, as observation 8's.
 func TestAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOnIsTakenIn(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.realClock()
 	b.write("t1", "Shows/D/x.mkv", "the episode")
 	b.write("t2", "Other/k.mkv", "k")
 	b.write("t2", "Shows/D/f.mkv", "t2's own")

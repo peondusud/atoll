@@ -55,7 +55,7 @@ CONSTANTS
     MaxCut,     \* how many power cuts
     MaxDrop,    \* how many times a disk is lost
     MaxOps,     \* how many operations Atoll may journal
-    UserActs,   \* some of "mvdir", "swapdir", "mv", "swap", "create", "delete", "replace", "mkdir", "rmdir"
+    UserActs,   \* some of "mvdir", "swapdir", "mv", "swap", "create", "anew", "delete", "replace", "mkdir", "rmdir"
     Fixes       \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
 
 NDisks == 2
@@ -66,7 +66,7 @@ Paths == FNames \X Names
 None == <<0, 0>>
 FileIds == 1..NFiles
 OpIds == 1..MaxOps
-Acts == {"mvdir", "swapdir", "mv", "swap", "create", "delete", "replace", "mkdir", "rmdir"}
+Acts == {"mvdir", "swapdir", "mv", "swap", "create", "anew", "delete", "replace", "mkdir", "rmdir"}
 
 ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..3
        /\ StartPath \in [FileIds -> Paths \cup {None}] /\ StartOn \in [FileIds -> SUBSET Disks]
@@ -75,7 +75,7 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..3
        /\ \A f \in FileIds, d \in Disks : d \in StartOn[f] => StartPath[f][1] \in StartDirs[d]
        /\ \A f, g \in FileIds : f # g /\ StartPath[f] # None => StartPath[f] # StartPath[g]
        /\ ExDisks \subseteq Disks /\ UserActs \subseteq Acts
-       /\ Fixes = {}    \* no flaw open: flaws 13, 14 and 16's remedies are specs.md's and the code's, and the model's
+       /\ Fixes = {}    \* no flaw open: flaws 13, 14, 16 and 52's remedies are specs.md's and the code's, and the model's
 
 PathLess(p, q) == p[1] < q[1] \/ (p[1] = q[1] /\ p[2] < q[2])
 MinPath(S) == CHOOSE p \in S : \A q \in S : p = q \/ PathLess(p, q)
@@ -276,6 +276,16 @@ UCreate(d, p) ==
            t == root1[d][p[1]]
        IN UserDo(d, [Append(objs1, NewFile(d, nver + 1)) EXCEPT ![t].kids[p[2]] = n], root1, 0, nver + 1, {})
 
+(* Observation 3 of 2026-12-05, as one change: a file removed from below the name a user gave its folder, G, and made
+   anew at the folder's old name on that disk, a folder the disk held at first and no longer does, made again. *)
+UAnew(d, G, p) ==
+    /\ Allowed("anew") /\ Up(d) /\ G # p[1] /\ p[1] \in StartDirs[d] /\ root[d][p[1]] = 0 /\ root[d][G] # 0
+    /\ At(d, <<G, p[2]>>) # 0
+    /\ LET objs1 == Append([objs EXCEPT ![root[d][G]].kids[p[2]] = 0], NewDir(d))
+           n == Len(objs1) + 1
+       IN UserDo(d, [Append(objs1, NewFile(d, nver + 1)) EXCEPT ![Len(objs) + 1].kids[p[2]] = n],
+                 [root EXCEPT ![d][p[1]] = Len(objs) + 1], objs[At(d, <<G, p[2]>>)].ver, nver + 1, {})
+
 UDelete(d, p) ==
     /\ Allowed("delete") /\ Up(d) /\ At(d, p) # 0
     /\ UserDo(d, [objs EXCEPT ![root[d][p[1]]].kids[p[2]] = 0], root, objs[At(d, p)].ver, 0, {})
@@ -327,6 +337,7 @@ World ==
     \/ \E d \in Disks, F, G \in FNames : UMvDir(d, F, G) \/ USwapDir(d, F, G)
     \/ \E d \in Disks, p, q \in Paths : UMv(d, p, q) \/ USwap(d, p, q)
     \/ \E d \in Disks, p \in Paths : UCreate(d, p) \/ UDelete(d, p) \/ UReplace(d, p)
+    \/ \E d \in Disks, G \in FNames, p \in Paths : UAnew(d, G, p)
     \/ \E d \in Disks, F \in FNames : UMkdir(d, F) \/ URmdir(d, F)
     \/ \E d \in Disks : Drop(d) \/ Return(d)
     \/ Crash \/ PowerCut
@@ -536,10 +547,11 @@ WalkDone ==
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions about the files, in one step: a file with a copy moved takes its target, the target of
-   its first moved copy by position, by the greatest fixed point: start with every file with a copy moved, drop any
-   whose target a file row outside the set holds, or a file of the set that stays at its own path, or one first by
-   path wants too, and repeat. Its copy moved there loses old_lpath and its clock, a copy gone has its row go, the
-   others get old_lpath where they sit, a disk away included. A file left with no free target is path-taken: its
+   its first moved copy by position but one caught up with its path (Tgt), by the greatest fixed point: start with
+   every file with a copy moved, drop any whose target a file row outside the set holds, or a file of the set that
+   stays at its own path, or one first by path wants too, and repeat. Its copy moved there loses old_lpath and its
+   clock, one caught up gets old_lpath where it sits and loses its clock, a copy gone has its row go, the others get
+   old_lpath where they sit, a disk away included. A file left with no free target is path-taken: its
    moved copy keeps its clock. A copy gone of another file has its row go (Kept), and a file with no copy left goes.
    First, as the rows stand before any decision (jobs.readFolders), whether copies came with each folder found
    renamed: a copy of that disk sits below its new name with no clock, or one found moved there sat below its old
@@ -552,7 +564,12 @@ WalkDone ==
 FolderPlannedOver(d, p) == \E o \in Planned(d) : ops[o].p[2] = 0 /\ p[1] \in {ops[o].p[1], ops[o].q[1]}
 Waits16(f) == \E d \in Disks : Ok2(f, d) /\ FolderPlannedOver(d, Place(f, d))
 MovedOn(f) == {d \in Session : Ok2(f, d) /\ cc[f][d].v = "moved"}
-Tgt(f) == cc[f][Min(MovedOn(f))].to
+(* "caught-up-behind", flaw 49's remedy, the maintainer's of 2026-12-06 (README.md): a copy moved to its file's own
+   path, from an old name its row held, caught up with its file, and names no target of its own while another copy
+   moved elsewhere: the target is that copy's, and the one caught up follows behind where it is (solver.wanted,
+   caughtUp). Before, the first moved copy by position gave the target, the file's own path when it was that one. *)
+Movers(f) == {d \in MovedOn(f) : cc[f][d].to # cf[f].path}
+Tgt(f) == IF Movers(f) = {} THEN cf[f].path ELSE cc[f][Min(Movers(f))].to
 Keep(S) == {f \in S :
                /\ ~\E g \in FileIds \ S : g # f /\ cf[g].on /\ cf[g].path = Tgt(f)
                /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path
@@ -574,6 +591,7 @@ DecideFiles ==
                ELSE IF ~InSess(d) THEN IF f \in R THEN [r EXCEPT !.old = IF Place(f, d) = Tgt(f) THEN None ELSE Place(f, d)] ELSE r
                ELSE IF f \in R
                THEN CASE r.v = "moved" /\ r.to = Tgt(f) -> [r EXCEPT !.old = None, !.gk = "none"]
+                      [] r.v = "moved" /\ r.to = cf[f].path -> [r EXCEPT !.old = r.to, !.gk = "none"]
                       [] r.v = "gone" -> NoCopy
                       [] r.v = "moved" -> r
                       [] OTHER -> [r EXCEPT !.old = IF Place(f, d) = Tgt(f) THEN None ELSE Place(f, d)]
@@ -592,20 +610,24 @@ DecideFiles ==
                 ELSE IF f \in R THEN [cf[f] EXCEPT !.path = Tgt(f)] ELSE cf[f]]
           /\ pc' = [ph |-> "folders",
                     left |-> UNION {{<<d, m, RealMove(d, m)>> : m \in moves[d]} : d \in Session},
-                    \* what no pass can take from below a folder: replaced, or moved to a name another file holds
-                    stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ (cc[f][d].v = "replaced" \/ (cc[f][d].v = "moved" /\ f \notin R))},
+                    \* what no pass can take from below a folder: moved to a name another file holds; one replaced
+                    \* there holds it, as one at its path does (stays-by-file, the maintainer's remedy, 2026-12-06):
+                    \* every replacement here is a regular file made anew, as no link takes a folder's place here
+                    stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ cc[f][d].v = "moved" /\ f \notin R},
                     moved |-> S0]
           \* a file takes only a path a user moved one of its copies to, or the latest name a user gave its folder; a
           \* copy that caught up with its file's own path is no rename
           /\ ghost' = Flag(ghost, "rename-reverted",
                            \E f \in R : /\ Tgt(f) # cf[f].path
-                                        /\ <<cc[f][Min(MovedOn(f))].obj, Tgt(f)>> \notin ghost.umoved
+                                        /\ <<cc[f][Min(Movers(f))].obj, Tgt(f)>> \notin ghost.umoved
                                         /\ Tgt(f) # <<ghost.fmap[cf[f].path[1]], cf[f].path[2]>>)
     /\ UNCHANGED <<disk, ce, moves, cdisk, ops, nextOp, sess, cnt, nver>>
 
 (* The folders found renamed, each in its own step, in the order of their jobs (jobs.movesInOrder): one that lands in
    another's old name after that one. A folder whose disk still holds copies below its old name, but for those no pass
-   can take from there, waits. One no copy came with is only its entries, and the jobs it moves on. Otherwise, in one
+   can take from there, waits. One no copy came with is only its entries, and the jobs it moves on, as is one found
+   renamed to the old name of a folder another disk was found to rename from its new name, none of its own copies
+   moving with it in this pass: a row that missed an earlier decision (flaw 52, "crossed-rows"). Otherwise, in one
    transaction: each file below the old name with copies on other disks only, none moved in this pass, follows it if
    its new path is free, its copies getting old_lpath where they sit; the entries; the jobs moved on; and a job for
    each other disk holding a copy below the old name. *)
@@ -631,10 +653,16 @@ DecideFolder ==
            others == {e \in Disks \ {d} : \E g \in FileIds : cc1[g][e].st = "ok" /\ cf1[g].on
                                                           /\ (IF cc1[g][e].old # None THEN cc1[g][e].old ELSE cf1[g].path)[1] = F}
            jobs == MovedJobs(F, G)
+           \* flaw 52's remedy, the maintainer's of 2026-12-06, "crossed-rows" (README.md): a folder found renamed on d
+           \* to the old name of one found renamed on another disk in the same pass, from that one's new name, no copy
+           \* of d moving with it in this pass, is a row that missed what an earlier decision did: no copy came with it
+           \* (jobs.crossedRows)
+           crossed == /\ \E e \in Disks \ {d} : <<G, F>> \in moves[e]
+                      /\ ~\E f \in FileIds : Ok2(f, d) /\ cc[f][d].v = "moved" /\ cc[f][d].to[1] = G
        IN /\ pc' = [pc EXCEPT !.left = @ \ {x}]
           /\ IF below # {} \/ held
              THEN UNCHANGED <<cf, cc, ce, fj>>
-             ELSE IF ~x[3]
+             ELSE IF ~x[3] \/ crossed
              THEN /\ ce' = Entries(d, F, G) /\ fj' = jobs
                   /\ UNCHANGED <<cf, cc>>
              ELSE /\ cf' = cf1 /\ cc' = cc1 /\ ce' = Entries(d, F, G)

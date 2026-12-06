@@ -19,7 +19,8 @@ const KindXattr = catalog.OpXattr
 // operation xattr each, journaled before it runs (specs.md §21.2): each copy ok or surplus at its file's path, on a disk
 // this pass can write to, gets the set of user. attributes the copy changed holds now, read on its disk, never the
 // file's data. A copy whose filesystem refuses one keeps what it could take, kept, and is not made stale; a copy on a
-// disk this pass cannot write to keeps its own set, disk-unavailable. It gives the operations of the view that are not
+// disk this pass cannot write to keeps its own set for now, disk-unavailable, and is owed the set of the copy changed
+// (copies.xattrs_from), which a later pass gives it (giveOwedXattrs). It gives the operations of the view that are not
 // done with yet: the copy changed not found, or not where its row says; a copy changed since its row; a disk lost or
 // an operation that failed, which the next pass gives again.
 func (p *pass) giveXattrs(ctx context.Context) (map[int64]bool, error) {
@@ -96,15 +97,116 @@ func (p *pass) giveXattrsOf(ctx context.Context, v *catalog.ViewOp) (bool, error
 			return false, err
 		}
 		switch outcome {
-		case "":
-			continue
-		case OutcomeApplied, OutcomeKept, OutcomeUnavailable:
+		case "", OutcomeApplied, OutcomeKept:
+			// It holds that set now, the user's last: a set it was owed is past.
+			err = catalog.OweXattrs(ctx, p.db, f.ID, c.Disk, "")
+		case OutcomeUnavailable:
+			err = catalog.OweXattrs(ctx, p.db, f.ID, c.Disk, v.Disk)
 		default:
 			done = false
 		}
-		p.record(Operation{Disk: c.Disk, Kind: KindXattr, Path: f.Path, Source: v.Disk, Outcome: outcome})
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if outcome != "" {
+			p.record(Operation{Disk: c.Disk, Kind: KindXattr, Path: f.Path, Source: v.Disk, Outcome: outcome})
+		}
+	}
+	// The copy the view changed holds the user's last set: a set it was owed is past too.
+	if err := catalog.OweXattrs(ctx, p.db, f.ID, v.Disk, ""); err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
 	}
 	return done, nil
+}
+
+// giveOwedXattrs gives each copy owed a set of attributes, a pass having found its disk not writable as it gave the
+// others the set the view changed (copies.xattrs_from), the set the copy it is owed from holds now, once this pass can
+// write to its disk and read that copy's, and both are as their rows say (specs.md §21.2). One that is given, or holds
+// it already, is owed nothing any more; one whose file is in conflict or corrupt keeps what it is owed, as nothing says
+// which version the other holds; and one owed from a copy its file no longer has keeps its own set, with a line of the
+// log, as nothing says which set it should hold.
+func (p *pass) giveOwedXattrs(ctx context.Context) error {
+	owed, err := catalog.OwedXattrs(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	for i := range owed {
+		o := &owed[i]
+		if !p.looked(o.Disk) || !p.session.Writable(o.Disk) {
+			continue
+		}
+		if err := p.giveOwed(ctx, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// giveOwed gives one copy the set it is owed, when it can.
+func (p *pass) giveOwed(ctx context.Context, o *catalog.OwedXattr) error {
+	f, err := catalog.FileByID(ctx, p.db, o.FileID)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if f == nil || f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
+		return nil
+	}
+	var c, from *catalog.CopyRow
+	for j := range f.Copies {
+		switch f.Copies[j].Disk {
+		case o.Disk:
+			c = &f.Copies[j]
+		case o.From:
+			from = &f.Copies[j]
+		}
+	}
+	if c == nil {
+		return nil
+	}
+	if from == nil {
+		slog.Warn("a copy keeps its extended attributes: the copy it was owed a set from is gone", "disk", o.Disk, "path", f.Path, "from", o.From)
+		if err := catalog.OweXattrs(ctx, p.db, f.ID, o.Disk, ""); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		return nil
+	}
+	if !settledCopy(c) || !settledCopy(from) || !p.looked(from.Disk) || !p.session.Readable(from.Disk) {
+		return nil
+	}
+	handle, err := p.session.Handle(ctx, from.Disk)
+	if err != nil || handle == nil {
+		return err //nolint:wrapcheck // the session says what failed
+	}
+	want, st, err := handle.UserXattrs(f.Path)
+	switch {
+	case errors.Is(err, ops.ErrDiskLost):
+		return p.lose(ctx, from.Disk, err)
+	case err != nil:
+		slog.Warn("the extended attributes of a copy cannot be read", "disk", from.Disk, "path", f.Path, "error", err)
+		return nil
+	case fmt.Sprintf("%d", st.Ino) != from.FileKey.String:
+		return nil
+	}
+	outcome, err := p.giveXattrsTo(ctx, f, c, from.Disk, want)
+	if err != nil {
+		return err
+	}
+	switch outcome {
+	case "", OutcomeApplied, OutcomeKept:
+		if err := catalog.OweXattrs(ctx, p.db, f.ID, o.Disk, ""); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	if outcome != "" {
+		p.record(Operation{Disk: c.Disk, Kind: KindXattr, Path: f.Path, Source: from.Disk, Outcome: outcome})
+	}
+	return nil
+}
+
+// settledCopy says that a copy holds its file at its path as its row says, a set of attributes to give or take: ok or
+// surplus, its inode known, following no rename and with no clock running.
+func settledCopy(c *catalog.CopyRow) bool {
+	return (c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus)) && c.FileKey.Valid && c.OldPath == nil && !c.GoneNS.Valid
 }
 
 // giveXattrsTo gives one copy a set of attributes, and says how it went, "" when it held that set already.

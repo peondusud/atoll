@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/daemon"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/jobs"
@@ -38,7 +39,7 @@ func (a *apiServer) answerGuard(w http.ResponseWriter, r *http.Request) {
 		send(w, status, apiError{err.Error()})
 		return
 	}
-	req.disk = r.PathValue("id")
+	req.disk, req.by = r.PathValue("id"), answererOf(r)
 	c := a.current.Load()
 	if !hasDisk(c, req.disk) {
 		send(w, http.StatusNotFound, apiError{"no such disk"})
@@ -78,8 +79,8 @@ func (a *apiServer) answerGuard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if answer.Done {
-		// Over the socket, the account and the process that connected, as the kernel recorded them: the log alone says
-		// who answered, as the events keep what format version 1 has them keep.
+		// Over the socket, the account and the process that connected, as the kernel recorded them, which the event
+		// says too (answererOf).
 		said := []any{"disk", req.disk, "kind", req.kind, "answer", req.what, "up_to", *answer.UpTo, "from", r.RemoteAddr}
 		if p, ok := r.Context().Value(peerKey{}).(fsx.Peer); ok {
 			said = append(said, "uid", p.UID, "pid", p.PID)
@@ -102,6 +103,21 @@ func (a *apiServer) answerGuard(w http.ResponseWriter, r *http.Request) {
 // readGuardBody reads the body of POST /v1/guards/{id}: one JSON object of the fields api/openapi.yaml names, each at
 // most once and written as there, of application/json, of apiMaxBody bytes at most. It gives the status of a body it
 // refuses: 415, 413, or 400.
+// answererOf is who gives an answer over the local API, which its event records (specs.md §9, §25.1): over the socket,
+// the account and the process the kernel recorded at the connection, or nothing more when it said none; over TCP, the
+// request's remote address, as its token alone says who may answer.
+func answererOf(r *http.Request) *catalog.Answerer {
+	if _, socket := r.Context().Value(socketKey{}).(bool); !socket {
+		return &catalog.Answerer{Via: catalog.ViaTCP, Addr: r.RemoteAddr}
+	}
+	by := &catalog.Answerer{Via: catalog.ViaSocket}
+	if p, ok := r.Context().Value(peerKey{}).(fsx.Peer); ok {
+		by.UID = sql.NullInt64{Int64: int64(p.UID), Valid: true}
+		by.PID = sql.NullInt64{Int64: int64(p.PID), Valid: true}
+	}
+	return by
+}
+
 func readGuardBody(w http.ResponseWriter, r *http.Request) (*guardRequest, int, error) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != jsonType {
 		return nil, http.StatusUnsupportedMediaType, errors.New("the body of an answer is application/json")

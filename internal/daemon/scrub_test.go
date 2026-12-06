@@ -40,7 +40,8 @@ func TestTheDaemonTakesACorruptCopyAgainOnceAStretch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// rot gives a copy other bytes of the same size, its row the times the write gave, as rot that no row tells.
+	// rot gives a copy other bytes of the same size, its row the times the write gave, as rot that no row tells, verified
+	// by a read that began an hour after them (racy-conflict, specs.md §16).
 	rot := func(i int, text string) {
 		t.Helper()
 		path := filepath.Join(c.Disks[i].Mount, "media", "a")
@@ -52,8 +53,8 @@ func TestTheDaemonTakesACorruptCopyAgainOnceAStretch(t *testing.T) {
 			t.Fatal(err)
 		}
 		st, _ := info.Sys().(*syscall.Stat_t)
-		exec("UPDATE copies SET mtime_ns = ?, ctime_ns = ?, verified_ns = ? WHERE disk_id = ?", info.ModTime().UnixNano(), st.Ctim.Nano(), time.Now().UnixNano(),
-			c.Disks[i].ID)
+		exec("UPDATE copies SET mtime_ns = ?1, ctime_ns = ?2, verified_ns = ?3, verify_began_ns = ?2 + 3600000000000 WHERE disk_id = ?4", info.ModTime().UnixNano(),
+			st.Ctim.Nano(), time.Now().UnixNano(), c.Disks[i].ID)
 	}
 	// The copy on t2 found corrupt by a scrub that could not move it; the one on t1 rotten too, though its row says ok.
 	rot(1, "y")

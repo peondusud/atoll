@@ -78,6 +78,8 @@ type Writer struct {
 	// opened counts, by row of view_ops, the handles open to write on the file it made or writes, under heldMu: the row
 	// stays held open until the last of them closes, and no pass takes it in meanwhile (specs.md §21.2, flaw 10).
 	opened map[int64]int
+	// files holds each file Create or Open gave that its program has not closed, under heldMu, which LetGo reaches.
+	files map[*File]struct{}
 }
 
 // openHandle counts a handle open to write on the file of a row held open, opened with ctx.
@@ -103,6 +105,43 @@ func (w *Writer) closeHandle(ctx context.Context, id int64) {
 	if err := catalog.ReleaseViewOp(ctx, w.db, id); err != nil {
 		// It stays held open until the view's next start, which lets go of every row so (Reprise).
 		w.log.Warn("an operation of the view stays held open", "id", id, "error", err)
+	}
+}
+
+// track keeps a file given to its program, until it closes it, for LetGo.
+func (w *Writer) track(f *File) {
+	w.heldMu.Lock()
+	defer w.heldMu.Unlock()
+	w.files[f] = struct{}{}
+}
+
+// untrack forgets a file its program closed.
+func (w *Writer) untrack(f *File) {
+	w.heldMu.Lock()
+	defer w.heldMu.Unlock()
+	delete(w.files, f)
+}
+
+// LetGo lets go of the files open to write on a disk its check found lost: what reaches one fails with EIO from then
+// on, as a write to that disk would, the copies written in parallel with it go, and its descriptor is closed once no
+// call on it is under way, so that nothing the view holds keeps that disk's mount alive, as ntfs-3g mounted again while
+// its old mount is held mounts the dead superblock (specs.md §21.2, §22; the maintainer, 2026-12-05). Each stays its
+// program's until it closes it, which ends it as any close does: the row of view_ops it holds open is let go of then.
+// A file on another disk written in parallel to that one drops its parts there, and is written on. A call under way
+// ends first, without holding back the check: each is let go of apart, which Wait waits for.
+func (w *Writer) LetGo(disk string) {
+	w.heldMu.Lock()
+	list := make([]*File, 0, len(w.files))
+	for f := range w.files {
+		list = append(list, f)
+	}
+	w.heldMu.Unlock()
+	for _, f := range list {
+		w.par.finishing.Add(1)
+		go func() {
+			defer w.par.finishing.Done()
+			f.letGo(disk)
+		}()
 	}
 }
 
@@ -148,7 +187,7 @@ func New(db *sql.DB, c *config.Config, m disks.Machine, tree *view.Tree, handles
 	moveOnENOSPC, _ := c.Effective()["view.move_on_enospc"].(bool)
 	return &Writer{db: db, config: c, machine: m, tree: tree, handles: handles, retention: retention, minFree: minFree, log: log,
 		par: &parts{files: map[string]*parallel{}, rooms: map[string]*roomOf{}}, moveOnENOSPC: moveOnENOSPC, writing: map[string]*File{},
-		held: map[int64]bool{}, opened: map[int64]int{}}, nil
+		held: map[int64]bool{}, opened: map[int64]int{}, files: map[*File]struct{}{}}, nil
 }
 
 // Tree gives what the writer looks at what the view presents through.
@@ -304,8 +343,9 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 		}
 		break
 	}
-	file := &File{WritableFile: f, Disk: disk, Path: path}
+	file := &File{WritableFile: f, Disk: disk, Path: path, tracker: w}
 	w.openHandle(ctx, file, v.ID)
+	w.track(file)
 	if !cached {
 		file.par = w.startParallel(ctx, disk, path, who)
 	}
@@ -715,6 +755,8 @@ func (w *Writer) open(ctx context.Context, path string, n *view.Node, who Caller
 		}
 		return nil, err
 	}
+	file.tracker = w
+	w.track(file)
 	return file, nil
 }
 
@@ -1057,7 +1099,8 @@ func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason st
 		now := w.now()
 		v.FileKey, v.AtNS = row.FileKey.String, now
 		op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
-			Disk: v.Disk, Path: path, FileKey: row.FileKey.String, Size: row.Size, Reason: reason, NowNS: now, ExpiresNS: expires(now, w.retention),
+			Disk: v.Disk, Path: path, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: reason, NowNS: now,
+			ExpiresNS: expires(now, w.retention),
 		})
 		if err != nil {
 			return fmt.Errorf("%w", err)
@@ -1339,7 +1382,8 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 	now := w.now()
 	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker()}
 	op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
-		Disk: d.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, Reason: "overwritten", NowNS: now, ExpiresNS: expires(now, w.retention),
+		Disk: d.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: "overwritten", NowNS: now,
+		ExpiresNS: expires(now, w.retention),
 	})
 	if err != nil {
 		return fmt.Errorf("%w", err)

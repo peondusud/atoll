@@ -66,6 +66,26 @@ func (b *poolBench) sameTick(disk int, name string) {
 	}
 }
 
+// verifiedAfter says that the read that last verified the copy of a file on a disk began a time after the copy's change
+// time as its row has it: an hour, as a scrub's long after it; a second and a half, as a read soon after a write
+// (racy-conflict, specs.md §16).
+func (b *poolBench) verifiedAfter(disk int, name string, after time.Duration) {
+	b.t.Helper()
+	db, err := catalog.OpenPool(context.Background(), filepath.Join(b.dir, "catalog.db"), "p")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	res, err := db.ExecContext(context.Background(), `UPDATE copies SET verify_began_ns = ctime_ns + ? WHERE disk_id = ? AND verified_ns IS NOT NULL
+		AND file_id = (SELECT id FROM files WHERE CAST(lpath AS TEXT) = ?)`, after.Nanoseconds(), b.diskID(disk), name)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		b.t.Fatalf("%s on t%d: %d verified rows, %v", name, disk, n, err)
+	}
+}
+
 func (b *poolBench) diskID(disk int) string { return "t" + string(rune('0'+disk)) }
 
 // coarse makes a disk one that holds a time to the second, as an ext4 made with 128-byte inodes is (specs.md §10).
@@ -100,12 +120,14 @@ func (b *poolBench) heldBy(disk int, name, text string) bool {
 // seconds, as an ext4 with 128-byte inodes (time_precision_ns 1e9, specs.md §10), an edit in place that keeps the size
 // and the modification time, in the second of the copy's last change, leaves every time the row recorded as it was:
 // the scrub read another content with nothing changed, called the copy corrupt, and repaired the edit away. A mismatch
-// on such a disk is a conflict now, every version kept (specs.md §16).
+// there is a conflict, every version kept, while the read that last verified the copy began less than a second and the
+// disk's precision after its last change, as here a second and a half (racy-conflict, specs.md §16).
 func TestAnEditInTheSecondOfTheLastChangeIsNotRepairedAway(t *testing.T) {
 	b := newCopiedPool(t, "", "")
 	b.coarse(2)
 	b.inPlace(2, "Films/a.mkv", userEdit)
 	b.sameTick(2, "Films/a.mkv")
+	b.verifiedAfter(2, "Films/a.mkv", 1500*time.Millisecond)
 	out := b.json(exitPartial, "scrub", "--yes")
 	if got := b.read(2, "Films/a.mkv"); got != userEdit {
 		t.Errorf("the user's edit on t2 was repaired away: t2 holds %q", got)
@@ -119,16 +141,19 @@ func TestAnEditInTheSecondOfTheLastChangeIsNotRepairedAway(t *testing.T) {
 }
 
 // One scrub over a disk that holds a time to the second and one that holds it to the nanosecond, each with a copy
-// whose content changed and whose times did not (specs.md §16): on the first, an edit cannot be told from rot, and its
-// file is a conflict, nothing written; on the second, the same is rot, corrupt and repaired from the first, in the
-// same run.
+// whose content changed and whose times did not, each verified last by a read that began a second and a half after its
+// last change (racy-conflict, specs.md §16): on the first, an edit within a second and its precision of that change
+// cannot be told from rot, and its file is a conflict, nothing written; on the second, the same is rot, corrupt and
+// repaired from the first, in the same run.
 func TestAScrubOverACoarseDiskAndAFineOne(t *testing.T) {
 	b := newCopiedPool(t, "", "")
 	b.coarse(2)
 	b.inPlace(2, "Films/a.mkv", userEdit)
 	b.sameTick(2, "Films/a.mkv")
+	b.verifiedAfter(2, "Films/a.mkv", 1500*time.Millisecond)
 	b.inPlace(1, "Films/b.mkv", "another fil#")
 	b.sameTick(1, "Films/b.mkv")
+	b.verifiedAfter(1, "Films/b.mkv", 1500*time.Millisecond)
 	out := b.json(exitPartial, "scrub", "--yes")
 	if got := paths(t, out, "t2", "conflict"); !slices.Equal(got, []string{"Films/a.mkv"}) || len(paths(t, out, "t2", "repaired")) != 0 {
 		t.Errorf("t2: conflict %q, repaired %q", got, paths(t, out, "t2", "repaired"))
@@ -150,10 +175,12 @@ func TestAScrubOverACoarseDiskAndAFineOne(t *testing.T) {
 }
 
 // A chunk that cannot be read, on a disk that confirms and holds a time to the second, is a mismatch like another
-// there: its file is a conflict, nothing written, as nothing tells what else of the copy is an edit (specs.md §16).
+// there: its file is a conflict, nothing written, as nothing tells what else of the copy is an edit, when the read that
+// last verified it began less than a second and that precision after its last change (racy-conflict, specs.md §16).
 func TestAnUnreadableChunkOnACoarseDiskIsAConflict(t *testing.T) {
 	b := newCopiedPool(t, "", "")
 	b.coarse(2)
+	b.verifiedAfter(2, "Films/a.mkv", 1500*time.Millisecond)
 	b.unreadable()
 	out := b.json(exitPartial, "scrub", "--yes")
 	b.readable()
@@ -174,6 +201,7 @@ func TestAnEditWhileARepairWritesIsNotLost(t *testing.T) {
 	b := newCopiedPool(t, "", "")
 	b.inPlace(2, "Films/a.mkv", rottedOne)
 	b.sameTick(2, "Films/a.mkv")
+	b.verifiedAfter(2, "Films/a.mkv", time.Hour)
 	var once sync.Once
 	armed := false
 	b.machine.mu.Lock()
@@ -213,5 +241,40 @@ func TestAnEditWhileARepairWritesIsNotLost(t *testing.T) {
 	again := b.json(exitPartial, "scrub", "--yes")
 	if got := paths(t, again, "t2", "conflict"); !slices.Equal(got, []string{"Films/a.mkv"}) || b.read(2, "Films/a.mkv") != userEdit {
 		t.Errorf("the next scrub: conflict %q, t2 holds %q", got, b.read(2, "Films/a.mkv"))
+	}
+}
+
+// racy-conflict (the maintainer, 2026-12-05, specs.md §16), which replaced coarse-conflict: on a disk that holds a time
+// to the second, rot in a copy whose last verification began two seconds after its last change, a second and that
+// precision, is rot, corrupt and repaired; an edit since that read began would have moved its change time.
+func TestRotOnACoarseDiskVerifiedLongAfterIsRepaired(t *testing.T) {
+	b := newCopiedPool(t, "", "")
+	b.coarse(2)
+	b.inPlace(2, "Films/a.mkv", rottedOne)
+	b.sameTick(2, "Films/a.mkv")
+	b.verifiedAfter(2, "Films/a.mkv", 2*time.Second)
+	out := b.json(exitOK, "scrub", "--yes")
+	if got := paths(t, out, "t2", "repaired"); !slices.Equal(got, []string{"Films/a.mkv"}) || !slices.Equal(paths(t, out, "t2", "corrupt"), got) {
+		t.Errorf("corrupt %q, repaired %q, conflict %q", paths(t, out, "t2", "corrupt"), got, paths(t, out, "t2", "conflict"))
+	}
+	if got := b.read(2, "Films/a.mkv"); got != theFilm {
+		t.Errorf("t2 holds %q", got)
+	}
+}
+
+// racy-conflict on a disk that holds a time to the nanosecond: a copy whose last verification began a second after its
+// last change, no more, may hold an edit made in the kernel's tick of that change, which carries its times: a mismatch
+// there is a conflict, every version kept, nothing written (specs.md §16).
+func TestAMismatchInACopyVerifiedRightAfterItsChangeIsAConflict(t *testing.T) {
+	b := newCopiedPool(t, "", "")
+	b.inPlace(1, "Films/b.mkv", "another fil#")
+	b.sameTick(1, "Films/b.mkv")
+	b.verifiedAfter(1, "Films/b.mkv", time.Second)
+	out := b.json(exitPartial, "scrub", "--yes")
+	if got := paths(t, out, "t1", "conflict"); !slices.Equal(got, []string{"Films/b.mkv"}) || len(paths(t, out, "t1", "corrupt")) != 0 {
+		t.Errorf("conflict %q, corrupt %q", got, paths(t, out, "t1", "corrupt"))
+	}
+	if b.read(1, "Films/b.mkv") != "another fil#" || b.read(2, "Films/b.mkv") != "another film" {
+		t.Errorf("b.mkv: t1 %q, t2 %q", b.read(1, "Films/b.mkv"), b.read(2, "Films/b.mkv"))
 	}
 }

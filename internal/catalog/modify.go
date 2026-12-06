@@ -207,7 +207,8 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 	if err := setChunks(ctx, tx, m.FileID, m.Chunks); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ? WHERE file_id = ? AND disk_id = ?", nowNS, m.FileID, m.Reference); err != nil {
+	// nowNS is when the pass began, before any read (racy-conflict, specs.md §16).
+	if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = ?1, verify_began_ns = ?1 WHERE file_id = ?2 AND disk_id = ?3", nowNS, m.FileID, m.Reference); err != nil {
 		return fmt.Errorf("reference: %w", err)
 	}
 	return nil
@@ -234,7 +235,8 @@ func applyConflict(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 }
 
 // takeLook gives a changed copy what the look before its read found. A replaced copy is another file, first seen
-// now. A modification makes a copy the user's; a metadata change keeps who made it.
+// now. A modification makes a copy the user's; a metadata change keeps who made it. A copy read is verified now, the
+// pass having begun before its read (racy-conflict, specs.md §16).
 func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCopy, makeUser, verified bool) error {
 	var verifiedNS sql.NullInt64
 	if verified {
@@ -242,6 +244,7 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, verified_ns = ?9,
+			verify_began_ns = CASE WHEN ?9 IS NULL THEN verify_began_ns ELSE ?12 END,
 			created_by = CASE WHEN ?10 THEN 'user' ELSE created_by END,
 			first_seen_ns = CASE WHEN ?11 THEN ?12 ELSE first_seen_ns END,
 			mode = ?13, uid = ?14, gid = ?15

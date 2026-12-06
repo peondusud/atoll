@@ -241,11 +241,17 @@ WalkDisk ==
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions about the files, as Folders.tla's: a file with a copy moved takes its target, the
-   target of its first moved copy, by the greatest fixed point; its moved copy loses old_lpath, a copy gone has its row
-   go, the others get old_lpath where they sit. A job above a copy whose old_lpath a rename back clears goes. *)
+   target of its first moved copy but one caught up with its path, by the greatest fixed point; its moved copy loses
+   old_lpath, one caught up gets it where it sits, a copy gone has its row go, the others get old_lpath where they sit.
+   A job above a copy whose old_lpath a rename back clears goes. *)
 
 MovedOn(f) == {d \in pc.walked : Ok2(f, d) /\ cc[f][d].v = "moved"}
-Tgt(f) == cc[f][Min(MovedOn(f))].to
+(* "caught-up-behind", flaw 49's remedy, the maintainer's of 2026-12-06 (README.md): a copy moved to its file's own
+   path, from an old name its row held, caught up with its file, and names no target of its own while another copy
+   moved elsewhere: the target is that copy's, and the one caught up follows behind where it is (solver.wanted,
+   caughtUp). Before, the first moved copy by position gave the target, the file's own path when it was that one. *)
+Movers(f) == {d \in MovedOn(f) : cc[f][d].to # cf[f].path}
+Tgt(f) == IF Movers(f) = {} THEN cf[f].path ELSE cc[f][Min(Movers(f))].to
 Keep(S) == {f \in S :
                /\ ~\E g \in FileIds \ S : g # f /\ cf[g].on /\ cf[g].path = Tgt(f)
                /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path
@@ -268,6 +274,7 @@ DecideFiles ==
                ELSE IF d \notin pc.walked THEN IF f \in R THEN [r EXCEPT !.old = IF Place(f, d) = Tgt(f) THEN None ELSE Place(f, d)] ELSE r
                ELSE IF f \in R
                THEN CASE r.v = "moved" /\ r.to = Tgt(f) -> [r EXCEPT !.old = None]
+                      [] r.v = "moved" /\ r.to = cf[f].path -> [r EXCEPT !.old = r.to]
                       [] r.v = "gone" -> NoCopy
                       [] r.v = "moved" -> r
                       [] OTHER -> [r EXCEPT !.old = IF Place(f, d) = Tgt(f) THEN None ELSE Place(f, d)]
@@ -287,7 +294,7 @@ DecideFiles ==
                     stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ cc[f][d].v = "moved" /\ f \notin R},
                     moved |-> S0]
           /\ ghost' = Flag(ghost, "rename-reverted",
-                           \E f \in R : Tgt(f) # cf[f].path /\ <<cc[f][Min(MovedOn(f))].obj, Tgt(f)>> \notin ghost.umoved)
+                           \E f \in R : Tgt(f) # cf[f].path /\ <<cc[f][Min(Movers(f))].obj, Tgt(f)>> \notin ghost.umoved)
     /\ UNCHANGED <<disk, ce, tj, moves, cnt>>
 
 (* The folders found renamed, each in its own step, in the order of their jobs: one that lands in another's old name,

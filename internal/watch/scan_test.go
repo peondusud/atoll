@@ -123,10 +123,16 @@ func newBench(t *testing.T, ids ...string) *bench {
 // newBenchWith is newBench, with more of the configuration after its disks.
 func newBenchWith(t *testing.T, extra string, ids ...string) *bench {
 	t.Helper()
+	return newBenchView(t, "", extra, ids...)
+}
+
+// newBenchView is newBenchWith, with more of the view's table after its mount.
+func newBenchView(t *testing.T, view, extra string, ids ...string) *bench {
+	t.Helper()
 	top := t.TempDir()
 	var text strings.Builder
 	file := filepath.Join(top, "catalog.db")
-	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n", file, filepath.Join(top, "pool"))
+	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n%s", file, filepath.Join(top, "pool"), view)
 	dirs := map[string]string{}
 	for i, id := range ids {
 		mount := filepath.Join(top, id)

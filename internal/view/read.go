@@ -163,18 +163,19 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 	return nil, first
 }
 
-// oldNames gives the names a path had below the folders the view renamed that no pass has taken in, the oldest first,
-// the path itself left out: none when no such rename is at or above it, or when it presents what is not the catalog's.
+// oldNames gives the names a path had below the folders the view renamed that no pass has taken in, in the order
+// Resolve reads them, the path itself left out: none when no such rename is at or above it, or when it presents what
+// is not the catalog's.
 func (t *Tree) oldNames(ctx context.Context, path string) ([]string, error) {
 	ops, err := t.ops(ctx)
 	if err != nil {
 		return nil, err
 	}
 	s := Resolve(ops, path)
-	if s.Kind != FromCatalog || len(s.Paths) < 2 {
+	if s.Kind != FromCatalog {
 		return nil, nil
 	}
-	return s.Paths[:len(s.Paths)-1], nil
+	return slices.DeleteFunc(slices.Clone(s.Paths), func(p string) bool { return p == path }), nil
 }
 
 // nextCopies gives the disks of the other copies that hold a file at its path, those Open did not try, in the order of
@@ -259,9 +260,10 @@ func (t *Tree) readOrder(ctx context.Context, path string, n *Node) ([]string, e
 
 // openOn opens the data of a file on one disk.
 func (t *Tree) openOn(disk, path string) (fsx.File, error) {
-	var f fsx.File
-	err := t.roots.Root(disk, func(root fsx.Dir) error {
-		return walk(root, path, func(dir fsx.Dir, name string) error {
+	// Kept by the disk's roots, which let go of it once its check finds the disk lost (specs.md §21.2).
+	return t.roots.Open(disk, func(root fsx.Dir) (fsx.File, error) {
+		var f fsx.File
+		err := walk(root, path, func(dir fsx.Dir, name string) error {
 			opened, err := dir.OpenFile(name)
 			if err != nil {
 				return fmt.Errorf("%w", err)
@@ -269,9 +271,9 @@ func (t *Tree) openOn(disk, path string) (fsx.File, error) {
 			f = opened
 			return nil
 		})
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return f, nil
 }
