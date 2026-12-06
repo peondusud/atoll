@@ -2,6 +2,34 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-06: the remedies of flaws 47 to 51 and observations 3, 4 and 10, racy-conflict kept, migration 0033 approved
+
+- **Remedies chosen**, each the one put first (TODO.md, `conformance/models/README.md`), to build one at a time, each
+  checked by TLC and by its test before the code:
+  - flaw 47, `born-after`: on a holder the view holds no key for, a folder at the old name born after the journal's
+    record is a user's, and stays;
+  - flaw 48, `keyed-rename`: a rename a pass makes on a keyed holder is made only on its keyed folder, checked right
+    before it, which closes its other form too;
+  - flaw 49, `caught-up-behind`: a copy caught up by hand at its file's path names no target of its own and follows
+    behind;
+  - flaw 50, `back-carried`: the job of a user's direct rename back is held by nothing of the view's rename, which is
+    then taken in as undone;
+  - flaw 51, `passed-behind`, without a new column of the journal: a copy at a name the chain passed moves through the
+    view too, behind its file, flaw 23's rename taking its folder on to the chain's end; in its other form, a user's
+    rename back to a name the chain passed, it undoes that rename, no data lost;
+  - observation 10, `rmdir-reached`: a removal of the view's own folder left planned is resolved done only once its
+    folder is gone from the disk it names;
+  - observation 3, `stays-by-file`: a replaced copy below a renamed folder's old name holds the folder as any copy found
+    there does;
+  - observation 4, `one-per-name`: a dry run lists one rename of a folder name per disk, the first, as the pass makes
+    it.
+- **Kept as it is**: racy-conflict's cost in liveness. Rot found in a copy a repair just wrote, committed or stopped,
+  before a scrub reads it again, is a conflict for the user; `EventuallyHealed` takes such a conflict as healed.
+- **Approved**: migration `0033`, format version 1, for an attribute change given to a copy whose disk was away once it
+  is back: a nullable column for each copy.
+- **Confirmed**, together ("Tout confirmer"), every choice the entries of 2026-12-05 above listed as to confirm, each
+  saying so now.
+
 ## The mutants of `internal/jobs` that lived through the weekly run of `cc860a3`, killed or named, and observation 4 found on the way, 2026-12-05 (specs.md §27)
 
 - **What was so**: the weekly mutation run of `cc860a3` (run 47563784864, dispatched on `beta`) left 89 mutants of
@@ -36,7 +64,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   then two, Other/E/e1.mkv on t1 and t3, Other/F/e1.mkv on t2, as the passes after it leave it. Nothing is lost: the dry
   run says more than the pass does. `pass.go:1594:99`, which lists one rename per folder name and disk, lives until it
   is decided.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - `TestFoldersAtPlannedNamesHideNoRename` kills `watch/verdict.go:478:4` (a `continue` made `break` in a loop over a
     map) with a chance of 40 in 41 at each run, as Go's map order decides where the mutant stops; on the code it always
     passes. Three runs under the mutant killed it three times.
@@ -67,7 +95,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   (`view.NodeOfStat`, the inode as a walk records it); `fusefs.stableOf` numbers a node, its `Gen` the path's, as
   go-fuse knows a node by its mode, its number and its `Gen`, so that each name stays a node of its own and what is
   asked of either is made at its own path; a folder's listing gives each name's number.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - Only a file of more than one link is numbered by its disk and key, not every file as mergerfs's `hybrid-hash`
     numbers them: a file of one name keeps its number whichever disk presents it, as it did, through a disk lost or
     its original moved.
@@ -100,7 +128,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   the view journaled after it began touched (`catalog.ViewSettled`). A walk of the whole disk takes out the reads of what
   it did not find, a look at names those at or below them; with the key off, a walk of the whole disk takes every read
   of its disk out. A warning with mergerfs and no `readonly_mount`, where no view of Atoll's own runs.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - The key's name, `view.xattrs_from_catalog`, in `[view]`.
   - Two tables rather than a column on `copies` and `entries`: a folder has no change time in `entries`, and the reads
     go with their path and disk, taken out by the view's journal without touching the rows the pass decides from.
@@ -138,22 +166,23 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 ## A crash test that failed alone now and then, made sure of its case, 2026-12-05 (specs.md §27)
 
 - **What was so**: the weekly mutation run of `cc860a3`, dispatched on `beta`, failed one of the fourteen shards of
-  `internal/jobs`: `TestACrashWithCopiesAtOnce` failed alone, in 3.9 s, in the step that runs each test alone to map
-  the lines it reaches (`test/ci/mutation-tests.sh`), which fails the package, as such a test would kill every mutant
-  it runs for. It passed in the twelve other shards that ran the step, and in 56 runs here, eight at once, some pinned
-  to one processor. The log said no more than its name.
+  `internal/jobs`: `TestACrashWithCopiesAtOnce` failed alone, in 3.9 s, in the step that runs each test alone to map the
+  lines it reaches (`test/ci/mutation-tests.sh`), which fails the package, as such a test would kill every mutant it
+  runs for. It passed in the twelve other shards that ran the step, and in 56 runs here, eight at once, some pinned to
+  one processor. The log said no more than its name.
 - **The likely cause**: its process stopped the third time a copy reached a point, then the test checked that at least
   two copies were under way, which a loaded machine need not give: the copies before it finished, the next ones not
   begun. That shard ran its tests in 400 s, the others in 122 to 263.
 - **The change**: the process stops the first time from the third on that a copy reaches the point with another copy
   under way, from its point `journaled` to its point `source-synced`, counted under one lock, which no copy passes
   meanwhile, so that none commits between the count and the stop (`TestCrashHelper`). The check stays, true by
-  construction. And `test/ci/mutation-tests.sh` prints the end of the output of each test that fails alone, so that
-  the next one says why in the run's log.
-- **Choices made alone, to confirm**: the stop made sure of its case rather than the check loosened, as the test is of
-  a crash with copies at once; the cause inferred, not seen, as nothing here failed it.
-- **Checks**: gofmt, `go vet`; the test twice, and 24 more runs alone under load; `mutation-tests.sh` on a package
-  with a test that fails, which it prints.
+  construction. And `test/ci/mutation-tests.sh` prints the end of the output of each test that fails alone, so that the
+  next one says why in the run's log.
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"): the stop made sure of its case
+  rather than the check loosened, as the test is of a crash with copies at once; the cause inferred, not seen, as
+  nothing here failed it.
+- **Checks**: gofmt, `go vet`; the test twice, and 24 more runs alone under load; `mutation-tests.sh` on a package with
+  a test that fails, which it prints.
 
 ## The last two mutants of `followers` killed, 2026-12-05 (specs.md §15.12, §21.2, §27)
 
@@ -188,7 +217,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   `by_addr`, for `tcp`, the request's remote address. `catalog.Answerer`, `ConfirmGuardBy`, `RejectGuardBy` and
   `AnswerModifyGuardBy` (the functions without `By` write none, as before); `cmd/atoll`'s `cliAnswerer` and
   `answererOf`, the socket's connections marked as such (`socketKey`) whether the kernel says the peer or not.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - Keys of `events.data`, not columns of `events` through a migration: §9 lists `data`'s keys by kind, nothing reads
     them but the catalog's own queries, and an older answer reads as today's, with none; the format stays version 1
     and nothing of `--json`, the API or the frozen contracts changes.
@@ -235,7 +264,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   Every instance of the module passes, `TrashEditKept` with the rest (`TrashRestore` 118,284 states,
   `TrashGuardRestore` 4,509,078, the eleven others as before); an entry known by its inode alone, as before the
   migration, breaks `TrashEditKept` in `TrashRestore` (30,656 states) and `TrashGuardRestore` (38,363).
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - An entry of a link of the guard records no modification time, NULL, and is known by its inode alone, as its move
     knows it (§17.2): a link has no row to be compared with. The chunks of a repair too, as before.
   - `changed` is of the name that alone holds the entry's inode: both names holding it are one file, edited in place
@@ -270,7 +299,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   that settles the parts drops one only when its file left that path otherwise; and the file there waits for no
   `settle`, as the view saw it closed (`jobs.partPaths`). The writer was right already: a rename after the close finds
   no file being written, and the parts finish and are handed over; a rename before it still drops them.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - Only the view's own renames are followed: a rename made directly on a disk is not, and the part goes as before, as
     nothing journals it and a walk cannot tell it from a file made anew.
   - The path is worked out at each pass from the view's journal, done operations after the part by id, rather than the
@@ -307,18 +336,18 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The named equivalents followed to their lines again, and checked on each change, 2026-12-05 (specs.md §27)
 
-- **What was so**: 46 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, moved by the
-  day's commits since `ecd4ea2` (`internal/jobs` `pass.go`, `repair.go`, `replicate.go`, `scrub.go`, `viewops.go` and
+- **What was so**: 46 entries of `test/ci/mutation-equivalents.txt` no longer pointed at their lines, moved by the day's
+  commits since `ecd4ea2` (`internal/jobs` `pass.go`, `repair.go`, `replicate.go`, `scrub.go`, `viewops.go` and
   `work.go`; `internal/solver` `plan.go` and `propagate.go`). The mutation gate fails on each, and only the nightly and
   weekly runs check it, on `main`: the merge of the pull request would have failed both.
 - **The change**: each brought to its line through a diff of its file against `ecd4ea2`, its indentation and column
   checked the same. `madeOn` lost its look at the new name with observation 2's remedy (`d15ba00`): `viewops.go:404:14`
   is gone with it, and `411:14` is at `409:14`, whose line now also compares the folder's inode with its holder's key,
-  the argument unchanged (`statLooked` gives found false whenever looked is false; the zero `Stat` is of Kind `KindFile`).
-  `test/ci/mutation-equivalents.sh`, run by `make lint`, so on each change and in the CI's lint job, checks each entry's
-  line reads as the list says and that the list is sorted, without gremlins, in under a second.
-- **Choices made alone, to confirm**: the check in `make lint` rather than in `go test`, as it reads a file of the CI
-  and the code's lines, not the program.
+  the argument unchanged (`statLooked` gives found false whenever looked is false; the zero `Stat` is of Kind
+  `KindFile`). `test/ci/mutation-equivalents.sh`, run by `make lint`, so on each change and in the CI's lint job, checks
+  each entry's line reads as the list says and that the list is sorted, without gremlins, in under a second.
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"): the check in `make lint` rather
+  than in `go test`, as it reads a file of the CI and the code's lines, not the program.
 - **Checks**: `test/ci/mutation-equivalents.sh` passes on the list followed and fails on the list before it, each entry
   that moved said; `make lint`.
 
@@ -344,7 +373,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   that verified it came before the rename that gave it (§14.2); the source of a replica, what it had, or its change
   time; a repair's commit, the change time its writes gave (§16.1); a corrupt copy that holds its content after all,
   when the repair's read of it began.
-- **Choices made alone, to confirm**:
+- **Choices made alone, confirmed by the maintainer on 2026-12-06** ("Tout confirmer"):
   - `verify_began_ns` is never cleared, kept when a copy loses `verified_ns` or turns `corrupt`: a stale value never
     vouches falsely, as a read that verified the copy at B means a change time of B at the latest, and a change since
     has a change time past B less the kernel's tick, so that a repair taking the copy again reads what the scrub did.
@@ -426,9 +455,9 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   to the new name in the same pass (`jobs.pastJobs`, `pastRenames`), which no operation of the chain holds
   (`catalog.ViewHold.Past`) and which takes only that keyed folder (`folderReady`). One not made leaves the copies to
   follow one by one.
-- **A part its build needed, to confirm** (TODO.md): that rename made on the spot, never queued. As a queued job, the
-  view's rename at the chain's end held it until taken in, and the copies followed one by one, leaving at the chain's
-  end on the other disk an empty folder, which no pass removes.
+- **A part its build needed, confirmed by the maintainer on 2026-12-06**: that rename made on the spot, never queued. As
+  a queued job, the view's rename at the chain's end held it until taken in, and the copies followed one by one, leaving
+  at the chain's end on the other disk an empty folder, which no pass removes.
 - **A flaw of the build, found by TLC and fixed**: as first built, a folder at a name the chain passed, a disk's that
   missed a later rename of the chain, read as renamed past the view, and the pass renamed the other disks' folders back
   there, as that disk's went on to the chain's end, each pass again (`FlawViewFolderBackThenOnLive`, `liveness`). A name
@@ -492,37 +521,39 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 ## Observation 2: `holder-keys` read on every holder, 2026-12-05 (the maintainer's remedy of that day; specs.md §21.2)
 
 - **What failed**: a holder that missed a folder's rename of the view, keyed before its rename
-  (`catalog.KeyViewHolder`), whose folder a user then removed and made again at the old name, saw that new folder
-  follow the rename to the new name: `holder-keys` read a folder made again at the old name only on a holder that held
-  its keyed folder at the new name. Found on 2026-12-05 by the tests of `viewops.go`'s mutants. Nothing was lost.
+  (`catalog.KeyViewHolder`), whose folder a user then removed and made again at the old name, saw that new folder follow
+  the rename to the new name: `holder-keys` read a folder made again at the old name only on a holder that held its
+  keyed folder at the new name. Found on 2026-12-05 by the tests of `viewops.go`'s mutants. Nothing was lost.
 - **The remedy, the maintainer's**: on every holder the journal keyed, a folder at the old name other than the keyed
   one, not Atoll's own, is a user's, made there since, which follows nothing of the rename (`jobs.madeOn`); `missedOn`
   and `backRenamesOn` leave such a holder out.
-- **A part its build needed, found by TLC, to confirm**: such a holder reads the rename as undone there, and the pass
-  took it in while another holder's move, found and not yet decided, still stood at the old name in the catalog; the
-  next pass read that move as a user's own rename, which every disk follows, the folder made again included, with what
-  the user put in it. The take-in now waits until no other holder's entry at the old name records the folder keyed for
-  it there (`jobs.keyedDecided`, for a holder made again or holding nothing below): the safest reading of the remedy,
-  made without the maintainer. A disk failed, never read again, or no longer in the pool holds nothing back there, as
-  for the other waits of the take-in. So observation 5's rename back now has its first rename wait too, while the
-  disk that missed the rename back has not followed it (`TestARenameBackWaitsForADiskThatMissedIt`, its expectation
-  changed): taken in at once before, the rename back holding that disk's move.
+- **A part its build needed, found by TLC, confirmed by the maintainer on 2026-12-06**: such a holder reads the rename
+  as undone there, and the pass took it in while another holder's move, found and not yet decided, still stood at the
+  old name in the catalog; the next pass read that move as a user's own rename, which every disk follows, the folder
+  made again included, with what the user put in it. The take-in now waits until no other holder's entry at the old name
+  records the folder keyed for it there (`jobs.keyedDecided`, for a holder made again or holding nothing below): the
+  safest reading of the remedy, made without the maintainer. A disk failed, never read again, or no longer in the pool
+  holds nothing back there, as for the other waits of the take-in. So observation 5's rename back now has its first
+  rename wait too, while the disk that missed the rename back has not followed it
+  (`TestARenameBackWaitsForADiskThatMissedIt`, its expectation changed): taken in at once before, the rename back
+  holding that disk's move.
 - **The model**: `ViewNames.tla`'s view keys a holder, then loses it before its rename (`VMvDirKeyLost`); `Made` reads
   every keyed holder, `Missed` and `TMissed` leave out a holder made again, and the take-in waits (`decided`).
   `FlawViewFolderMadeAgainMissed.cfg` passes (9,253 states); without the remedy it fails `UserFolderKept` (2,797), and
   without the wait too (7,177), each on a copy of the model.
-- **Two flaws found on the way, open, the maintainer's** (conformance/models/README.md, TODO.md), older than the
-  remedy: flaw 47, a folder made again at the old name on a holder the view never keyed, lost before its turn, follows
-  the rename (`FlawViewFolderMadeAgainUnkeyed`, `TestFlawAFolderMadeAgainOnAHolderTheViewNeverKeyed`); flaw 48, a
-  folder a user makes at the old name once a pass looked there is taken by the rename that pass decided
+- **Two flaws found on the way, open, the maintainer's** (conformance/models/README.md, TODO.md), older than the remedy:
+  flaw 47, a folder made again at the old name on a holder the view never keyed, lost before its turn, follows the
+  rename (`FlawViewFolderMadeAgainUnkeyed`, `TestFlawAFolderMadeAgainOnAHolderTheViewNeverKeyed`); flaw 48, a folder a
+  user makes at the old name once a pass looked there is taken by the rename that pass decided
   (`FlawViewFolderMadeAgainJob`, `TestFlawAFolderMadeAgainAtTheOldNameOnceThePassLookedThere`), both in
   `internal/jobs/flaws_test.go` with the build tag `flaws`, each failing.
 - **Tests**: `TestAFolderMadeAgainOnAHolderThatMissedARenameOfTheViewStaysWhereTheUserMadeIt`
-  (`internal/jobs/viewmissedagain_test.go`), which fails at `3701733`; `TestAFolderMadeAgainOnAHolderWaitsForTheOtherMovesBeforeTheTakeIn`
-  (`viewkeyeddecided_test.go`), which fails without the wait, and at `3701733` too.
-- **Checks**: TLC, every instance of `ViewNames.tla`, each as it expects, the 41 in 42 min (conformance/models/README.md,
-  "Measured again"); `go test -race` of `internal/jobs`, which found the failed disk; specs.md
-  §21.2 and its fingerprint.
+  (`internal/jobs/viewmissedagain_test.go`), which fails at `3701733`;
+  `TestAFolderMadeAgainOnAHolderWaitsForTheOtherMovesBeforeTheTakeIn` (`viewkeyeddecided_test.go`), which fails without
+  the wait, and at `3701733` too.
+- **Checks**: TLC, every instance of `ViewNames.tla`, each as it expects, the 41 in 42 min
+  (conformance/models/README.md, "Measured again"); `go test -race` of `internal/jobs`, which found the failed disk;
+  specs.md §21.2 and its fingerprint.
 
 ## The collectors' test once a week on GitHub, 2026-12-05 (the maintainer's choice of that day; specs.md §27)
 
@@ -577,7 +608,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   instance holds the remedy. All in the CI's `tla` job, by `make model-check`. `ViewNamesMadePastLive` checks three
   operations of the view at most, which hold flaw 44's case at the old name and flaw 46's; with four it passed too,
   run once (2,566,278 states, 18 min 40 s), too long for a part of the CI, where a liveness instance takes about twice
-  as long: a choice made without the maintainer, to confirm.
+  as long: a choice made without the maintainer, confirmed by him on 2026-12-06.
 - **What checking it found**: (1) a part the build had wrong, by the full suite of the code: a rename back of the
   rename's own chain read as something the view put at its old name; the chain's renames are none of it now
   (`catalog.ViewChain.Steps`, skipped by `viewMadeAt` and `viewHoldsRename`; `Chain(i, OpenOps).steps` in the model).
@@ -592,7 +623,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   did not make the rename, held that rename standing there, and its rename back, no undoing then, paired it never: the
   three operations were never taken in, which `4ee6f27` takes in. Fixed in the build: `made-past` read at the chain's
   places too (`jobs.viewMadeAt` given the name, in `folderUndone`'s look at the new name; `ViewMadeAtName` in `TMoot`;
-  specs.md §21.2), a choice made without the maintainer, the safest reading of his remedy, to confirm
+  specs.md §21.2), a choice made without the maintainer, the safest reading of his remedy, confirmed by him on 2026-12-06
   (`TestAFolderTheViewMakesAtTheNewNameOfARenameItRenamedBackOnAnotherDiskHoldsNothing`, which failed before it).
 - **Tests**: `TestWhatTheViewMakesAtTheOldNameOfARenameBackADiskMissedIsNoUndoing`, nine cases, the flaw's two out of
   the build tag `flaws` (`internal/jobs/flaws_test.go`, now empty, removed); all nine fail at `4ee6f27`. The three
