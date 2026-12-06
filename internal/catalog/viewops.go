@@ -621,6 +621,35 @@ func ViewFolderKey(ctx context.Context, db *sql.DB, disk, from, to string) (stri
 	return key.String, nil
 }
 
+// ViewFolderUnkeyedSince gives the time, in Unix nanoseconds UTC, at which the last folder's rename of the view from one
+// name to another, done, taken in or not, was journaled, when it journaled a disk as a holder with no key and keyed
+// another holder: false when no such rename is journaled, when it keyed that disk or did not hold it, or when it keyed
+// none, as one journaled before holders were keyed. A folder at the old name on that disk born after that time is a
+// user's, made since, which a pass's rename between those names does not take (specs.md §21.2;
+// conformance/models/README.md, flaw 47, the maintainer's remedy of 2026-12-06, "born-after").
+func ViewFolderUnkeyedSince(ctx context.Context, db *sql.DB, disk, from, to string) (int64, bool, error) {
+	var id, at int64
+	err := db.QueryRowContext(ctx, "SELECT id, at_ns FROM view_ops WHERE kind = ? AND folder = 1 AND state = ? AND lpath = ? AND lpath2 = ? ORDER BY id DESC LIMIT 1",
+		ViewRename, OpDone, []byte(from), []byte(to)).Scan(&id, &at)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return 0, false, nil
+	case err != nil:
+		return 0, false, fmt.Errorf("view journal: %w", err)
+	}
+	const unkeyedSQL = `SELECT
+		EXISTS (SELECT 1 FROM view_holders WHERE view_op_id = ? AND disk_id = ? AND COALESCE(folder_key, '') = '')
+		AND EXISTS (SELECT 1 FROM view_holders WHERE view_op_id = ? AND COALESCE(folder_key, '') <> '')`
+	var unkeyed bool
+	if err := db.QueryRowContext(ctx, unkeyedSQL, id, disk, id).Scan(&unkeyed); err != nil {
+		return 0, false, fmt.Errorf("view journal: %w", err)
+	}
+	if !unkeyed {
+		return 0, false, nil
+	}
+	return at, true, nil
+}
+
 // OpenViewOps gives the operations of the view that no pass has taken in, planned or done, by id: what the view
 // presents over the catalog's rows (specs.md §21.2).
 func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {

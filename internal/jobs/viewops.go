@@ -397,16 +397,31 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 // maintainer's remedy that day, "holder-keys" read on every holder: before, only on a holder that held the folder at
 // the new name, and a folder a user made again at the old name on a holder that missed the rename was taken there to
 // the new name, as the one it missed). A holder that holds nothing at the old name, or the folder the journal keyed,
-// is not among them: what the catalog holds of it there is the folder's, still to follow. None for a rename from
-// before migration 0029.
+// is not among them: what the catalog holds of it there is the folder's, still to follow. On a holder the journal
+// never keyed, as one the view held no handle on as it renamed, a folder at the old name born after the rename was
+// journaled, by its creation time, is a user's too; one born before, at that very time, or with no creation time to
+// read, is taken for the folder the rename missed there, as nothing else tells them apart (conformance/models/README.md,
+// flaw 47, the maintainer's remedy of 2026-12-06, "born-after"). None for a rename from before migration 0029.
 func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, error) {
 	made := map[string]bool{}
-	for _, disk := range slices.Sorted(maps.Keys(v.HolderKeys)) {
+	if len(v.HolderKeys) == 0 {
+		return made, nil
+	}
+	keys := maps.Clone(v.HolderKeys)
+	for _, disk := range v.Holders {
+		if _, keyed := keys[disk]; !keyed {
+			keys[disk] = ""
+		}
+	}
+	for _, disk := range slices.Sorted(maps.Keys(keys)) {
 		old, found, looked, err := p.statLooked(ctx, disk, v.Path)
 		if err != nil {
 			return nil, err
 		}
-		if !looked || !found || old.Kind != fsx.KindDir || strconv.FormatUint(old.Ino, 10) == v.HolderKeys[disk] {
+		if !looked || !found || old.Kind != fsx.KindDir || strconv.FormatUint(old.Ino, 10) == keys[disk] {
+			continue
+		}
+		if keys[disk] == "" && !bornAfter(&old, v.AtNS) {
 			continue
 		}
 		// Nor a folder Atoll made there itself, for a copy's rename of its own that followed the catalog below the old
@@ -418,6 +433,12 @@ func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, 
 		made[disk] = !own || key != strconv.FormatUint(old.Ino, 10)
 	}
 	return made, nil
+}
+
+// bornAfter says that a look found a creation time after a time in nanoseconds: false with none to read.
+func bornAfter(st *fsx.Stat, atNS int64) bool {
+	born, ok, err := solver.CreationTimeNS(st.Birth.Sec, st.Birth.Nsec)
+	return st.HasBirth && err == nil && ok && born > atNS
 }
 
 // filesBelow says that the catalog holds a file of the folder below the old name of a folder's rename of the view no

@@ -36,7 +36,7 @@ UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st #
 
 (* A state constraint, FlawViewFolderMadeAgainMissed's: every holder of a folder's rename of the view, once it is no
    longer planned, keyed by its folder's inode, so that the instance reaches observation 2, a holder keyed that missed
-   the rename, or flaw 48, fixed since, and not flaw 47, open, a holder the view never keyed (README.md). *)
+   the rename, or flaw 48, fixed since, and not flaw 47, fixed since, a holder the view never keyed (README.md). *)
 HoldersKeyed == \A v \in VIds : vops[v].k = "mvdir" /\ vops[v].st # "planned" =>
     \A e \in vops[v].h : \E x \in vops[v].hk : x[1] = e
 

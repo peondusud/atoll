@@ -19,6 +19,7 @@ import (
 // What it leaves is the same, the folder ending at Shows/E on both disks.
 func TestAFolderRenameLeftPlannedReversedAndMadeAgainIsResolvedDone(t *testing.T) {
 	b := newBench(t, "t1", "t2")
+	b.realClock()
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Shows/D/x.mkv", "the episode")
 	}

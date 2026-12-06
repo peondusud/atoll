@@ -2,6 +2,53 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 47 fixed with the maintainer's remedy, born-after, 2026-12-06 (specs.md §21.2)
+
+- **What was so** (found by TLC on 2026-12-05, `UserFolderKept`): on a holder of a folder's rename of the view that the
+  journal never keyed, as one the view held no handle on when it renamed the folder, a folder a user made at the old
+  name since was taken to the new name, as the folder that holder missed. In the code: Shows/D holds a file on t1, and
+  on t2 nothing; the view renames it to Shows/E with no handle on t2, made on t1 alone; a user removes t2's folder and
+  makes another at Shows/D before a pass walked t2: the pass took it to Shows/E. In its form with a job, which the code
+  gave too: the view renaming the folder with no handle on t2, made on t1 alone, then t2 lost, the passes queue t2's
+  folder's job; a user takes t2's folder out of the pool and makes another at Shows/D, which the job took to Shows/E
+  once t2 was back. Nothing was lost.
+- **The remedy, the maintainer's** (2026-12-06, `born-after`): on a holder the journal never keyed, of a rename that
+  keyed another holder, a folder at the old name born after the rename was journaled (`view_ops.at_ns`), by its creation
+  time (`statx`, `system.ntfs_crtime` on ntfs-3g), is a user's, made since, which stays where they made it and follows
+  nothing of that rename: at the pass's decisions (`jobs.madeOn`, `bornAfter`) and at its jobs, a folder's job or the
+  rename of a disk that missed it (`jobs.keyedElsewhere`, `catalog.ViewFolderUnkeyedSince`), as flaw 48's remedy reads a
+  keyed holder. With no creation time to read, or of a rename that keyed no holder at all (one journaled before
+  migration 0029), as before. specs.md §21.2 says so, and that the kernel's coarser clock can read a folder made right
+  after the journal as born before it, as before the remedy, never the other way.
+- **To confirm**: the remedy names a holder with no key; it is read at the job too (`keyedElsewhere`), the form TLC gave
+  once `HoldersKeyed` was left out of `FlawViewFolderMadeAgainJob` (below), as the README's flaw 48 left "a holder with
+  no key, flaw 47's, as before": the safest reading, the user's folder kept.
+- **The models**: in `ViewNames.tla`, a journaled operation records the objects made before it (`nb`, standing for
+  `view_ops.at_ns`), and `Made` and `KeyedBy` read a holder with no key, of a rename that keyed another (`Unkeyed`), by
+  it. `FlawViewFolderMadeAgainUnkeyed` passes now (64,290 states), a regression instance (before, `UserFolderKept`,
+  24,661). `FlawViewFolderMadeAgainJob` goes without `HoldersKeyed` now: without the job's part of the remedy it reached
+  `UserFolderKept` in flaw 47's form with a job (47,222 states, a copy of the instance not kept), and passes with it
+  (76,236).
+- **Tests**: `TestAFolderMadeAgainOnAHolderTheViewNeverKeyedStays` and
+  `TestAFolderMadeAgainOnAHolderTheViewNeverKeyedWhileItsJobWaitedStays` (`internal/jobs/bornafter_test.go`) failed
+  before the code; the first stood in the build tag `flaws`, which it leaves.
+  `TestWhichHolderTheViewNeverKeyedMadeTheFolderAgain`, seven cases, and
+  `TestWhetherAFolderJobFindsAnotherFolderThanTheViewKeyed`, six cases more, and
+  `TestAHolderTheViewNeverKeyedGetsTheTimeItsRenameWasJournaled` (`internal/catalog/viewfolderkey_test.go`). Together
+  they kill the twelve mutants of the new lines, each applied alone. The bench's clock starts on 2026-01-01, before the
+  real creation times of the folders a test makes: every folder unkeyed read as born after. The tests that renamed
+  through the view with a holder unkeyed set the bench's clock to the real one before they make anything (`realClock`):
+  set after their scan, the jump of eleven months changed what one of them tested
+  (`TestARenameBackThroughTheViewMadeWhereTheFolderIsEmpty`). `test/ci/mutation-equivalents.txt`: `viewops.go`'s nine
+  entries moved, by 12 lines the one on `madeOn`'s look, which reads `keys[disk]` now, by 21 the others, `work.go`'s
+  five by 13.
+- **Checks**: gofmt, `go vet` (with the tag `flaws` too), `golangci-lint` (0 issues); `go test -race ./internal/catalog/
+  ./internal/jobs/`; TLC on the 52 instances of `MCViewNames.tla`, each giving what it expects, their new counts in
+  `conformance/models/README.md`; the fingerprint of §21.2, the other models that cite it (`Replication.tla`,
+  `Copies.tla`, `ViewMove.tla`, `Conflicts.tla`, `Trash.tla`, `Rebuild.tla`) confirmed unchanged, as none of them has a
+  folder's rename keyed by the view.
+
+
 ## Flaw 48 fixed with the maintainer's remedy, keyed-rename, 2026-12-06 (specs.md §21.2)
 
 - **What was so** (found by TLC on 2026-12-05, `UserFolderKept`): a folder a user made at the old name of a folder's

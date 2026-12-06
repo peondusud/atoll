@@ -12,35 +12,59 @@ import (
 // Whether a folder's job finds on t2 another folder than the one the last folder's rename of the view between its
 // names keyed there (keyedElsewhere; flaw 48, the maintainer's remedy of 2026-12-06, "keyed-rename"): not without such
 // a rename, nor when it keyed none there, nor on the folder it keyed, nor on one Atoll made there itself, by its inode;
-// on any other, a user's.
+// on any other, a user's. On t2 with no key, of a rename that keyed t1, a folder born after the rename was journaled is
+// a user's, unless Atoll made it (flaw 47, the maintainer's remedy of 2026-12-06, "born-after"); not one born at that
+// very time or before, nor one with no creation time to read, nor any when the rename keyed no holder at all.
 func TestWhetherAFolderJobFindsAnotherFolderThanTheViewKeyed(t *testing.T) {
+	const before, after = 1, -1 // the journal's time, after the folder's birth or before it
 	for _, tc := range []struct {
-		name  string
-		key   func(ino string) string // t2's key, "" for none; nil for no rename journaled
-		setup string                  // an update of t2's entry at Shows/D
-		want  bool
+		name      string
+		key       func(ino string) string // t2's key, "" for none; nil for no rename journaled
+		t1        bool                    // t1 keyed
+		since     int64                   // the journal's time, after t2's folder's birth
+		birthless bool
+		setup     string // an update of t2's entry at Shows/D
+		want      bool
 	}{
-		{"no rename of the view", nil, "", false},
-		{"no key on t2", func(string) string { return "" }, "", false},
-		{"the folder keyed", func(ino string) string { return ino }, "", false},
-		{"a user's folder", func(string) string { return "1" }, "", true},
-		{"a folder Atoll made there, that one", func(string) string { return "1" }, "created_by = 'atoll'", false},
-		{"a folder Atoll made there, another one", func(string) string { return "1" }, "created_by = 'atoll', file_key = '2'", true},
+		{"no rename of the view", nil, false, before, false, "", false},
+		{"no key on t2", func(string) string { return "" }, false, before, false, "", false},
+		{"the folder keyed", func(ino string) string { return ino }, true, before, false, "", false},
+		{"a user's folder", func(string) string { return "1" }, true, before, false, "", true},
+		{"a folder Atoll made there, that one", func(string) string { return "1" }, true, before, false, "created_by = 'atoll'", false},
+		{"a folder Atoll made there, another one", func(string) string { return "1" }, true, before, false, "created_by = 'atoll', file_key = '2'", true},
+		{"no key on t2, t1 keyed, born before the journal", func(string) string { return "" }, true, before, false, "", false},
+		{"no key on t2, t1 keyed, born at the journal's time", func(string) string { return "" }, true, 0, false, "", false},
+		{"no key on t2, t1 keyed, born after the journal", func(string) string { return "" }, true, after, false, "", true},
+		{"no key on t2, t1 keyed, born after, no creation time to read", func(string) string { return "" }, true, after, true, "", false},
+		{"no key on t2, t1 keyed, born after, a folder Atoll made there", func(string) string { return "" }, true, after, false, "created_by = 'atoll'", false},
+		{"no key on any holder, born after the journal", func(string) string { return "" }, false, after, false, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, p := keyedPool(t)
-			ino := strconv.FormatUint(b.inode("t2", "Shows/D"), 10)
+			st := b.statOf("t2", "Shows/D")
+			if tc.birthless {
+				st.HasBirth = false
+			}
+			ino := strconv.FormatUint(st.Ino, 10)
 			if tc.setup != "" {
 				b.exec("UPDATE entries SET " + tc.setup + " WHERE disk_id = 't2' AND lpath = CAST('Shows/D' AS BLOB)")
 			}
 			if tc.key != nil {
+				t1 := strconv.FormatUint(b.inode("t1", "Shows/D"), 10)
 				v := catalog.ViewOp{Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
-					FileKey: strconv.FormatUint(b.inode("t1", "Shows/D"), 10), Holders: []string{"t1", "t2"}, AtNS: b.now}
+					FileKey: t1, Holders: []string{"t1", "t2"}, AtNS: b.birthOf("t2", "Shows/D") + tc.since}
 				if err := catalog.BeginViewOp(t.Context(), b.db, &v); err != nil {
 					t.Fatal(err)
 				}
-				if key := tc.key(ino); key != "" {
-					if err := catalog.KeyViewHolder(t.Context(), b.db, v.ID, "t2", key); err != nil {
+				keys := map[string]string{"t2": tc.key(ino)}
+				if tc.t1 {
+					keys["t1"] = t1
+				}
+				for _, disk := range []string{"t1", "t2"} {
+					if keys[disk] == "" {
+						continue
+					}
+					if err := catalog.KeyViewHolder(t.Context(), b.db, v.ID, disk, keys[disk]); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -48,7 +72,7 @@ func TestWhetherAFolderJobFindsAnotherFolderThanTheViewKeyed(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := p.keyedElsewhere(t.Context(), "t2", &catalog.FolderJob{From: "Shows/D", To: "Shows/E"}, ino)
+			got, err := p.keyedElsewhere(t.Context(), "t2", &catalog.FolderJob{From: "Shows/D", To: "Shows/E"}, &st)
 			if err != nil {
 				t.Fatal(err)
 			}

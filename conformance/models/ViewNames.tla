@@ -96,9 +96,11 @@ NoCopy == [st |-> "none", obj |-> 0, old |-> None]
    held at the old name then, each with its disk, and whether the view itself made what it names on a disk (real and
    did, for the invariants alone); and for a folder's rename the disks that held the folder when it was journaled (h,
    view_holders, the maintainer's remedy of 2026-12-04), and the folder the view looked at on each before it renamed it
-   there, each with its disk (hk, view_holders.folder_key, the maintainer's remedy of 2026-12-05, "holder-keys"). *)
+   there, each with its disk (hk, view_holders.folder_key, the maintainer's remedy of 2026-12-05, "holder-keys"); and
+   the objects made before it was journaled, its time (nb, view_ops.at_ns, which a folder's creation time is compared
+   with: an object of a greater index was born after it, "born-after", flaw 47). *)
 NoV == [k |-> "none", d |-> 0, p |-> None, q |-> None, key |-> 0, tkey |-> 0, tver |-> 0, st |-> "none", ts |-> "none",
-        taken |-> FALSE, real |-> {}, did |-> FALSE, h |-> {}, hk |-> {}]
+        taken |-> FALSE, real |-> {}, did |-> FALSE, h |-> {}, hk |-> {}, nb |-> 0]
 (* d and key, of a folder's rename, are the holder its first rename moves the folder on and that folder, which the
    journal names before that rename, its first holder and 0 until then (view_ops.disk_id and file_key, flaw 19's
    remedy). *)
@@ -447,7 +449,7 @@ SetSt(v, st, os, rt, did) ==
 VAct(k) == k \in ViewActs /\ nextV <= MaxView /\ vpc = VIdle
 VStep(s) == vpc.ph = "op" /\ vpc.s = s
 VNew(rec, s, left) ==
-    /\ vops' = [vops EXCEPT ![nextV] = rec]
+    /\ vops' = [vops EXCEPT ![nextV] = [rec EXCEPT !.nb = Len(objs)]]
     /\ nextV' = nextV + 1
     /\ vpc' = [ph |-> "op", v |-> nextV, s |-> s, left |-> left, moved |-> 0, missed |-> FALSE]
 
@@ -859,11 +861,15 @@ FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
    one the journal names for that holder by its inode (jobs.madeOn, the maintainer's remedy of 2026-12-05,
    "holder-keys"), on every holder the journal keyed, the one that made the rename and one that missed it alike
    (observation 2 of 2026-12-05, the maintainer's remedy that day: before, only a holder that held at the new name the
-   folder the journal names for it). What one holds below the old name stays where it is, and it follows nothing of
-   that rename. *)
+   folder the journal names for it); and on a holder the journal never keyed, of a rename it keyed another, a folder
+   born after the rename was journaled (the maintainer's remedy of 2026-12-06, "born-after", flaw 47: before, such a
+   folder was taken for the one the rename missed there). What one holds below the old name stays where it is, and it
+   follows nothing of that rename. *)
+Unkeyed(v, e) == /\ e \in vops[v].h /\ vops[v].hk # {} /\ ~\E x \in vops[v].hk : x[1] = e
 Made(v) == LET o == vops[v]
            IN {e \in o.h : /\ Up(e) /\ root[e][o.p[1]] # 0
-                           /\ \E x \in o.hk : x[1] = e /\ root[e][o.p[1]] # x[2]
+                           /\ \/ \E x \in o.hk : x[1] = e /\ root[e][o.p[1]] # x[2]
+                              \/ Unkeyed(v, e) /\ root[e][o.p[1]] > o.nb
                            \* nor a folder Atoll made there itself for a copy's rename of its own (catalog.OwnFolder)
                            /\ ~objs[root[e][o.p[1]]].own}
 
@@ -1203,12 +1209,15 @@ GivenSince(d, F, G, n) == \E v \in VIds : v >= n /\ vops[v].k = "mvdir" /\ vops[
    a pass's rename of a folder from F to G, a folder's job or the rename of a disk that missed the view's, on a holder
    the last folder's rename of the view from F to G, done, keyed, taken in or not, is made only on the folder it keyed
    there, or on one Atoll made there itself, as a look right before it finds it: another folder there is a user's,
-   made since, which stays where they made it, even one made once the pass looked there. A holder with no key, as
-   before (flaw 47). *)
+   made since, which stays where they made it, even one made once the pass looked there. On a holder with no key, of a
+   rename that keyed another, a folder born after the rename was journaled is a user's, as Made reads it (the
+   maintainer's remedy of 2026-12-06, "born-after", flaw 47; jobs.keyedElsewhere, catalog.ViewFolderUnkeyedSince). *)
 LastMv(F, G) == {v \in VIds : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].p[1] = F /\ vops[v].q[1] = G
                               /\ ~\E w \in VIds : /\ w > v /\ vops[w].k = "mvdir" /\ vops[w].st = "done"
                                                   /\ vops[w].p[1] = F /\ vops[w].q[1] = G}
-KeyedBy(v, d, F) == \A k \in vops[v].hk : k[1] = d => k[2] = root[d][F] \/ objs[root[d][F]].own
+KeyedBy(v, d, F) == \/ objs[root[d][F]].own
+                    \/ /\ \A k \in vops[v].hk : k[1] = d => k[2] = root[d][F]
+                       /\ Unkeyed(v, d) => root[d][F] <= vops[v].nb
 FolderJob(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] # {}
     /\ LET j == CHOOSE j \in fj[d] : TRUE

@@ -282,15 +282,27 @@ func isAtOrBelow(path, folder string) bool {
 }
 
 // keyedElsewhere says that the folder's rename of the view a folder's job carries out, the last one from the job's old
-// name to its new, done, taken in or not, keyed on a disk another folder than the one of inode ino, and no folder Atoll
-// made there itself (catalog.ViewFolderKey, catalog.OwnFolder).
-func (p *pass) keyedElsewhere(ctx context.Context, disk string, job *catalog.FolderJob, ino string) (bool, error) {
+// name to its new, done, taken in or not, keyed on a disk another folder than the one a look found there, or, on a
+// holder it never keyed of a rename that keyed another, that the folder was born after the rename was journaled; and
+// that no folder Atoll made there itself is that one (catalog.ViewFolderKey, catalog.ViewFolderUnkeyedSince,
+// catalog.OwnFolder).
+func (p *pass) keyedElsewhere(ctx context.Context, disk string, job *catalog.FolderJob, from *fsx.Stat) (bool, error) {
+	ino := strconv.FormatUint(from.Ino, 10)
 	key, err := catalog.ViewFolderKey(ctx, p.db, disk, job.From, job.To)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	if key == "" || key == ino {
+	if key == ino {
 		return false, nil
+	}
+	if key == "" {
+		since, unkeyed, err := catalog.ViewFolderUnkeyedSince(ctx, p.db, disk, job.From, job.To)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if !unkeyed || !bornAfter(from, since) {
+			return false, nil
+		}
 	}
 	ownKey, own, err := catalog.OwnFolder(ctx, p.db, disk, job.From)
 	if err != nil {
@@ -327,10 +339,11 @@ func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk
 	// Any other, on a holder the folder's rename of the view it carries out keyed, only the folder it keyed there, or
 	// one Atoll made there itself, as this look finds it: another one is a user's, made since, which stays where they
 	// made it, even one the disk's last walk recorded there, as for a job queued while that disk was away (specs.md
-	// §21.2; conformance/models/README.md, flaw 48, the maintainer's remedy of 2026-12-06, "keyed-rename"). A holder
-	// with no key, as before (flaw 47).
+	// §21.2; conformance/models/README.md, flaw 48, the maintainer's remedy of 2026-12-06, "keyed-rename"). On a holder
+	// with no key, of a rename that keyed another, a folder born after the rename was journaled is a user's, made since,
+	// as madeOn reads it (flaw 47, the maintainer's remedy of 2026-12-06, "born-after").
 	if !job.Past {
-		keyed, err := p.keyedElsewhere(ctx, d.ID, job, ino)
+		keyed, err := p.keyedElsewhere(ctx, d.ID, job, &from)
 		if err != nil || keyed {
 			return false, from, err
 		}
