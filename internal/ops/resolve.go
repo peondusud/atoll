@@ -52,10 +52,20 @@ func ResolveTrash(target, source Seen, changed bool) (Decision, error) {
 	}
 }
 
-// ResolveRestore decides for an entry going back to its path.
-func ResolveRestore(target, source Seen) (Decision, error) {
+// ResolveRestore decides for an entry going back to its path. changed says that the name that alone holds the entry's
+// inode has another size or modification time than the entry records (migration 0031): a file that took that inode
+// number, or one written since, is not the entry, and is other (specs.md §17.2). Both names holding that inode lead to
+// one file, the entry's, as no other file can have its inode while a name holds it, edited in place or not.
+func ResolveRestore(target, source Seen, changed bool) (Decision, error) {
 	if err := knownSeen(target, source); err != nil {
 		return Decision{}, err
+	}
+	if changed && (target == SeenSame) != (source == SeenSame) {
+		if target == SeenSame {
+			target = SeenOther
+		} else {
+			source = SeenOther
+		}
 	}
 	switch {
 	case target == SeenSame:
@@ -70,13 +80,18 @@ func ResolveRestore(target, source Seen) (Decision, error) {
 // ResolveRename decides for a rename on a disk: as for a restore, as the target is a logical path that
 // anyone can write to, so what is found there stays (specs.md §17.2).
 func ResolveRename(target, source Seen) (Decision, error) {
-	return ResolveRestore(target, source)
+	return ResolveRestore(target, source, false)
 }
 
-// ResolveUnlink decides for a purge, from what the file in the trash holds.
-func ResolveUnlink(source Seen) (Decision, error) {
+// ResolveUnlink decides for a purge, from what the file in the trash holds. changed says that the file there has the
+// entry's inode with another size or modification time than the entry records (migration 0031): it is other, never
+// removed (specs.md §17.2).
+func ResolveUnlink(source Seen, changed bool) (Decision, error) {
 	if err := knownSeen(source); err != nil {
 		return Decision{}, err
+	}
+	if changed && source == SeenSame {
+		source = SeenOther
 	}
 	switch source {
 	case SeenAbsent:
@@ -91,7 +106,7 @@ func ResolveUnlink(source Seen) (Decision, error) {
 // ResolveRmdir decides for a folder removed below the root, from what its name holds: same says that it is the folder,
 // by inode (specs.md §17.2, §17.5).
 func ResolveRmdir(source Seen) (Decision, error) {
-	return ResolveUnlink(source)
+	return ResolveUnlink(source, false)
 }
 
 // ResolveMkdir decides for a folder made below the root: same says that it is a folder.

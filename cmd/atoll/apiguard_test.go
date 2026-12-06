@@ -167,14 +167,15 @@ func (p *guardedPool) pass(t *testing.T) *jobs.Outcome {
 	return o
 }
 
-// tables gives what an answer writes to the catalog, its times aside: the events, the jobs, the copies and the files.
+// tables gives what an answer writes to the catalog, its times and who gave it aside (§9): the events, the jobs, the
+// copies and the files.
 func (p *guardedPool) tables(t *testing.T) string {
 	t.Helper()
 	db := p.open(t)
 	defer p.close(t, db)
 	var out strings.Builder
 	for _, query := range []string{
-		"SELECT id, level, kind, data FROM events ORDER BY id",
+		"SELECT id, level, kind, json_remove(data, '$.via', '$.by_uid', '$.by_pid', '$.by_addr') FROM events ORDER BY id",
 		"SELECT id, kind, file_id, src_disk, dst_disk, state, reason FROM jobs ORDER BY id",
 		"SELECT file_id, disk_id, state, gone_kind, gone_ns, CAST(old_lpath AS TEXT) FROM copies ORDER BY file_id, disk_id",
 		"SELECT id, CAST(lpath AS TEXT), state FROM files ORDER BY id",
@@ -360,7 +361,8 @@ func TestTheAPIAnswersTheModifyGuardAsTheCommand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			kinds[i] = queryLines(t, db, "SELECT kind, data FROM events ORDER BY id")
+			// The same events, but for who gave the answer: the command line, or the API over TCP (§9).
+			kinds[i] = queryLines(t, db, "SELECT kind, json_remove(data, '$.via', '$.by_uid', '$.by_pid', '$.by_addr') FROM events ORDER BY id")
 			_ = db.Close()
 		}
 		if !reflect.DeepEqual(kinds[0], kinds[1]) || len(kinds[1]) != 2 {
@@ -525,12 +527,20 @@ func TestTheAPIAnswerOverTCP(t *testing.T) {
 	if w := post(a.routes(), "/v1/guards/t1", `{"answer": "confirm", "yes": true}`, ""); w.Code != http.StatusOK {
 		t.Errorf("over the socket: %d %s", w.Code, w.Body.String())
 	}
+	// The answer's event says it came over TCP, from the request's address, which the token alone let answer (§9).
+	db := p.open(t)
+	defer p.close(t, db)
+	if got, want := queryLines(t, db, "SELECT kind || ' ' || COALESCE(json_extract(data, '$.via'), '-') || ' ' || COALESCE(json_extract(data, '$.by_uid'), '-') || ' ' || "+
+		"COALESCE(json_extract(data, '$.by_pid'), '-') || ' ' || COALESCE(json_extract(data, '$.by_addr'), '-') FROM events "+
+		"WHERE json_extract(data, '$.via') IS NOT NULL OR json_extract(data, '$.by_uid') IS NOT NULL OR json_extract(data, '$.by_addr') IS NOT NULL ORDER BY id"), []string{"[guard-confirm tcp - - 192.0.2.1:1234]"}; !slices.Equal(got, want) {
+		t.Errorf("the events say %q, want %q", got, want)
+	}
 }
 
 // Over the socket, the daemon's log says which account and which process gave an answer to a guard, as the kernel
-// recorded them when they connected (SO_PEERCRED), beside the answer; nothing of it goes to the events (specs.md
-// §25.1).
-func TestTheLogSaysWhoAnsweredOverTheSocket(t *testing.T) {
+// recorded them when they connected (SO_PEERCRED), beside the answer, and the answer's event says them too, via the
+// socket, and no other event (specs.md §9, §25.1).
+func TestTheLogAndTheEventSayWhoAnsweredOverTheSocket(t *testing.T) {
 	p := newGuardedPool(t, clockBase())
 	socket := filepath.Join(t.TempDir(), "atoll.sock")
 	text, err := os.ReadFile(p.configPath)
@@ -575,10 +585,11 @@ func TestTheLogSaysWhoAnsweredOverTheSocket(t *testing.T) {
 	}
 	db := p.open(t)
 	defer p.close(t, db)
-	for _, data := range queryLines(t, db, "SELECT COALESCE(data, '') FROM events") {
-		if strings.Contains(data, `"pid"`) || strings.Contains(data, `"uid"`) {
-			t.Errorf("an event holds who answered: %s", data)
-		}
+	want := []string{fmt.Sprintf("[guard-confirm socket %d %d -]", os.Geteuid(), os.Getpid())}
+	if got := queryLines(t, db, "SELECT kind || ' ' || COALESCE(json_extract(data, '$.via'), '-') || ' ' || COALESCE(json_extract(data, '$.by_uid'), '-') || ' ' || "+
+		"COALESCE(json_extract(data, '$.by_pid'), '-') || ' ' || COALESCE(json_extract(data, '$.by_addr'), '-') FROM events "+
+		"WHERE json_extract(data, '$.via') IS NOT NULL OR json_extract(data, '$.by_uid') IS NOT NULL OR json_extract(data, '$.by_addr') IS NOT NULL ORDER BY id"); !slices.Equal(got, want) {
+		t.Errorf("the events say %q, want %q", got, want)
 	}
 }
 

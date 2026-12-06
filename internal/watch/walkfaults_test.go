@@ -144,7 +144,8 @@ func TestAFolderOpenedAgain(t *testing.T) {
 }
 
 // A time that no filesystem holds, nanoseconds past a second, is no answer of a disk: the walk stops as one whose disk
-// does not answer, and records nothing with a wrong time (invariant 4).
+// does not answer, and records nothing with a wrong time (invariant 4). A folder's change time too, which the walk
+// reads since the view may give its user. attributes from the catalog (§21.2).
 func TestATimeNoDiskHoldsStopsTheWalk(t *testing.T) {
 	for what, change := range map[string]func(*fsx.Stat){
 		"modification": func(st *fsx.Stat) { st.Mtime.Nsec = 1e9 },
@@ -163,8 +164,7 @@ func TestATimeNoDiskHoldsStopsTheWalk(t *testing.T) {
 				}
 			}}, Unbounded)
 			_ = dir.Close()
-			wantErr := what != "change" || of != "b"
-			if got := errors.Is(err, ErrInterrupted); got != wantErr || got && w != nil {
+			if !errors.Is(err, ErrInterrupted) || w != nil {
 				t.Errorf("%s time of %s: %+v, %v", what, of, w, err)
 			}
 		}

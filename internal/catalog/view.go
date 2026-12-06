@@ -56,6 +56,8 @@ type ViewCopy struct {
 	// GoneKind is copies.gone_kind while the copy's clock runs, and OldPath copies.old_lpath while it has not followed
 	// its file's rename: "" otherwise.
 	GoneKind, OldPath string
+	// FileKey is copies.file_key, "" when the row records none.
+	FileKey string
 }
 
 // ViewFile is the file at a path, for the view.
@@ -117,7 +119,8 @@ func ViewRowsOf(ctx context.Context, db *sql.DB, paths []string) (map[string]Vie
 func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out map[string]ViewAt) error {
 	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns,
 			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.first_seen_ns,
-			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x'')
+			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
+			coalesce(c.file_key, '')
 		FROM files f LEFT JOIN copies c ON c.file_id = f.id WHERE f.lpath IN (`+marks+`) ORDER BY f.lpath, c.disk_id`, args...)
 	if err != nil {
 		return fmt.Errorf("files: %w", err)
@@ -131,7 +134,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		var firstSeen sql.NullInt64
 		var oldPath []byte
 		if err := rows.Scan(&path, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink, &c.Mode, &c.UID,
-			&c.GID, &c.BtimeNS, &firstSeen, &goneKind, &oldPath); err != nil {
+			&c.GID, &c.BtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey); err != nil {
 			return fmt.Errorf("files: %w", err)
 		}
 		at := out[string(path)]

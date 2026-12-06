@@ -629,6 +629,7 @@ func TestARenameBackThroughTheViewWithT2Away(t *testing.T) {
 // rename of the folder the view presents, which t2 follows.
 func TestARenameBackThroughTheViewMadeWhereTheFolderIsEmpty(t *testing.T) {
 	b := newBench(t, "t1", "t2")
+	b.realClock()
 	b.mkdir("t1", "Shows/D")
 	b.write("t2", "Shows/D/e1.mkv", "the episode")
 	b.scan(true)

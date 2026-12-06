@@ -15,13 +15,22 @@ import (
 // over, done, goes to the replicate job of its file on its disk, which resumes from it and runs the rest of the copy
 // pipeline; one no job takes is dropped, its replica left to the plan.
 
-// partPaths gives the paths of the parts the view handed over, which wait for no settle: the view saw the program
-// close the file.
-func (p *pass) partPaths() map[string]bool {
+// partPaths gives the paths of the files of the parts the view handed over, which wait for no settle: the view saw the
+// program close the file. Each is where the view's renames since its close carried it (catalog.PartPathNow).
+func (p *pass) partPaths(ctx context.Context) map[string]bool {
 	out := map[string]bool{}
 	for i := range p.viewOps {
-		if v := &p.viewOps[i]; v.Kind == catalog.ViewPart && v.State == catalog.OpDone {
-			out[v.Path] = true
+		v := &p.viewOps[i]
+		if v.Kind != catalog.ViewPart || v.State != catalog.OpDone {
+			continue
+		}
+		path, err := catalog.PartPathNow(ctx, p.db, v)
+		if err != nil {
+			slog.Warn("where a copy written in parallel went cannot be read: its file waits its settle", "path", v.Path, "error", err)
+			continue
+		}
+		if path != "" {
+			out[path] = true
 		}
 	}
 	return out
@@ -43,9 +52,9 @@ func (p *pass) adoptParts(ctx context.Context) error {
 }
 
 // settleParts drops each part the view handed over that no job took: the plan placed no copy of its file on that disk,
-// that disk holds one already, or its file left that path, or replication is off. One whose file the catalog does not
-// hold yet, while the view's operations at its path are open, waits; so does one on a disk this pass cannot write to.
-// What the view still writes is its own.
+// that disk holds one already, or its file left the path the view's renames since its close carried it to, or
+// replication is off. One whose file the catalog does not hold yet, while the view's operations at its path are open,
+// waits; so does one on a disk this pass cannot write to. What the view still writes is its own.
 func (p *pass) settleParts(ctx context.Context) error {
 	if !p.apply {
 		return nil
@@ -63,14 +72,18 @@ func (p *pass) settleParts(ctx context.Context) error {
 		if !p.looked(r.Disk) || !p.session.Writable(r.Disk) {
 			continue
 		}
-		drop := !enabled
+		path, err := catalog.PartPathNow(ctx, p.db, &r.ViewOp)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		drop := !enabled || path == ""
 		if !drop {
-			f, err := catalog.FileAt(ctx, p.db, r.Path)
+			f, err := catalog.FileAt(ctx, p.db, path)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
 			if f == nil {
-				drop = !p.viewOpenAt(r.Path)
+				drop = !p.viewOpenAt(path)
 			} else {
 				drop = true
 				for j := range f.Copies {

@@ -2,6 +2,7 @@ package fusefs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -60,7 +61,7 @@ func (machine) OpenTop(mount string) (fsx.Dir, error) {
 type bench struct {
 	t     *testing.T
 	mount map[string]string
-	db    interface{ Close() error }
+	db    *sql.DB
 	root  *node
 	raw   fuse.RawFileSystem
 }
@@ -127,6 +128,13 @@ func newBench(t *testing.T, writes bool) *bench {
 	return b
 }
 
+// exec changes the catalog, as a pass would.
+func (b *bench) exec(q string) {
+	b.t.Helper()
+	_, err := b.db.ExecContext(b.t.Context(), q)
+	must(b.t, err)
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -153,10 +161,26 @@ func header(id uint64) fuse.InHeader {
 // lookup asks the bridge for a name below a node, as the kernel does, and gives the node it answers with.
 func (b *bench) lookup(parent uint64, name string) (uint64, fuse.Status) {
 	b.t.Helper()
+	out, status := b.entry(parent, name)
+	return out.NodeId, status
+}
+
+// entry asks the bridge for a name below a node, as the kernel does, and gives what it answers.
+func (b *bench) entry(parent uint64, name string) (fuse.EntryOut, fuse.Status) {
+	b.t.Helper()
 	var out fuse.EntryOut
 	h := header(parent)
 	status := b.raw.Lookup(nil, &h, name, &out)
-	return out.NodeId, status
+	return out, status
+}
+
+// stat asks the bridge for the attributes of a node the kernel knows, as stat(2) does.
+func (b *bench) stat(id uint64) (fuse.AttrOut, fuse.Status) {
+	b.t.Helper()
+	var out fuse.AttrOut
+	in := fuse.GetAttrIn{InHeader: header(id)}
+	status := b.raw.GetAttr(nil, &in, &out)
+	return out, status
 }
 
 // node gives the node of a path, each name looked up through the bridge, so that it is in the tree as the kernel's

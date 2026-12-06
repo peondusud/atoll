@@ -223,12 +223,14 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"StopRepair not saved", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(StopRepair(ctx, db, op(7, "u1", OpRepair, "E/e", "7.chunks", "15"), 0, false, sql.NullInt64{}, "failed", 100))
 		}},
-		{"ClearCorrupt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(ClearCorrupt(ctx, db, 5, "u1", 100)) }},
+		{"ClearCorrupt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(ClearCorrupt(ctx, db, 5, "u1", 100, 90))
+		}},
 		{"SettleChanged", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, true, 100))
+			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, true, 100, 90))
 		}},
 		{"SettleChanged not holding", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, false, 100))
+			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, false, 100, 90))
 		}},
 		{"HandOver", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(HandOver(ctx, db, 1, "c1", "u2")) }},
 		{"QueueReplicate", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
@@ -274,7 +276,7 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		}},
 		{"ClearScrubCursor", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(ClearScrubCursor(ctx, db, "u1")) }},
 		{"SetCopyVerified", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(SetCopyVerified(ctx, db, 1, "u2", 100))
+			return none(SetCopyVerified(ctx, db, 1, "u2", 100, 90))
 		}},
 		{"MarkCopyCorrupt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(MarkCopyCorrupt(ctx, db, 1, "u2", "A/a", 100))

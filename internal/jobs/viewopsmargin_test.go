@@ -56,27 +56,27 @@ func renameBackOnEmptyT1(t *testing.T, ids []string, before func(b *bench, w *wr
 	return b
 }
 
-// A rename back through the view made on t1 alone, where the folder is empty, with t2 read-only: the first rename,
-// undone on the disks as t1 holds nothing below its old name, is taken in as it is; the rename back waits while t2,
-// whose entry records at the rename back's new name the folder it holds at its old name, has not followed, though the
-// catalog presents there what the view does. Taken in, the next pass would read t2's folder as a user's rename, and
-// take t1's folder from the name the view gave it back (specs.md §15.12, §21.2; conformance/models/README.md,
-// observation 5). The same past an operation of the view of another kind before them, and with three disks, t3
-// read-only past t2 that followed. With t2 away, both wait, as a disk not looked at holds every folder's rename it
-// holds.
+// A rename back through the view made on t1 alone, where the folder is empty, with t2 read-only: the rename back
+// waits while t2, whose entry records at the rename back's new name the folder it holds at its old name, has not
+// followed, though the catalog presents there what the view does. Taken in, the next pass would read t2's folder as a
+// user's rename, and take t1's folder from the name the view gave it back (specs.md §15.12, §21.2;
+// conformance/models/README.md, observation 5). The first rename, undone on t1 as it holds nothing below its old name,
+// waits too, while t2's entry at its old name records the folder the journal keyed for t2, t2's move not decided
+// (keyedDecided, observation 2's remedy, a part its build needed, 2026-12-05: before, it was taken in as it is, the
+// rename back holding that move). The same past an operation of the view of another kind before them, and with three
+// disks, t3 read-only past t2 that followed. With t2 away, both wait, as a disk not looked at holds every folder's
+// rename it holds.
 func TestARenameBackWaitsForADiskThatMissedIt(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		ids   []string
 		away  func(b *bench) map[string]bool
 		other bool
-		// open is how many of the renames wait, the rename back last.
-		open int
 	}{
-		{"t2 read-only", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.ro }, false, 1},
-		{"t2 away", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.gone }, false, 2},
-		{"past another operation", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.ro }, true, 1},
-		{"t3 read-only, past t2 that followed", []string{"t1", "t2", "t3"}, func(b *bench) map[string]bool { return b.ro }, false, 1},
+		{"t2 read-only", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.ro }, false},
+		{"t2 away", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.gone }, false},
+		{"past another operation", []string{"t1", "t2"}, func(b *bench) map[string]bool { return b.ro }, true},
+		{"t3 read-only, past t2 that followed", []string{"t1", "t2", "t3"}, func(b *bench) map[string]bool { return b.ro }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			missed := tc.ids[len(tc.ids)-1]
@@ -91,7 +91,7 @@ func TestARenameBackWaitsForADiskThatMissedIt(t *testing.T) {
 			away := tc.away(b)
 			away[b.dirs[missed]] = true
 			b.passes(3)
-			if open := b.openViewOps(); len(open) != tc.open || open[len(open)-1].Path != "Shows/E" {
+			if open := b.openViewOps(); len(open) != 2 || open[len(open)-1].Path != "Shows/E" {
 				t.Errorf("open: %+v", open)
 			}
 			if !b.exists("t1", "media/Shows/D") || b.exists("t1", "media/Shows/E") {

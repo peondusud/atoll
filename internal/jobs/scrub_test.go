@@ -17,7 +17,8 @@ import (
 const month = 31 * 24 * time.Hour
 
 // rot changes a copy's content as a disk that rots would: same size, and the catalog none the wiser, as its row
-// takes the times the rewrite gave (a userspace write cannot keep the change time).
+// takes the times the rewrite gave (a userspace write cannot keep the change time), and says that the read that last
+// verified it began an hour after them, as a scrub's long after the copy's last change (racy-conflict, specs.md §16).
 func (b *bench) rot(id, path, text string) {
 	b.t.Helper()
 	b.write(id, path, text)
@@ -26,8 +27,8 @@ func (b *bench) rot(id, path, text string) {
 		b.t.Fatal(err)
 	}
 	st, _ := info.Sys().(*syscall.Stat_t)
-	b.exec("UPDATE copies SET mtime_ns = ?, ctime_ns = ? WHERE disk_id = ? AND file_id = (SELECT id FROM files WHERE CAST(lpath AS TEXT) = ?)",
-		info.ModTime().UnixNano(), st.Ctim.Nano(), id, path)
+	b.exec(`UPDATE copies SET mtime_ns = ?1, ctime_ns = ?2, verify_began_ns = ?2 + 3600000000000
+		WHERE disk_id = ?3 AND file_id = (SELECT id FROM files WHERE CAST(lpath AS TEXT) = ?4)`, info.ModTime().UnixNano(), st.Ctim.Nano(), id, path)
 }
 
 func (b *bench) scrub(opts ScrubOptions) *ScrubOutcome {
@@ -376,6 +377,12 @@ func TestScrubResumes(t *testing.T) {
 	if got := b.text("SELECT chunk || ' ' || file_id FROM scrub_cursor WHERE disk_id = 't1'"); !strings.HasPrefix(got, "1 ") {
 		t.Errorf("cursor %q", got)
 	}
+	// The cursor says when the read of the copy began, in the slice that began it: the scrub that resumes that read
+	// records it as the start of the read that verified the copy (racy-conflict, specs.md §9, §16).
+	began := b.count("SELECT began_ns FROM scrub_cursor WHERE disk_id = 't1'")
+	if began <= 0 || int64(began) >= b.now {
+		t.Errorf("the cursor's read began at %d, the slice ended at %d", began, b.now)
+	}
 	out = b.scrub(ScrubOptions{Apply: true})
 	if d := diskOf(out, "t1"); d.Left || d.Read != 1 || d.Bytes != integrity.ChunkSize+5 {
 		t.Errorf("resumed: %+v", d)
@@ -383,8 +390,31 @@ func TestScrubResumes(t *testing.T) {
 	if n := b.count("SELECT count(*) FROM scrub_cursor"); n != 0 {
 		t.Errorf("%d cursors left", n)
 	}
-	if n := b.count("SELECT count(*) FROM copies WHERE verified_ns = ?", b.now); n != 1 {
-		t.Errorf("not verified now")
+	if n := b.count("SELECT count(*) FROM copies WHERE verified_ns = ? AND verify_began_ns = ?", b.now, began); n != 1 {
+		t.Errorf("not verified now by the read the cursor began: %s",
+			b.text("SELECT verified_ns || ' ' || ifnull(verify_began_ns, 'NULL') FROM copies"))
+	}
+}
+
+// A cursor from before migration 0030 does not say when the read of its copy began: the next scrub reads that copy
+// again from its start, as one that changed, and records when that read began (racy-conflict, specs.md §9, §16).
+func TestScrubReadsAgainFromTheStartAtACursorWithoutItsBeginning(t *testing.T) {
+	b := newBench(t, "t1")
+	big := bytes.Repeat([]byte("x"), 2*integrity.ChunkSize+5)
+	b.write("t1", "big.mkv", string(big))
+	b.scan(true)
+	b.now += int64(month)
+	clock := &ticking{bench: b, step: int64(time.Second)}
+	if _, err := Scrub(t.Context(), b.db, b.config, clock, ScrubOptions{Apply: true, Budget: 1500 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	b.exec("UPDATE scrub_cursor SET began_ns = NULL")
+	out := b.scrub(ScrubOptions{Apply: true})
+	if d := diskOf(out, "t1"); d.Left || d.Read != 1 || d.Bytes != int64(len(big)) {
+		t.Errorf("read again: %+v", d)
+	}
+	if n := b.count("SELECT count(*) FROM copies WHERE verified_ns = ?1 AND verify_began_ns = ?1", b.now); n != 1 {
+		t.Errorf("not verified now by a read begun now: %s", b.text("SELECT verified_ns || ' ' || ifnull(verify_began_ns, 'NULL') FROM copies"))
 	}
 }
 

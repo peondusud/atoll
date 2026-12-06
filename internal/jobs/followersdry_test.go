@@ -4,6 +4,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // A dry run decides of the files below a folder renamed on a disk what the real pass after it decides: here a file
@@ -80,5 +81,58 @@ func TestADryRunMatchesThePassAfterItBelowAFolderRenamedOverOneItCannotOpen(t *t
 	}
 	if !slices.Equal(dry.Decisions, after.Decisions) {
 		t.Errorf("the dry run decides %+v, the real pass %+v", dry.Decisions, after.Decisions)
+	}
+}
+
+// The same with a copy on the renamed disk found back below the old name, by the user's hand after the rename: moved
+// back there, moved back and edited, or made anew there with the first gone. That copy decides its file, which follows
+// nothing of the folder's rename, in a dry run as in a real pass (followers, held; specs.md §15.12): a dry run that took
+// it for a follower would list its rename to the new name, which the real pass never makes. t2's Shows/D goes to
+// Shows/E, then x.mkv comes back to Shows/D on t2.
+func TestADryRunMatchesThePassAfterItBelowAFolderRenamedOverACopyFoundBackAtTheOldName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		back func(b *bench)
+	}{
+		{"moved back", func(b *bench) { b.rename("t2", "Shows/E/x.mkv", "Shows/D/x.mkv") }},
+		{"moved back and edited", func(b *bench) {
+			b.rename("t2", "Shows/E/x.mkv", "Shows/D/x.mkv")
+			b.write("t2", "Shows/D/x.mkv", "x, edited at its old place")
+		}},
+		{"made anew", func(b *bench) {
+			b.remove("t2", "Shows/E/x.mkv")
+			b.write("t2", "Shows/D/x.mkv", "x, made anew")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+			// The change times are the machine's: the clock goes past them, so that a change settles.
+			b.now = time.Now().UnixNano()
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "Shows/D/e1.mkv", "the episode")
+				b.write(id, "Shows/D/x.mkv", "x")
+			}
+			b.scan(true)
+			b.now += 60_000_000_000
+			b.rename("t2", "Shows/D", "Shows/E")
+			tc.back(b)
+			b.pass()
+			b.now += 600_000_000_000
+			dry, err := Run(t.Context(), b.db, b.config, b, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := Run(t.Context(), b.db, b.config, b, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(after.Decisions, Decision{Path: "Shows/D/e1.mkv", Kind: "renamed", To: "Shows/E/e1.mkv"}) ||
+				slices.ContainsFunc(after.Decisions, func(d Decision) bool { return d.Path == "Shows/D/x.mkv" && d.Kind == "renamed" }) {
+				t.Errorf("the real pass decides %+v", after.Decisions)
+			}
+			if !slices.Equal(dry.Decisions, after.Decisions) {
+				t.Errorf("the dry run decides %+v, the real pass %+v", dry.Decisions, after.Decisions)
+			}
+		})
 	}
 }

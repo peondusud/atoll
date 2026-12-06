@@ -342,8 +342,10 @@ What standard error, the human text of `atoll rules check` and the message of a 
 | Field | Type | Meaning |
 |---|---|---|
 | `verified` | boolean | whether the copy was ever verified |
+| `began_ns` | integer or null | when the read that last verified the copy began, its row's `verify_began_ns` (§9); null for a row from before migration `0030` |
+| `ctime_ns` | integer | the copy's change time, as its row has it |
 | `precision_ns` | integer | its disk's `time_precision_ns`, as the disk's check read it; 0 when unknown |
-| `verdict` | string | `corrupt`, the copy repaired or moved to the trash; or `conflict`, its file a conflict, nothing written: for a copy never verified, and on a disk whose precision is a second or coarser, or unknown |
+| `verdict` | string | `corrupt`, the copy repaired or moved to the trash; or `conflict`, its file a conflict, nothing written: for a copy never verified; for one whose read began less than a second and its disk's precision after its change time, or before it (racy-conflict); on a disk whose precision is unknown; and, for a row from before migration `0030`, on a disk whose precision is a second or coarser |
 
 ### `smart.json` — what a reading of SMART says of a device (§23)
 
@@ -501,9 +503,24 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `cache_in_view` | boolean | whether the view presents the cache disks, as Atoll's own view does; `false` when left out, as with mergerfs, whose line leaves them out (`specs.md` §19) |
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `original.json` has them; `role`, `data` when left out |
 | `file` | object | optional: the file at the path, as its row holds it: `state`, `size`, `mtime_ns` and `copies`, all required; `original`, the disk `files.original_disk` names, when it names one; and `conflict_held`, `true` when the file holds a conflict (§4) |
-| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink` and `creation_ns`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise |
+| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink`, `creation_ns` and `file_key`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise |
 | `entries` | array of objects | optional: the entries at the path, one a disk: `disk` and `kind` (`dir`, `symlink` or `ignored`), required; `mode`, `uid`, `gid`, `size`, `mtime_ns` and `target`, each left out when its row holds none |
-| `node` | object or null | what the path presents, null when it is absent: `kind` (`file`, `dir` or `symlink`), `disk`, the disk whose copy or entry it presents, `mode`, `uid`, `gid`, `size`, `mtime_ns` and `nlink`; `target` for a symlink, and `ignored`, `true` for an ignored file. The view's own process is owned by 4242:4343 in every case |
+| `node` | object or null | what the path presents, null when it is absent: `kind` (`file`, `dir` or `symlink`), `disk`, the disk whose copy or entry it presents, `mode`, `uid`, `gid`, `size`, `mtime_ns` and `nlink`; `file_key`, the key of the copy a file presents, left out when its row holds none (`view_number.json`); `target` for a symlink, and `ignored`, `true` for an ignored file. The view's own process is owned by 4242:4343 in every case |
+
+### `view_number.json` — which paths of Atoll's own view share their inode number (§21.2)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `nodes` | array of objects | what each path presents, as `view_node.json`'s `node` says it: `path`, `kind` (`file`, `dir` or `symlink`), `disk` and `nlink`, required; `file_key`, left out when the copy's row records none |
+| `same` | array of arrays of integers | the groups of paths, by their index in `nodes`, that share one number; any two paths not in one group have two |
+
+### `view_part_path.json` — where the file of a part the view wrote in parallel is now (§21.2)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `path` | string | the path the view wrote the file at, which its part names |
+| `ops` | array of objects | the view's operations done since the part, oldest first: `kind` (`create`, `mkdir`, `symlink`, `write`, `xattr`, `rename`, `replace`, `link`, `unlink` or `rmdir`) and `path`, required; `path2`, the new path of a `rename` or a `replace`, or the new name a `link` gives the file at `path`; `folder`, `true` for one that names a folder, left out otherwise |
+| `now` | string or null | the path the file has now, which the job of its replica adopts the part at; null when its name holds another file now, or none |
 
 ### `view_resolve.json` — the view's own operations over the catalog (§21.2)
 

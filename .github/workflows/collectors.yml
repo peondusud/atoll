@@ -1,0 +1,30 @@
+# Atoll's OTLP export of the metrics and the log on a real OpenTelemetry Collector (contrib), Elastic Agent in its otel
+# mode (EDOT) and Vector, each in its vendor's image (make test-collectors, test/collectors/run.sh), once a week and on
+# demand, never on a push: it pulls about 0.8 GB, and what it watches is the vendors' images changing. Nothing leaves
+# the run's own network, and no secret is needed.
+name: Collectors
+
+on:
+  schedule:
+    # Mondays at 05:47 UTC, after the media servers', on beta, where the work is; main takes it at each merge.
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collectors
+  cancel-in-progress: false
+
+jobs:
+  collectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # A dispatch tries the branch it was started on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}
+          persist-credentials: false
+      - run: make test-collectors

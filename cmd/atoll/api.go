@@ -465,10 +465,14 @@ func namedOnly(at value.Listen, next http.Handler) http.Handler {
 // peerKey marks a request that came over the socket, with who connected (fsx.Peer).
 type peerKey struct{}
 
+// socketKey marks a request that came over the socket, whether the kernel said who connected or not.
+type socketKey struct{}
+
 // withPeer gives each request of a connection to the socket who connected, as the kernel recorded it, so that the log
-// of an answer to a guard says which account and process gave it (specs.md §25.1). A connection whose peer the kernel
-// does not say is given nothing.
+// and the event of an answer to a guard say which account and process gave it (specs.md §9, §25.1). A connection whose
+// peer the kernel does not say is marked as the socket's alone.
 func withPeer(ctx context.Context, c net.Conn) context.Context {
+	ctx = context.WithValue(ctx, socketKey{}, true)
 	if p, ok := fsx.PeerOf(c); ok {
 		return context.WithValue(ctx, peerKey{}, p)
 	}

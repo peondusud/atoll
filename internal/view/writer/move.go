@@ -71,7 +71,8 @@ func (w *Writer) move(f *File, write int) error {
 	w.machine.Checkpoint("move-placed")
 	now := w.now()
 	trashed, err := catalog.ViewMoveTrash(ctx, w.db, m.v, &catalog.TrashStart{
-		Disk: m.v.Disk2, Path: f.Path, FileKey: m.v.FileKey, Size: row.Size, Reason: catalog.ReasonSurplus, NowNS: now, ExpiresNS: expires(now, w.retention),
+		Disk: m.v.Disk2, Path: f.Path, FileKey: m.v.FileKey, Size: row.Size, MtimeNS: row.MtimeNS, Reason: catalog.ReasonSurplus, NowNS: now,
+		ExpiresNS: expires(now, w.retention),
 	})
 	if err != nil {
 		// Its copy is at its name on the other disk, the same bytes as here: the reprise finishes it (specs.md §21.2).

@@ -34,6 +34,61 @@ FoldersFirst ==
    and not observation 8, a name a user took on a holder before the view renamed the folder there (README.md). *)
 UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st # "planned"
 
+(* A state constraint, FlawViewFolderMadeAgainMissed's: every holder of a folder's rename of the view, once it is no
+   longer planned, keyed by its folder's inode, so that the instance reaches observation 2, a holder keyed that missed
+   the rename, or flaw 48, fixed since, and not flaw 47, fixed since, a holder the view never keyed (README.md). *)
+HoldersKeyed == \A v \in VIds : vops[v].k = "mvdir" /\ vops[v].st # "planned" =>
+    \A e \in vops[v].h : \E x \in vops[v].hk : x[1] = e
+
+(* An action constraint, FlawViewFolderMadeAgainMissed's and FlawViewFolderMadeAgainUnkeyed's: no user acts while a
+   folder's job waits, so that they reach observation 2 or flaw 47, and not flaw 48, fixed since, a folder a user
+   makes at a job's old name once that disk's walk is over, which the job took (README.md). *)
+NoUserWhileJobs == cnt'.user > cnt.user => \A d \in Disks : fj[d] = {}
+
+(* A state constraint, observation 1's instances with a disk lost: none lost before a user acts, so that they reach
+   observation 1 with a disk away, and not flaw 49, fixed since, a copy the view's rename caught up with its file's
+   path on a disk away when the pass decided that rename, which a user's rename elsewhere then split, nor flaw 50,
+   fixed since, a rename back that a disk away kept the view's rename from being taken in (README.md). *)
+DropAfterUser == cnt.drop > 0 => cnt.user > 0
+
+(* An action constraint, observation 1's instances: no user puts a folder at D, the name the instances' folder starts
+   at and the view's first rename leaves, so that they reach observation 1, and not flaw 48's other form, fixed since, a
+   folder made again at the old name on the disk that made the view's rename, which the view's rename then reads as
+   undone, and another holder's job takes, nor flaw 50, fixed since, a user's rename back (README.md). *)
+NoUserAtOld == cnt'.user > cnt.user => \A d \in Disks : root[d][1] = 0 => root'[d][1] = 0
+
+(* An action constraint, FlawViewFolderBackCarried's: a user acts directly only between passes, on a disk whose entries
+   record each of its folders where it is, a walk having recorded what the view did there, so that the instance checks
+   JobKeepsUser on a rename back a pass decides (flaw 50, the maintainer's remedy of 2026-12-06, "back-carried"), and
+   not on one made while the view's rename stands, before a walk recorded it or during the pass that decides it, which
+   a folder's job puts back, as flaw 23's limit has it (README.md): the job a disk's walk gives another disk whose own
+   walk then takes the same move in, which goes at that disk's turn in the pass, finds there a folder a user renamed
+   back meanwhile. *)
+UserOnRecorded == cnt'.user > cnt.user =>
+    /\ pc = PIdle
+    /\ \A d \in Disks : root'[d] # root[d] => \A F \in FNames : root[d][F] # 0 => ce[d][F] = root[d][F]
+
+(* An action constraint, FlawViewFolderThenDirectTwo's: no user renames a folder directly to a name a folder's rename
+   of the view took a folder to, so that the instance checks observation 1, and not flaw 51's other form: a user's
+   rename from the end of the view's chain back to a name the chain passed, which the pass reads as that disk having
+   missed the chain's later renames, as the journal cannot tell the two apart, and puts back with the chain since flaw
+   51's remedy, "passed-behind" (README.md; FlawChainBackSplit). *)
+UserToNewName == cnt'.user > cnt.user =>
+    \A d \in Disks : ghost'.ur[d] # ghost.ur[d] =>
+        ghost'.ur[d][3] \notin {vops[v].q[1] : v \in {w \in VIds : vops[w].k = "mvdir" /\ vops[w].st = "done"}}
+
+(* An action constraint, FlawViewFolderMadeAgainMissed's: no disk lost but by the view's step that keys it, then
+   loses it (VMvDirKeyLost), so that the instance reaches observation 2, and not flaw 48 in another form: a disk away
+   when a pass decides a move, given its job then, which takes, once that disk is back, a folder a user made at the old
+   name before (README.md). *)
+NoLossButKeyed == \A d \in Disks : dstat[d] = "up" /\ dstat'[d] = "gone" => vpc' # vpc
+
+(* An action constraint, FlawViewRmdirLostMadePast's: no pass begins, nor walks a disk, while an operation of the view
+   is planned, so that the instance reaches observation 10 and not flaw 53: a walk that reads an operation of the view
+   planned at a folder's rename's old name, as the pass began or as it walks, walks that name as waited, and gives the
+   folder the rename moved, found at its new name, an entry of its own there (README.md). *)
+NoWalkWhilePlanned == (pc.ph = "walk" \/ pc'.ph = "walk") /\ pc' # pc => \A v \in VIds : vops[v].st # "planned"
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)
@@ -43,5 +98,18 @@ FoldersSettled ==
    instance reaches flaw 42's variant, a file's operation between a folder's rename and its rename back, and not flaw
    43, a file renamed and back inside a folder the view renamed (README.md). *)
 OneFileOp == Cardinality({v \in VIds : vops[v].k = "rename"}) <= 1
+
+
+(* Observation 1 of 2026-12-05 (README.md): no file split in two by one pass's decisions, a copy the view moved, or one
+   that caught up with its file's path, and another a user moved elsewhere (the "split" flag of PassWalk). *)
+NoSplit == "split" \notin ghost.flags
+
+(* Observation 1 of 2026-12-05: once all is still, each copy the catalog holds of a file is at that file's path on its
+   disk, the copies of a folder a user renamed directly on one disk having followed it there (specs.md §15.12); and
+   once the world stops, so it stays. *)
+FolderTogether == Still => \A f \in FileIds : cf[f].on =>
+                     \A d \in Disks : cc[f][d].st = "ok" => At(d, cf[f].path) = cc[f][d].obj
+EventuallyTogether == <>[](\A f \in FileIds : cf[f].on =>
+                           \A d \in Disks : cc[f][d].st = "ok" => At(d, cf[f].path) = cc[f][d].obj)
 
 =============================================================================

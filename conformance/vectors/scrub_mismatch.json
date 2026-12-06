@@ -1,15 +1,26 @@
 {
   "format_version": 1,
-  "spec": "specs.md §10, §16",
-  "description": "What a scrub makes of a copy whose chunk does not hold what its hash says, or cannot be read on a disk that confirms, read again past the cache, its size and times unchanged: corrupt, repaired or moved to the trash; or its file a conflict, every version kept, nothing written. A copy never verified may never have held its file's content; a disk whose times do not tell two changes in one second apart gives an edit made in the second of the copy's last change the times its row has.",
+  "spec": "specs.md §9, §10, §16",
+  "description": "What a scrub makes of a copy whose chunk does not hold what its hash says, or cannot be read on a disk that confirms, read again past the cache, its size and times unchanged: corrupt, repaired or moved to the trash; or its file a conflict, every version kept, nothing written. A copy never verified may never have held its file's content. Otherwise the read that last verified the copy began at began_ns, and its change time is still ctime_ns: an edit made since moved it, unless it fell within the disk's time precision of the copy's last change, or within the kernel's tick, which a second covers. So a copy verified by a read that began at least a second and the disk's precision after its change time, on a disk whose precision a check read, is rot; one verified sooner may hold an edit its times do not show (racy-conflict, the maintainer's choice of 2026-12-05, which replaces the whole-second rule). began_ns null: a row from before migration 0030, which does not say when that read began, keeps the rule it had: corrupt on a disk whose precision is finer than a second and known.",
   "cases": [
-    {"note": "verified, on a disk that holds a time to the nanosecond", "verified": true, "precision_ns": 1, "verdict": "corrupt"},
-    {"note": "verified, on NTFS, which holds a time to 100 ns", "verified": true, "precision_ns": 100, "verdict": "corrupt"},
-    {"note": "just under a second", "verified": true, "precision_ns": 999999999, "verdict": "corrupt"},
-    {"note": "an ext4 made with 128-byte inodes holds whole seconds: an edit in place in the second of the copy's last change moves no time", "verified": true, "precision_ns": 1000000000, "verdict": "conflict"},
-    {"note": "coarser still", "verified": true, "precision_ns": 2000000000, "verdict": "conflict"},
-    {"note": "a precision no check read vouches for nothing", "verified": true, "precision_ns": 0, "verdict": "conflict"},
-    {"note": "never verified: nothing says it ever held its file's content", "verified": false, "precision_ns": 1, "verdict": "conflict"},
-    {"note": "never verified, on a disk that holds whole seconds", "verified": false, "precision_ns": 1000000000, "verdict": "conflict"}
+    {"note": "verified by a read that began a second and a nanosecond after the change, on a disk that holds a time to the nanosecond", "verified": true, "began_ns": 1767225601000000001, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "corrupt"},
+    {"note": "a nanosecond sooner: an edit right after that read began could keep the change time", "verified": true, "began_ns": 1767225601000000000, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "conflict"},
+    {"note": "verified long after its change", "verified": true, "began_ns": 1767312000000000000, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "corrupt"},
+    {"note": "verified within the kernel's tick of its change, as a copy just made and read back is", "verified": true, "began_ns": 1767225600003000000, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "conflict"},
+    {"note": "NTFS holds a time to 100 ns: a second and 100 ns after", "verified": true, "began_ns": 1767225601000000100, "ctime_ns": 1767225600000000000, "precision_ns": 100, "verdict": "corrupt"},
+    {"note": "NTFS, a nanosecond short of it", "verified": true, "began_ns": 1767225601000000099, "ctime_ns": 1767225600000000000, "precision_ns": 100, "verdict": "conflict"},
+    {"note": "an ext4 made with 128-byte inodes holds whole seconds: verified two seconds after its change, an edit since would have moved its change time", "verified": true, "began_ns": 1767225602000000000, "ctime_ns": 1767225600000000000, "precision_ns": 1000000000, "verdict": "corrupt"},
+    {"note": "whole seconds, a nanosecond short of two", "verified": true, "began_ns": 1767225601999999999, "ctime_ns": 1767225600000000000, "precision_ns": 1000000000, "verdict": "conflict"},
+    {"note": "coarser still, two seconds: three after", "verified": true, "began_ns": 1767225603000000000, "ctime_ns": 1767225600000000000, "precision_ns": 2000000000, "verdict": "corrupt"},
+    {"note": "a precision no check read vouches for nothing, however long after", "verified": true, "began_ns": 1767312000000000000, "ctime_ns": 1767225600000000000, "precision_ns": 0, "verdict": "conflict"},
+    {"note": "a change time later than the read: a clock that went back, or a change the row missed", "verified": true, "began_ns": 1767225600000000000, "ctime_ns": 1767225700000000000, "precision_ns": 1, "verdict": "conflict"},
+    {"note": "never verified: nothing says it ever held its file's content", "verified": false, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "conflict"},
+    {"note": "never verified, however long after a read began", "verified": false, "began_ns": 1767312000000000000, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "conflict"},
+    {"note": "a row from before migration 0030, verified, on a disk that holds a time to the nanosecond: the rule it had", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 1, "verdict": "corrupt"},
+    {"note": "such a row, on NTFS", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 100, "verdict": "corrupt"},
+    {"note": "such a row, just under a second", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 999999999, "verdict": "corrupt"},
+    {"note": "such a row, on a disk that holds whole seconds: an edit in place in the second of the copy's last change moves no time", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 1000000000, "verdict": "conflict"},
+    {"note": "such a row, coarser still", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 2000000000, "verdict": "conflict"},
+    {"note": "such a row, a precision no check read", "verified": true, "began_ns": null, "ctime_ns": 1767225600000000000, "precision_ns": 0, "verdict": "conflict"}
   ]
 }

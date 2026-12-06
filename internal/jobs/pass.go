@@ -272,6 +272,13 @@ type pass struct {
 	viewMoves map[folderKey]string
 	kept      []watch.FolderMove
 	keptOps   []standing
+	// the folders' jobs queued for each disk, as the pass read them before it decided anything: a copy found moved that
+	// one of them takes back waits for it (takesBack), and a rename back may carry one back (carriedBack)
+	backJobs map[string][]catalog.FolderJob
+	// the folders found renamed past where a folder's rename of the view left them, by disk and old name (readPast),
+	// and the renames that follow them on the other disks that made that rename, by disk (pastJobs, pastRenames)
+	past     map[folderKey]pastMove
+	pastRuns map[string][]catalog.FolderJob
 	// the view's journal as the take-in found it, those journaled since the pass began among them (underWay)
 	viewNow []catalog.ViewOp
 	// by disk, the names of the operations left planned, which only a reprise can tell of
@@ -529,7 +536,13 @@ func (p *pass) look(ctx context.Context) error {
 		}
 		p.out.Disks = append(p.out.Disks, line)
 	}
+	if err := p.readBackJobs(ctx); err != nil {
+		return err
+	}
 	if err := p.viewFolderMoves(ctx); err != nil {
+		return err
+	}
+	if err := p.readPast(ctx); err != nil {
 		return err
 	}
 	if p.sink != nil {
@@ -956,6 +969,11 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		if verdict == solver.VerdictMoved && p.viewKeeps(c.Place(f), s.Target) {
 			due = false
 		}
+		// So does one found moved that a folder's job of its disk takes back: the job renames it back (takesBack; flaw 50,
+		// "back-carried").
+		if verdict == solver.VerdictMoved && p.takesBack(p.backJobs[c.Disk], c.Place(f), s.Target) {
+			due = false
+		}
 		// What becomes of its file waits for a look that can get there, as the guard does not count what is gone
 		// beside it, and a deletion would go around that (specs.md §15.6).
 		if p.isMovedOutOfReach(c, s.Verdict) {
@@ -966,6 +984,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
 			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
+			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target),
 		})
 	}
 	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
@@ -1520,6 +1539,16 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		p.waited[disk] = append(p.waited[disk], move.From)
 		return nil
 	}
+	// So does one that a folder's job of its disk takes back, as this pass may have queued it, a rename back carried there
+	// by a decision of another disk (takesBack, carriedBack; flaw 50, "back-carried").
+	queued, err := p.queuedFolderJobs(ctx, disk)
+	if err != nil {
+		return err
+	}
+	if p.takesBack(queued, move.From, move.To) {
+		p.waited[disk] = append(p.waited[disk], move.From)
+		return nil
+	}
 	// The copies that are there: one yet to make was never below the old name, and would hold the folder for good.
 	waiting, err := catalog.MadeBelow(ctx, p.db, disk, move.From)
 	if err != nil {
@@ -1540,7 +1569,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		p.waited[disk] = append(p.waited[disk], move.From)
 		return nil
 	}
-	if !p.realMoves[folderKey{disk, move.From}] {
+	if !p.realMoves[folderKey{disk, move.From}] || p.crossedRows(disk, move) {
 		if !p.apply {
 			p.moveFolderJobs(move)
 			return nil
@@ -1571,12 +1600,27 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
 	}))
+	// A disk whose job the move makes nothing of, a holder the view took the folder from, gets the rename back
+	// (carriedBack).
+	for _, id := range p.carriedBack(disk, move) {
+		if !slices.Contains(others, id) {
+			others = append(others, id)
+		}
+	}
+	past, err := p.pastJobs(ctx, disk, move)
+	if err != nil {
+		return err
+	}
 	if !p.apply {
 		p.moveFolderJobs(move)
+		jobs := past
 		for _, other := range others {
-			plan := p.planOf(other)
-			if !slices.ContainsFunc(plan.folders, func(j catalog.FolderJob) bool { return j.From == move.From && j.To == move.To }) {
-				plan.folders = append(plan.folders, catalog.FolderJob{From: move.From, To: move.To})
+			jobs = append(jobs, catalog.FolderJob{Dst: other, From: move.From, To: move.To})
+		}
+		for _, j := range jobs {
+			plan := p.planOf(j.Dst)
+			if !slices.ContainsFunc(plan.folders, func(k catalog.FolderJob) bool { return k.From == j.From && k.To == j.To }) {
+				plan.folders = append(plan.folders, catalog.FolderJob{From: j.From, To: j.To, Past: j.Past, Key: j.Key})
 			}
 		}
 		return nil
@@ -1584,19 +1628,25 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	if err := catalog.FolderRow(ctx, p.db, disk, move.From, move.To, others); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	for _, j := range past {
+		p.pastRuns[j.Dst] = append(p.pastRuns[j.Dst], j)
+	}
 	p.session.MarkChanged()
 	return nil
 }
 
 // cannotLeave counts the copies of a disk below a folder that no pass can take from there, and so hold it back
-// for nothing: one replaced, which nothing decides, one moved to a name another file holds, and one this pass
-// decided in from elsewhere, which never sat in the folder renamed (specs.md §15.12).
+// for nothing: one moved to a name another file holds, and one this pass decided in from elsewhere, which never sat
+// in the folder renamed (specs.md §15.12). One replaced by a regular file holds the folder, as one at its path does: a
+// user made that file anew at the old name, where it stays (the maintainer's remedy, 2026-12-06, stays-by-file). One
+// replaced by no file, as by a link at its folder's old name, holds nothing back: nothing was made anew at its name,
+// and nothing decides it.
 func (p *pass) cannotLeave(ctx context.Context, disk, folder string) (int64, error) {
 	var count int64
 	list := p.seen[disk]
 	for i := range list {
 		s := &list[i]
-		stays := s.Verdict == solver.VerdictReplaced || p.stuck[disk][s.FileID]
+		stays := (s.Verdict == solver.VerdictReplaced && !s.Regular) || p.stuck[disk][s.FileID]
 		if !stays && !strings.HasPrefix(s.Target, folder+"/") {
 			continue
 		}
@@ -1793,6 +1843,11 @@ func (p *pass) finish(ctx context.Context) error {
 		return fmt.Errorf("%w", err)
 	}
 	if err := p.takeInViewOps(ctx); err != nil {
+		return err
+	}
+	// A copy a pass could not give the view's set of attributes to, its disk away or read-only then, gets it once this
+	// pass can write there (specs.md §21.2).
+	if err := p.giveOwedXattrs(ctx); err != nil {
 		return err
 	}
 	if err := p.linkGuard(ctx); err != nil {
@@ -2066,4 +2121,16 @@ func refusalOfPath(d *config.Disk, target string) (bool, error) {
 		return false, fmt.Errorf("%w", err)
 	}
 	return len(problems) > 0 || !fits, nil
+}
+
+// crossedRows says whether a folder found renamed is a row that missed what an earlier decision did: another disk was
+// found in the same pass to rename its new name back to its old one, and no copy of its own disk moved to below its new
+// name in this pass. Its entries alone follow it, as of a rename no copy came with: read as a rename, it would give the
+// other disk a job undoing the user's last rename there (specs.md §15.12; flaw 52, the maintainer's remedy of
+// 2026-12-06, "crossed-rows").
+func (p *pass) crossedRows(disk string, move watch.FolderMove) bool {
+	crossed := slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool {
+		return d.ID != disk && slices.Contains(p.moves[d.ID], watch.FolderMove{From: move.To, To: move.From})
+	})
+	return crossed && !slices.ContainsFunc(p.seen[disk], func(s watch.CopySeen) bool { return strings.HasPrefix(s.Target, move.To+"/") })
 }

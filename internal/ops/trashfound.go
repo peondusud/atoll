@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,6 +25,8 @@ type FoundEntry struct {
 	TrashPath string
 	Size      int64
 	FileKey   string
+	// MtimeNS is the file's modification time, NULL for chunks (migration 0031).
+	MtimeNS sql.NullInt64
 }
 
 // FoundTrash lists the entries of the disk's trash, by date, then by operation. What is no operation's folder below a
@@ -123,7 +126,7 @@ func foundOn(dir fsx.Dir, day string, when time.Time, left func(place, why strin
 		case !o.chunks && len(files) != 1:
 			why = fmt.Sprintf("holds %d files", len(files))
 		case !o.chunks:
-			e.Path, e.Size, e.FileKey = files[0].path, files[0].st.Size, keyOf(&files[0].st)
+			e.Path, e.Size, e.FileKey, e.MtimeNS = files[0].path, files[0].st.Size, keyOf(&files[0].st), timeOf(files[0].st.Mtime)
 		default:
 			e.Path, e.Size, why = chunksOf(files)
 		}

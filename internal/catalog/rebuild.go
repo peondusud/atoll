@@ -32,6 +32,8 @@ type FoundTrash struct {
 	TrashPath string
 	Size      int64
 	FileKey   string
+	// MtimeNS is the file's modification time as the walk found it, NULL for chunks (migration 0031).
+	MtimeNS   sql.NullInt64
 	DeletedNS int64
 	ExpiresNS int64
 }
@@ -61,9 +63,9 @@ func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTr
 				return fmt.Errorf("journal: operation %d: %w", e.OpID, err)
 			}
 			_, err = tx.ExecContext(ctx, `
-				INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns)
-				VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-				[]byte(e.Path), disk, []byte(e.TrashPath), e.OpID, e.Size, reason, e.DeletedNS, e.ExpiresNS)
+				INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns, mtime_ns)
+				VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+				[]byte(e.Path), disk, []byte(e.TrashPath), e.OpID, e.Size, reason, e.DeletedNS, e.ExpiresNS, e.MtimeNS)
 			if err != nil {
 				return fmt.Errorf("trash: operation %d: %w", e.OpID, err)
 			}

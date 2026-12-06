@@ -45,7 +45,7 @@ func (n *namedLook) isDeleted(path string) bool {
 // holds elsewhere on it, and compares them with the rows at or below those names alone (specs.md §15.13). A file found
 // at a name with no row, whose inode a row elsewhere holds, may have come from there: that name is looked at too, so
 // that a rename whose old name no event gave is read as one, and not as a new file.
-func lookNamed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, d *config.Disk, r *Report, look *Look, now int64) (*catalog.Walk, error) {
+func lookNamed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, d *config.Disk, r *Report, look *Look, now int64, reads *xattrReader) (*catalog.Walk, error) {
 	root, err := m.OpenRoot(d.Mount, d.Root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
@@ -85,6 +85,9 @@ func lookNamed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 			err = read.names(ctx, pulled)
 			list = append(list, pulled...)
 		}
+	}
+	if err == nil {
+		err = reads.readAll(ctx, root, w)
 	}
 	// Folders only read, whose close failing changes nothing that was read from them.
 	_ = root.Close()

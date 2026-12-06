@@ -489,6 +489,18 @@ type guardRequest struct {
 	// upTo, which the local API alone gives, is the time of the guard event the answer is for: a guard that stands
 	// since another time is not answered (errGuardMoved).
 	upTo sql.NullInt64
+	// by is who gives the answer, which its event records (specs.md §9, §15.6, §25.1).
+	by *catalog.Answerer
+}
+
+// cliAnswerer is who answers a guard from the command line: this process and its effective account, as the kernel
+// would say them of a connection to the socket (specs.md §9, §15.6).
+func cliAnswerer() *catalog.Answerer {
+	return &catalog.Answerer{
+		Via: catalog.ViaCLI,
+		UID: sql.NullInt64{Int64: int64(os.Geteuid()), Valid: true},
+		PID: sql.NullInt64{Int64: int64(os.Getpid()), Valid: true},
+	}
 }
 
 // errGuardMoved says that the guard an answer is for is not the one that stands: nothing was answered.
@@ -730,7 +742,7 @@ func guardAct(configPath, what string, args []string, stdout, stderr io.Writer) 
 	if !hasDisk(c, disk) {
 		return failure(stderr, fmt.Errorf(T("guard: no disk %q in the configuration"), disk))
 	}
-	req := &guardRequest{what: what, kind: kind, disk: disk, dryRun: dryRun}
+	req := &guardRequest{what: what, kind: kind, disk: disk, dryRun: dryRun, by: cliAnswerer()}
 	answer, err := actOnGuard(c, req, stderr)
 	if err != nil {
 		return failure(stderr, err)
@@ -884,7 +896,7 @@ func recordGuardAnswer(ctx context.Context, db *sql.DB, c *config.Config, req *g
 		if req.what == "reject" {
 			event = catalog.EventModifyGuardReject
 		}
-		if upTo, err = catalog.AnswerModifyGuard(ctx, db, req.disk, event, now); err != nil {
+		if upTo, err = catalog.AnswerModifyGuardBy(ctx, db, req.disk, event, now, req.by); err != nil {
 			return upTo, fmt.Errorf("catalog: %w", err)
 		}
 		return upTo, nil
@@ -894,13 +906,13 @@ func recordGuardAnswer(ctx context.Context, db *sql.DB, c *config.Config, req *g
 		return upTo, fmt.Errorf("%w", err)
 	}
 	if req.what == "confirm" {
-		upTo, err = catalog.ConfirmGuard(ctx, db, req.disk, now, refused)
+		upTo, err = catalog.ConfirmGuardBy(ctx, db, req.disk, now, refused, req.by)
 		if err != nil {
 			return upTo, fmt.Errorf("catalog: %w", err)
 		}
 		return upTo, nil
 	}
-	upTo, err = catalog.RejectGuard(ctx, db, req.disk, now, refused)
+	upTo, err = catalog.RejectGuardBy(ctx, db, req.disk, now, refused, req.by)
 	if err != nil {
 		return upTo, fmt.Errorf("catalog: %w", err)
 	}

@@ -401,9 +401,29 @@ func holds(dir fsx.Dir, name string, is func(*fsx.Stat) bool) (fsx.Stat, error) 
 	return st, nil
 }
 
-// byKey knows a file by its inode, which is all an entry of the trash says of it.
+// byKey knows a file by its inode alone: Atoll's own names, or a file its caller looked at right before.
 func byKey(fileKey string) func(*fsx.Stat) bool {
 	return func(st *fsx.Stat) bool { return keyOf(st) == fileKey }
+}
+
+// byEntry knows the file of an entry of the trash, for a restore or a purge, by its inode, and by its size and its
+// modification time where the entry records them (migration 0031), as the move to the trash knew it (specs.md §17.2).
+func byEntry(op *Op) func(*fsx.Stat) bool {
+	return func(st *fsx.Stat) bool {
+		return keyOf(st) == op.FileKey && !entryChanged(op.EntrySize, op.EntryMtimeNS, st)
+	}
+}
+
+// entryChanged says whether a file with an entry's inode has another size or modification time than the entry records,
+// compared exactly, as both are its own disk's: a file that took the inode number of the entry gone, or the entry
+// written since, which is not the entry (specs.md §17.2). An entry that records no modification time, from before
+// migration 0031, of a link of the link guard or of the chunks of a repair, says nothing of it: by its inode alone.
+func entryChanged(size, mtime sql.NullInt64, st *fsx.Stat) bool {
+	if !mtime.Valid {
+		return false
+	}
+	found := timeOf(st.Mtime)
+	return !found.Valid || found.Int64 != mtime.Int64 || (size.Valid && st.Size != size.Int64)
 }
 
 // untouched knows a copy as a scan does, by what its row says (specs.md §15.10).
@@ -820,7 +840,7 @@ func (d *Disk) FromTrash(op *Op) (*Moved, error) {
 	}
 	defer source.close()
 	name := src[len(src)-1]
-	seen, err := holds(source, name, byKey(op.FileKey))
+	seen, err := holds(source, name, byEntry(op))
 	if err != nil {
 		return nil, err
 	}
@@ -840,12 +860,12 @@ func (d *Disk) FromTrash(op *Op) (*Moved, error) {
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return nil, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byEntry(op)); err != nil {
 		return nil, err
 	}
-	// What took the name in the trash since the look must not pass for the entry. It stays at the
-	// path: nothing goes back, as nothing moves a live file into the trash (specs.md §17.2).
-	if _, err := holds(target.Dir, newName, byKey(op.FileKey)); err != nil {
+	// What took the name in the trash since the look, or was written there since, must not pass for the entry. It
+	// stays at the path: nothing goes back, as nothing moves a live file into the trash (specs.md §17.2).
+	if _, err := holds(target.Dir, newName, byEntry(op)); err != nil {
 		return nil, err
 	}
 	d.machine.Checkpoint("moved")
@@ -1512,7 +1532,8 @@ func (d *Disk) PurgeEntry(op *Op) (Purged, error) {
 		return Purged{}, nil
 	case err != nil:
 		return Purged{}, classify(err)
-	case st.Kind != fsx.KindFile || keyOf(&st) != op.FileKey:
+	case st.Kind != fsx.KindFile || keyOf(&st) != op.FileKey || entryChanged(op.EntrySize, op.EntryMtimeNS, &st):
+		// Not the entry, or no longer as it records it: it is never removed (specs.md §17.2).
 		return Purged{}, ErrGone
 	}
 	// Counted before the unlink, so that a links folder that cannot be read purges nothing.

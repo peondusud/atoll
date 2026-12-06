@@ -307,7 +307,12 @@ func (d *Disk) recoverRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int
 	if err := d.syncWay(dst); err != nil {
 		return err
 	}
-	source, _, err := d.seen(src, op)
+	// What the entry records of its file, read before the looks, so that nothing long comes between them and what they
+	// decide.
+	if err := catalog.EntryOf(ctx, db, op); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	source, sourceStat, err := d.seen(src, op)
 	if err != nil {
 		return err
 	}
@@ -315,7 +320,15 @@ func (d *Disk) recoverRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int
 	if err != nil {
 		return err
 	}
-	decision, err := ResolveRestore(target, source)
+	// Of the name that alone holds the entry's inode: both lead to one file, as no other can have it while a name holds it.
+	changed := false
+	switch {
+	case target == SeenSame && source != SeenSame:
+		changed = entryChanged(op.EntrySize, op.EntryMtimeNS, &st)
+	case source == SeenSame && target != SeenSame:
+		changed = entryChanged(op.EntrySize, op.EntryMtimeNS, &sourceStat)
+	}
+	decision, err := ResolveRestore(target, source, changed)
 	if err != nil {
 		return err
 	}
@@ -721,11 +734,15 @@ func (d *Disk) recoverUnlink(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		return nil
 	}
 	path := d.trashPlace(op.Path2)
-	source, _, err := d.seen(path, op)
+	// What the entry records of its file, read before the look.
+	if err := catalog.EntryOf(ctx, db, op); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	source, sourceStat, err := d.seen(path, op)
 	if err != nil {
 		return err
 	}
-	decision, err := ResolveUnlink(source)
+	decision, err := ResolveUnlink(source, source == SeenSame && entryChanged(op.EntrySize, op.EntryMtimeNS, &sourceStat))
 	if err != nil {
 		return err
 	}

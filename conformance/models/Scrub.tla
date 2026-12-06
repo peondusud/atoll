@@ -6,7 +6,8 @@
 
    What it keeps, for each disk: its device up or lost; whether the copy is at its path, its chunks, its modification
    time and its change time as the filesystem holds them, the change time in whole ticks on a disk of Coarse (an ext4
-   with 128-byte inodes holds whole seconds, specs.md §10), where a change in the tick of the last one moves nothing;
+   with 128-byte inodes holds whole seconds, specs.md §10, and a kernel without multigrain timestamps dates a change to
+   its clock's tick on any filesystem), where a change in the tick of the last one moves nothing;
    its size, which an edit in place keeps, is fixed; and what its trash holds of the file. The catalog: the file's
    chunk hashes (its version) and state (ok, corrupt, conflict), each copy's row (ok, corrupt, or none once it went to
    the trash), its times and whether it was ever verified, the repair left planned on it, and the scrub's cursor. And
@@ -14,24 +15,29 @@
    - a scrub of a copy due (§16, jobs.scrubCopy): opened after a look that its name holds what its row says; each chunk
      read and its hash compared; a chunk that does not match, or cannot be read on a disk that then confirms, the
      copy's times looked at, then the chunk read again past the page cache; a mismatch then makes the copy corrupt, or
-     its file a conflict for a copy never verified, and on a disk of Coarse, whose times cannot tell an edit from rot
-     (coarse-conflict); a disk that does not confirm is lost, and nothing is concluded; the
-     copy verified once every chunk matched and its times are still those it was opened with; the budget may stop it
-     between two chunks, and the next scrub begins at the cursor while the row has not changed;
+     its file a conflict for a copy never verified, and for one whose last read began within the tick of its last
+     change, as its times cannot tell an edit from rot (racy-conflict; a row from before migration 0030, which does not
+     say when that read began, on a disk of Coarse, coarse-conflict); a disk that does not confirm is lost, and nothing
+     is concluded; the copy verified once every chunk matched and its times are still those it was opened with, its read
+     begun when it was opened; the budget may stop it between two chunks, and the next scrub begins at the cursor while
+     the row has not changed, its read begun when the first slice's did;
    - a corrupt copy healed (§16, §16.1): a healthy copy, ok on a disk that can be read, read whole, its chunks the
      file's and its times its row's; by chunk (trash.Session.RepairChunks): the copy read whole, its bad chunks those
-     that are not the file's or cannot be read, a conflict on a disk of Coarse; the operation and its trash row
+     that are not the file's or cannot be read, a conflict where its times cannot tell an edit, as for the scrub; the
+     operation and its trash row
      journaled; the bad chunks saved to the trash; each bad chunk read from the healthy copy and checked, the copy looked
      at against what the repair's own last change left and the chunk read again (repair-recheck), written, read back;
      looked at again, the modification time set back to the row's; looked at again, the commit, the row taking the change
-     time the copy has then; a look that finds someone else's write stops the repair, the copy left as it is; a repair
+     time the copy has then, its read begun no later, so that nothing vouches for its times until a scrub reads it
+     again; a look that finds someone else's write stops the repair, the copy left as it is; a repair
      that stops otherwise resolved as §16.1 says, the run knowing whether it wrote; by file: the
      copy sent to the trash, its copy made again by the next pass; without auto_repair (Mode "off"), quarantined: sent
      to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub;
    - the reprise of a repair left planned (§16.1, Reprise);
    - a pass (§15.4), which takes a copy changed against its row in as a modification, its content the file's version,
      the other copies sent to the trash and made again from it, or waits, as a guard holds it; it decides nothing of a
-     file corrupt or in conflict, and makes again a copy that went to the trash.
+     file corrupt or in conflict, and makes again a copy that went to the trash; the copy it reads verified by a read
+     that began with the pass, each it makes by one that began before the rename that gave it its change time.
    A user edits a chunk of a copy in place, directly or through the view, keeping its modification time (touch -r) or
    not; the world rots a chunk, makes a sector unreadable, makes a read through the cache come back wrong once, loses a
    disk and brings it back, and the clock ticks; Atoll's process may be killed between any two steps.
@@ -41,8 +47,11 @@
    compares, so that the scrub called it corrupt and repaired it away; and a user's write that landed after the
    repair's look right before its first write, while it read the healthy chunk, was written over unsaved, or kept in
    the copy while the commit recorded the change time it left. coarse-conflict and repair-recheck, the maintainer's
-   remedies of 2026-11-26, are what every instance does; racy-conflict, the other remedy proposed for flaw 31, is noted
-   for format version 2, and gone from the model.
+   remedies of 2026-11-26, are what every instance did; racy-conflict, the other remedy proposed for flaw 31, noted then
+   for format version 2, replaced coarse-conflict on 2026-12-05, the maintainer's choice, built through migration 0030:
+   what every instance does, coarse-conflict left to the rows of Old, from before that migration. The kernel dates a
+   change to its tick on any filesystem (docs/research/ctime-granularity.md): an instance puts in Coarse each disk whose
+   tick it models.
 
    Flaws 33 and 34, fixed (README.md): a crash may tear a chunk's write, part old bytes and part new, and the reprise
    took a bad chunk that holds neither the file's content nor what was saved of it for that torn write: a user's write
@@ -60,6 +69,7 @@ EXTENDS Integers, FiniteSets, TLC
 CONSTANTS
     NDisks,      \* the disks, each holding a copy of the file at the start
     Coarse,      \* the disks whose change time holds whole ticks
+    Old,         \* the disks whose copy's row is from before migration 0030: it does not say when its last read began
     Unverified,  \* the disks whose copy was never verified at the start
     Mode,        \* "chunk", "file" (integrity.repair_mode), or "off" (auto_repair false: quarantine)
     UserActs,    \* some of "edit" (the modification time moves, as through the view), "keep" (touch -r: it does not)
@@ -74,11 +84,12 @@ CONSTANTS
 
 Disks == 1..NDisks
 Chunks == {1, 2}
-\* flaws 31 to 34 are fixed, with coarse-conflict, repair-recheck, torn-foreign and unread-found, what every instance does
-\* (README.md): no remedy
+\* flaws 31 to 34 are fixed, with racy-conflict (coarse-conflict before it), repair-recheck, torn-foreign and unread-found,
+\* what every instance does (README.md): no remedy
 FixNames == {}
 
-ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Unverified \subseteq Disks /\ Mode \in {"chunk", "file", "off"}
+ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Old \subseteq Disks /\ Unverified \subseteq Disks
+       /\ Mode \in {"chunk", "file", "off"}
        /\ UserActs \subseteq {"edit", "keep"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"rot", "sector", "flip", "lose"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
        /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill"} /\ MaxKill \in Nat
@@ -90,17 +101,22 @@ VARIABLES
             \*   ticked since its last change, tr |-> what each trash holds: <<chunk, value>>, and <<0, value>> of each
             \*   chunk of a whole copy, users, acts, kills]
     cat,    \* the catalog: [want |-> the file's chunks, fst, cs |-> each copy's state, rmt, rct |-> each row's times,
-            \*   ver |-> verified once, op |-> the repair left planned on each disk, cursor]
+            \*   ver |-> verified once, racy |-> what the start of the read that last verified it says of its times
+            \*   (verify_began_ns): "old", a row from before migration 0030, which does not say; "racy", it began within
+            \*   the tick of the copy's last change, or before it; "sound", once that tick had passed; op |-> the repair
+            \*   left planned on each disk, cursor, its fr |-> whether the read of its copy began once the tick of the
+            \*   copy's last change had passed]
     pc,     \* Atoll's process: [ph, d |-> the copy, e |-> the healthy copy, i |-> the chunk, st |-> the times it
             \*   opened with, or its own last change left, bad |-> its bad chunks, seen, sec |-> each chunk, and the
-            \*   sectors that could not be read, as the repair found them bad]
+            \*   sectors that could not be read, as the repair found them bad, fr |-> whether the scrub's read of the
+            \*   copy began once the tick of its last change had passed]
     ghost   \* [flags]
 
 vars == <<w, cat, pc, ghost>>
 
-Idle == [ph |-> "idle", d |-> 0, e |-> 0, i |-> 0, st |-> <<0, 0>>, bad |-> {}, seen |-> <<0, 0>>, sec |-> {}]
+Idle == [ph |-> "idle", d |-> 0, e |-> 0, i |-> 0, st |-> <<0, 0>>, bad |-> {}, seen |-> <<0, 0>>, sec |-> {}, fr |-> FALSE]
 NoOp == [on |-> FALSE, bad |-> {}, saved |-> {}, wrote |-> FALSE, sv |-> FALSE]
-NoCursor == [d |-> 0, i |-> 0, t |-> <<0, 0>>]
+NoCursor == [d |-> 0, i |-> 0, t |-> <<0, 0>>, fr |-> FALSE]
 
 Init ==
     /\ w = [up |-> [d \in Disks |-> TRUE], at |-> [d \in Disks |-> TRUE], ch |-> [d \in Disks |-> [i \in Chunks |-> 0]],
@@ -109,6 +125,8 @@ Init ==
             tr |-> [d \in Disks |-> {}], users |-> 0, acts |-> 0, kills |-> 0]
     /\ cat = [want |-> [i \in Chunks |-> 0], fst |-> "ok", cs |-> [d \in Disks |-> "ok"],
               rmt |-> [d \in Disks |-> 1], rct |-> [d \in Disks |-> 1], ver |-> [d \in Disks |-> d \notin Unverified],
+              \* verified in the tick of the copy's last change, for all anyone knows
+              racy |-> [d \in Disks |-> IF d \in Old THEN "old" ELSE IF d \in Coarse THEN "racy" ELSE "sound"],
               op |-> [d \in Disks |-> NoOp], cursor |-> NoCursor]
     /\ pc = Idle
     /\ ghost = [flags |-> {}]
@@ -132,14 +150,24 @@ Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 (* the file's state once a copy's state is cs: corrupt while a copy is, then ok, but a conflict *)
 Settle(cs) == IF \E x \in Disks : cs[x] = "corrupt" THEN "corrupt" ELSE IF cat.fst = "corrupt" THEN "ok" ELSE cat.fst
 
-(* coarse-conflict, the maintainer's remedy of flaw 31: on a disk whose change time is coarse, an edit in the tick of
-   the copy's last change moves no time a look compares, so a mismatch there is never rot: a conflict, every version
-   kept, nothing written (specs.md §16). *)
-Unvouched(d) == d \in Coarse
+(* racy-conflict, the maintainer's choice of 2026-12-05, which replaced coarse-conflict, his remedy of flaw 31 of
+   2026-11-26: an edit in the tick of the copy's last change moves no time a look compares, so a mismatch is rot only
+   when the read that last verified the copy began once that tick had passed (a second and the disk's precision, in the
+   code); otherwise a conflict, every version kept, nothing written (specs.md §16). A row from before migration 0030,
+   which does not say when that read began, keeps the rule it had, coarse-conflict: rot unless its disk is coarse. *)
+UnvouchedBy(d, r) == IF r = "old" THEN d \in Coarse ELSE r = "racy"
+Unvouched(d) == UnvouchedBy(d, cat.racy[d])
+(* a read that begins now: within the tick of the copy's last change, on a disk whose change time holds ticks *)
+Racy(d) == d \in Coarse /\ ~w.fresh[d]
+(* what a read that begins now, and verifies the copy, says of its times *)
+ReadNow(d) == IF Racy(d) THEN "racy" ELSE "sound"
+(* what a change of the row's change time, the read that last verified the copy not read again, leaves of it: that read
+   began before the change, and vouches for nothing *)
+AfterChange(r) == IF r = "old" THEN "old" ELSE "racy"
 
-(* a user's edit a repair would hide, recording its copy verified with the change time it has: one a later scrub may
-   still call corrupt, on a disk whose times vouch for a copy *)
-Hidden(d) == Edited(d) /\ ~Unvouched(d)
+(* a user's edit a repair would hide, recording its copy verified with the change time it has, its row then r: one a
+   later scrub may still call corrupt, on a disk whose times vouch for the copy *)
+Hidden(d, r) == Edited(d) /\ ~UnvouchedBy(d, r)
 
 (* the copy written in place, its chunk i given value v: a change of its times *)
 Written(d, i, v) == [w EXCEPT !.ch[d][i] = v, !.bad[d] = @ \ {i}, !.mt[d] = @ + 1, !.ct[d] = Bump(d), !.fresh[d] = FALSE]
@@ -152,8 +180,10 @@ ScrubStart(d) ==
     /\ "scrub" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
-    /\ pc' = [Idle EXCEPT !.ph = "read", !.d = d, !.st = Times(d),
-                          !.i = IF cat.cursor.d = d /\ cat.cursor.t = Row(d) THEN cat.cursor.i ELSE 1]
+    /\ LET resumed == cat.cursor.d = d /\ cat.cursor.t = Row(d) IN
+       \* racy-conflict: a read resumed at the cursor began when its first slice did (scrub_cursor.began_ns)
+       pc' = [Idle EXCEPT !.ph = "read", !.d = d, !.st = Times(d), !.i = IF resumed THEN cat.cursor.i ELSE 1,
+                          !.fr = IF resumed THEN cat.cursor.fr ELSE ~Racy(d)]
     /\ cat' = [cat EXCEPT !.cursor = NoCursor]
     /\ UNCHANGED <<w, ghost>>
 
@@ -175,8 +205,8 @@ ScrubRead ==
             /\ IF i \notin w.bad[d] /\ w.ch[d][i] = cat.want[i]
                THEN /\ pc' = NextChunk /\ UNCHANGED <<cat, ghost>>   \* a bad read: the read goes on
                ELSE IF ~cat.ver[d] \/ Unvouched(d)
-               THEN \* never verified: another version of the file, a conflict, nothing moved (§16); and the same on a
-                    \* disk whose times cannot tell an edit from rot (coarse-conflict)
+               THEN \* never verified: another version of the file, a conflict, nothing moved (§16); and the same of a
+                    \* copy whose times cannot tell an edit from rot since the read that verified it began (racy-conflict)
                     /\ cat' = [cat EXCEPT !.fst = "conflict"]
                     /\ pc' = Idle
                     /\ UNCHANGED ghost
@@ -184,10 +214,11 @@ ScrubRead ==
                     /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
                     /\ pc' = [Idle EXCEPT !.ph = "heal", !.d = d]
 
-(* the budget runs out between two chunks: the cursor records the copy, the next chunk and its row's times *)
+(* the budget runs out between two chunks: the cursor records the copy, the next chunk and its row's times, and, for
+   racy-conflict, whether the copy's read began once the tick of its last change had passed *)
 ScrubBudget ==
     /\ "budget" \in AtollActs /\ pc.ph = "read" /\ pc.i = 2
-    /\ cat' = [cat EXCEPT !.cursor = [d |-> pc.d, i |-> 2, t |-> Row(pc.d)]]
+    /\ cat' = [cat EXCEPT !.cursor = [d |-> pc.d, i |-> 2, t |-> Row(pc.d), fr |-> pc.fr]]
     /\ pc' = Idle
     /\ UNCHANGED <<w, ghost>>
 
@@ -195,7 +226,9 @@ ScrubEnd ==
     /\ pc.ph = "end"
     /\ LET d == pc.d IN
        IF w.up[d] /\ Times(d) = pc.st
-       THEN cat' = [cat EXCEPT !.ver[d] = TRUE]
+       THEN \* racy-conflict: a copy whose every chunk was read once the tick of its last change had passed holds what
+            \* its times say from then on (SetCopyVerified, verify_began_ns)
+            cat' = [cat EXCEPT !.ver[d] = TRUE, !.racy[d] = IF pc.fr THEN "sound" ELSE "racy"]
        ELSE UNCHANGED cat
     /\ pc' = Idle
     /\ UNCHANGED <<w, ghost>>
@@ -239,12 +272,13 @@ RBad ==
        IF ~w.up[d] \/ ~w.at[d] \/ Times(d) # Row(d)
        THEN /\ pc' = Idle /\ UNCHANGED <<w, cat, ghost>>   \* lost, or changed: it stays, for a later run
        ELSE IF B = {}
-       THEN /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.fst = Settle([cat.cs EXCEPT ![d] = "ok"])]
+       THEN \* verified by this read (ClearCorrupt)
+            /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.racy[d] = ReadNow(d), !.fst = Settle([cat.cs EXCEPT ![d] = "ok"])]
             /\ pc' = Idle /\ UNCHANGED <<w, ghost>>
        ELSE IF Unvouched(d)
-       THEN \* coarse-conflict: a corrupt copy on a disk whose times cannot tell an edit, as one found before Atoll
-            \* knew the disk so, is read as it is (jobs.changedCopy): its bad chunks may be an edit, a conflict, nothing
-            \* written
+       THEN \* racy-conflict: a corrupt copy whose times cannot tell an edit since the read that last verified it began,
+            \* as one found before Atoll knew so, is read as it is (jobs.changedCopy): its bad chunks may be an edit, a
+            \* conflict, nothing written
             /\ cat' = [cat EXCEPT !.fst = "conflict"]
             /\ pc' = Idle /\ UNCHANGED <<w, ghost>>
        ELSE /\ pc' = [pc EXCEPT !.ph = "journal", !.bad = B, !.st = Times(d), !.seen = w.ch[d], !.sec = w.bad[d]]
@@ -273,7 +307,7 @@ RSave ==
 Stop(d, wrote) ==
     /\ IF wrote
        THEN /\ w' = [w EXCEPT !.mt[d] = cat.rmt[d], !.ct[d] = Bump(d), !.fresh[d] = FALSE]
-            /\ cat' = [cat EXCEPT !.op[d] = NoOp, !.rct[d] = Bump(d)]
+            /\ cat' = [cat EXCEPT !.op[d] = NoOp, !.rct[d] = Bump(d), !.racy[d] = AfterChange(@)]
        ELSE /\ UNCHANGED w
             /\ cat' = [cat EXCEPT !.op[d] = NoOp]
     /\ pc' = Idle
@@ -353,8 +387,12 @@ RCommit ==
        IF Moved(d)
        THEN /\ Left(d) /\ UNCHANGED ghost
        ELSE
-       /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rct[d] = w.ct[d], !.op[d] = NoOp, !.fst = Settle(cs)]
-       /\ Flag(IF Hidden(d) THEN {"verified-wrong"} ELSE {})
+       \* racy-conflict: the content the repair knows is its own last change's, which its change time is: the read
+       \* that verified it began no later than that change (FinishRepair), and vouches for nothing until a scrub reads
+       \* the copy again
+       /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rct[d] = w.ct[d], !.op[d] = NoOp, !.fst = Settle(cs),
+                             !.racy[d] = "racy"]
+       /\ Flag(IF Hidden(d, "racy") THEN {"verified-wrong"} ELSE {})
        /\ pc' = Idle
        /\ UNCHANGED w
 
@@ -399,13 +437,13 @@ Reprise(d) ==
           THEN \* every write done: steps 6 and 7
                /\ w' = [w EXCEPT !.mt[d] = cat.rmt[d], !.ct[d] = Bump(d), !.fresh[d] = FALSE]
                /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rct[d] = Bump(d), !.op[d] = NoOp,
-                                     !.fst = Settle([cat.cs EXCEPT ![d] = "ok"])]
-               /\ Flag(IF Hidden(d) THEN {"verified-wrong"} ELSE {})
+                                     !.fst = Settle([cat.cs EXCEPT ![d] = "ok"]), !.racy[d] = "racy"]
+               /\ Flag(IF Hidden(d, "racy") THEN {"verified-wrong"} ELSE {})
           ELSE IF ~foreign /\ ~untouched
           THEN \* a write began: the modification time set back, the row takes the change time, the repair stops; a chunk
                \* that holds neither, were it ever taken here for the repair's own torn write, flagged (flaw 33)
                /\ w' = [w EXCEPT !.mt[d] = cat.rmt[d], !.ct[d] = Bump(d), !.fresh[d] = FALSE]
-               /\ cat' = [cat EXCEPT !.rct[d] = Bump(d), !.op[d] = NoOp]
+               /\ cat' = [cat EXCEPT !.rct[d] = Bump(d), !.op[d] = NoOp, !.racy[d] = AfterChange(@)]
                /\ Flag(IF \E i \in others : w.ch[d][i] > 0 /\ w.ch[d][i] # cat.want[i] THEN {"taken-torn"} ELSE {})
           ELSE \* no write began, or someone else's change: nothing written, the repair stops
                /\ cat' = [cat EXCEPT !.op[d] = NoOp]
@@ -430,15 +468,19 @@ PassModify(d) ==
                          !.mt = [x \in Disks |-> IF x = d THEN w.mt[d] ELSE w.mt[x] + 1],
                          !.ct = [x \in Disks |-> IF x = d THEN w.ct[d] ELSE w.ct[x] + 1],
                          !.fresh = [x \in Disks |-> IF x = d THEN w.fresh[d] ELSE FALSE]]
+       \* racy-conflict: the changed copy read by this pass, which began before its read; each other made again, its
+       \* read before the rename that gave it its change time (FinishCreate)
        /\ cat' = [cat EXCEPT !.want = v, !.cs = [x \in Disks |-> "ok"], !.ver = [x \in Disks |-> TRUE],
                              !.rmt = [x \in Disks |-> IF x = d THEN w.mt[d] ELSE w.mt[x] + 1],
-                             !.rct = [x \in Disks |-> IF x = d THEN w.ct[d] ELSE w.ct[x] + 1]]
+                             !.rct = [x \in Disks |-> IF x = d THEN w.ct[d] ELSE w.ct[x] + 1],
+                             !.racy = [x \in Disks |-> IF x = d THEN ReadNow(d) ELSE "racy"]]
     /\ UNCHANGED <<pc, ghost>>
 PassMake(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "none" /\ w.up[d] /\ ~w.at[d] /\ HealthyOf(d) # {}
     /\ w' = [w EXCEPT !.at[d] = TRUE, !.ch[d] = cat.want, !.bad[d] = {}, !.mt[d] = @ + 1, !.ct[d] = @ + 1, !.fresh[d] = FALSE]
-    /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rmt[d] = w.mt[d] + 1, !.rct[d] = w.ct[d] + 1]
+    \* racy-conflict: its read began before the rename that gave it its change time (FinishCreate)
+    /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rmt[d] = w.mt[d] + 1, !.rct[d] = w.ct[d] + 1, !.racy[d] = "racy"]
     /\ UNCHANGED <<pc, ghost>>
 
 Kill ==
@@ -506,6 +548,7 @@ TypeOK ==
     /\ \A d \in Disks : /\ cat.cs[d] \in {"ok", "corrupt", "none"}
                         /\ w.bad[d] \subseteq Chunks /\ w.flip[d] \subseteq Chunks
     /\ cat.fst \in {"ok", "corrupt", "conflict"}
+    /\ \A d \in Disks : cat.racy[d] \in {"old", "racy", "sound"}
     /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit"}
     /\ ghost.flags \subseteq {"edit-called-corrupt", "edit-repaired", "unsaved", "bad-source", "verified-wrong", "last-moved",
                               "sound-corrupt", "taken-torn"}
@@ -532,7 +575,10 @@ NoUserTakenForTorn == "taken-torn" \notin ghost.flags
 LastKept == "last-moved" \notin ghost.flags
 
 (* Liveness: once the world is done, a corrupt copy with a healthy copy elsewhere is no longer corrupt; one without
-   stays at its path, reported. *)
-Healed == \A d \in Disks : cat.cs[d] = "corrupt" => (HealthyOf(d) = {} \/ ~w.up[d] \/ Times(d) # Row(d))
+   stays at its path, reported. One whose times cannot tell an edit since the read that last verified it began, as a
+   repair that stopped once it wrote, or committed, leaves its row (racy-conflict, the maintainer's rule of 2026-12-05),
+   settles into a conflict, every version kept, for the user to resolve: no read tells its rot from an edit then. *)
+Healed == \A d \in Disks : cat.cs[d] = "corrupt" =>
+              (HealthyOf(d) = {} \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
 EventuallyHealed == <>[]Healed
 =============================================================================

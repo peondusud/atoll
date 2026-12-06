@@ -1,0 +1,211 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12",
+  "description": "A folder a user renamed on one disk, a file below it then removed there and made anew at the old name: the copy replaced holds the folder as a copy found at its path does, each file follows by its own decision, and the new file stays where the user wrote it, on both disks (observation 3 of 2026-12-05, stays-by-file).",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Shows/D/e1.mkv",
+          "text": "the episode"
+        },
+        {
+          "path": "media/Shows/D/x.mkv",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Shows/D/e1.mkv",
+          "text": "the episode"
+        },
+        {
+          "path": "media/Shows/D/x.mkv",
+          "text": "x"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/Shows/D",
+      "to": "media/Shows/E"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "delete",
+      "disk": "t2",
+      "path": "media/Shows/E/x.mkv"
+    },
+    {
+      "do": "mkdir",
+      "disk": "t2",
+      "path": "media/Shows/D"
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/Shows/D/x.mkv",
+      "text": "x, made anew"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "Shows/D/x.mkv",
+          "t1",
+          null
+        ],
+        [
+          "Shows/D/x.mkv",
+          "t2",
+          null
+        ],
+        [
+          "Shows/E/e1.mkv",
+          "t1",
+          null
+        ],
+        [
+          "Shows/E/e1.mkv",
+          "t2",
+          null
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "Shows/D/x.mkv",
+          "t1",
+          "ok"
+        ],
+        [
+          "Shows/D/x.mkv",
+          "t2",
+          "ok"
+        ],
+        [
+          "Shows/E/e1.mkv",
+          "t1",
+          "ok"
+        ],
+        [
+          "Shows/E/e1.mkv",
+          "t2",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), disk_id FROM entries ORDER BY lpath, disk_id",
+      "rows": [
+        [
+          "Shows",
+          "t1"
+        ],
+        [
+          "Shows",
+          "t2"
+        ],
+        [
+          "Shows/D",
+          "t1"
+        ],
+        [
+          "Shows/D",
+          "t2"
+        ],
+        [
+          "Shows/E",
+          "t1"
+        ],
+        [
+          "Shows/E",
+          "t2"
+        ]
+      ]
+    }
+  ]
+}

@@ -35,13 +35,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  race:
+  # The tests with the race detector, in four parts (test/ci/race.sh): every package but internal/jobs, then
+  # internal/jobs's tests shared out, as one runner's 45 minutes no longer hold them all.
+  race-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # The image of test/ci/run.sh: its golangci-lint, and root, as the local CI runs the tests. Its GOTOOLCHAIN is auto:
     # its go fetches go.mod's version of Go when newer than its own, checked against sum.golang.org, and kept in the cache.
     container: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +60,23 @@ jobs:
           key: go-race-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-race-${{ runner.arch }}-
       - run: make test-race
+        env:
+          RACE_PART: ${{ matrix.part }}/4
+
+  # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
+  # being skipped, when one did not.
+  race:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: race-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.race-part.result }}
+        run: |
+          echo "the parts: $RESULT"
+          test "$RESULT" = success
 
   # The coverage of the unit tests and of the scenarios (make cover): the share of statements each runs, and either, by
   # package and in all, with how long each took, to the run's summary; the profiles with their HTML as an artifact.
@@ -149,10 +172,12 @@ jobs:
 
   # The TLA+ model of conformance/models/, each instance against what it expects (specs.md §27), by TLC in the image of
   # test/tla/run.sh, which runs it there with --inside: 2 workers, the jar's SHA-256 checked, the jar kept in the cache.
-  # The model in parts that run at once, one instance in three by name each (test/tla/run.sh, TLA_PART): the whole
+  # The model in parts that run at once, one instance in four by name each (test/tla/run.sh, TLA_PART): the whole
   # took 37 minutes on GitHub's runners on 2026-11-27, and passed the 60 the maintainer gave it on a slower one on
   # 2026-11-28, as he had planned the split once it passed 45; in two halves, one passed 60 on 2026-12-05, holding the
-  # 18 minutes of FlawViewFolderBackThenOnLive, where three parts take at most 38 by that run's times.
+  # 18 minutes of FlawViewFolderBackThenOnLive, and three parts took 27, 35 and 28 minutes that day; with made-past's
+  # four instances the same day, one of three would pass 45 by those times, and the maintainer's fourth part keeps each
+  # near 35 at most.
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -161,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,7 +198,7 @@ jobs:
           restore-keys: tla2tools-
       - run: bash test/tla/run.sh --inside
         env:
-          TLA_PART: ${{ matrix.part }}/3
+          TLA_PART: ${{ matrix.part }}/4
 
   # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
   # being skipped, when one did not.
@@ -209,10 +234,16 @@ jobs:
       - run: go version
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
-  qemu:
+  # The loop-device tests as root in qemu, one job per kernel (test/qemu/run.sh's KERNELS), side by side: both in one
+  # job took 85 minutes.
+  qemu-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: [debian, mainline]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,7 +259,7 @@ jobs:
             echo "/dev/kvm is there: the guests run with KVM"
             ls -l /dev/kvm
           else
-            echo "no /dev/kvm: qemu emulates the processor, about 20 minutes for both kernels"
+            echo "no /dev/kvm: qemu emulates the processor, about 10 minutes for its kernel"
           fi
       # What test/qemu/run.sh downloads, Debian's packages and the mainline kernel, kept from a run to the next: make
       # test-qemu reads QEMU_CACHE. A new key each month keeps newer packages; apt drops those it can no longer download.
@@ -240,15 +271,31 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/atoll-qemu
-          key: qemu-${{ hashFiles('test/qemu/run.sh') }}-${{ steps.cache.outputs.month }}
+          key: qemu-${{ matrix.kernel }}-${{ hashFiles('test/qemu/run.sh') }}-${{ steps.cache.outputs.month }}
           restore-keys: |
-            qemu-${{ hashFiles('test/qemu/run.sh') }}-
-            qemu-
+            qemu-${{ matrix.kernel }}-${{ hashFiles('test/qemu/run.sh') }}-
+            qemu-${{ matrix.kernel }}-
       - run: make test-qemu
+        env:
+          KERNELS: ${{ matrix.kernel }}
       # The container wrote the cache as root, and apt closes its partial/ to other accounts: the cache's own step,
       # after this one, reads it as the runner's account.
       - if: always()
         run: sudo chown -R "$(id -u):$(id -g)" "$QEMU_CACHE"
+
+  # The check the branch's protection asks for, by its name: it passes only when both kernels did.
+  qemu:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: qemu-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both kernels passed
+        env:
+          RESULT: ${{ needs.qemu-part.result }}
+        run: |
+          echo "the kernels: $RESULT"
+          test "$RESULT" = success
 
   # The unit tests and the conformance vectors on arm64, BLAKE3's NEON and SVE2 code included, and its throughput there.
   arm64:

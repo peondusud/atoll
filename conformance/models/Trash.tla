@@ -24,24 +24,30 @@
      view's move does when the trash has no room for it; atoll balance (§13.3), the same as rebalance, by prune's own
      path (trash.Session.Retire);
    - atoll trash restore (§17.4): the newest entry of a path, its path looked at, then the entry moved back without
-     replacing anything (catalog.BeginFromTrash, ops.FromTrash, catalog.FinishRestore);
+     replacing anything, when its name holds the entry's file (catalog.BeginFromTrash, ops.FromTrash,
+     catalog.FinishRestore);
    - a purge (§17, §17.4; trash.Session.Purge, PurgeUntil): what reached its expiry; with "room", what goes for room
      too, surplus, rebalance and overwritten, as the trash may hold more than trash.max_size at any time, a surplus or
      rebalance entry only once a look finds its version on the other disk (trash.Session.purgeFor); with "older",
      anything, as --older-than does, the user's choice; but never an entry the reprise of the same run sent there.
      For each: the links of the guard that lead to it removed first (dropLinksOf, ops.OwnLinksOf), then the operation
-     unlink journaled, the name removed if it holds the entry's inode (ops.PurgeEntry), and the commit
+     unlink journaled, the name removed if it holds the entry's file (ops.PurgeEntry), and the commit
      (catalog.FinishPurge).
+   An entry's file is known by its inode and, since migration 0031, by the size and the modification time its entry
+   records, those of the copy's row, which the move compared it with (§9, §17.2): an object's s, what they say of
+   it, recorded by the move as the entry's. An entry of a link of the guard records none, as its move knows it by its
+   inode alone: by its inode alone still.
    A user acts directly on a disk at any moment: deletes, replaces by an atomic save, edits in place or makes a copy;
-   edits, removes or takes back by hand an entry of the trash; unmounts a disk or mounts it read-only; and Atoll's
-   process may be killed between any two steps.
+   edits, removes or takes back by hand an entry of the trash, an edit moving its size or its modification time
+   ("tedit") or keeping both ("tkeep", which nothing but its content tells); unmounts a disk or mounts it read-only;
+   and Atoll's process may be killed between any two steps.
 
    What it leaves out: the guards (Guards.tla's: a decision here never waits for one), renames and folders, the
    folders a restore makes among them (Rename.tla's, Folders.tla's, Nested.tla's), the steps of a copy, a move without
    RENAME_NOREPLACE, the power cut and Atoll's own view (Replication.tla's), the SSD cache's own rules and the view's
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
-   and the order of a purge for room (conformance/vectors/trash_purge.json), restore --to, the chunks of a repair:
-   see README.md.
+   and the order of a purge for room (conformance/vectors/trash_purge.json), restore --to, the chunks of a repair, an
+   entry from before migration 0031, known by its inode alone as a link's is: see README.md.
 
    Flaw 28, fixed (README.md): with the link guard off, a surplus copy that prune, or the SSD cache's transfer, sent
    to the trash while a user deleted, directly on their disks, the copies that stay, after the look at them and before
@@ -54,7 +60,7 @@ CONSTANTS
     NFiles,     \* files, each with a copy on disk 1 and on disk 2 at the start
     Level,      \* 1: disk 1's copy is surplus at the start, disk 2's alone counts; 2: both count
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
-    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "trm", "tout", "lose", "ro", "stop"
+    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"
     MaxUser,    \* how many times a user acts
     AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"
     MaxTime,    \* how many ticks
@@ -75,7 +81,7 @@ FixNames == {}
 
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
-       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "trm", "tout", "lose", "ro", "stop"}
+       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"}
        /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
@@ -87,7 +93,8 @@ RoomRsn == {"surplus", "rebalance", "overwritten"}
 LooksFirst(rsn) == rsn \in {"surplus", "rebalance"}
 
 VARIABLES
-    fs,     \* the disks: [obj |-> [Objs -> [d, ino, v]], root, lk |-> [Disks -> [Files -> object or 0]],
+    fs,     \* the disks: [obj |-> [Objs -> [d, ino, v, s |-> the version its size and modification time say]], root,
+            \*   lk |-> [Disks -> [Files -> object or 0]],
             \*   tr |-> [OpIds -> object or 0]: what the trash path of each move holds, ds |-> [Disks -> state]]
     cat,    \* the catalog: [cf |-> [Files -> [on, v, cfl]], cr |-> [Disks -> [Files -> [st, key, v]]],
             \*   ops |-> [OpIds -> operation], ent |-> [OpIds -> BOOLEAN]: a move's trash row, jobs |-> the queue]
@@ -96,19 +103,21 @@ VARIABLES
             \*   the session of the command that runs found it at its start, missing once lost in it]
     ghost   \* for the invariants only: [udest |-> the versions a user's own action took the last of, kept |-> set of
             \*   <<f, v, until>>: a version of f a user deleted while the pool held it elsewhere, uv |-> [Files -> the
-            \*   version a user has at the path, 0 once deleted], flags]
+            \*   version a user has at the path, 0 once deleted], te |-> set of <<p, v>>: the version v a user wrote by
+            \*   hand into the entry p of a copy, its size or modification time moved, flags]
 
 vars == <<fs, cat, pc, w, ghost>>
 
-NoOp == [k |-> "", st |-> "", d |-> 0, f |-> 0, key |-> 0, src |-> "", rsn |-> "", exp |-> 0, v |-> 0, e |-> 0, o |-> 0]
+NoOp == [k |-> "", st |-> "", d |-> 0, f |-> 0, key |-> 0, src |-> "", rsn |-> "", exp |-> 0, v |-> 0, e |-> 0, o |-> 0, s |-> 0]
 NoRow == [st |-> "none", key |-> 0, v |-> 0]
-Dead == [d |-> 0, ino |-> 0, v |-> 0]
+Dead == [d |-> 0, ino |-> 0, v |-> 0, s |-> 0]
 Idle == [ph |-> "idle"]
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 
 (* At the start: file f has version f, its object 2f-1 on disk 1 and 2f on disk 2, inode f on each. *)
 Init ==
-    /\ fs = [obj |-> [o \in Objs |-> IF o <= 2 * NFiles THEN [d |-> 2 - (o % 2), ino |-> (o + 1) \div 2, v |-> (o + 1) \div 2]
+    /\ fs = [obj |-> [o \in Objs |-> IF o <= 2 * NFiles
+                                    THEN [d |-> 2 - (o % 2), ino |-> (o + 1) \div 2, v |-> (o + 1) \div 2, s |-> (o + 1) \div 2]
                                     ELSE Dead],
              root |-> [d \in Disks |-> [f \in Files |-> 2 * f - 2 + d]],
              lk |-> [d \in Disks |-> [f \in Files |-> IF Guard THEN 2 * f - 2 + d ELSE 0]],
@@ -121,7 +130,7 @@ Init ==
               jobs |-> <<>>]
     /\ pc = Idle
     /\ w = [now |-> 0, users |-> 0, nv |-> NFiles + 1, no |-> 2 * NFiles + 1, ses |-> [d \in Disks |-> "on"]]
-    /\ ghost = [udest |-> {}, kept |-> {}, uv |-> [f \in Files |-> f], flags |-> {}]
+    /\ ghost = [udest |-> {}, kept |-> {}, uv |-> [f \in Files |-> f], te |-> {}, flags |-> {}]
 
 -----------------------------------------------------------------------------
 (* The objects: those a name leads to, how many names each has, the versions they hold, a free inode. *)
@@ -171,10 +180,15 @@ KeptNow ==
                                                /\ fs.tr[q] # 0 /\ fs.obj[fs.tr[q]].v = cat.ops[q].v}})
     \ ghost.udest
 
+(* What a user wrote by hand into an entry of a copy, which still holds it, its size or modification time moved: no
+   longer the entry its row records, never purged nor restored (§17.2, migration 0031). *)
+EditedNow == {x[2] : x \in {y \in ghost.te : fs.tr[y[1]] # 0 /\ fs.obj[fs.tr[y[1]]].v = y[2]}}
+EditLost(F) == IF LostBy(fs, F) \cap EditedNow # {} THEN {"edit-lost"} ELSE {}
+
 (* A step of Atoll's, under the operation p (0 for none): the disks as it leaves them; what it took the last of,
    against what it must keep; and no name taken away but by a step of an operation planned (invariant 12). *)
 AtollFlags(F, p) ==
-    ghost.flags \cup (IF LostBy(fs, F) \cap KeptNow # {} THEN {"lost"} ELSE {})
+    ghost.flags \cup EditLost(F) \cup (IF LostBy(fs, F) \cap KeptNow # {} THEN {"lost"} ELSE {})
                 \cup (IF NameSet(fs) \ NameSet(F) # {} /\ (p = 0 \/ cat.ops[p].st # "planned") THEN {"unjournaled"} ELSE {})
 AtollFs(F, p) ==
     /\ fs' = Canon(F)
@@ -215,7 +229,7 @@ UDel(d, f) ==
 UWrite(a, d, f) ==
     /\ UserStep(a) /\ Up(d) /\ w.no <= NObj /\ FreeInos(fs, d) # {}
     /\ IF a = "rep" THEN fs.root[d][f] # 0 ELSE fs.root[d][f] = 0
-    /\ LET F == [fs EXCEPT !.obj[w.no] = [d |-> d, ino |-> Min(FreeInos(fs, d)), v |-> w.nv], !.root[d][f] = w.no]
+    /\ LET F == [fs EXCEPT !.obj[w.no] = [d |-> d, ino |-> Min(FreeInos(fs, d)), v |-> w.nv, s |-> w.nv], !.root[d][f] = w.no]
        IN /\ fs' = Canon(F)
           /\ ghost' = UserGhost(F, [ghost.uv EXCEPT ![f] = w.nv])
           /\ w' = [w EXCEPT !.users = @ + 1, !.nv = @ + 1, !.no = @ + 1]
@@ -224,25 +238,28 @@ UWrite(a, d, f) ==
 (* an edit in place: the same inode, a new version, its change time moved *)
 UEdit(d, f) ==
     /\ UserStep("edit") /\ Up(d) /\ fs.root[d][f] # 0
-    /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].v = w.nv]
+    /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].v = w.nv, !.obj[fs.root[d][f]].s = w.nv]
        IN /\ fs' = Canon(F)
           /\ ghost' = UserGhost(F, [ghost.uv EXCEPT ![f] = w.nv])
           /\ w' = [w EXCEPT !.users = @ + 1, !.nv = @ + 1]
     /\ UNCHANGED <<cat, pc>>
 
-(* an entry of the trash, by hand: edited in place, removed, or taken back to its path *)
+(* an entry of the trash, by hand: edited in place, its size or modification time moved ("tedit") or both kept
+   ("tkeep"), removed, or taken back to its path *)
 UTrash(a, p) ==
     /\ UserStep(a) /\ fs.tr[p] # 0 /\ Up(fs.obj[fs.tr[p]].d)
     /\ LET o == fs.tr[p]
            d == fs.obj[o].d
            f == cat.ops[p].f
-           F == CASE a = "tedit" -> [fs EXCEPT !.obj[o].v = w.nv]
+           F == CASE a = "tedit" -> [fs EXCEPT !.obj[o].v = w.nv, !.obj[o].s = w.nv]
+                  [] a = "tkeep" -> [fs EXCEPT !.obj[o].v = w.nv]
                   [] a = "trm" -> [fs EXCEPT !.tr[p] = 0]
                   [] a = "tout" -> [fs EXCEPT !.tr[p] = 0, !.root[d][f] = o]
+           g == UserGhost(F, IF a = "tout" THEN [ghost.uv EXCEPT ![f] = fs.obj[o].v] ELSE ghost.uv)
        IN /\ a = "tout" => fs.root[d][f] = 0
           /\ fs' = Canon(F)
-          /\ ghost' = UserGhost(F, IF a = "tout" THEN [ghost.uv EXCEPT ![f] = fs.obj[o].v] ELSE ghost.uv)
-          /\ w' = [w EXCEPT !.users = @ + 1, !.nv = IF a = "tedit" THEN @ + 1 ELSE @]
+          /\ ghost' = IF a = "tedit" /\ cat.ops[p].src = "root" THEN [g EXCEPT !.te = @ \cup {<<p, w.nv>>}] ELSE g
+          /\ w' = [w EXCEPT !.users = @ + 1, !.nv = IF a \in {"tedit", "tkeep"} THEN @ + 1 ELSE @]
     /\ UNCHANGED <<cat, pc>>
 
 (* a disk unmounted, its mount point empty, or mounted read-only; it comes back by itself (UBack) *)
@@ -269,7 +286,7 @@ Tick ==
 
 World ==
     \/ \E d \in Disks, f \in Files : UDel(d, f) \/ UWrite("rep", d, f) \/ UWrite("new", d, f) \/ UEdit(d, f)
-    \/ \E p \in OpIds : UTrash("tedit", p) \/ UTrash("trm", p) \/ UTrash("tout", p)
+    \/ \E p \in OpIds : UTrash("tedit", p) \/ UTrash("tkeep", p) \/ UTrash("trm", p) \/ UTrash("tout", p)
     \/ \E d \in Disks : UDisk("lose", d) \/ UDisk("ro", d) \/ UBack(d)
     \/ UStop \/ Tick
 
@@ -287,6 +304,9 @@ Seen(o, key) == IF o = 0 THEN "absent" ELSE IF fs.obj[o].ino = key THEN "same" E
 (* a move to the trash: a target with the copy's inode is the copy only with the version its row says (§17.2); a
    link has no row to be compared with *)
 SeenCopy(o, op) == IF o = 0 THEN "absent" ELSE IF fs.obj[o].ino = op.key /\ (op.src = "link" \/ fs.obj[o].v = op.v) THEN "same" ELSE "other"
+(* the file of the entry e, for a restore and a purge (§17.2): its inode, and the size and the modification time the
+   entry records, those of the copy its move compared it with; an entry of a link records none: its inode alone *)
+EntryIs(o, e) == o # 0 /\ fs.obj[o].ino = cat.ops[e].key /\ (cat.ops[e].src = "link" \/ fs.obj[o].s = cat.ops[e].s)
 
 (* §17.1 step 6: the copy's row gone; a deletion's last copy takes the file's row with it *)
 TrashedRows(op) ==
@@ -313,8 +333,10 @@ RepStep ==
                      s == Seen(S, op.key)
                      rows == TrashedRows(op)
                  IN IF t = "same"
-                    THEN \* it moved: it finishes, its retention starting again, and this run does not purge it
-                         /\ cat' = [cat EXCEPT !.ops[p] = [Done(p) EXCEPT !.exp = w.now + Retention, !.o = T],
+                    THEN \* it moved: it finishes, its retention starting again, and this run does not purge it;
+                         \* its entry records what its row said, which the file there has
+                         /\ cat' = [cat EXCEPT !.ops[p] = [Done(p) EXCEPT !.exp = w.now + Retention, !.o = T,
+                                                                           !.s = IF op.src = "root" THEN fs.obj[T].s ELSE 0],
                                                !.cf = rows.cf, !.cr = rows.cr]
                          /\ pc' = [pc EXCEPT !.held = @ \cup {p}]
                          /\ UNCHANGED <<fs, ghost>>
@@ -327,7 +349,7 @@ RepStep ==
                     ELSE /\ cat' = [cat EXCEPT !.ops[p] = Undone(p), !.ent[p] = FALSE]
                          /\ UNCHANGED <<fs, pc, ghost>>
             [] op.k = "unlink" ->
-                 \* a purge: the entry's name by its inode; absent, it finishes
+                 \* a purge: the entry's name; absent, it finishes; its file or another, it is undone
                  /\ IF Seen(fs.tr[op.e], op.key) = "absent"
                     THEN cat' = [cat EXCEPT !.ops[p] = Done(p), !.ent[op.e] = FALSE]
                     ELSE cat' = [cat EXCEPT !.ops[p] = Undone(p)]
@@ -341,7 +363,9 @@ RepStep ==
             [] op.k = "restore" ->
                  LET T == fs.root[d][op.f]
                      rows == RestoredRows(op, op.key, fs.obj[T].v)
-                 IN IF Seen(T, op.key) = "same" /\ Seen(fs.tr[op.e], op.key) # "same"
+                 \* the path alone holds the entry's inode: it finishes only with the entry's size and time, as a
+                 \* file written there since is not the entry, and stays, as a path is anyone's
+                 IN IF EntryIs(T, op.e) /\ Seen(fs.tr[op.e], op.key) # "same"
                     THEN /\ cat' = [cat EXCEPT !.ops[p] = Done(p), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr]
                          /\ ghost' = [ghost EXCEPT
                                       !.flags = IF T # cat.ops[op.e].o /\ cat.ops[op.e].o \in Refs(fs) THEN @ \cup {"restore-other"} ELSE @]
@@ -429,7 +453,7 @@ TJournal(d, f, src, rsn, ret) ==
            key == IF src = "root" THEN cat.cr[d][f].key ELSE fs.obj[fs.lk[d][f]].ino
            v == IF src = "root" THEN cat.cr[d][f].v ELSE fs.obj[fs.lk[d][f]].v
        IN /\ cat' = [cat EXCEPT !.ops[p] = [k |-> "trash", st |-> "planned", d |-> d, f |-> f, key |-> key, src |-> src,
-                                            rsn |-> rsn, exp |-> w.now + Retention, v |-> v, e |-> p, o |-> 0],
+                                            rsn |-> rsn, exp |-> w.now + Retention, v |-> v, e |-> p, o |-> 0, s |-> 0],
                                 !.ent[p] = TRUE,
                                 !.jobs = IF ret.ph = "job" THEN Tail(@) ELSE @]
           /\ pc' = [ph |-> "tm", p |-> p, ret |-> ret]
@@ -442,7 +466,8 @@ TMove ==
           /\ IF SeenCopy(S, op) = "same"
              THEN /\ AtollFs(IF op.src = "root" THEN [fs EXCEPT !.root[op.d][op.f] = 0, !.tr[p] = S]
                              ELSE [fs EXCEPT !.lk[op.d][op.f] = 0, !.tr[p] = S], p)
-                  /\ cat' = [cat EXCEPT !.ops[p].o = S]
+                  \* the entry records the size and time of its row, which the file it moved has (migration 0031)
+                  /\ cat' = [cat EXCEPT !.ops[p].o = S, !.ops[p].s = IF op.src = "root" THEN fs.obj[S].s ELSE 0]
                   /\ pc' = [pc EXCEPT !.ph = "tc"]
              ELSE \* changed: nothing moves
                   /\ cat' = [cat EXCEPT !.ops[p] = Undone(p), !.ent[p] = FALSE]
@@ -471,7 +496,8 @@ JobRun ==
           THEN LET o == w.no
                    i == Min(FreeInos(fs, j.d))
                    v == cat.cr[j.from][j.f].v
-               IN /\ AtollFs([fs EXCEPT !.obj[o] = [d |-> j.d, ino |-> i, v |-> v], !.root[j.d][j.f] = o], 0)
+               IN /\ AtollFs([fs EXCEPT !.obj[o] = [d |-> j.d, ino |-> i, v |-> v, s |-> fs.obj[fs.root[j.from][j.f]].s],
+                                     !.root[j.d][j.f] = o], 0)
                   /\ cat' = [cat EXCEPT !.cr[j.d][j.f] = [st |-> "ok", key |-> i, v |-> v], !.jobs = Tail(@)]
                   /\ w' = [w EXCEPT !.no = @ + 1]
                   /\ UNCHANGED pc
@@ -629,7 +655,7 @@ RsMove ==
            op == cat.ops[q]
            T == fs.tr[op.e]
        IN /\ Writable(op.d)
-          /\ IF T # 0 /\ fs.obj[T].ino = op.key /\ fs.root[op.d][op.f] = 0
+          /\ IF EntryIs(T, op.e) /\ fs.root[op.d][op.f] = 0
              THEN \* the user asked it back: the version a user has at the path once it is there
                   /\ fs' = Canon([fs EXCEPT !.tr[op.e] = 0, !.root[op.d][op.f] = T])
                   /\ ghost' = [ghost EXCEPT !.uv[op.f] = fs.obj[T].v,
@@ -695,13 +721,13 @@ PgUnlink ==
            older == pc.ret.ph = "pg" /\ pc.ret.mode = "older"
        IN /\ Writable(op.d)
           /\ IF T = 0 THEN pc' = [pc EXCEPT !.ph = "pc"] /\ UNCHANGED <<fs, cat, ghost>>
-             ELSE IF fs.obj[T].ino # op.key
-             THEN \* another file there stays, with the entry: changed
+             ELSE IF ~EntryIs(T, op.e)
+             THEN \* another file there, or the entry no longer as it records it, stays, with the entry: changed
                   /\ cat' = [cat EXCEPT !.ops[q] = Undone(q)] /\ pc' = pc.ret /\ UNCHANGED <<fs, ghost>>
              ELSE /\ IF older
                      THEN \* --older-than: the user chose what goes
                           /\ fs' = Canon(F)
-                          /\ ghost' = [ghost EXCEPT !.udest = @ \cup LostBy(fs, F)]
+                          /\ ghost' = [ghost EXCEPT !.udest = @ \cup LostBy(fs, F), !.flags = @ \cup EditLost(F)]
                      ELSE IF cat.ops[op.e].exp <= w.now THEN ExpiredFs(F, q)
                      ELSE AtollFs(F, q)
                   \* the operation keeps, for PurgedStaysPurged, the data it took from the trash
@@ -750,7 +776,7 @@ LiveSpec == Spec /\ WF_vars(Atoll) /\ \A d \in Disks : WF_vars(UBack(d))
 TypeOK ==
     /\ fs.ds \in [Disks -> {"on", "miss", "ro"}]
     /\ \A p \in OpIds : cat.ops[p].st \in {"", "planned", "done", "undone"}
-    /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled"}
+    /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost"}
 
 (* §17, invariants 1 and 10: Atoll never takes the last of a version it must keep: the one a user has at a path; one
    a user deleted while the pool held it elsewhere, for the retention; an entry deleted, within its retention.
@@ -766,6 +792,11 @@ OneAtATime ==
     \A p, q \in OpIds : (p # q /\ cat.ops[p].st = "planned" /\ cat.ops[q].st = "planned"
                          /\ cat.ops[p].k \in {"unlink", "restore"} /\ cat.ops[q].k \in {"unlink", "restore"})
                         => cat.ops[p].e # cat.ops[q].e
+
+(* §17.2, §9 (migration 0031), and "when in doubt, keep both versions": what a user wrote by hand into an entry of a
+   copy, its size or modification time moved, is never taken by Atoll while the entry holds it: no purge, by expiry,
+   for room or --older-than, as it is no longer the entry its row records; a restore leaves it there too. *)
+TrashEditKept == "edit-lost" \notin ghost.flags
 
 (* Invariant 12: every name Atoll takes away, from the root, a trash or a links folder, is taken by a step of an
    operation planned in the journal. *)
