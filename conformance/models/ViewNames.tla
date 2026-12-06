@@ -921,10 +921,26 @@ PastCopy(f, d, to) ==
        /\ \E v \in PastView(d, <<Place(f, d)[1], to[1]>>) : PChain(v).end = y[1]
 
 (* "follow": a copy found moved, from its row's place or from the file's path, to where the renames of the view not
-   taken in put it on its disk. *)
-\* the operations of the view its pass read when it began, as the code's walk reads them (jobs.viewTrail, p.viewOps)
-Follows(f, d, to) == LET os == {v \in OpenOps : v < pc.top} IN
-                     to \in {FolOn(Place(f, d), 1, d, os), FolOn(cf[f].path, 1, d, os)}
+   taken in put it on its disk, or to a name they passed on the way there along a chain, none of them back to a name
+   passed, as on a disk that missed a later rename of the chain: it follows behind its file, which goes where the view presents it, and flaw 23's rename takes its folder on
+   to the chain's end (flaw 51's remedy, the maintainer's of 2026-12-06, "passed-behind", README.md: before, such a
+   copy read as a user's move, and the file split in two). *)
+\* the places a trail passed, each but once, as a chain does, which no rename takes back to a name it passed: none
+\* when one did (jobs.passedOnAChain)
+RECURSIVE Steps(_, _, _, _)
+Steps(x, w, d, os) == IF w > MaxView THEN 0
+                      ELSE LET y == IF w \in os THEN FStep(x, vops[w], d) ELSE x
+                           IN (IF y # x THEN 1 ELSE 0) + Steps(y, w + 1, d, os)
+Passed(x, d, os) == IF Cardinality(Trail(x, 1, d, os)) = Steps(x, 1, d, os) + 1 THEN Trail(x, 1, d, os) \ {x} ELSE {}
+\* the operations of the view its pass read when it began, as the code's walk reads them (jobs.viewTrail, p.viewOps);
+\* a name passed only along renames done when it began, as one planned may never be made: the same trail through
+\* those alone (TLC, 2026-12-06, FlawViewFileTakenInEarly, the safest reading, to confirm; jobs.trailOf)
+Follows(f, d, to) == LET os == {v \in OpenOps : v < pc.top}
+                         ds == os \cap pc.dn
+                         along(x) == IF Trail(x, 1, d, ds) = Trail(x, 1, d, os) /\ Steps(x, 1, d, ds) = Steps(x, 1, d, os)
+                                     THEN Passed(x, d, os) ELSE {}
+                     IN \/ to \in {FolOn(Place(f, d), 1, d, os), FolOn(cf[f].path, 1, d, os)}
+                        \/ to \in along(Place(f, d)) \cup along(cf[f].path)
 
 Behind(f, d, q) == [e \in Disks |->
     IF e # d /\ cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]

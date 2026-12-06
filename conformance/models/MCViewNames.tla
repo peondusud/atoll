@@ -69,9 +69,10 @@ UserOnRecorded == cnt'.user > cnt.user =>
     /\ \A d \in Disks : root'[d] # root[d] => \A F \in FNames : root[d][F] # 0 => ce[d][F] = root[d][F]
 
 (* An action constraint, FlawViewFolderThenDirectTwo's: no user renames a folder directly to a name a folder's rename
-   of the view took a folder to, so that the instance reaches observation 1, and not flaw 51's other form, open: a
-   user's rename from the end of the view's chain back to a name the chain passed, which the pass reads as that disk
-   having missed the chain's later renames, as the journal cannot tell the two apart (README.md). *)
+   of the view took a folder to, so that the instance checks observation 1, and not flaw 51's other form: a user's
+   rename from the end of the view's chain back to a name the chain passed, which the pass reads as that disk having
+   missed the chain's later renames, as the journal cannot tell the two apart, and puts back with the chain since flaw
+   51's remedy, "passed-behind" (README.md; FlawChainBackSplit). *)
 UserToNewName == cnt'.user > cnt.user =>
     \A d \in Disks : ghost'.ur[d] # ghost.ur[d] =>
         ghost'.ur[d][3] \notin {vops[v].q[1] : v \in {w \in VIds : vops[w].k = "mvdir" /\ vops[w].st = "done"}}

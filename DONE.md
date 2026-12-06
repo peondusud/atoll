@@ -2,6 +2,48 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 51 fixed with the maintainer's remedy, passed-behind, 2026-12-06 (specs.md §15.12)
+
+- **What was so** (found on 2026-12-05 by the code's test of a TLC trace, then by TLC, `NoSplit`): a disk lost during
+  a later rename of the view's chain held its folder at a name the chain passed; its copy there read as a user's move,
+  no rename of the view putting it there at the chain's end, and the solver split the file, each name one copy, the
+  view's renames never taken in. Its other form, a user's rename directly on one disk from the chain's end back to a
+  name the chain passed, split it the same way. Nothing was lost.
+- **The remedy, the maintainer's** (2026-12-06, `passed-behind`, without a new column): a copy found moved to a name
+  the renames of the view not taken in passed on the way to where they put it on its disk moved through the view too
+  (`jobs.viewMoved`): it follows behind its file, which goes where the view presents it, and flaw 23's rename takes
+  that disk's folder on to the chain's end (`backRenamesOn`). The other form is put back so, the user's rename lost, no
+  data: the journal records which disks a rename reached, not which renames of a chain each made.
+- **To confirm**, parts the build needed, each the safest reading:
+  1. A name passed is read only along a chain, none of whose renames goes back to a name passed
+     (`jobs.passedOnAChain`, `Passed` in the model); a name passed before a rename back is no chain's, and what a disk
+     that missed that rename back holds there is the rename back's, flaw 23's, as before. Found by the code's tests
+     once every trail was read so: the file went where the view presents it while the disk that made the rename back
+     was away, where the rename back's tests have the first rename decided from the other disk first, and a copy
+     deleted meanwhile was not made again at the rename back's name (`TestARenameBackThroughTheViewWaitsForACopyGone`,
+     and three more); and a copy read both moved through the view and past it, which the solver refuses
+     (`TestADiskThatMissedAChainOfFolderRenamesFollowsItToItsEnd`).
+  2. Only along renames of the view done when the pass began, the same trail through those alone, as one still
+     planned may never be made (`jobs.trailOf`; `along` in `Follows`). Found by TLC in the run of every instance once
+     part 1 was built (`FlawViewFileTakenInEarly`, `ViewNamesSettled`): read through a folder's rename planned of a
+     disk away, the view stopped before it renamed anything, the file went where the view presented it while that
+     rename was planned, which no disk held; the rename was resolved undone, the passes moved both copies there, and
+     the view's renames were never taken in.
+- **The models**: `Follows` in `ViewNames.tla` reads the names a trail passed along a chain (`Passed`, `Steps`), of
+  renames done when the pass began (`along`). `FlawChainMissedSplit` and `FlawChainBackSplit` expect `pass` now,
+  regression instances (207,696 and 11,973 states; before, `NoSplit`). Every instance of `MCViewNames.tla` gives what it
+  expects, the 53 in 40 min of TLC.
+- **Tests**: `TestACopyAtANameTheViewsChainPassedFollowsBehindItsFile`, the flaw's test, out of the build tag `flaws`
+  (`internal/jobs/flaws_test.go`, now empty, removed), and
+  `TestAUserRenameBackToANameTheViewsChainPassedIsPutBackWithIt` (`internal/jobs/passedbehind_test.go`), each failing
+  before the remedy; and, failing before the second part to confirm,
+  `TestACopyAtANameOnlyARenameOfTheViewPlannedPassesStaysWhereTheDoneOnesPutIt`. Mutants of the change made by hand: the
+  6 of `viewMoved` and `passedOnAChain`, and the 4 of the second part, killed; the lines the change moved followed in
+  `test/ci/mutation-equivalents.txt`.
+- **Checks**: `go test ./...`; `go test -race` of `catalog` and `jobs`; `golangci-lint` (0 issues);
+  `test/ci/mutation-equivalents.sh`; the fingerprint of §15.12, `ViewNames.tla` alone modelling the change, the other
+  models citing it unchanged; every instance of `MCViewNames.tla` (above).
+
 ## Flaw 50 fixed with the maintainer's remedy, back-carried, 2026-12-06 (specs.md §15.12, §21.2)
 
 - **What was so** (found by TLC on 2026-12-05, `liveness`): a user's rename back, made directly on one disk, of a folder

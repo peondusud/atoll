@@ -238,7 +238,7 @@ func missedLater(t *testing.T) *bench {
 // user's rename past the view (TLC, liveness, FlawViewFolderBackThenOnLive, 2026-12-05, once observation 1's remedy
 // was built): t1, which made the chain, keeps its folder at Other/E, where the view presents it. Before, t2's folder
 // at Other/F read as renamed past the view, and the pass renamed t1's back to Other/F, as t2's went on to Other/E. What
-// t2's copy then does is flaw 51's (TestFlawADiskThatMissedALaterRenameOfAChainSplitsTheFile).
+// t2's copy then does is flaw 51's (TestACopyAtANameTheViewsChainPassedFollowsBehindItsFile).
 func TestADiskThatMissedALaterRenameOfTheChainIsNoRenamePastTheView(t *testing.T) {
 	b := missedLater(t)
 	for range 4 {

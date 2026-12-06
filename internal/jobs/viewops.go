@@ -745,10 +745,15 @@ func (p *pass) viewPlannedOn(disk string) []string {
 // to (conformance/models/README.md, flaws 36 and 37, the maintainer's remedy, 2026-12-04, "follow"; Trail in
 // ViewNames.tla).
 func (p *pass) viewTrail(path, disk string, after int64) []string {
+	return p.trailOf(path, disk, after, false)
+}
+
+// trailOf gives a path's trail (viewTrail), through the renames done when the pass began alone when done says so.
+func (p *pass) trailOf(path, disk string, after int64, done bool) []string {
 	trail := []string{path}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.ID <= after || v.Path2 == "" {
+		if v.ID <= after || v.Path2 == "" || done && v.State != catalog.OpDone {
 			continue
 		}
 		switch {
@@ -765,14 +770,29 @@ func (p *pass) viewTrail(path, disk string, after int64) []string {
 }
 
 // viewMoved says that a copy found moved went where the renames of the view no pass has taken in put it on its disk,
-// from its row's place or from its file's path: the view's doing, not a user's, and its file goes where the view
-// presents it (specs.md §15.12; conformance/models/README.md, flaws 36 and 37, the maintainer's remedy, 2026-12-04,
-// "follow"; Follows in ViewNames.tla). A move no rename of the view made is a user's, as before.
+// from its row's place or from its file's path, or to a name they passed on the way there along a chain, none of them
+// back to a name passed, every one done when the pass began, as on a disk that missed a later rename of the chain: the
+// view's doing, not a user's, and its file goes where the view presents it, the copy following behind it (specs.md
+// §15.12; conformance/models/README.md, flaws 36 and 37, the maintainer's remedy, 2026-12-04, "follow", and flaw 51,
+// his remedy of 2026-12-06, "passed-behind"; Follows in ViewNames.tla). Flaw 23's rename then takes that disk's folder
+// on to the chain's end (backRenamesOn). A name passed before a rename back is no chain's: what a disk that missed that
+// rename back holds there is flaw 23's as before. Nor is a name passed by a rename still planned when the pass began,
+// which may never be made: a copy there reads as a user's move, as before, and its file goes where it is (TLC,
+// 2026-12-06, FlawViewFileTakenInEarly, the safest reading, to confirm: before, the file went where the view presented
+// it while that rename was planned, which no disk held, and the view's renames were never taken in). A move no rename
+// of the view made is a user's, as before.
 func (p *pass) viewMoved(f *catalog.FileRow, c *catalog.CopyRow, target string) bool {
 	return slices.ContainsFunc([]string{c.Place(f), f.Path}, func(from string) bool {
 		trail := p.viewTrail(from, c.Disk, 0)
-		return len(trail) > 1 && trail[len(trail)-1] == target
+		return len(trail) > 1 && (trail[len(trail)-1] == target ||
+			passedOnAChain(trail, target) && slices.Equal(p.trailOf(from, c.Disk, 0, true), trail))
 	})
+}
+
+// passedOnAChain says that a trail of the view's renames passed a name on its way, every name it passed but once: a
+// chain, which no rename takes back to a name it passed (specs.md §15.12).
+func passedOnAChain(trail []string, name string) bool {
+	return slices.Contains(trail[1:], name) && len(slices.Compact(slices.Sorted(slices.Values(trail)))) == len(trail)
 }
 
 // pastMove is a folder's rename of the view done, whose chain is whole, that a folder found renamed went past
