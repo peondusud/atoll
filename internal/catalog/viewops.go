@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -399,8 +400,13 @@ func pathAtOrBelow(path, folder string) bool {
 // folder's rename of the view, from the end of its chain, whole, to where a user renamed that folder directly on
 // another disk (jobs.pastRenames): that rename and the renames of its chain hold nothing, and every other one holds
 // it as ever (observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's direct rename";
-// ViewHoldsPast in ViewNames.tla).
-func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, hold *ViewHold) (bool, error) {
+// ViewHoldsPast in ViewNames.tla). With back, a folder's job on disk of the folder whose inode is key: while no rename
+// of the view, done, goes from path to target, a folder's rename of the view, done, whose chain, whole, goes from
+// target to path, which keyed that disk with that folder, and the renames of its chain hold nothing, the job carrying
+// it back, as a user renamed that folder back directly on another disk, and every other one holds it as ever (flaw
+// 50, the maintainer's remedy of 2026-12-06, "back-carried"; ViewHoldsCarried in ViewNames.tla). A job that carries
+// out a rename of the view of its own, or that takes a folder that rename did not key there, carries nothing back.
+func viewHoldsRename(ctx context.Context, tx *sql.Tx, disk, path, target, key string, hold *ViewHold) (bool, error) {
 	since, chain := hold.Since, hold.Chain
 	rows, err := tx.QueryContext(ctx, "SELECT id, kind, state, lpath, COALESCE(lpath2, x''), folder FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id")
 	if err != nil {
@@ -462,6 +468,34 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, hold 
 			}
 		}
 	}
+	if hold.Back && same == 0 && key != "" {
+		for i := range all {
+			v := &all[i]
+			if v.Kind != ViewRename || !v.Folder || v.State != OpDone {
+				continue
+			}
+			c := ViewChainOf(all, v)
+			if !c.Whole || c.From != target || c.End != path {
+				continue
+			}
+			keyed, err := viewKeyed(ctx, tx, v.ID, disk, key)
+			if err != nil {
+				return false, err
+			}
+			if !keyed {
+				continue
+			}
+			// Only while a user's rename back of that folder stands on another holder: a job queued before a later
+			// rename of the view back to the job's old name, made on every holder, carries none of it (a part the build
+			// needed, found by TLC on 2026-12-06 in ViewNamesMadePast; BackCarried in ViewNames.tla).
+			if keyed, err = viewKeyedElsewhere(ctx, tx, v.ID, disk, hold.BackAt); err != nil {
+				return false, err
+			}
+			if keyed {
+				carried = append(append(carried, v.ID), c.Steps...)
+			}
+		}
+	}
 	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
 	made := false
 	for _, o := range list {
@@ -497,13 +531,41 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, path, target string, hold 
 	return false, nil
 }
 
+// viewKeyed says whether a folder's rename of the view keyed a disk with the folder whose inode is key: the key
+// view_holders gives that disk, or, with none, the one the rename journaled of its own disk (jobs.keyedHolders).
+func viewKeyed(ctx context.Context, tx *sql.Tx, id int64, disk, key string) (bool, error) {
+	const keyedSQL = `SELECT COALESCE(
+		(SELECT NULLIF(folder_key, '') FROM view_holders WHERE view_op_id = ? AND disk_id = ?),
+		(SELECT NULLIF(file_key, '') FROM view_ops WHERE id = ? AND disk_id = ?), '')`
+	var got string
+	if err := tx.QueryRowContext(ctx, keyedSQL, id, disk, id, disk).Scan(&got); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return got == key, nil
+}
+
+// viewKeyedElsewhere says whether a folder's rename of the view keyed another disk than disk with the folder at says
+// that disk holds, by its inode (viewKeyed).
+func viewKeyedElsewhere(ctx context.Context, tx *sql.Tx, id int64, disk string, at map[string]string) (bool, error) {
+	for _, other := range slices.Sorted(maps.Keys(at)) {
+		if other == disk || at[other] == "" {
+			continue
+		}
+		keyed, err := viewKeyed(ctx, tx, id, other, at[other])
+		if err != nil || keyed {
+			return keyed, err
+		}
+	}
+	return false, nil
+}
+
 // ViewHoldsRename says what BeginHeldRename would read of the view's journal for that rename, before anything is made
 // for it, such as the folders missing on the way to its target.
-func ViewHoldsRename(ctx context.Context, db *sql.DB, path, target string, hold *ViewHold) (bool, error) {
+func ViewHoldsRename(ctx context.Context, db *sql.DB, disk, path, target, fileKey string, hold *ViewHold) (bool, error) {
 	var held bool
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		held, err = viewHoldsRename(ctx, tx, path, target, hold)
+		held, err = viewHoldsRename(ctx, tx, disk, path, target, fileKey, hold)
 		return err
 	})
 	return held, err

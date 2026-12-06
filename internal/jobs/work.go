@@ -455,9 +455,16 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	// it carries out once done, goes, read in the transaction that would journal it: it may have been decided before
 	// that operation, and a later pass decides anew from what the disks hold, the copies following one by one meanwhile
 	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24; that very rename
-	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04).
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now,
-		&catalog.ViewHold{Chain: job.Chain, Past: job.Past})
+	// still under way holds it too, flaw 40, the maintainer's remedy, 2026-12-04). A queued job may carry a folder's
+	// rename of the view back, which that rename and its chain do not hold then, when it keyed this disk with this
+	// folder, the job carries out no rename of the view of its own, and another holder holds at the job's new name the
+	// folder it keyed there, as a user's rename back stands there (carriedBack, backAt; flaw 50, the maintainer's remedy
+	// of 2026-12-06, "back-carried").
+	hold := &catalog.ViewHold{Chain: job.Chain, Past: job.Past, Back: !job.Chain && !job.Past}
+	if hold.Back {
+		hold.BackAt = p.backAt(ctx, d.ID, job.To)
+	}
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, hold)
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)
@@ -486,6 +493,31 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	p.session.Left(d.ID, job.From)
 	p.record(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeRenamed})
 	return nil
+}
+
+// backAt gives the inode of the folder each disk but this one, walked or spared by the pass, holds at a queued
+// folder's job's new name, by disk: a folder's rename of the view the job may carry back is carried only while another
+// holder holds there the folder that rename keyed it with, as a user's rename back of it stands there
+// (catalog.ViewHold.BackAt; flaw 50, the maintainer's remedy of 2026-12-06, "back-carried", a part the build needed,
+// found by TLC on 2026-12-06 in ViewNamesMadePast). A disk whose look fails says nothing there: what it holds is
+// unknown, and the rename then holds the job, which goes, a later pass deciding anew.
+func (p *pass) backAt(ctx context.Context, disk, path string) map[string]string {
+	at := map[string]string{}
+	for i := range p.config.Disks {
+		other := p.config.Disks[i].ID
+		if other == disk {
+			continue
+		}
+		st, found, _, err := p.statLooked(ctx, other, path)
+		if err != nil {
+			slog.Warn("a folder cannot be looked at", "disk", other, "error", err)
+			continue
+		}
+		if found && st.Kind == fsx.KindDir {
+			at[other] = strconv.FormatUint(st.Ino, 10)
+		}
+	}
+	return at
 }
 
 func (p *pass) lose(ctx context.Context, id string, why error) error {
@@ -968,7 +1000,7 @@ func (p *pass) renameOne(ctx context.Context, d *config.Disk, handle *ops.Disk, 
 	// or journaled since, read before anything is made for it and again in the transaction that would journal it
 	// (specs.md §15.12; conformance/models/README.md, flaw 22, the maintainer's remedy, 2026-11-24).
 	hold := &catalog.ViewHold{Since: p.viewSince}
-	if held, err := catalog.ViewHoldsRename(ctx, p.db, r.Place, r.Target, hold); err != nil || held {
+	if held, err := catalog.ViewHoldsRename(ctx, p.db, d.ID, r.Place, r.Target, r.FileKey.String, hold); err != nil || held {
 		return "", err //nolint:wrapcheck // the catalog says what failed
 	}
 	if err := p.makeParents(ctx, d, handle, r.Target, r.Place, r.FileID); err != nil {

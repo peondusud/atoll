@@ -28,7 +28,7 @@ func TestAViewOperationInsideTheFolderPastTheVeryRenameHoldsNothing(t *testing.T
 	}
 	held := func(path, target string) bool {
 		t.Helper()
-		held, err := ViewHoldsRename(ctx, b.sql(), path, target, &ViewHold{})
+		held, err := ViewHoldsRename(ctx, b.sql(), "u1", path, target, "", &ViewHold{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestTheVeryRenameUnderWayHoldsItsJob(t *testing.T) {
 	}
 	held := func(path, target string, since int64) bool {
 		t.Helper()
-		held, err := ViewHoldsRename(ctx, b.sql(), path, target, &ViewHold{Since: since})
+		held, err := ViewHoldsRename(ctx, b.sql(), "u1", path, target, "", &ViewHold{Since: since})
 		if err != nil {
 			t.Fatal(err)
 		}

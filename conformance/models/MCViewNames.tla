@@ -48,14 +48,25 @@ NoUserWhileJobs == cnt'.user > cnt.user => \A d \in Disks : fj[d] = {}
 (* A state constraint, observation 1's instances with a disk lost: none lost before a user acts, so that they reach
    observation 1 with a disk away, and not flaw 49, fixed since, a copy the view's rename caught up with its file's
    path on a disk away when the pass decided that rename, which a user's rename elsewhere then split, nor flaw 50,
-   open, a rename back that a disk away keeps the view's rename from being taken in (README.md). *)
+   fixed since, a rename back that a disk away kept the view's rename from being taken in (README.md). *)
 DropAfterUser == cnt.drop > 0 => cnt.user > 0
 
 (* An action constraint, observation 1's instances: no user puts a folder at D, the name the instances' folder starts
    at and the view's first rename leaves, so that they reach observation 1, and not flaw 48's other form, fixed since, a
    folder made again at the old name on the disk that made the view's rename, which the view's rename then reads as
-   undone, and another holder's job takes, nor flaw 50, open, a user's rename back (README.md). *)
+   undone, and another holder's job takes, nor flaw 50, fixed since, a user's rename back (README.md). *)
 NoUserAtOld == cnt'.user > cnt.user => \A d \in Disks : root[d][1] = 0 => root'[d][1] = 0
+
+(* An action constraint, FlawViewFolderBackCarried's: a user acts directly only between passes, on a disk whose entries
+   record each of its folders where it is, a walk having recorded what the view did there, so that the instance checks
+   JobKeepsUser on a rename back a pass decides (flaw 50, the maintainer's remedy of 2026-12-06, "back-carried"), and
+   not on one made while the view's rename stands, before a walk recorded it or during the pass that decides it, which
+   a folder's job puts back, as flaw 23's limit has it (README.md): the job a disk's walk gives another disk whose own
+   walk then takes the same move in, which goes at that disk's turn in the pass, finds there a folder a user renamed
+   back meanwhile. *)
+UserOnRecorded == cnt'.user > cnt.user =>
+    /\ pc = PIdle
+    /\ \A d \in Disks : root'[d] # root[d] => \A F \in FNames : root[d][F] # 0 => ce[d][F] = root[d][F]
 
 (* An action constraint, FlawViewFolderThenDirectTwo's: no user renames a folder directly to a name a folder's rename
    of the view took a folder to, so that the instance reaches observation 1, and not flaw 51's other form, open: a

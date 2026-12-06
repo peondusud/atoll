@@ -1113,6 +1113,16 @@ type ViewHold struct {
 	// another disk: those do not hold it (viewHoldsRename; observation 1 of 2026-12-05, the maintainer's remedy that
 	// day, "follow t1's direct rename").
 	Past bool
+	// Back says that the rename, a folder's job, may carry back, on a disk, a folder's rename of the view and the later
+	// renames that carried it on, from the end of their chain to its old name, as a user renamed that folder back
+	// directly on another disk: while no rename of the view, done, goes from the job's old name to its new one, those
+	// do not hold it when that rename keyed the disk with the folder the job takes, and another holder in BackAt with
+	// the folder it holds at the job's new name, as that user's rename back stands there; every other operation of the
+	// view holds it as ever (viewHoldsRename; conformance/models/README.md, flaw 50, the maintainer's remedy of
+	// 2026-12-06, "back-carried").
+	Back bool
+	// BackAt gives, for Back, the inode of the folder each disk the pass looked at holds at the job's new name, by disk.
+	BackAt map[string]string
 }
 
 // BeginHeldRename is BeginRename, which first reads, in its transaction, what hold asks of the view's journal:
@@ -1138,7 +1148,7 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if hold != nil {
 			for _, r := range renames {
-				if held, err := viewHoldsRename(ctx, tx, r.Path, r.Target, hold); err != nil || held {
+				if held, err := viewHoldsRename(ctx, tx, disk, r.Path, r.Target, r.FileKey, hold); err != nil || held {
 					return cmpErr(err, ErrViewHolds)
 				}
 			}

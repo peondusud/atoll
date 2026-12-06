@@ -272,6 +272,9 @@ type pass struct {
 	viewMoves map[folderKey]string
 	kept      []watch.FolderMove
 	keptOps   []standing
+	// the folders' jobs queued for each disk, as the pass read them before it decided anything: a copy found moved that
+	// one of them takes back waits for it (takesBack), and a rename back may carry one back (carriedBack)
+	backJobs map[string][]catalog.FolderJob
 	// the folders found renamed past where a folder's rename of the view left them, by disk and old name (readPast),
 	// and the renames that follow them on the other disks that made that rename, by disk (pastJobs, pastRenames)
 	past     map[folderKey]pastMove
@@ -532,6 +535,9 @@ func (p *pass) look(ctx context.Context) error {
 			line.NewFolders = slices.Sorted(slices.Values(report.NewFolders))
 		}
 		p.out.Disks = append(p.out.Disks, line)
+	}
+	if err := p.readBackJobs(ctx); err != nil {
+		return err
 	}
 	if err := p.viewFolderMoves(ctx); err != nil {
 		return err
@@ -961,6 +967,11 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		// A copy found moved against a folder's rename of the view that stands waits: its disk missed that rename,
 		// which the pass makes there (backRenames; specs.md §15.12, flaw 23).
 		if verdict == solver.VerdictMoved && p.viewKeeps(c.Place(f), s.Target) {
+			due = false
+		}
+		// So does one found moved that a folder's job of its disk takes back: the job renames it back (takesBack; flaw 50,
+		// "back-carried").
+		if verdict == solver.VerdictMoved && p.takesBack(p.backJobs[c.Disk], c.Place(f), s.Target) {
 			due = false
 		}
 		// What becomes of its file waits for a look that can get there, as the guard does not count what is gone
@@ -1528,6 +1539,16 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		p.waited[disk] = append(p.waited[disk], move.From)
 		return nil
 	}
+	// So does one that a folder's job of its disk takes back, as this pass may have queued it, a rename back carried there
+	// by a decision of another disk (takesBack, carriedBack; flaw 50, "back-carried").
+	queued, err := p.queuedFolderJobs(ctx, disk)
+	if err != nil {
+		return err
+	}
+	if p.takesBack(queued, move.From, move.To) {
+		p.waited[disk] = append(p.waited[disk], move.From)
+		return nil
+	}
 	// The copies that are there: one yet to make was never below the old name, and would hold the folder for good.
 	waiting, err := catalog.MadeBelow(ctx, p.db, disk, move.From)
 	if err != nil {
@@ -1579,6 +1600,13 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
 	}))
+	// A disk whose job the move makes nothing of, a holder the view took the folder from, gets the rename back
+	// (carriedBack).
+	for _, id := range p.carriedBack(disk, move) {
+		if !slices.Contains(others, id) {
+			others = append(others, id)
+		}
+	}
 	past, err := p.pastJobs(ctx, disk, move)
 	if err != nil {
 		return err

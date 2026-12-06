@@ -2,6 +2,85 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 50 fixed with the maintainer's remedy, back-carried, 2026-12-06 (specs.md §15.12, §21.2)
+
+- **What was so** (found by TLC on 2026-12-05, `liveness`): a user's rename back, made directly on one disk, of a folder
+  the view renamed, a holder away, was undone once that holder came back. In the code: Shows/D holds a file on t1 and
+  t2; the view renames it to Shows/E on both, then t2 is lost before a pass decides t1's move, which queues t2's
+  folder's job, Shows/D to Shows/E; a user renames t1's folder back to Shows/D directly, which a pass decides: that
+  decision dropped t2's job, its two names equal, the job ended already by t2's copy at its file's path again by its row
+  (`catalog.dropJobsAbove`); t2 back, its folder at Shows/E read as moved there by the view, and t1's folder's job took
+  t1's folder to Shows/E again. TLC's form, with t3 away first: t2's job, Shows/E to Shows/D, held by the view's rename,
+  went, and the rename was never taken in. Nothing was lost.
+- **The remedy, the maintainer's** (2026-12-06, `back-carried`): the user's rename back carries the view's rename back
+  to each other holder the journal keyed whose folder's job, queued when the pass began, was to take the folder from the
+  old name to the chain's end: that holder gets the job from the chain's end back to the old name, rather than none
+  (`jobs.carriedBack`), and neither that rename nor the renames of its chain hold a folder's job that goes from the
+  chain's end back to its old name (`catalog.ViewHold.Back`, `viewHoldsRename`). The view's rename is then taken in as
+  undone.
+- **To confirm**, parts the build needed, each the safest reading:
+  1. Found by TLC: a folder found renamed on a disk, and a copy found moved with it, from the new name of a folder's job
+     queued for that disk to its old name, waits for that job, which takes it back; and a folder's rename of the view
+     that no walk finds is none on its journal's disk while such a job of that disk takes it back (`jobs.takesBack`, in
+     `propFile`, `decideFolder` and `viewFolderMoves`): without them a holder back whose walk had found the view's
+     rename before it was lost decided it at once, and the others followed it there.
+  2. The hold left to the chain is asked by every queued folder's job, not only by one a rename back carried, as the
+     jobs table records no such mark (its payload is a contract, `{"from_b64", "to_b64"}`). So it is left to the chain
+     only for a job of a disk that rename keyed with the folder the job takes, and only while no rename of the view,
+     done, goes from the job's old name to its new one, one the job carries out itself (`catalog.viewKeyed`). Found by
+     the code's tests once the hold was first built for every job: without the first, a job queued for a disk away when
+     the view renamed the folder took that disk's folder away from where the view's rename back left it
+     (`TestACopyStaysBehindARenameBackOfTheViewWhoseDiskWasAway`); without the second, flaw 38's job took the folder
+     from where the view's rename back put it (`TestAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOnIsTakenIn`),
+     and TLC reaches `ViewNamesKept` in two instances; without the first alone, every instance of the model passes
+     still.
+  3. Found by the code's test of the journal's own disk lost: a folder's rename of the view does not stand while a
+     folder's job of its journal's disk takes it back, and the pass reads that again as it would make flaw 23's rename
+     on a disk that missed it (`jobs.standsNow`; `StandsV` in the model, which reads it when `BackRename` runs). Before,
+     a holder that held the folder at the old name, where a user renamed it back directly, got flaw 23's rename to the
+     chain's end in the pass whose job took the journal's disk's folder back, and the next pass undid it.
+  4. A job that carries out a rename of the view of its own, done, from its old name to its new one, takes nothing back
+     in any of those waits (`jobs.carriesOut`, `JobBack`): without it, the view's rename back in flaw 38's case no
+     longer stood, and was never taken in.
+  5. The jobs `carriedBack` and the waits at the walk read are those queued when the pass began, read once its walks
+     ran, as a decision of the pass's files may have ended one already.
+  6. Found by TLC in `ViewNamesMadePast`, the run of every instance (`ViewNamesKept`, 1,926,614 states): the hold is
+     left to the chain only while a user's rename back of the folder stands on another holder, one that holds at the
+     rename's old name the folder that rename keyed there, by its inode, among the disks the pass walked or spared; a
+     disk whose look there fails says nothing (`jobs.backAt`, `catalog.viewKeyedElsewhere`; `BackCarried`). Without
+     it, the view renamed D to E, back and to E again; a pass read the last as a rename back made on one disk alone and
+     queued for the other a job D to E, which that disk's loss and return kept; the view then renamed E back to D on
+     both, and that job, read as carrying that rename back, took the folder away from where the view put it.
+- **The models**: in `ViewNames.tla`, `CarriedBackOn` in `PassWalk`, `BackCarried` and `ViewHoldsCarried` in
+  `FolderJob`, `JobBack` in `FMoves`, `WalkFile`, `ViewBack` and `StandsV`; `JobKeepsUser`, checked by
+  `FlawViewFolderBackCarried` (new, 21,116 states), with `UserOnRecorded` (`MCViewNames.tla`); a modelling mistake found
+  with it, a job of a disk's own for a move its walk takes in now goes (`kept`). `FlawViewFolderBackDirectLive` passes
+  now (58,608 states), a regression instance. Without the job carried back, the hold left to the chain, the waits of
+  part 1 or the second half of part 2, an invariant or liveness; without part 3, part 4 or the first half of part 2, the
+  instances pass still, the code's tests alone needing them (counts in the README). Every instance of `MCViewNames.tla`
+  gives what it expects, the 53 in 40 min of TLC; without part 6, all but `ViewNamesMadePast`.
+- **Tests**: `TestAUserRenameBackIsCarriedToAHolderAwayWithItsJob`, with a dry run, and
+  `TestAUserRenameBackIsCarriedToHoldersAwayWhileTheViewsRenameStands` (`internal/jobs/backcarried_test.go`) failed
+  before the code; `TestAViewsRenameIsNoneOnItsOwnDiskWhileAJobThereTakesItBack` failed before part 3;
+  `TestWhichHoldersAUserRenameBackCarriesTheViewsRenameBackTo` and `TestWhatAFolderJobQueuedForADiskTakesBack`
+  (`internal/jobs/backcarriedunit_test.go`); `TestAFolderJobCarryingAViewRenameBackIsHeldByNoneOfItsChain`,
+  `TestAFolderJobCarryingAViewRenameBackIsHeldAtItsNewName`,
+  `TestAFolderJobCarriesBackOnlyARenameOfTheViewThatKeyedItsFolder`,
+  `TestAFolderJobCarryingOutARenameOfTheViewOfItsOwnCarriesNothingBack` and
+  `TestAFolderJobCarriesBackNoFilesRenameNorOneUnderWay` (`internal/catalog/viewcarried_test.go`);
+  `TestAFolderJobCarriesTheViewsRenameBackOnlyWhileAUserRenameBackStands` (`internal/jobs/backcarriedunit_test.go`)
+  failed before part 6, and `TestAFolderJobCarriesARenameOfTheViewBackOnlyWhileAnotherHolderHoldsItsFolderAtTheOldName`
+  (`internal/catalog`); `TestAFolderFoundRenamedWaitsForAJobOfItsDiskTakingItBack` and
+  `TestACopyFoundMovedWaitsForAJobOfItsDiskTakingItBack` (`internal/jobs/backcarriedunit_test.go`),
+  `TestARenameOfTheViewStandsWhileItsDiskHoldsItAndNoJobThereTakesItBack` and cases of
+  `TestTheRenamesADiskMissedFollowOneItMade` and `TestWhichRenameOfTheViewAPassFollows`, written for mutants that lived,
+  as were the cases of part 6's tests with a later holder and with a file at the old name. Mutants of the change made by
+  hand: the 31 of `catalog` and the 34 of `jobs` killed, but one argued equivalent (`test/ci/mutation-equivalents.txt`,
+  `standsNow`'s look, as for `viewFolderMoves`'); the lines the change moved followed there.
+- **Checks**: `go test ./...`; `go test -race` of `catalog` and `jobs`; `golangci-lint` (0 issues);
+  `test/ci/mutation-equivalents.sh`; the fingerprints of §15.12 and §21.2, `ViewNames.tla` alone modelling the change,
+  the other models citing §15.12 unchanged; every instance of `MCViewNames.tla` (above).
+
 ## Flaw 47 fixed with the maintainer's remedy, born-after, 2026-12-06 (specs.md §21.2)
 
 - **What was so** (found by TLC on 2026-12-05, `UserFolderKept`): on a holder of a folder's rename of the view that the

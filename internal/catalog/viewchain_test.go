@@ -34,7 +34,7 @@ func TestAPassRenameCarryingAChainOfTheViewIsHeldByNoneOfIt(t *testing.T) {
 	}
 	held := func(path, target string, chain bool) bool {
 		t.Helper()
-		held, err := ViewHoldsRename(ctx, b.sql(), path, target, &ViewHold{Chain: chain})
+		held, err := ViewHoldsRename(ctx, b.sql(), "u1", path, target, "", &ViewHold{Chain: chain})
 		if err != nil {
 			t.Fatal(err)
 		}

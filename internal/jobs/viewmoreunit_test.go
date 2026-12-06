@@ -120,7 +120,7 @@ func TestTheRenamesADiskMissedFollowOneItMade(t *testing.T) {
 	taken := catalog.ViewOp{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "Movies/A", Path2: "Movies/B", Folder: true,
 		State: catalog.OpDone, Holders: []string{"t1", "t2"}}
 	missed := catalog.ViewOp{ID: 3, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
-		State: catalog.OpDone, Holders: []string{"t1", "t2"}}
+		State: catalog.OpDone, Holders: []string{"t1", "t2"}, FileKey: strconv.FormatUint(b.inodeOf("t1", "Shows/E"), 10)}
 	p := unitPass(t, b, nil)
 	p.made = map[int64]map[string]bool{}
 	for _, v := range []*catalog.ViewOp{&own, &taken, &missed} {
@@ -133,6 +133,77 @@ func TestTheRenamesADiskMissedFollowOneItMade(t *testing.T) {
 	}
 	if len(jobs) != 1 || jobs[0].From != "Shows/D" || jobs[0].To != "Shows/E" || !jobs[0].Chain {
 		t.Errorf("renames on t2: %+v", jobs)
+	}
+	// None once a folder's job of t1, queued since the pass looked, takes the rename back on t1 (standsNow; flaw 50,
+	// the maintainer's remedy of 2026-12-06, "back-carried").
+	b.exec("INSERT INTO jobs(kind, src_disk, dst_disk, payload, state) VALUES ('rename', 't2', 't1', ?, 'queued')",
+		`{"from_b64":"U2hvd3MvRQ==","to_b64":"U2hvd3MvRA=="}`)
+	jobs, err = p.backRenamesOn(t.Context(), &b.config.Disks[at])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("renames on t2 while t1's job takes the view's rename back: %+v", jobs)
+	}
+}
+
+// A folder's rename of the view the pass found standing stands still, as a disk that missed it is about to make it,
+// while its disk holds the folder it names, by its inode, at the chain's end, and no folder's job of that disk takes it
+// back, but one that carries out a rename of the view of its own (standsNow; StandsV in ViewNames.tla; flaw 50, the
+// maintainer's remedy of 2026-12-06, "back-carried").
+func TestARenameOfTheViewStandsWhileItsDiskHoldsItAndNoJobThereTakesItBack(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/e1.mkv", "the episode")
+	}
+	b.scan(true)
+	b.rename("t1", "Shows/D", "Shows/E")
+	key := strconv.FormatUint(b.inodeOf("t1", "Shows/E"), 10)
+	stands := func(p *pass, v *catalog.ViewOp) bool {
+		t.Helper()
+		got, err := p.standsNow(t.Context(), standing{op: v, chain: catalog.ViewChainOf([]catalog.ViewOp{*v}, v)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	v := catalog.ViewOp{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
+		State: catalog.OpDone, Holders: []string{"t1", "t2"}, FileKey: key}
+	p := unitPass(t, b, nil)
+	if !stands(p, &v) {
+		t.Error("the view's rename does not stand while its disk holds the folder at its new name")
+	}
+	other := v
+	other.FileKey = key + "0"
+	if stands(p, &other) {
+		t.Error("the view's rename stands on another folder than the one its journal names")
+	}
+	away := v
+	away.Path, away.Path2 = "Shows/E", "Shows/F"
+	if stands(p, &away) {
+		t.Error("the view's rename stands with nothing at its new name")
+	}
+	file := v
+	file.Path, file.Path2 = "Shows/D/e1.mkv", "Shows/E/e1.mkv"
+	file.FileKey = strconv.FormatUint(b.inodeOf("t1", "Shows/E/e1.mkv"), 10)
+	if stands(p, &file) {
+		t.Error("the view's rename stands on a file at its new name")
+	}
+	unseen := unitPass(t, b, nil)
+	unseen.walked["t1"] = false
+	if stands(unseen, &v) {
+		t.Error("the view's rename stands on a disk the pass did not look at")
+	}
+	b.exec("INSERT INTO jobs(kind, src_disk, dst_disk, payload, state) VALUES ('rename', 't2', 't1', ?, 'queued')",
+		`{"from_b64":"U2hvd3MvRQ==","to_b64":"U2hvd3MvRA=="}`)
+	if stands(p, &v) {
+		t.Error("the view's rename stands while a folder's job of its disk takes it back")
+	}
+	own := catalog.ViewOp{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/E", Path2: "Shows/D", Folder: true,
+		State: catalog.OpDone}
+	p.viewOps = []catalog.ViewOp{v, own}
+	if !stands(p, &v) {
+		t.Error("a job that carries out a rename of the view of its own takes the view's first rename back")
 	}
 }
 

@@ -97,6 +97,11 @@ func (p *pass) viewFolderMoves(ctx context.Context) error {
 		if !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.FileKey {
 			continue
 		}
+		// Nor while a folder's job of that disk takes it back from the chain's end to its old name, a rename back
+		// carried there or decided from another disk (takesBack; flaw 50, "back-carried"; StandsV in ViewNames.tla).
+		if p.takesBack(p.backJobs[v.Disk], v.Path, chain.End) {
+			continue
+		}
 		for _, name := range chain.Names {
 			p.kept = append(p.kept, watch.FolderMove{From: chain.From, To: name})
 		}
@@ -131,6 +136,93 @@ func (p *pass) viewFolderMoves(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// readBackJobs reads the folders' jobs queued for each disk, before the pass decides anything (takesBack, carriedBack).
+func (p *pass) readBackJobs(ctx context.Context) error {
+	p.backJobs = map[string][]catalog.FolderJob{}
+	for i := range p.config.Disks {
+		id := p.config.Disks[i].ID
+		jobs, err := catalog.FolderJobs(ctx, p.db, id)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		p.backJobs[id] = jobs
+	}
+	return nil
+}
+
+// takesBack says that one of a disk's folders' jobs takes a rename found there back: from at or below the job's new
+// name to at or below its old name. Such a rename, a folder's or a copy's, waits for that job, which takes it back where
+// the catalog holds it: a rename back carried to that disk, from where the view took the folder, as a user renamed it
+// back directly on another disk (carriedBack; specs.md §21.2; conformance/models/README.md, flaw 50, the maintainer's
+// remedy of 2026-12-06, "back-carried"; JobBack in ViewNames.tla). Before, a disk back decided the view's rename its
+// walk found there, and the others followed it there, undoing the user's rename back. A folder's rename of the view
+// does not stand either while such a job of its disk takes it back (viewFolderMoves, standsNow). A job that carries out
+// a rename of the view of its own, done and not taken in, from its old name to its new one, takes nothing back: the
+// view's rename back of that folder holds it, and it goes (catalog.ViewHold.Back; flaw 38's case, "back-pair").
+func (p *pass) takesBack(jobs []catalog.FolderJob, place, target string) bool {
+	return slices.ContainsFunc(jobs, func(j catalog.FolderJob) bool {
+		return isAtOrBelow(place, j.To) && isAtOrBelow(target, j.From) && !p.carriesOut(j)
+	})
+}
+
+// carriesOut says that a folder's job carries out a rename of the view the pass read when it began, done, from the
+// job's old name to its new one.
+func (p *pass) carriesOut(j catalog.FolderJob) bool {
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Kind == catalog.ViewRename && v.State == catalog.OpDone && v.Path == j.From && v.Path2 == j.To {
+			return true
+		}
+	}
+	return false
+}
+
+// queuedFolderJobs gives the folders' jobs queued for a disk as they stand now: in the catalog, or, in a dry run, in its
+// plan, which holds what the dry run decided so far.
+func (p *pass) queuedFolderJobs(ctx context.Context, disk string) ([]catalog.FolderJob, error) {
+	if !p.apply {
+		return p.planOf(disk).folders, nil
+	}
+	jobs, err := catalog.FolderJobs(ctx, p.db, disk)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return jobs, nil
+}
+
+// carriedBack gives the disks a folder found renamed on a disk carries a folder's rename of the view back to: each other
+// disk with a folder's job queued from that rename's old name to the end of its chain, which are the move's new name
+// and old name, so that the move makes both names of the job equal, on a holder that rename keyed, which held the folder
+// when the view renamed it. The view took the folder there to the chain's end, where the job would have taken it: it
+// gets the job from there back to the old name, as a user renamed the folder back directly on the disk that found it,
+// rather than none (specs.md §21.2; conformance/models/README.md, flaw 50, the maintainer's remedy of 2026-12-06,
+// "back-carried"; CarriedBackOn in ViewNames.tla). Before, the job went; that holder, back, held the folder at the
+// chain's end, which its walk read as the view's rename, and the others followed it there, undoing the user's rename
+// back. Nothing of that rename's chain holds the job then (catalog.ViewHold.Back). The jobs are those queued when the
+// pass began: a decision of its files may have ended that one already, a copy of that holder below the old name being
+// at its file's path again (catalog.dropJobsAbove), though that holder, unseen, holds the folder at the chain's end.
+func (p *pass) carriedBack(disk string, move watch.FolderMove) []string {
+	var back []string
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.Path != move.To {
+			continue
+		}
+		if chain := catalog.ViewChainOf(p.viewOps, v); !chain.Whole || chain.End != move.From {
+			continue
+		}
+		for _, other := range slices.Sorted(maps.Keys(keyedHolders(v))) {
+			if other == disk || slices.Contains(back, other) {
+				continue
+			}
+			if slices.ContainsFunc(p.backJobs[other], func(j catalog.FolderJob) bool { return j.From == move.To && j.To == move.From }) {
+				back = append(back, other)
+			}
+		}
+	}
+	return back
 }
 
 // readViewLater reads the operations of the view journaled since the pass began, once its walks ran and before it
@@ -364,6 +456,13 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 		if v.Disk == d.ID || !v.HeldOn(d.ID) || p.made[v.ID][d.ID] {
 			continue
 		}
+		stands, err := p.standsNow(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		if !stands {
+			continue
+		}
 		old, found, looked, err := p.statLooked(ctx, d.ID, s.chain.From)
 		if err != nil {
 			return nil, err
@@ -387,6 +486,29 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 		}
 	}
 	return jobs, nil
+}
+
+// standsNow says that a folder's rename of the view the pass found standing stands still, as a rename of a disk that
+// missed it is about to be made: its disk holds the folder it names at the chain's end, and no folder's job of that disk
+// takes it back. The jobs of that disk, which may run first, or a decision of this pass, which may carry the rename back
+// there, may have left it since the pass looked (specs.md §21.2; StandsV in ViewNames.tla, read when BackRename runs;
+// conformance/models/README.md, flaw 50, the maintainer's remedy of 2026-12-06, "back-carried"). Before, a holder that
+// held the folder at the old name, where a user renamed it back directly, got flaw 23's rename to the chain's end in
+// the pass whose job took the rename's own disk's folder back.
+func (p *pass) standsNow(ctx context.Context, s standing) (bool, error) {
+	v := s.op
+	st, there, looked, err := p.statLooked(ctx, v.Disk, s.chain.End)
+	if err != nil {
+		return false, err
+	}
+	if !looked || !there || st.Kind != fsx.KindDir || strconv.FormatUint(st.Ino, 10) != v.FileKey {
+		return false, nil
+	}
+	queued, err := p.queuedFolderJobs(ctx, v.Disk)
+	if err != nil {
+		return false, err
+	}
+	return !p.takesBack(queued, v.Path, s.chain.End), nil
 }
 
 // madeOn gives the holders of a folder's rename of the view that hold a folder at the old name again: at the old name,
@@ -1058,13 +1180,7 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 // conformance/models/README.md). A disk failed, never read again, or no longer in the pool decides nothing and holds
 // nothing back, as for missedViewOps.
 func (p *pass) keyedDecided(ctx context.Context, v *catalog.ViewOp, disk string) (bool, error) {
-	keys := maps.Clone(v.HolderKeys)
-	if keys == nil {
-		keys = map[string]string{}
-	}
-	if _, ok := keys[v.Disk]; !ok && v.FileKey != "" {
-		keys[v.Disk] = v.FileKey
-	}
+	keys := keyedHolders(v)
 	for _, other := range slices.Sorted(maps.Keys(keys)) {
 		if other == disk || keys[other] == "" || !p.configured(other) || p.failed(other) {
 			continue
@@ -1078,6 +1194,20 @@ func (p *pass) keyedDecided(ctx context.Context, v *catalog.ViewOp, disk string)
 		}
 	}
 	return true, nil
+}
+
+// keyedHolders gives the holders a folder's rename of the view keyed, each with the inode of the folder it keyed there:
+// those its journal keyed (view_holders.folder_key), and the disk it names, by the inode it names, when the journal
+// keyed none there, as for a rename from before migration 0029.
+func keyedHolders(v *catalog.ViewOp) map[string]string {
+	keys := maps.Clone(v.HolderKeys)
+	if keys == nil {
+		keys = map[string]string{}
+	}
+	if _, ok := keys[v.Disk]; !ok && v.FileKey != "" {
+		keys[v.Disk] = v.FileKey
+	}
+	return keys
 }
 
 // viewMadeAt says that the operations of the view later than a folder's rename, the journal as it stands now, leave at

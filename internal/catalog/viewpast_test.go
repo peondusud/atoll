@@ -25,7 +25,7 @@ func TestAPassRenameFollowingAFolderPastTheViewIsHeldByNoneOfItsChain(t *testing
 	}
 	held := func(path, target string, past bool) bool {
 		t.Helper()
-		held, err := ViewHoldsRename(ctx, b.sql(), path, target, &ViewHold{Past: past})
+		held, err := ViewHoldsRename(ctx, b.sql(), "u1", path, target, "", &ViewHold{Past: past})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestAPassRenameFollowingAFolderPastTheViewIsHeldAtItsNewName(t *testing.T) 
 	}
 	held := func(path, target string) bool {
 		t.Helper()
-		held, err := ViewHoldsRename(ctx, b.sql(), path, target, &ViewHold{Past: true})
+		held, err := ViewHoldsRename(ctx, b.sql(), "u1", path, target, "", &ViewHold{Past: true})
 		if err != nil {
 			t.Fatal(err)
 		}

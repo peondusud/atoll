@@ -842,12 +842,30 @@ PChain(i) == ChainOn(i, i + 1, {w \in OpenOps : w < pc.top}, pc.dn, ChainInit(i)
    chain passed to its old name, and the pass takes a disk that missed it there in one rename. *)
 HolderSeen(h) == IF pc.ph = "walk" THEN (\E w \in pc.wk : w[1] = h) \/ (h >= pc.d /\ Up(h))
                  ELSE \E w \in pc.wk : w[1] = h
+(* "back-carried", flaw 50's remedy (README.md, the maintainer's, 2026-12-06; jobs.takesBack): a folder found
+   renamed on d, and a copy found moved with it, from the new name of a folder's job queued for d to its old name,
+   waits for that job, which takes it back where the catalog holds it: a rename back carried there, from where the view
+   took the folder. Before, a disk back whose walk had found the view's rename before it was lost decided it at once,
+   its job gone, and the others followed it there, undoing the user's rename back (TLC, JobKeepsUser,
+   FlawViewFolderBackCarried, 2026-12-06). Nor does a folder's rename of the view stand while a folder's job of its
+   disk takes it back from the chain's end to its old name: before, the code gave a holder that held the folder at the
+   old name, where a user renamed it back directly, flaw 23's rename to the chain's end, as the job of the rename's own
+   disk took that disk's folder back (jobs.viewFolderMoves, standsNow; the code's test
+   TestAViewsRenameIsNoneOnItsOwnDiskWhileAJobThereTakesItBack, 2026-12-06). A job that carries out a rename of the
+   view of its own, done and not taken in, from its old name to its new one, takes nothing back: the view's rename back
+   of that folder holds it, and it goes (BackCarried; flaw 38's case, jobs.carriesOut). *)
+JobBack(d, from, to) == \E j \in fj[d] : /\ from[1] = j[2] /\ to[1] = j[1]
+                                         /\ ~\E w \in OpenOps : /\ vops[w].k \in {"mvdir", "rename"}
+                                                                /\ vops[w].st = "done"
+                                                                /\ vops[w].p = <<j[1], 0>> /\ vops[w].q = <<j[2], 0>>
 StandsV(v) ==
     /\ v \in OpenOps /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ v \in pc.dn /\ vops[v].key # 0
     /\ HolderSeen(vops[v].d) /\ root[vops[v].d][PChain(v).end] = vops[v].key
     /\ PChain(v).ok /\ PChain(v).end # vops[v].p[1]
+    /\ ~JobBack(vops[v].d, vops[v].p, <<PChain(v).end, 0>>)
 BackWaits(from, to) == \E v \in OpenOps : StandsV(v) /\ from[1] \in PChain(v).names /\ to[1] = vops[v].p[1]
 FMoves(d) == {m \in FMovesFound(d) \cap fseen[d] :
+                 /\ ~JobBack(d, <<m[1], 0>>, <<m[2], 0>>)
                  /\ ~\E f \in FileIds : cf[f].on /\ cf[f].path[1] = m[1] /\ OtherWaits(f, d)
                  \* nor one whose copy here an operation of the view journaled since the pass began holds below the old
                  \* name (SinceAt, as WalkFile reads it): the code's folder waits for that disk's copies still there
@@ -942,6 +960,7 @@ WalkFile(f, d) ==
             ELSE same
        ELSE CASE vd.v \in {"unknown", "there"} \/ ~Due(f, d) -> same
               [] vd.v = "moved" /\ BackWaits(Place(f, d), vd.to) -> same
+              [] vd.v = "moved" /\ JobBack(d, Place(f, d), vd.to) -> same
               \* "caught-up-behind": the file stays where it is, its copy here behind where it is, or no longer behind
               [] vd.v = "moved" /\ Caught(f, d, vd.to) ->
                    [same EXCEPT !.k = "caught",
@@ -1008,6 +1027,8 @@ ViewBack(v, walked) ==
        /\ ~\E w \in OpenOps : w > v /\ \E x \in {vops[w].p, vops[w].q} \ {None} : x[1] \in {P, Q}
        /\ root[d][Q] = o.key /\ ce[d][Q] = o.key /\ ce[d][P] = 0
        /\ ~\E m \in FMovesFound(d) \cup fseen[d] : {m[1], m[2]} \cap {P, Q} # {}
+       \* nor while a folder's job of d takes it back, a rename back carried there ("back-carried", JobBack)
+       /\ ~JobBack(d, <<P, 0>>, <<Q, 0>>)
        \* of the folder: a file a disk that held it holds a copy of, a disk that held it (jobs.missedBy), but one that
        \* made it and holds a folder at the old name again (Made, "holder-keys")
        /\ \/ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = P /\ HeldFile(f, o.h \ Made(v))
@@ -1038,6 +1059,15 @@ PastJobs(d, e) ==
                                                                        /\ (ce[e][m[1]] # 0 \/ ce[e][PChain(w).end] # 0)}} :
                 m \in FMoves(d)}
 
+(* "back-carried", flaw 50's remedy (README.md, the maintainer's, 2026-12-06; jobs.carriedBack): a folder's job of e
+   from the old name of a folder's rename of the view, done, not taken in, whose chain, which nothing else of the view
+   touches, ends at its new name, to that new name, whose two names a rename back decided on another disk makes equal,
+   goes back from the new name to the old on a holder that rename keyed, as the view took the folder there, rather than
+   going. *)
+CarriedBackOn(e, P, Q) == \E v \in OpenOps : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].p[1] = P
+                                             /\ Chain(v, OpenOps).end = Q /\ Chain(v, OpenOps).ok
+                                             /\ \E k \in vops[v].hk : k[1] = e
+
 PassWalk ==
     /\ pc.ph = "walk"
     /\ LET d == pc.d
@@ -1060,13 +1090,22 @@ PassWalk ==
                   /\ vseen' = [vseen EXCEPT ![d] = {SeenKey(f, d) : f \in {g \in FileIds :
                                  Changed(g, d) /\ W[g] = [on |-> cf[g].on, path |-> cf[g].path, st |-> cf[g].st, rows |-> cc[g], k |-> "none"]}}]
                   \* a further rename moves on the jobs whose target was that folder, one whose two names become
-                  \* equal going (catalog.moveFolderJobs); each other disk holding a folder found renamed gets its
-                  \* job (jobs.decideFolder)
-                  /\ LET moved(j) == IF \E m \in FMoves(d) : m[1] = j[2]
-                                     THEN <<j[1], (CHOOSE m \in FMoves(d) : m[1] = j[2])[2], j[3]>> ELSE j
+                  \* equal going (catalog.moveFolderJobs), but one a rename back carries back (CarriedBackOn); each
+                  \* other disk holding a folder found renamed gets its job (jobs.decideFolder)
+                  /\ LET moved(e, j) == IF \E m \in FMoves(d) : m[1] = j[2]
+                                        THEN LET G == (CHOOSE m \in FMoves(d) : m[1] = j[2])[2]
+                                             IN IF G = j[1] /\ CarriedBackOn(e, j[1], j[2]) THEN <<j[2], j[1], DecidedN>>
+                                                ELSE <<j[1], G, j[3]>>
+                                        ELSE j
                          new(e) == IF e = d THEN {}
                                    ELSE {<<m[1], m[2], DecidedN>> : m \in {x \in FMoves(d) : ce[e][x[1]] # 0 /\ e \in MayFollow(x[1], x[2])}}
-                     IN fj' = [e \in Disks |-> {j \in {moved(x) : x \in fj[e]} \cup new(e) : j[1] # j[2]}]
+                         \* a job of d's own for a move its walk takes in goes: the code, which decides every disk at
+                         \* once when every walk ran, gives none to a disk whose copies it decides below the new name
+                         \* (a modelling mistake, README.md, flaw 50, 2026-12-06: before, a job an earlier walk of the
+                         \* pass gave d outlived a loss of d before its turn to follow, and took a folder a user
+                         \* renamed back there later)
+                         kept(e) == {x \in fj[e] : e # d \/ <<x[1], x[2]>> \notin FMoves(d)}
+                     IN fj' = [e \in Disks |-> {j \in {moved(e, x) : x \in kept(e)} \cup new(e) : j[1] # j[2]}]
              ELSE UNCHANGED cat
           (* The code decides a file once every walk of its pass ran, all its copies at once: a copy that went where
              the view put it and another a user moved, in one pass, split the file there, the view's place first and
@@ -1218,6 +1257,24 @@ LastMv(F, G) == {v \in VIds : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ v
 KeyedBy(v, d, F) == \/ objs[root[d][F]].own
                     \/ /\ \A k \in vops[v].hk : k[1] = d => k[2] = root[d][F]
                        /\ Unkeyed(v, d) => root[d][F] <= vops[v].nb
+(* "back-carried", flaw 50's remedy (README.md, the maintainer's, 2026-12-06; catalog.viewHoldsRename, ViewHold.Back): a
+   folder's job from the end of a folder's rename of the view, done, whose chain, which nothing else of the view
+   touches, ends there, back to that rename's old name, as a user renamed that folder back directly on another disk, is
+   held by nothing of that rename and its chain, as flaw 23's renames are not by theirs, when that rename keyed d with
+   the folder the job takes; every other operation of the view holds it as ever. The rename is then taken in as undone.
+   A job that carries out a rename of the view of its own, done, from F to G, carries nothing back: the view's rename
+   back of that folder holds it, as flaw 38's case has it. Only while a user's rename back of it stands on another
+   holder, up, which holds at the old name the folder that rename keyed there (a part the build needed, found by TLC
+   on 2026-12-06 in ViewNamesMadePast, README.md: a job queued before a later rename of the view back to G, which
+   stands on every holder, read that rename as carried back, and took d's folder away from where the view put it). *)
+BackCarried(d, F, G) ==
+    IF \E w \in OpenOps : Same(w, <<F, 0>>, <<G, 0>>) THEN {}
+    ELSE UNION {{v} \cup Chain(v, OpenOps).steps :
+                v \in {v \in OpenOps : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].p[1] = G
+                                       /\ Chain(v, OpenOps).end = F /\ Chain(v, OpenOps).ok
+                                       /\ <<d, root[d][F]>> \in vops[v].hk
+                                       /\ \E e \in Disks \ {d} : Up(e) /\ <<e, root[e][G]>> \in vops[v].hk}}
+ViewHoldsCarried(d, F, G) == \E v \in OpenOps \ BackCarried(d, F, G) : HoldsBy(v, <<F, 0>>, <<G, 0>>)
 FolderJob(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] # {}
     /\ LET j == CHOOSE j \in fj[d] : TRUE
@@ -1227,7 +1284,7 @@ FolderJob(d) ==
            \* takes it (catalog.EntryKeyAt: no entry, no inode to compare)
            known == root[d][F] = ce[d][F] \/ ce[d][F] = 0
            \* "keyed-rename" (flaw 48)
-           ready == /\ root[d][F] # 0 /\ known /\ root[d][G] = 0 /\ ~ViewHolds(<<F, 0>>, <<G, 0>>, 1)
+           ready == /\ root[d][F] # 0 /\ known /\ root[d][G] = 0 /\ ~ViewHoldsCarried(d, F, G)
                     /\ \A v \in LastMv(F, G) : KeyedBy(v, d, F)
        IN /\ fj' = [fj EXCEPT ![d] = @ \ {j}]
           /\ IF ready
@@ -1240,7 +1297,8 @@ FolderJob(d) ==
                                                             ELSE <<G, cc[f][d].old[2]>>]
                               ELSE cc[f][d]]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0] ELSE ce
-                  /\ ghost' = ClearUr(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])), d, root[d][F])
+                  /\ ghost' = ClearUr(Flag(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])),
+                                           "job-undid-user", ghost.ur[d] = <<root[d][F], G, F>>), d, root[d][F])
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fseen, vseen, view, pc, cnt, nver>>
 Source(f, d) == {e \in Disks \ {d} : CopyAtPath(f, e) /\ Up(e) /\ At(e, cf[f].path) = cc[f][e].obj}
@@ -1651,6 +1709,13 @@ ViewNamesKept == "name-taken-back" \notin ghost.flags
    instance checks it: a user's rename back on one disk while the view's rename stands is put back, as the code cannot
    tell it from that disk having missed the view's rename (README.md, flaw 23). *)
 BackKeepsUser == "back-undid-user" \notin ghost.flags
+
+(* A folder's job never takes a folder back from the name a user gave it directly on its disk, nothing having renamed
+   it since. It does not hold in general: a user's rename back made before a walk of that disk recorded the view's
+   rename is put back, as flaw 23's limit has it. FlawViewFolderBackCarried checks it, the user acting only on a disk
+   whose entries record its folders as they are (UserOnRecorded): a rename back a pass decided, which a holder away
+   follows once back (flaw 50, README.md, the maintainer's remedy of 2026-12-06, "back-carried"). *)
+JobKeepsUser == "job-undid-user" \notin ghost.flags
 
 (* A folder's rename through the view is kept: once all is still (nothing of the view planned or not taken in, no pass
    under way, every disk there, no job, no change a walk would find or found and has not decided, nothing to follow),
