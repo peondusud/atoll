@@ -2,6 +2,21 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 52 reproduced in the code, 2026-12-06 (specs.md §15.12; open)
+
+- **What**: the trace TLC gave for flaw 52 (`FlawFolderBackThenAgain`), a folder renamed and back on one disk, its job
+  lost with the other disk, then renamed on that other disk, Atoll killed between the files' decisions and the
+  folders', followed in the code: `TestFlawAFolderRenamedBackThenAgainIsTakenBackByAtoll` (`internal/jobs/flaws_test.go`,
+  build tag `flaws`) fails, the user's last name undone on both disks, nothing lost.
+- **How the code differs**: two more faults, each where the debounce differs from the model, whose decisions are all
+  due in the pass that walks: the job kept at the reprise must be kept from running in that pass (Atoll killed again,
+  or the disk read-only), and the disk renamed twice must be away for the first pass after the kill, which would
+  otherwise catch its folder's row up alone. And only with that disk first in the order of the disks, where
+  `takesBack` (flaw 50's remedy) holds the user's own rename, which the job of the stale row takes back; with that
+  disk second, `takesBack` holds the stale row instead, and both disks end at the user's last name.
+- **Open**: the remedies (a) and (b) of `conformance/models/README.md` to check against every invariant, then the
+  maintainer's choice (TODO.md).
+
 ## An attribute change reaches a copy whose disk was away once it is back, through migration 0033, 2026-12-06 (the maintainer's choice of 2026-12-05; specs.md §9, §21.2)
 
 - **What was so**: a pass that gave the set of `user.` attributes Atoll's own view changed on one copy to the file's
