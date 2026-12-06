@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's race job split in four parts, 2026-12-06 (specs.md §26)
+
+- **Why**: run 47655153418 (d209dcd) cancelled `race` at its 45 minutes, no test failing: `internal/jobs` under
+  `-race` took 1,991 s on the runner at f20b298, and the tests added since took it past the limit.
+- **What**: `test/ci/race.sh`, which `make test-race` runs: whole as before without `RACE_PART` (`test/ci/run.sh`
+  unchanged), or `RACE_PART=i/n`, part 1 every package but `internal/jobs`, the others sharing its tests by their index
+  in `go test -list`. `ci.yml`'s `race-part` runs four parts; `race`, the check the branch's protection asks for by
+  name, passes only when every part did, as `tla` does. Checked locally with a `go` that only echoes: 815 tests, each
+  in one part (272, 272, 271).
+
 ## Flaw 52 fixed with the maintainer's remedy, crossed-rows, 2026-12-06 (specs.md §15.12)
 
 - **Asked**: the maintainer chose (c) `crossed-rows` on 2026-12-06, with flaw 53's (c) both, `born-after` everywhere for

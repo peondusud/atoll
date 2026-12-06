@@ -35,13 +35,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  race:
+  # The tests with the race detector, in four parts (test/ci/race.sh): every package but internal/jobs, then
+  # internal/jobs's tests shared out, as one runner's 45 minutes no longer hold them all.
+  race-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # The image of test/ci/run.sh: its golangci-lint, and root, as the local CI runs the tests. Its GOTOOLCHAIN is auto:
     # its go fetches go.mod's version of Go when newer than its own, checked against sum.golang.org, and kept in the cache.
     container: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +60,23 @@ jobs:
           key: go-race-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-race-${{ runner.arch }}-
       - run: make test-race
+        env:
+          RACE_PART: ${{ matrix.part }}/4
+
+  # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
+  # being skipped, when one did not.
+  race:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: race-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.race-part.result }}
+        run: |
+          echo "the parts: $RESULT"
+          test "$RESULT" = success
 
   # The coverage of the unit tests and of the scenarios (make cover): the share of statements each runs, and either, by
   # package and in all, with how long each took, to the run's summary; the profiles with their HTML as an artifact.
