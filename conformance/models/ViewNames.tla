@@ -429,6 +429,9 @@ DoneTrue(os, rt, v) ==
       \* (resolveReplace: "what was replaced is in the trash, which is all there is to finish")
       [] o.k = "replace" -> AtIn(os, rt, o.d, o.q) = o.key \/ (o.tkey \in trash[o.d] /\ AtIn(os, rt, o.d, o.p) # o.key)
       [] o.k = "mvdir" -> \E r \in o.real : rt[r[1]][o.q[1]] = r[2]
+      \* a folder's removal once the disk its journal names, the first it went to, holds no folder at its name
+      \* ("rmdir-reached", observation 10's remedy, README.md)
+      [] o.k = "rmdir" -> rt[o.d][o.p[1]] = 0
       [] OTHER -> TRUE
 
 (* did: this step made what the operation names, the view's own move. A verdict on what the view did not make, as
@@ -615,7 +618,10 @@ VRmdirStep ==
 
 VRmdirEnd ==
     /\ VStep("rm") /\ vpc.left = {}
-    /\ SetSt(vpc.v, "done", objs, root, FALSE)
+    \* the view's own removal, done once it ran on each holder: what it skipped, a disk it had no handle on, a folder
+    \* not empty, stays there for a pass (writer.Rmdir), and its journal says what the view did, not what each disk holds
+    \* (did); a verdict of its reprise is done only once it is so (DoneTrue)
+    /\ SetSt(vpc.v, "done", objs, root, TRUE)
     /\ vpc' = VIdle
     /\ UNCHANGED <<disk, cat, nextV, vsess, pc, cnt, nver>>
 
@@ -654,9 +660,10 @@ VMkdirDo ==
    every operation planned whose disk it has a handle on; at its check every 30 s, once a disk is back on a mount of
    its own, the operations planned there. A rename is done when its new name holds the inode it names, undone
    otherwise; a folder's when its disk holds a folder at the new name; a folder made when its disk holds something at
-   its name; a removal is done. A replacement: its trash resolved first, by the table (not in the trash: undone); then
-   done when the new name holds the inode, or the rename made now when the old name still holds it, left planned when
-   that fails; done otherwise. One operation a step. *)
+   its name; a folder's removal when its disk no longer holds a folder at its name, undone otherwise. A replacement:
+   its trash resolved first, by the table (not in the trash: undone); then done when the new name holds the inode, or
+   the rename made now when the old name still holds it, left planned when that fails; done otherwise. One operation a
+   step. *)
 
 Resolve(v) ==
     LET o == vops[v]
@@ -689,6 +696,13 @@ Resolve(v) ==
        \* a modelling mistake found by ViewNamesMadePastLive: before, done, as a removal, though nothing was made)
        ELSE IF o.k = "mkdir"
        THEN /\ SetSt(v, IF root[d][o.p[1]] # 0 THEN "done" ELSE "undone", objs, root, FALSE)
+            /\ UNCHANGED <<objs, root>>
+       \* observation 10's remedy, "rmdir-reached" (README.md): a folder's removal done once its folder is gone from
+       \* the disk its journal names, the first it went to, undone while that disk holds it (writer.resolve; before,
+       \* done, as every removal, though a disk lost at its turn left the view's own folder there, which then read as
+       \* a user's undoing of a folder's rename)
+       ELSE IF o.k = "rmdir"
+       THEN /\ SetSt(v, IF root[d][o.p[1]] = 0 THEN "done" ELSE "undone", objs, root, FALSE)
             /\ UNCHANGED <<objs, root>>
        ELSE /\ SetSt(v, "done", objs, root, FALSE) /\ UNCHANGED <<objs, root>>
 

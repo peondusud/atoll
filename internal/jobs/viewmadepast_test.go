@@ -198,13 +198,13 @@ func TestTheViewMakesNothingAtANameItsOwnFolderHoldsOnADiskItCannotRead(t *testi
 	}
 }
 
-// Observation 10 of conformance/models/README.md, TLC's trace in FlawViewRmdirLostMadePast, in the code: Shows/D/x.mkv
-// on t1 and t2; the view renames Shows/D to Shows/E on both, then makes a folder at Shows/D, on one disk; the view's
-// removal of that folder fails there, the disk lost, and stays planned; the view's check resolves it done
-// (writer.resolve: a folder's removal is always done), the folder still at Shows/D on that disk. The model's view then
-// makes a second folder at Shows/D on the other disk, and the take-in reads the first as a user's undoing of the
-// rename, taken in while the catalog still holds Shows/D/x.mkv. The code's view refuses to make Shows/D again, its look
-// finding its own folder there, and its passes take the rename in only once the catalog holds Shows/E/x.mkv.
+// Observation 10 of conformance/models/README.md, with the view's placement putting its second folder on the disk of
+// its first: Shows/D/x.mkv on t1 and t2; the view renames Shows/D to Shows/E on both, then makes a folder at Shows/D,
+// on one disk; the view's removal of that folder fails there, the disk lost, and stays planned; the view's check
+// resolves it undone, the folder still at Shows/D on that disk (writer.resolve, "rmdir-reached"; before, done, as every
+// folder's removal). The view refuses to make Shows/D again, its look finding its own folder there, and its passes
+// take the rename in only once the catalog holds Shows/E/x.mkv. The second folder on the other disk, TLC's trace in
+// FlawViewRmdirLostMadePast, is TestAFolderTheViewMadeWhoseRemovalADiskLostLeftPlannedStaysTheViewsOwn.
 func TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheRenameUntilTheCatalogFollows(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {

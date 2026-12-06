@@ -117,7 +117,13 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, op
 		_, found, err := d.StatRoot(v.Path)
 		return doneIf(found), false, err //nolint:wrapcheck // ops says what failed
 	case catalog.ViewRmdir:
-		return catalog.OpDone, false, nil
+		// A folder's removal is done once its folder is gone from the disk its journal names, the first it went to,
+		// and undone while that disk still holds a folder there: a disk lost at its turn removed nothing (specs.md
+		// §21.2; conformance/models/README.md, observation 10, the maintainer's remedy, 2026-12-06, "rmdir-reached":
+		// before, done, though the view's own folder stayed there, which then read as a user's undoing of a folder's
+		// rename, the catalog's files taken to where no disk held them).
+		st, found, err := d.StatRoot(v.Path)
+		return doneIf(!found || st.Kind != fsx.KindDir), false, err //nolint:wrapcheck // ops says what failed
 	case catalog.ViewRename, catalog.ViewLink:
 		// A hard link is done when its new name leads to the file it linked, and undone otherwise. A folder's rename
 		// is done when the disk the journal names holds at the new name the folder it names by its inode; one that

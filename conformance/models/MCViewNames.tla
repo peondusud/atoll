@@ -83,6 +83,12 @@ UserToNewName == cnt'.user > cnt.user =>
    name before (README.md). *)
 NoLossButKeyed == \A d \in Disks : dstat[d] = "up" /\ dstat'[d] = "gone" => vpc' # vpc
 
+(* An action constraint, FlawViewRmdirLostMadePast's: no pass begins, nor walks a disk, while an operation of the view
+   is planned, so that the instance reaches observation 10 and not flaw 53: a walk that reads an operation of the view
+   planned at a folder's rename's old name, as the pass began or as it walks, walks that name as waited, and gives the
+   folder the rename moved, found at its new name, an entry of its own there (README.md). *)
+NoWalkWhilePlanned == (pc.ph = "walk" \/ pc'.ph = "walk") /\ pc' # pc => \A v \in VIds : vops[v].st # "planned"
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)

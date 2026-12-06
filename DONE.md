@@ -2,6 +2,54 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 10 fixed with the maintainer's remedy, rmdir-reached, 2026-12-06 (specs.md §21.2); flaw 53 found
+
+- **What was so** (found on 2026-12-05 by TLC, `ViewReadable`, while `made-past` was checked): a folder the view made
+  at a folder's rename's old name, whose removal through the view a disk lost at its turn left planned, was resolved
+  done by the view's check, as every folder's removal left planned (`writer.resolve`), though that disk still held it;
+  the journal then said the view took away what it made there, that folder read as a user's undoing of the rename, and
+  the take-in took the rename in while the catalog still held the files at the old name, which the view presented
+  there, where they could not be opened, until a walk decided the move. In the code, the passes also took the view's
+  folders at that name away from every disk, one the view made there after the removal included, as what a removal
+  done left there (`RemoveUserFolder`). Nothing in them was lost.
+- **The remedy, the maintainer's** (2026-12-06, `rmdir-reached`, (a)): the view's check resolves a folder's removal
+  left planned done once its folder is gone from the disk its journal names, the first it went to, and undone while
+  that disk still holds a folder there (`writer.resolve`; `Resolve` in `ViewNames.tla`).
+- **To confirm**, parts the build needed, each the safest reading:
+  1. Something else than a folder at the name, as a file a user made there since, reads as the folder gone: the
+     removal reached that disk, done.
+  2. The name alone, as the journal of a removal names no inode: a folder at the name on that disk, whatever made it
+     since, reads as the removal not reached, undone, and stays.
+- **Flaw 53, found by TLC once the remedy was built, open** (README.md; TODO.md): a walk that reads an operation of the
+  view planned at a folder's rename's old name, as its pass began or as it walks, reads that name as waited, and gives
+  the folder the rename moved, found at the new name, an entry of its own there; once that operation is resolved
+  undone, the next take-in, the folders at the old name the view's own on both holders (`made-past`), takes the rename
+  in while the catalog still holds the file below the old name, for one pass. Observation 10's `ViewReadable` needed
+  that same step: with no walk while an operation of the view is planned, the model without the remedy passes. In
+  the code: `TestFlawAPassThatBeganWithARemovalPlannedLetsTheRenameBeTakenInBeforeItsFiles`
+  (`internal/jobs/flaws_test.go`, build tag `flaws`), failing in its four cases. Remedies to choose: (a)
+  `waited-move`, (b) `own-since`, (c) both.
+- **The models**: `Resolve` in `ViewNames.tla` resolves a folder's removal by what the disk its journal names holds at
+  its name; `ViewJournalTrue` checks it, a folder's removal a reprise resolved done holding that disk to no folder at
+  its name (`DoneTrue`), while the view's own removal, which skips a disk it has no handle on and leaves the folder
+  there for a pass, as `writer.Rmdir` does, says what the view did (`VRmdirEnd`). A new action constraint of
+  `MCViewNames.tla`, `NoWalkWhilePlanned`: no pass begins or walks while an operation of the view is planned.
+  `FlawViewRmdirLostMadePast` expects `pass` now, a regression instance with that constraint (1,547,896 states; on a
+  copy of the model without the remedy, `ViewJournalTrue`, 1,083 states). `FlawViewWaitedOldName`, the same pool
+  without the constraint, expects `ViewReadable` (956,337 states), flaw 53. Every instance of `MCViewNames.tla`, 54, gives what it expects (`test/tla/run.sh`, 43 minutes with two workers).
+- **Tests**: `TestAFolderTheViewMadeWhoseRemovalADiskLostLeftPlannedStaysTheViewsOwn`, TLC's trace in the code, the
+  view's placement putting its second folder on the other disk, the first pass walking both disks or the first alone,
+  and `TestAFolderRemovalLeftPlannedIsDoneOnceItReachedTheDiskItNames`, a removal left planned with the first disk
+  lost, with the second, and with the first lost and a user's file at the name since
+  (`internal/jobs/rmdirreached_test.go`), each failing before the remedy but the last two cases;
+  `TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheRenameUntilTheCatalogFollows`'s comment
+  says the removal is resolved undone now. Mutants of `writer.resolve`'s new case made by hand (always done, never
+  done, `or` to `and`), killed.
+- **Checks**: `go test ./...`; `go test -race` of `catalog` and `jobs`; `golangci-lint` (0 issues), and `go vet` with
+  the build tag `flaws`; `test/ci/mutation-equivalents.sh`; the fingerprint of §21.2, `ViewNames.tla` alone modelling
+  the change, `Replication.tla`, `Copies.tla`, `ViewMove.tla`, `Conflicts.tla`, `Trash.tla` and `Rebuild.tla`, which
+  cite it too and model no folder's removal of the view, unchanged.
+
 ## Flaw 51 fixed with the maintainer's remedy, passed-behind, 2026-12-06 (specs.md §15.12)
 
 - **What was so** (found on 2026-12-05 by the code's test of a TLC trace, then by TLC, `NoSplit`): a disk lost during
