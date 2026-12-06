@@ -75,7 +75,7 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..3
        /\ \A f \in FileIds, d \in Disks : d \in StartOn[f] => StartPath[f][1] \in StartDirs[d]
        /\ \A f, g \in FileIds : f # g /\ StartPath[f] # None => StartPath[f] # StartPath[g]
        /\ ExDisks \subseteq Disks /\ UserActs \subseteq Acts
-       /\ Fixes = {}    \* no flaw open: flaws 13, 14 and 16's remedies are specs.md's and the code's, and the model's
+       /\ Fixes = {}    \* no flaw open: flaws 13, 14, 16 and 52's remedies are specs.md's and the code's, and the model's
 
 PathLess(p, q) == p[1] < q[1] \/ (p[1] = q[1] /\ p[2] < q[2])
 MinPath(S) == CHOOSE p \in S : \A q \in S : p = q \/ PathLess(p, q)
@@ -625,7 +625,9 @@ DecideFiles ==
 
 (* The folders found renamed, each in its own step, in the order of their jobs (jobs.movesInOrder): one that lands in
    another's old name after that one. A folder whose disk still holds copies below its old name, but for those no pass
-   can take from there, waits. One no copy came with is only its entries, and the jobs it moves on. Otherwise, in one
+   can take from there, waits. One no copy came with is only its entries, and the jobs it moves on, as is one found
+   renamed to the old name of a folder another disk was found to rename from its new name, none of its own copies
+   moving with it in this pass: a row that missed an earlier decision (flaw 52, "crossed-rows"). Otherwise, in one
    transaction: each file below the old name with copies on other disks only, none moved in this pass, follows it if
    its new path is free, its copies getting old_lpath where they sit; the entries; the jobs moved on; and a job for
    each other disk holding a copy below the old name. *)
@@ -651,10 +653,16 @@ DecideFolder ==
            others == {e \in Disks \ {d} : \E g \in FileIds : cc1[g][e].st = "ok" /\ cf1[g].on
                                                           /\ (IF cc1[g][e].old # None THEN cc1[g][e].old ELSE cf1[g].path)[1] = F}
            jobs == MovedJobs(F, G)
+           \* flaw 52's remedy, the maintainer's of 2026-12-06, "crossed-rows" (README.md): a folder found renamed on d
+           \* to the old name of one found renamed on another disk in the same pass, from that one's new name, no copy
+           \* of d moving with it in this pass, is a row that missed what an earlier decision did: no copy came with it
+           \* (jobs.crossedRows)
+           crossed == /\ \E e \in Disks \ {d} : <<G, F>> \in moves[e]
+                      /\ ~\E f \in FileIds : Ok2(f, d) /\ cc[f][d].v = "moved" /\ cc[f][d].to[1] = G
        IN /\ pc' = [pc EXCEPT !.left = @ \ {x}]
           /\ IF below # {} \/ held
              THEN UNCHANGED <<cf, cc, ce, fj>>
-             ELSE IF ~x[3]
+             ELSE IF ~x[3] \/ crossed
              THEN /\ ce' = Entries(d, F, G) /\ fj' = jobs
                   /\ UNCHANGED <<cf, cc>>
              ELSE /\ cf' = cf1 /\ cc' = cc1 /\ ce' = Entries(d, F, G)

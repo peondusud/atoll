@@ -1569,7 +1569,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		p.waited[disk] = append(p.waited[disk], move.From)
 		return nil
 	}
-	if !p.realMoves[folderKey{disk, move.From}] {
+	if !p.realMoves[folderKey{disk, move.From}] || p.crossedRows(disk, move) {
 		if !p.apply {
 			p.moveFolderJobs(move)
 			return nil
@@ -2121,4 +2121,16 @@ func refusalOfPath(d *config.Disk, target string) (bool, error) {
 		return false, fmt.Errorf("%w", err)
 	}
 	return len(problems) > 0 || !fits, nil
+}
+
+// crossedRows says whether a folder found renamed is a row that missed what an earlier decision did: another disk was
+// found in the same pass to rename its new name back to its old one, and no copy of its own disk moved to below its new
+// name in this pass. Its entries alone follow it, as of a rename no copy came with: read as a rename, it would give the
+// other disk a job undoing the user's last rename there (specs.md §15.12; flaw 52, the maintainer's remedy of
+// 2026-12-06, "crossed-rows").
+func (p *pass) crossedRows(disk string, move watch.FolderMove) bool {
+	crossed := slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool {
+		return d.ID != disk && slices.Contains(p.moves[d.ID], watch.FolderMove{From: move.To, To: move.From})
+	})
+	return crossed && !slices.ContainsFunc(p.seen[disk], func(s watch.CopySeen) bool { return strings.HasPrefix(s.Target, move.To+"/") })
 }

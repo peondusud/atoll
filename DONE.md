@@ -2,6 +2,25 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 52 fixed with the maintainer's remedy, crossed-rows, 2026-12-06 (specs.md §15.12)
+
+- **Asked**: the maintainer chose (c) `crossed-rows` on 2026-12-06, with flaw 53's (c) both, `born-after` everywhere for
+  a folder's inode handed out again, and every "to confirm" of 2026-12-06 confirmed (0033's three points, made-past,
+  observation 10's readings).
+- **What**: a folder found renamed on a disk to the old name of a folder another disk was found, in the same pass, to
+  rename from its new name, none of its own copies moving to below its new name in that pass, is a row that missed an
+  earlier decision: decided as a rename no copy came with, its entries alone follow it, with the jobs it moves on, and
+  no other disk gets a job (`jobs.crossedRows`, `decideFolder`; a dry run lists no job of it either).
+- **Tests**: `TestAFolderRenamedBackThenAgainKeepsTheLastName` (`internal/jobs/crossedrows_test.go`, moved out of the
+  build tag `flaws`), E on both disks in both of its forms; the suite of `internal/jobs` with `-tags flaws`, the
+  prototype, passed but for flaw 53's test, open; `go test -race ./internal/jobs/` on the final code, started before the commit, its result checked before the push.
+- **Model**: `Folders.tla`'s `crossed` in `DecideFolder`, built in (`Fixes = {}` again); `FlawFolderBackThenAgain`
+  expects pass, a regression instance; every `MCFolders.tla` instance passes (the sixteen, `FlawFolderBackThenAgain` with 227,783 states, `FolderJob` with 1,469,134). Remedies (a) and (b) as
+  written failed TLC; a targeted (b) passed TLC but broke two designed tests of the code (README.md).
+- **Not done**: `Nested.tla` and `ViewNames.tla`, whose folder decisions cite §15.12 too, were left unchanged, not
+  rechecked against the new sentence; their instances do not rename one folder crosswise on two disks in one pass as
+  far as read, to confirm at the next model review.
+
 ## Flaw 52 reproduced in the code, 2026-12-06 (specs.md §15.12; open)
 
 - **What**: the trace TLC gave for flaw 52 (`FlawFolderBackThenAgain`), a folder renamed and back on one disk, its job
