@@ -36,23 +36,23 @@ UserAfterView == cnt.user > 0 => nextV > MaxView /\ \A v \in VIds : vops[v].st #
 
 (* A state constraint, FlawViewFolderMadeAgainMissed's: every holder of a folder's rename of the view, once it is no
    longer planned, keyed by its folder's inode, so that the instance reaches observation 2, a holder keyed that missed
-   the rename, or flaw 48, and not flaw 47, open, a holder the view never keyed (README.md). *)
+   the rename, or flaw 48, fixed since, and not flaw 47, open, a holder the view never keyed (README.md). *)
 HoldersKeyed == \A v \in VIds : vops[v].k = "mvdir" /\ vops[v].st # "planned" =>
     \A e \in vops[v].h : \E x \in vops[v].hk : x[1] = e
 
 (* An action constraint, FlawViewFolderMadeAgainMissed's and FlawViewFolderMadeAgainUnkeyed's: no user acts while a
-   folder's job waits, so that they reach observation 2 or flaw 47, and not flaw 48, open, a folder a user makes at a
-   job's old name once that disk's walk is over, which the job takes (README.md). *)
+   folder's job waits, so that they reach observation 2 or flaw 47, and not flaw 48, fixed since, a folder a user
+   makes at a job's old name once that disk's walk is over, which the job took (README.md). *)
 NoUserWhileJobs == cnt'.user > cnt.user => \A d \in Disks : fj[d] = {}
 
 (* A state constraint, observation 1's instances with a disk lost: none lost before a user acts, so that they reach
-   observation 1 with a disk away, and not flaw 49, open, a copy the view's rename caught up with its file's path on a
-   disk away when the pass decided that rename, which a user's rename elsewhere then splits, nor flaw 50, open, a
-   rename back that a disk away keeps the view's rename from being taken in (README.md). *)
+   observation 1 with a disk away, and not flaw 49, fixed since, a copy the view's rename caught up with its file's
+   path on a disk away when the pass decided that rename, which a user's rename elsewhere then split, nor flaw 50,
+   open, a rename back that a disk away keeps the view's rename from being taken in (README.md). *)
 DropAfterUser == cnt.drop > 0 => cnt.user > 0
 
 (* An action constraint, observation 1's instances: no user puts a folder at D, the name the instances' folder starts
-   at and the view's first rename leaves, so that they reach observation 1, and not flaw 48's other form, open, a
+   at and the view's first rename leaves, so that they reach observation 1, and not flaw 48's other form, fixed since, a
    folder made again at the old name on the disk that made the view's rename, which the view's rename then reads as
    undone, and another holder's job takes, nor flaw 50, open, a user's rename back (README.md). *)
 NoUserAtOld == cnt'.user > cnt.user => \A d \in Disks : root[d][1] = 0 => root'[d][1] = 0

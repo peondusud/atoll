@@ -1199,6 +1199,16 @@ GivenSince(d, F, G, n) == \E v \in VIds : v >= n /\ vops[v].k = "mvdir" /\ vops[
                                         /\ vops[v].q[1] = F /\ \E r \in vops[v].real : r[1] = d /\ r[2] = root[d][F]
                                         /\ ~\E s \in VIds : s > v /\ vops[s].k = "mvdir" /\ vops[s].st = "done"
                                                           /\ vops[s].p = <<F, 0>> /\ vops[s].q = <<G, 0>>
+(* "keyed-rename", flaw 48's remedy (README.md, the maintainer's, 2026-12-06; jobs.folderReady, catalog.ViewFolderKey):
+   a pass's rename of a folder from F to G, a folder's job or the rename of a disk that missed the view's, on a holder
+   the last folder's rename of the view from F to G, done, keyed, taken in or not, is made only on the folder it keyed
+   there, or on one Atoll made there itself, as a look right before it finds it: another folder there is a user's,
+   made since, which stays where they made it, even one made once the pass looked there. A holder with no key, as
+   before (flaw 47). *)
+LastMv(F, G) == {v \in VIds : /\ vops[v].k = "mvdir" /\ vops[v].st = "done" /\ vops[v].p[1] = F /\ vops[v].q[1] = G
+                              /\ ~\E w \in VIds : /\ w > v /\ vops[w].k = "mvdir" /\ vops[w].st = "done"
+                                                  /\ vops[w].p[1] = F /\ vops[w].q[1] = G}
+KeyedBy(v, d, F) == \A k \in vops[v].hk : k[1] = d => k[2] = root[d][F] \/ objs[root[d][F]].own
 FolderJob(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] # {}
     /\ LET j == CHOOSE j \in fj[d] : TRUE
@@ -1207,7 +1217,9 @@ FolderJob(d) ==
            \* the folder its entry records at the old name, or one there where no entry is, as jobs.folderReady
            \* takes it (catalog.EntryKeyAt: no entry, no inode to compare)
            known == root[d][F] = ce[d][F] \/ ce[d][F] = 0
-           ready == root[d][F] # 0 /\ known /\ root[d][G] = 0 /\ ~ViewHolds(<<F, 0>>, <<G, 0>>, 1)
+           \* "keyed-rename" (flaw 48)
+           ready == /\ root[d][F] # 0 /\ known /\ root[d][G] = 0 /\ ~ViewHolds(<<F, 0>>, <<G, 0>>, 1)
+                    /\ \A v \in LastMv(F, G) : KeyedBy(v, d, F)
        IN /\ fj' = [fj EXCEPT ![d] = @ \ {j}]
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
@@ -1326,9 +1338,11 @@ BackRename(d) ==
            G == j[2]
            \* the rename still standing, its chain ending at G, on the folder its entry records at the old name or at
            \* a name the chain passed
+           \* and, "keyed-rename" (flaw 48), as a folder's job: on the folder the last rename from F to G keyed there
            ready == /\ root[d][F] # 0 /\ root[d][G] = 0
                     /\ \E v \in OpenOps : /\ StandsV(v) /\ vops[v].p[1] = F /\ PChain(v).end = G
                                           /\ \E n \in PChain(v).names \cup {F} : root[d][F] = ce[d][n]
+                    /\ \A w \in LastMv(F, G) : KeyedBy(w, d, F)
                     /\ ~ViewHoldsBack(F, G)
        IN /\ pc' = [pc EXCEPT !.bj[d] = @ \ {j}]
           /\ IF ready

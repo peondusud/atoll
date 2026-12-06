@@ -2,6 +2,45 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 48 fixed with the maintainer's remedy, keyed-rename, 2026-12-06 (specs.md §21.2)
+
+- **What was so** (found by TLC on 2026-12-05, `UserFolderKept`): a folder a user made at the old name of a folder's
+  rename of the view, on a holder the journal keyed, was taken to the new name by a pass's rename decided for the folder
+  the view renamed. In the code: Shows/D holds a file on t1 and t2; the view renames it to Shows/E on both, each keyed,
+  then t2 is lost, and the passes decide t1's move and queue t2's folder's job, Shows/D to Shows/E. Meanwhile a user
+  takes t2's folder, at Shows/E, out of the pool, and makes another at Shows/D, which t2's walk records once it is back:
+  the job, finding there the folder the walk recorded, took it to Shows/E. Nothing was lost.
+- **The remedy, the maintainer's** (2026-12-06, `keyed-rename`): a pass's rename of a folder between the names of the
+  last folder's rename of the view between them, done, taken in or not, on a holder it keyed, a folder's job or the
+  rename of a disk that missed it, is made only on the folder keyed there, or on one Atoll made there itself, as a look
+  right before it finds it (`jobs.folderReady`, `keyedElsewhere`; `catalog.ViewFolderKey`). A holder with no key, flaw
+  47's, as before. A folder's job not made leaves the copies to follow one by one, as before. specs.md §21.2 says so.
+- **The models**: in `ViewNames.tla`, `FolderJob` and `BackRename` are made only on the folder `LastMv` keyed there, or
+  one Atoll made (`KeyedBy`). `FlawViewFolderMadeAgainJob` (55,513 states) and `FlawViewFolderMadeAgainOnMaker` (16,385)
+  pass now, regression instances (before, `UserFolderKept`, 26,591 and 12,085).
+- **Tests**: `TestAFolderMadeAgainAtTheOldNameWhileItsJobWaitedStays` (`internal/jobs/keyedrename_test.go`) failed
+  before the code. The test of the build tag `flaws` first written for flaw 48, a folder made at Shows/D during a pass,
+  showed the flaw only because the test's filesystem gave the new folder the inode of the one just removed (below); with
+  that inode kept taken it passes without the remedy, as the code already kept such a folder at each of the pass's looks
+  by the journal's key (`madeOn`, `recordsAny`) and by flaw 14's check (`catalog.EntryKeyAt`): it leaves the tag, as
+  `TestAFolderMadeAgainAtTheOldNameOnceThePassLookedThereStays`. `TestAFolderMadeAgainOnTheRenamesOwnDiskStays`, TLC's
+  other form, passes without the remedy too. `TestWhetherAFolderJobFindsAnotherFolderThanTheViewKeyed`, six cases, kills
+  the nine mutants of the new lines, each applied alone; `TestTheKeyOfAFolderIsTheLastRenameOfTheViewsBetweenItsNames`
+  (`internal/catalog/viewfolderkey_test.go`). `test/ci/mutation-equivalents.txt`: `work.go`'s five entries moved by 30
+  lines.
+- **An observation, open, for the maintainer**: a folder removed, and another made at its name that the filesystem gives
+  the same inode, reads as the folder removed wherever Atoll knows a folder by its inode (the journal's keys, flaw 14's
+  check of the walk's inode, a pass's rename past the view). The test's filesystem (overlayfs on ext4, in Docker) gave
+  the freed inode out again at once. What that gives: the user's new folder at the old name follows the view's rename to
+  the new name, with what they put in it; nothing is lost. Remedies to put (TODO.md): (a) a folder born after the
+  operation that recorded its key (statx birth time) is another, whatever its inode, flaw 47's `born-after` read on
+  every holder; (b) a limit, written in §21.2.
+- **Checks**: gofmt, `go vet` (with the tag `flaws` too), `golangci-lint` (0 issues), the mutants' entries; `go test
+  -race ./internal/catalog/ ./internal/jobs/`; TLC on the 52 instances of `MCViewNames.tla`, each giving what it
+  expects, their new counts in `conformance/models/README.md`; the fingerprint of §21.2, the other models that cite it
+  (`Replication.tla`, `Copies.tla`, `ViewMove.tla`, `Conflicts.tla`, `Trash.tla`, `Rebuild.tla`) confirmed unchanged, as
+  none of them has a folder's rename keyed by the view.
+
 ## The weekly gates of `internal/ops` and `internal/watch` met again, 2026-12-06 (specs.md §27)
 
 - **What was so**: the weekly mutation runs of `a8648b4` and `cba6eb3` (runs 47577349499 and 47584371439) left

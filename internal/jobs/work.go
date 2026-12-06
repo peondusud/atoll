@@ -281,6 +281,24 @@ func isAtOrBelow(path, folder string) bool {
 	return path == folder || strings.HasPrefix(path, folder+"/")
 }
 
+// keyedElsewhere says that the folder's rename of the view a folder's job carries out, the last one from the job's old
+// name to its new, done, taken in or not, keyed on a disk another folder than the one of inode ino, and no folder Atoll
+// made there itself (catalog.ViewFolderKey, catalog.OwnFolder).
+func (p *pass) keyedElsewhere(ctx context.Context, disk string, job *catalog.FolderJob, ino string) (bool, error) {
+	key, err := catalog.ViewFolderKey(ctx, p.db, disk, job.From, job.To)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if key == "" || key == ino {
+		return false, nil
+	}
+	ownKey, own, err := catalog.OwnFolder(ctx, p.db, disk, job.From)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return !own || ownKey != ino, nil
+}
+
 // folderReady says whether a folder can be renamed as one operation, and what it is.
 func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk, job *catalog.FolderJob) (bool, fsx.Stat, error) {
 	from, there, err := handle.StatRoot(job.From)
@@ -293,17 +311,29 @@ func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk
 	// The folder this disk's last walk found at that name, by its inode: another one, as a folder a program made there
 	// since, which a job's rename put back at its old name leaves when a stop came before the job went, is not the job's
 	// to carry, and the copies follow one by one (specs.md §15.12; conformance/models/README.md, flaw 14).
+	ino := strconv.FormatUint(from.Ino, 10)
 	known, err := catalog.EntryKeyAt(ctx, p.db, d.ID, job.From)
 	if err != nil {
 		return false, from, fmt.Errorf("catalog: %w", err)
 	}
-	if known != "" && known != strconv.FormatUint(from.Ino, 10) {
+	if known != "" && known != ino {
 		return false, from, nil
 	}
 	// A pass's rename that follows a folder past a folder's rename of the view takes only the folder that rename keyed
 	// for its disk (pastRenames).
-	if job.Past && job.Key != strconv.FormatUint(from.Ino, 10) {
+	if job.Past && job.Key != ino {
 		return false, from, nil
+	}
+	// Any other, on a holder the folder's rename of the view it carries out keyed, only the folder it keyed there, or
+	// one Atoll made there itself, as this look finds it: another one is a user's, made since, which stays where they
+	// made it, even one the disk's last walk recorded there, as for a job queued while that disk was away (specs.md
+	// §21.2; conformance/models/README.md, flaw 48, the maintainer's remedy of 2026-12-06, "keyed-rename"). A holder
+	// with no key, as before (flaw 47).
+	if !job.Past {
+		keyed, err := p.keyedElsewhere(ctx, d.ID, job, ino)
+		if err != nil || keyed {
+			return false, from, err
+		}
 	}
 	// A folder left as it is, at or to a wildcard name on the type ntfs, cannot go as one operation: its copies follow
 	// one by one, each left as it is (specs.md §15.8).
