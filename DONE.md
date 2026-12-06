@@ -2,6 +2,19 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Coverage of disk add, disk replace and catalog rebuild, 2026-12-06 (the maintainer's request of that day)
+
+- **What**: tests of paths no test ran: the refusal of two filesystems of a pool on one physical disk (R-06, invariant
+  8) and every warning of `checkTopology` (`TestDiskAddChecksThePhysicalDisks`); `disk replace` of an online disk,
+  marked draining, and of a failed one, its dry run and its refusals, none of which changes the configuration
+  (`TestADiskReplaced`); a disk added whose marker cannot be written, exit 4 with its warning
+  (`TestADiskAddedWhoseMarkerIsNotWritten`); a rebuild of the catalog that lists a disk's trash again, whose entry is
+  then restored, and the backup's copies on the disks (`TestARebuildListsTheTrashAgain`).
+- **Coverage** (unit tests of `cmd/atoll`): `diskadd.go` 75.3% → 86.3%, `diskstate.go` 75.9% → 82.5%, `catalogcmd.go`
+  73.0% → 75.5%; the package 83.3%. No code changed: every test passed at once.
+- **Left**: the error returns that only a failing catalog or configuration write reaches, between two checks that
+  read them, and `catalogcmd.go`'s rebuild with a disk failed or missing.
+
 ## The CI's qemu job split by kernel, 2026-12-06 (specs.md §26)
 
 - **Why**: the maintainer's question of 2026-12-06; `qemu` ran both kernels one after the other, 83 to 85 minutes.
