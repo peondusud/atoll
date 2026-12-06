@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Coverage of the writer's reprise of a replacement, its collisions and its callers, 2026-12-06 (the maintainer's request of that day)
+
+- **What**: tests of paths no test ran in `internal/view/writer`: the reprise of a rename through the view onto a name
+  whose rename failed once what it replaced was in the trash, finished at the reprise, or done with a warning when what
+  was to move is gone (`TestTheRepriseFinishesARenameOntoAName`, `resolveReplace` 0% → 70%); a new file whose name
+  collides by NTFS's key on the disk placement chose, which goes to the other (`TestANewFileWhoseNameCollidesGoesElsewhere`,
+  `elsewhere` 28.6% → 85.7%); the credentials of a caller read from /proc, and the strictest when they cannot be
+  (`TestTheCredentialsOfACaller`, `credentialsOf` 0% → 94.4%).
+- **Coverage**: the package 78.0% → 79.7%, under `-race`. No code changed: every test passed once written right.
+- **Left**: the error returns of the move of a full disk (`restore`, `purgeLeft`, `placeMove`) and of parallel parts,
+  each reachable only through a fault at one call of the move.
+
 ## Coverage of disk add, disk replace and catalog rebuild, 2026-12-06 (the maintainer's request of that day)
 
 - **What**: tests of paths no test ran: the refusal of two filesystems of a pool on one physical disk (R-06, invariant
