@@ -522,7 +522,7 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 	out := &catalog.Walk{}
 	// A name the walk could not read may be a folder renamed since it was listed, which only says so by its
 	// row: this look may find the new name, and the next look otherwise.
-	tops, err := moveFolders(ctx, db, d.ID, w, r, out, pathSet(w.OtherMounts, w.TooLong, look.Planned), named)
+	tops, err := moveFolders(ctx, db, d.ID, w, r, out, pathSet(w.OtherMounts, w.TooLong, look.Planned), pathSet(look.Planned), named)
 	if err != nil {
 		return nil, err
 	}

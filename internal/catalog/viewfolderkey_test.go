@@ -31,17 +31,17 @@ func TestTheKeyOfAFolderIsTheLastRenameOfTheViewsBetweenItsNames(t *testing.T) {
 			}
 		}
 	}
-	key := func(disk, from, to string) string {
+	key := func(disk, from, to string) (string, int64) {
 		t.Helper()
-		got, err := ViewFolderKey(ctx, b.sql(), disk, from, to)
+		got, at, err := ViewFolderKey(ctx, b.sql(), disk, from, to)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got
+		return got, at
 	}
 	holders := []string{"u1", "u2", "u3"}
-	if got := key("u1", "Shows/D", "Shows/E"); got != "" {
-		t.Errorf("no rename journaled, key %q", got)
+	if got, at := key("u1", "Shows/D", "Shows/E"); got != "" || at != 0 {
+		t.Errorf("no rename journaled, key %q at %d", got, at)
 	}
 	journal(&ViewOp{Kind: ViewRename, Path: "Shows/D", Path2: "Shows/E", Folder: true, FileKey: "5", Holders: holders},
 		OpDone, map[string]string{"u1": "5", "u2": "6"})
@@ -55,15 +55,18 @@ func TestTheKeyOfAFolderIsTheLastRenameOfTheViewsBetweenItsNames(t *testing.T) {
 	journal(&ViewOp{Kind: ViewRename, Path: "Shows/D", Path2: "Shows/E", FileKey: "12"}, OpDone, nil)
 	journal(&ViewOp{Kind: ViewRename, Path: "Shows/E", Path2: "Shows/D", Folder: true, FileKey: "7", Holders: holders},
 		OpDone, map[string]string{"u1": "7", "u2": "13"})
-	for _, tc := range []struct{ disk, from, to, want string }{
-		{"u1", "Shows/D", "Shows/E", "7"},
-		{"u2", "Shows/D", "Shows/E", ""},
-		{"u3", "Shows/D", "Shows/E", ""},
-		{"u2", "Shows/E", "Shows/D", "13"},
-		{"u1", "Shows/D", "Shows/F", ""},
+	for _, tc := range []struct {
+		disk, from, to, want string
+		at                   int64
+	}{
+		{"u1", "Shows/D", "Shows/E", "7", 11},
+		{"u2", "Shows/D", "Shows/E", "", 11},
+		{"u3", "Shows/D", "Shows/E", "", 11},
+		{"u2", "Shows/E", "Shows/D", "13", 15},
+		{"u1", "Shows/D", "Shows/F", "", 0},
 	} {
-		if got := key(tc.disk, tc.from, tc.to); got != tc.want {
-			t.Errorf("%s, %s to %s: key %q, want %q", tc.disk, tc.from, tc.to, got, tc.want)
+		if got, at := key(tc.disk, tc.from, tc.to); got != tc.want || at != tc.at {
+			t.Errorf("%s, %s to %s: key %q at %d, want %q at %d", tc.disk, tc.from, tc.to, got, at, tc.want, tc.at)
 		}
 	}
 }
@@ -132,6 +135,34 @@ func TestAHolderTheViewNeverKeyedGetsTheTimeItsRenameWasJournaled(t *testing.T) 
 		}
 		if got != tc.want || unkeyed != tc.unkeyed {
 			t.Errorf("%s, %s to %s: %d, %v, want %d, %v", tc.disk, tc.from, tc.to, got, unkeyed, tc.want, tc.unkeyed)
+		}
+	}
+}
+
+// A folder's entry gives the inode and the creation time its disk's last walk found: none of either without an entry,
+// and no time for one that records none, as on a filesystem that gives none (the maintainer's remedy of 2026-12-06,
+// "born-after" everywhere a folder is known by its inode).
+func TestAFoldersEntryGivesItsInodeAndCreationTime(t *testing.T) {
+	b := openForOps(t)
+	ctx := t.Context()
+	b.exec(`INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state) VALUES ('u1', 'u1', 'ext4', '/u1', 'media', 'Atoll', 'data', 0, '[]', 'online')`)
+	b.exec("INSERT INTO entries(lpath, disk_id, kind, created_by, file_key, btime_ns) VALUES (?, 'u1', 'dir', 'user', '5', 42)", []byte("Shows/D"))
+	b.exec("INSERT INTO entries(lpath, disk_id, kind, created_by, file_key) VALUES (?, 'u1', 'dir', 'user', '6')", []byte("Shows/E"))
+	for _, tc := range []struct {
+		path, key string
+		born      int64
+		has       bool
+	}{
+		{"Shows/D", "5", 42, true},
+		{"Shows/E", "6", 0, false},
+		{"Shows/F", "", 0, false},
+	} {
+		key, born, has, err := EntryFolderAt(ctx, b.sql(), "u1", tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key != tc.key || born != tc.born || has != tc.has {
+			t.Errorf("%s: %q, %d, %v; want %q, %d, %v", tc.path, key, born, has, tc.key, tc.born, tc.has)
 		}
 	}
 }

@@ -434,8 +434,11 @@ func isOwn(k *catalog.KnownCopy, own map[string][]solver.FileLook) bool {
 
 // moveFolders finds the folders renamed: a folder row the walk did not find, or found another folder in
 // place of, and the same folder with no row. The row and all below it stay, and the new name and all below
-// it get none, until the files below are decided (specs.md §15.12). It says which new names those are.
-func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Report, out *catalog.Walk, notReached map[string]bool, named *namedLook) (map[string]bool, error) {
+// it get none, until the files below are decided (specs.md §15.12). So does a folder found with the identity a row at
+// or below a name that waits records, an operation planned there, until that name no longer waits: the move is found
+// then, and decided as any other, where an entry of its own would have recorded one folder twice (conformance/models/
+// README.md, flaw 53, the maintainer's remedy of 2026-12-06, "waited-move"). It says which new names those are.
+func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Report, out *catalog.Walk, notReached, waits map[string]bool, named *namedLook) (map[string]bool, error) {
 	walked := make(map[string]*FoundEntry, len(w.Entries))
 	for i := range w.Entries {
 		if e := &w.Entries[i]; e.Kind == solver.EntryDir {
@@ -446,6 +449,8 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 	rows := make(map[string]bool, len(walked))
 	// The folders found at their own names. An inode number alone is no folder: each btrfs subvolume has its own.
 	here := make(map[folderID]bool, len(walked))
+	// The folders the rows at or below a name that waits record (waited-move).
+	waited := map[folderID]bool{}
 	each := func(fn func(*catalog.EntryIdentity)) error { return catalog.EachFolderRow(ctx, db, disk, fn) }
 	if named != nil {
 		each = func(fn func(*catalog.EntryIdentity)) error {
@@ -455,6 +460,9 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 	err := each(func(e *catalog.EntryIdentity) {
 		rows[e.Path] = true
 		if atOrBelow(notReached, e.Path) {
+			if atOrBelow(waits, e.Path) && e.FileKey.Valid && e.BtimeNS.Valid {
+				waited[folderID{e.FileKey.String, e.BtimeNS.Int64}] = true
+			}
 			return
 		}
 		if isAnotherFolder(walked[e.Path], e) {
@@ -481,8 +489,9 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 		if prev := byKey[id]; prev == nil || path < prev.Path {
 			byKey[id] = e
 		}
-		// One folder at two names: renamed once the walk had read the old one. No row, and the next look reads it.
-		if here[id] {
+		// One folder at two names: renamed once the walk had read the old one. No row, and the next look reads it. Nor
+		// one a row at a name that waits records, while it waits (waited-move).
+		if here[id] || waited[id] {
 			tops[path] = true
 		}
 	}

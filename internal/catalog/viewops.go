@@ -659,28 +659,30 @@ const openViewOpsSQL = `
 
 // ViewFolderKey gives the inode, in decimal, of the folder the last folder's rename of the view from one name to
 // another, done, taken in or not, keyed on a disk before it renamed it there (view_holders.folder_key): "" when no such
-// rename is journaled, or when it keyed none there, as on a disk the view held no handle on. A pass's rename of a folder
-// between those names on that disk takes only that folder (specs.md §21.2; conformance/models/README.md, flaw 48, the
-// maintainer's remedy of 2026-12-06, "keyed-rename").
-func ViewFolderKey(ctx context.Context, db *sql.DB, disk, from, to string) (string, error) {
-	var id int64
-	err := db.QueryRowContext(ctx, "SELECT id FROM view_ops WHERE kind = ? AND folder = 1 AND state = ? AND lpath = ? AND lpath2 = ? ORDER BY id DESC LIMIT 1",
-		ViewRename, OpDone, []byte(from), []byte(to)).Scan(&id)
+// rename is journaled, or when it keyed none there, as on a disk the view held no handle on; and the time that rename
+// was journaled, in Unix nanoseconds UTC, 0 when there is none. A pass's rename of a folder between those names on that
+// disk takes only that folder (specs.md §21.2; conformance/models/README.md, flaw 48, the maintainer's remedy of
+// 2026-12-06, "keyed-rename"), and not one born after that time, whatever its inode, as a filesystem hands a freed inode
+// out again (the maintainer's remedy of 2026-12-06, "born-after" everywhere).
+func ViewFolderKey(ctx context.Context, db *sql.DB, disk, from, to string) (string, int64, error) {
+	var id, at int64
+	err := db.QueryRowContext(ctx, "SELECT id, at_ns FROM view_ops WHERE kind = ? AND folder = 1 AND state = ? AND lpath = ? AND lpath2 = ? ORDER BY id DESC LIMIT 1",
+		ViewRename, OpDone, []byte(from), []byte(to)).Scan(&id, &at)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", nil
+		return "", 0, nil
 	case err != nil:
-		return "", fmt.Errorf("view journal: %w", err)
+		return "", 0, fmt.Errorf("view journal: %w", err)
 	}
 	var key sql.NullString
 	err = db.QueryRowContext(ctx, "SELECT folder_key FROM view_holders WHERE view_op_id = ? AND disk_id = ?", id, disk).Scan(&key)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", nil
+		return "", at, nil
 	case err != nil:
-		return "", fmt.Errorf("view journal: %w", err)
+		return "", 0, fmt.Errorf("view journal: %w", err)
 	}
-	return key.String, nil
+	return key.String, at, nil
 }
 
 // ViewFolderUnkeyedSince gives the time, in Unix nanoseconds UTC, at which the last folder's rename of the view from one

@@ -2,6 +2,30 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Born-after everywhere a folder is known by its inode, 2026-12-07 (specs.md §21.2); flaw 56 found
+
+- **What**: the maintainer's remedy of 2026-12-06 for a folder's inode handed out again. Wherever `internal/jobs` knows a folder by an inode, the key the journal recorded for a holder or for the disk it names, the key of a pass's rename past the view (`FolderJob.At`, never queued), or the inode a disk's entry records from its last walk (`catalog.EntryFolderAt`, its creation time with it), a folder found with that inode, born after the rename was journaled or after the entry's creation time, is another (`isFolder`, `entryRecords`); with no creation time on either side, the inode alone, as before. `catalog.ViewFolderKey` gives the time its key was journaled.
+- **Test**: `TestAFolderMadeAgainWithTheInodeOfTheOneRemovedStays` (`internal/jobs/inodeagain_test.go`, a test double handing the removed folder's inode to the one made again) failed before, passes. Catalog tests for `ViewFolderKey`'s time and `EntryFolderAt`.
+- **The bench**: on its fixed clock, months before the disks' own, a folder reads as born a second before 1970 (`benchBirths`, `internal/jobs/pass_test.go`): known by its inode alone, as before; the tests of creation times run on the real clock (`realClock`).
+- **Models**: unchanged: they never hand an id out again. §21.2's fingerprint follows its new sentence.
+- **Found**: flaw 56 (README.md), the same steps on the rename's own disk, whatever the inode: the user's folder follows the rename. Open, its test behind the build tag `flaws`; candidate remedies in TODO.md.
+
+## Flaws 53 to 55: flaw 53 fixed with waited-move and own-since, found-waits built, waited-due and born-before kept out, 2026-12-06 (specs.md §15.12, §21.2)
+
+The maintainer chose (c), both remedies, for flaw 53 of `conformance/models/README.md`: a pass that began with an operation of the view planned at a folder's rename's old name gave the folder found at the new name an entry of its own, and the take-in took the rename in while the catalog still held its file below the old name.
+
+- `waited-move`: `watch.moveFolders` gives no entry to a folder found with the identity a row at or below a name that waits records (`watch.Look.Planned`), as it gives none to a folder found at two names, until that name no longer waits.
+- `own-since`: `jobs.filesBelow` reads below the view's own folder at the old name, as the view's own, only the copies the catalog first saw no earlier than the rename was journaled (`FirstSeenNS` against `ViewOp.AtNS`, `heldBelow`'s `since`); `missedBy` is unchanged.
+- `ViewNames.tla`: `waitedTo` in `PassWalk`, and `TBelow` reads copies of an object made before the rename was journaled as the folder's (`obj <= o.nb`). The model keeps no time of a row, so a file made before the rename and first walked after it reads as the folder's there and as the view's own in the code, the safest reading of the remedy's words: to confirm.
+- `TestAPassThatBeganWithARemovalPlannedTakesTheRenameInAfterItsFiles` (`internal/jobs/waitedmove_test.go`) passes in its four cases, out of the build tag `flaws`, which holds no test now.
+- TLC: `FlawViewRmdirLostMadePast` passes (1,547,896 states); every other instance of `MCViewNames.tla` passes; `FlawViewWaitedOldName` reaches another trace, flaw 54, then, its remedies built, flaw 55 (README.md).
+- `own-since` reads as the view's own, too, a file a later rename or replacement of the view brought below the old name (`jobs.broughtBelow`, `brought` in `TBelow`): found while flaw 54's remedies were built.
+- Flaw 54, the maintainer's choice (c), both: `found-waits` built (`jobs.foundWaits`, `pass.undue`; `TFound` in `TakeSet`), tested by `TestWhenAFolderRenameOfTheViewWaitsForAMoveFoundAndNotDecided`. `waited-due` built in the model and the code, its watch test failing first, then kept out of both: the full TLC run found it breaking `JobKeepsUser` in `FlawViewFolderBackCarried` and `UserFolderKept` in `FlawViewFolderMadeAgainOnMaker`, each passing without it. The safest reading, to confirm: a remedy that breaks a regression instance is no remedy until the maintainer says how.
+- Flaw 55, the maintainer's choice (a) + (b), `born-before` and `view-made-before`: (a) built in the model and the code, then kept out of both: it broke the liveness of seven regression instances, each passing without it, and two tests of `internal/jobs`; `TestAUsersFolderAtARenameBacksOldNameOnADiskThatMissedBothRenamesIsPresented` fixes the variant it stalls. (b) not built. To confirm.
+- `put-off-waits`, tried on 2026-12-07 at the maintainer's word in `waited-due`'s place (a walk reports the moves it puts off, and a folder's rename of the view waits for them, their clocks left as they are): it breaks nothing and closes nothing, `FlawViewWaitedOldName` reaching `ViewNamesSettled` again; kept out, aside. That trace's form comes from a removal and a rename back of the view skipped on a disk it has no handle on since its loss, the job that would carry the rename back there refused by the view's own folder left at the name (README.md, flaw 54).
+- `FlawViewWaitedOldName` expects `ViewNamesSettled`, the form of flaw 54 that `found-waits` alone leaves; observation 11 recorded: flaw 55's trace in the code holds three operations of the view for good, already on `b32a16b`.
+- specs.md §15.12 and §21.2 say both remedies; the fingerprints of those sections are updated.
+
 ## Coverage of the writer's reprise of a replacement, its collisions and its callers, 2026-12-06 (the maintainer's request of that day)
 
 - **What**: tests of paths no test ran in `internal/view/writer`: the reprise of a rename through the view onto a name

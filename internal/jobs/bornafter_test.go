@@ -201,7 +201,11 @@ func TestWhichHolderTheViewNeverKeyedMadeTheFolderAgain(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t, "t1", "t2")
+			b.realClock()
 			b.write("t1", "Shows/D/e1.mkv", "the episode")
+			// t1's folder, the one its key names, born before the journal's time whatever it is: born-after is read on
+			// every holder.
+			waitPast(b.birthOf("t1", "Shows/D"))
 			b.write("t2", "Shows/D/e1.mkv", "the episode")
 			b.scan(true)
 			born := b.birthOf("t2", "Shows/D")

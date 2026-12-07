@@ -142,9 +142,9 @@ func (b *bench) OpenRoot(mount, root string) (fsx.Dir, error) {
 		return nil, err //nolint:wrapcheck // a test double
 	}
 	if fail := b.walkFail[mount]; fail != nil {
-		return fsx.Fault(dir, fail), nil
+		dir = fsx.Fault(dir, fail)
 	}
-	return dir, nil
+	return &benchBirths{Dir: dir, b: b}, nil
 }
 
 // Marker reads a disk's marker in its folder, as the conformance build does, at each check, past the faults a test
@@ -165,9 +165,41 @@ func (b *bench) OpenTop(mount string) (fsx.Dir, error) {
 		return nil
 	})
 	if dress := b.tops[mount]; dress != nil {
-		return dress(dir), nil
+		dir = dress(dir)
 	}
-	return dir, nil
+	return &benchBirths{Dir: dir, b: b}, nil
+}
+
+// benchBirths gives every folder a creation time a second before 1970, while the bench runs on its fixed clock: the
+// disks' own lie months after it, and would read every folder as born after the view's operations, another folder than
+// the one the view keyed ("born-after", the maintainer's remedy of 2026-12-06 for a folder's inode handed out again),
+// and a unit test's operation journaled at no time at all, as after every folder. Born before any of them, a folder is
+// then known by its inode alone, as before that remedy, and a walk still knows it by its inode and creation time. A
+// file keeps its own. A test on the real clock (realClock) reads the creation times as the disks give them.
+type benchBirths struct {
+	fsx.Dir
+	b *bench
+}
+
+func (d *benchBirths) Unwrap() fsx.Dir { return d.Dir }
+
+func (d *benchBirths) born(st fsx.Stat, err error) (fsx.Stat, error) {
+	if err == nil && st.Kind == fsx.KindDir && st.HasBirth && d.b.now < time.Now().UnixNano()-int64(24*time.Hour) {
+		st.Birth.Sec, st.Birth.Nsec = -1, 0
+	}
+	return st, err //nolint:wrapcheck // a test double
+}
+
+func (d *benchBirths) Info() (fsx.Stat, error) { return d.born(d.Dir.Info()) }
+
+func (d *benchBirths) Stat(name string) (fsx.Stat, error) { return d.born(d.Dir.Stat(name)) }
+
+func (d *benchBirths) OpenDir(name string) (fsx.Dir, error) {
+	sub, err := d.Dir.OpenDir(name)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a test double
+	}
+	return &benchBirths{Dir: sub, b: d.b}, nil
 }
 
 func newBench(t *testing.T, ids ...string) *bench {

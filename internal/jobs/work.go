@@ -288,11 +288,11 @@ func isAtOrBelow(path, folder string) bool {
 // catalog.OwnFolder).
 func (p *pass) keyedElsewhere(ctx context.Context, disk string, job *catalog.FolderJob, from *fsx.Stat) (bool, error) {
 	ino := strconv.FormatUint(from.Ino, 10)
-	key, err := catalog.ViewFolderKey(ctx, p.db, disk, job.From, job.To)
+	key, at, err := catalog.ViewFolderKey(ctx, p.db, disk, job.From, job.To)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	if key == ino {
+	if isFolder(from, key, at) {
 		return false, nil
 	}
 	if key == "" {
@@ -323,17 +323,16 @@ func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk
 	// The folder this disk's last walk found at that name, by its inode: another one, as a folder a program made there
 	// since, which a job's rename put back at its old name leaves when a stop came before the job went, is not the job's
 	// to carry, and the copies follow one by one (specs.md §15.12; conformance/models/README.md, flaw 14).
-	ino := strconv.FormatUint(from.Ino, 10)
-	known, err := catalog.EntryKeyAt(ctx, p.db, d.ID, job.From)
+	known, records, err := p.entryRecords(ctx, d.ID, job.From, &from)
 	if err != nil {
-		return false, from, fmt.Errorf("catalog: %w", err)
+		return false, from, err
 	}
-	if known != "" && known != ino {
+	if known != "" && !records {
 		return false, from, nil
 	}
 	// A pass's rename that follows a folder past a folder's rename of the view takes only the folder that rename keyed
-	// for its disk (pastRenames).
-	if job.Past && job.Key != ino {
+	// for its disk (pastRenames), born no later than that rename was journaled (isFolder).
+	if job.Past && !isFolder(&from, job.Key, job.At) {
 		return false, from, nil
 	}
 	// Any other, on a holder the folder's rename of the view it carries out keyed, only the folder it keyed there, or

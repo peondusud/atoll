@@ -907,9 +907,11 @@ type FolderJob struct {
 	Chain bool
 	// Past says that it is a pass's rename for a disk that made a folder's rename of the view, from the end of its
 	// chain to where a user renamed that folder directly on another disk, never queued (jobs.pastRenames;
-	// ViewHold.Past). Key is then the inode of the folder it takes, in decimal: the one that rename keyed for its disk.
+	// ViewHold.Past). Key is then the inode of the folder it takes, in decimal: the one that rename keyed for its disk,
+	// and At the time that rename was journaled, in Unix nanoseconds UTC.
 	Past bool
 	Key  string
+	At   int64
 }
 
 // EntryKeyAt gives the inode a disk's entry at a path records, as its last walk found it: "" when there is no entry, or
@@ -924,6 +926,22 @@ func EntryKeyAt(ctx context.Context, db *sql.DB, disk, path string) (string, err
 		return "", fmt.Errorf("entry %q: %w", path, err)
 	}
 	return key.String, nil
+}
+
+// EntryFolderAt is EntryKeyAt with the creation time the entry records, in Unix nanoseconds UTC, and whether it records
+// one: a folder found at that name with the inode it records, born after that time, is another, as a filesystem hands a
+// freed inode out again (the maintainer's remedy of 2026-12-06, "born-after" everywhere).
+func EntryFolderAt(ctx context.Context, db *sql.DB, disk, path string) (string, int64, bool, error) {
+	var key sql.NullString
+	var born sql.NullInt64
+	err := db.QueryRowContext(ctx, "SELECT file_key, btime_ns FROM entries WHERE lpath = ? AND disk_id = ?", []byte(path), disk).Scan(&key, &born)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", 0, false, nil
+	case err != nil:
+		return "", 0, false, fmt.Errorf("entry %q: %w", path, err)
+	}
+	return key.String, born.Int64, born.Valid, nil
 }
 
 // The reads of the folder jobs: those of a disk, whatever their state, those of every disk, the job a rename on
