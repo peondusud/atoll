@@ -1243,17 +1243,18 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 		if p.viewMadeAt(v, disk, v.Path) {
 			continue
 		}
-		if disk == v.Disk && v.FileKey != "" && !isFolder(&st, v.FileKey, v.AtNS) {
-			return true, nil
-		}
-		// A holder that made the rename, holding at the new name the folder the journal names for it, holds at the old
+		// The disk the journal names, holding at the old name another folder than the one it keyed, undid it. So does a
+		// holder that made the rename, holding at the new name the folder the journal names for it: it holds at the old
 		// name a user's, made since, whatever they put in it (madeOn; conformance/models/README.md, flaw 42, the
 		// maintainer's remedy of 2026-12-05, "holder-keys").
-		made, err := p.madeOn(ctx, v)
-		if err != nil {
-			return false, err
+		undone := disk == v.Disk && v.FileKey != "" && !isFolder(&st, v.FileKey, v.AtNS)
+		if !undone {
+			made, err := p.madeOn(ctx, v)
+			if err != nil {
+				return false, err
+			}
+			undone = made[disk]
 		}
-		undone := made[disk]
 		if !undone {
 			left, err := catalog.MadeBelow(ctx, p.db, disk, v.Path)
 			if err != nil {
@@ -1261,6 +1262,9 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 			}
 			undone = left == 0
 		}
+		// Each, the disk the journal names included, only once the other holders' moves are decided (keyedDecided;
+		// conformance/models/README.md, flaw 56 and observation 12, the maintainer's remedy (a) of 2026-12-07, a
+		// hardening: before, the disk the journal names read as undone at once).
 		if undone {
 			decided, err := p.keyedDecided(ctx, v, disk)
 			if err != nil {

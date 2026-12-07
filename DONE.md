@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 56's remedy (a) built as a hardening; flaw 56 never reproduced, 2026-12-07 (specs.md §21.2)
+
+- On a folder's rename's own disk too, a folder at the old name other than the one the journal keyed reads as the rename undone only once the other holders' moves are decided (`jobs.folderUndone`, `keyedDecided`), as on any holder; in the model, `again` in `TMoot` asks `decided(e)` of every holder. Every instance of `MCViewNames.tla` gives what it expects with it.
+- Flaw 56 itself was never reproduced: its test passes on `24f09a9`, which recorded it failing, and on the code without the remedy, under `-race` too; the model's instance of the trace gives the same states with and without the remedy (observation 12 of `conformance/models/README.md`). The test is a regression test now, `TestAFolderMadeAgainOnTheRenamesOwnDiskWithItsFileStays`; `flaws_test.go` holds none.
+- To confirm: the remedy kept as a hardening, the safest reading (TODO.md).
+- The TODO entry of an inode handed out again went: `born-after` everywhere settled it.
+
 ## Born-after everywhere a folder is known by its inode, 2026-12-07 (specs.md §21.2); flaw 56 found
 
 - **What**: the maintainer's remedy of 2026-12-06 for a folder's inode handed out again. Wherever `internal/jobs` knows a folder by an inode, the key the journal recorded for a holder or for the disk it names, the key of a pass's rename past the view (`FolderJob.At`, never queued), or the inode a disk's entry records from its last walk (`catalog.EntryFolderAt`, its creation time with it), a folder found with that inode, born after the rename was journaled or after the entry's creation time, is another (`isFolder`, `entryRecords`); with no creation time on either side, the inode alone, as before. `catalog.ViewFolderKey` gives the time its key was journaled.

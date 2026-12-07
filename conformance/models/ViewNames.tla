@@ -1598,7 +1598,10 @@ TMoot(i) ==
         again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
                     /\ ~ViewMadeAt(i, e)
                     /\ \/ e = o.d /\ o.key # 0 /\ root[e][F] # o.key
-                       \/ (e \in Made(i) \/ emptyHere(e)) /\ decided(e)
+                       \/ e \in Made(i) \/ emptyHere(e)
+                    \* on the disk the journal names too: before, a folder a user made again there read as the rename
+                    \* undone at once (flaw 56, the maintainer's remedy (a) of 2026-12-07, a hardening, README.md)
+                    /\ decided(e)
     \* "follow": nor at any place the later renames of the view put it on its disk
     IN \/ o.k \in {"rename", "replace"} /\ Up(o.d)
           /\ \A y \in Trail(o.q, i + 1, o.d, OpenOps) : At(o.d, y) # o.key
