@@ -1109,12 +1109,18 @@ PassWalk ==
                   \* folder found at neither name, nothing at its own and found by its inode nowhere the walk could
                   \* read, as at a name it waits at, while a copy of that disk's rows sits below it
                   \* (watch.moveFolders, UnfoundFolders: a modelling mistake, README.md, 2026-12-05)
+                  \* flaw 53's remedy, the maintainer's of 2026-12-06, "waited-move" (README.md): nor does a folder found
+                  \* at a name with none, the folder the entry at a name that waits records, while it waits
                   /\ LET held == {F \in FNames : \E m \in FMovesFound(d) \ FMoves(d) : F \in {m[1], m[2]}}
                          unfound == {F \in FNames : /\ ce[d][F] # 0 /\ root[d][F] = 0
                                                     /\ ~\E m \in FMovesFound(d) : m[1] = F
                                                     /\ \E f \in FileIds : cc[f][d].st # "none" /\ Place(f, d)[1] = F}
+                         waitedTo == {G \in FNames : /\ ce[d][G] = 0 /\ root[d][G] # 0
+                                                     /\ \E F \in FNames : F # G /\ WWaited(d, <<F, 0>>) /\ ce[d][F] = root[d][G]}
                      IN ce' = [ce EXCEPT ![d] = [F \in FNames |->
-                                 IF WWaited(d, <<F, 0>>) \/ F \in held \/ F \in unfound THEN ce[d][F] ELSE root[d][F]]]
+                                 IF WWaited(d, <<F, 0>>) \/ F \in held \/ F \in unfound \/ F \in waitedTo THEN ce[d][F] ELSE root[d][F]]]
+                  \* flaw 54's remedy "waited-due" (README.md), a move waited-move puts off counted as found by the
+                  \* walk that put it off, is kept out: it broke JobKeepsUser and UserFolderKept (README.md, flaw 54)
                   /\ fseen' = [fseen EXCEPT ![d] = FMovesFound(d) \ FMoves(d)]
                   \* a change's clock runs from the walk that first found it until a decision takes it
                   /\ vseen' = [vseen EXCEPT ![d] = {SeenKey(f, d) : f \in {g \in FileIds :
@@ -1587,6 +1593,8 @@ TMoot(i) ==
         \* taken in before, it would read as a user's own, which every disk follows, that holder's folder made again
         \* included (observation 2's remedy, a part its build needed, TLC, 2026-12-05, README.md; jobs.keyedDecided)
         decided(e) == \A k \in o.hk : k[1] # e => ce[k[1]][F] # k[2]
+        \* flaw 55's remedy "born-before" (README.md), a folder born before the rename was journaled read as no
+        \* undoing, is kept out: it held operations of the view for good (README.md, flaw 55)
         again(e) == /\ Up(e) /\ root[e][F] # 0 /\ ce[e][F] = root[e][F] /\ ~\E j \in fj[e] : j[1] = F
                     /\ ~ViewMadeAt(i, e)
                     /\ \/ e = o.d /\ o.key # 0 /\ root[e][F] # o.key
@@ -1630,9 +1638,20 @@ TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e) \/ ~\E w \in pc
    folder, which the view presents at the new one, as the take-in compares the folder's names alone. *)
 TBelow(i) == LET o == vops[i]
                  \* "made-past" (jobs.filesBelow): a holder that made it and holds at the old name a folder the view put
-                 \* there holds the view's own below it
+                 \* there holds the view's own below it; but, flaw 53's remedy, the maintainer's of 2026-12-06,
+                 \* "own-since" (README.md), only what came there after the rename was journaled: a copy whose object
+                 \* is older is the folder's, which the rename waits for (the code reads the catalog's first look at the
+                 \* copy, catalog.CopyRow.FirstSeenNS, against the journal's time); and what a later operation of the
+                 \* view brought there, a folder's rename that held the disk to the old name or a file's rename to the
+                 \* copy's path, is the view's own however old (jobs.broughtBelow: before, a folder the view renamed to
+                 \* the old name of a rename back held that rename back for good, TLC, ViewNamesMadePastRmdir)
                  own == {e \in Made(i) : ViewMadeAt(i, e)}
-             IN o.k = "mvdir" /\ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = o.p[1] /\ HeldFile(f, HeldBy(o) \ own)
+                 brought(f, e) == \E w \in OpenOps : w > i /\ vops[w].k \in {"mvdir", "rename", "replace"} /\
+                                      IF vops[w].k = "mvdir" THEN e \in vops[w].h /\ vops[w].q[1] = o.p[1]
+                                      ELSE vops[w].q = cf[f].path
+             IN o.k = "mvdir" /\ \E f \in FileIds : cf[f].on /\ cf[f].path[1] = o.p[1] /\
+                    \E e \in HeldBy(o) : cc[f][e].st # "none" /\
+                        (e \notin own \/ (cc[f][e].obj <= o.nb /\ ~brought(f, e)))
 
 (* "back-pair", flaws 38 and 42's remedy, the maintainer's of 2026-12-04 (README.md; jobs.takeInViewOps,
    renameBack): the rename back of a folder's rename of the view, the next operation of the pass at either of its
@@ -1665,6 +1684,12 @@ DirTrail(x, w) ==
                            THEN <<vops[w].q[1], x[2]>> ELSE x, w + 1)
 ComparedAt(i) == UNION {IF x[2] = 0 THEN {x} ELSE DirTrail(x, i + 1) : x \in {vops[i].p, vops[i].q} \ {None}}
 
+(* Flaw 54's remedy, the maintainer's of 2026-12-06, "found-waits" (README.md; jobs.foundWaits): a folder's rename
+   waits while a disk it names as a holder has a move of that folder from its old name to its new, found by a walk and
+   not decided yet, as it waits for a file whose move no decision took: taken in before, that move, decided later,
+   would read as a user's, which every disk follows. *)
+TFound(i) == vops[i].k = "mvdir" /\ \E e \in vops[i].h : <<vops[i].p[1], vops[i].q[1]>> \in fseen[e]
+
 RECURSIVE TakeSet(_, _, _)
 TakeSet(i, held, taken) ==
     IF i > MaxView THEN taken
@@ -1672,7 +1697,7 @@ TakeSet(i, held, taken) ==
     ELSE LET o == vops[i]
              ps == {o.p, o.q} \ {None}
              blocked == \E x \in ps, h \in held : AtOrBelow(x, h) \/ AtOrBelow(h, x)
-         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i)
+         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i) /\ ~TFound(i)
                /\ (TMoot(i) \/ Pair(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, PassOps)))
             THEN TakeSet(i + 1, held, taken \cup {i})
             ELSE TakeSet(i + 1, held \cup ps, taken)

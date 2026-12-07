@@ -329,7 +329,7 @@ func folderTrail(ops []catalog.ViewOp, path, disk string, after int64) []string 
 // remedy of 2026-12-05, "holder-keys").
 func (p *pass) missedBy(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	made := p.made[v.ID]
-	if below, err := heldBelow(ctx, p.db, v, made); err != nil || below {
+	if below, err := heldBelow(ctx, p.db, v, made, nil); err != nil || below {
 		return below, err
 	}
 	others, err := catalog.DisksBelow(ctx, p.db, v.Path, v.Disk)
@@ -567,13 +567,18 @@ func bornAfter(st *fsx.Stat, atNS int64) bool {
 // user undid (heldBelow). A holder that made the rename and holds at its old name a folder a later operation of the view
 // made there holds below it the view's own, made for the user after the rename: none of the folder's, which stay where
 // the user put them (madeOn, viewMadeAt; flaw 44's cases at the old name, the maintainer's remedy of 2026-12-05,
-// "made-past").
+// "made-past"); but only what the catalog took in there after the rename was journaled: a copy it held there from
+// before is the folder's, which the rename waits for (conformance/models/README.md, flaw 53, the maintainer's remedy of
+// 2026-12-06, "own-since": before, a walk that read the old name as waiting left the folder's files there in the
+// catalog, and the rename was taken in while the view presented them where no disk held them).
 func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	past := map[string]bool{}
 	for disk, made := range p.made[v.ID] {
 		past[disk] = made && p.viewMadeAt(v, disk, v.Path)
 	}
-	below, err := heldBelow(ctx, p.db, v, past)
+	below, err := heldBelow(ctx, p.db, v, past, func(c *catalog.CopyRow, path string) bool {
+		return c.FirstSeenNS < v.AtNS && !p.broughtBelow(v, c.Disk, path)
+	})
 	if err != nil || !below {
 		return false, err
 	}
@@ -584,11 +589,30 @@ func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	return !undone, nil
 }
 
+// broughtBelow says that an operation of the view after a folder's rename, not taken in, brought a file to a path below
+// its old name on a disk: a folder's rename that held that disk, to a name at or above the path and at or below the old
+// name, or a file's rename or replacement there, which renamed each copy. What it brought is the view's own, whenever the catalog
+// first saw it: the catalog took it in there after the rename was journaled ("own-since", the maintainer's remedy of
+// 2026-12-06; before, a folder the view renamed to the old name of a rename back held that rename back for good, its
+// files older than the rename back).
+func (p *pass) broughtBelow(v *catalog.ViewOp, disk, path string) bool {
+	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		if w.ID <= v.ID || w.Kind != catalog.ViewRename && w.Kind != catalog.ViewReplace || !isAtOrBelow(w.Path2, v.Path) {
+			return false
+		}
+		if w.Folder {
+			return w.HeldOn(disk) && isAtOrBelow(path, w.Path2)
+		}
+		return w.Path2 == path
+	})
+}
+
 // heldBelow says that the catalog holds a file below the old name of a folder's rename of the view with a copy on a
 // disk that held the folder when the view renamed it: one a disk that held none of it alone holds was made there
 // since, a user's, and stays where it is (specs.md §21.2; the maintainer's remedy, 2026-12-04); so is one a holder
-// that made the rename alone holds, made names those (madeOn).
-func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[string]bool) (bool, error) {
+// that made the rename alone holds, made names those (madeOn), but a copy folders says is the folder's ("own-since",
+// filesBelow); with folders nil, none.
+func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[string]bool, folders func(c *catalog.CopyRow, path string) bool) (bool, error) {
 	reader := catalog.NewFileReader(db)
 	for {
 		page, err := catalog.FilesBelow(ctx, reader, v.Path)
@@ -599,7 +623,9 @@ func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[stri
 			return false, nil
 		}
 		if slices.ContainsFunc(page, func(f catalog.FileRow) bool {
-			return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return v.HeldOn(c.Disk) && !made[c.Disk] })
+			return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+				return v.HeldOn(c.Disk) && (!made[c.Disk] || folders != nil && folders(&c, f.Path))
+			})
 		}) {
 			return true, nil
 		}
@@ -975,7 +1001,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	for i := range open {
-		if waiting[open[i].ID] || missed[open[i].ID] {
+		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -1006,6 +1032,21 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	return nil
+}
+
+// foundWaits says that a folder's rename of the view waits for a disk it names as a holder that has a move of that
+// folder, from its old name to its new, found by this pass and not decided, as it waits for a file whose move no
+// decision took: taken in before, that move, decided later, would read as a user's, which every disk follows, and undo
+// a rename back the view made since (conformance/models/README.md, flaw 54, the maintainer's remedy of 2026-12-06,
+// "found-waits").
+func (p *pass) foundWaits(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewRename || !v.Folder {
+		return false
+	}
+	move := watch.FolderMove{From: v.Path, To: v.Path2}
+	return slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool {
+		return v.HeldOn(d.ID) && slices.Contains(p.moves[d.ID], move) && slices.Contains(p.undue[d.ID], move.From)
+	})
 }
 
 // removeLeftFolders takes an empty folder the view removed, done, away from each disk this pass looked at where it was

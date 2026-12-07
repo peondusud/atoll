@@ -259,6 +259,9 @@ type pass struct {
 	cleared map[string][]string
 	// the folders, by disk, found renamed and left waiting in this pass
 	waited map[string][]string
+	// undue holds, by disk, the folders found renamed that wait for their files, a copy still below the old name or one
+	// whose clock runs, not decided yet: a folder's rename of the view waits for them (foundWaits, flaw 54).
+	undue map[string][]string
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
 	// are decided: what lands at or below the old name of one of them waits for it
 	held map[string][]watch.FolderMove
@@ -366,7 +369,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -1567,6 +1570,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	// A folder renamed inside it that waits keeps its rows where they are: its entries would carry them away.
 	if waiting > 0 || slices.ContainsFunc(p.waited[disk], func(f string) bool { return strings.HasPrefix(f, move.From+"/") }) {
 		p.waited[disk] = append(p.waited[disk], move.From)
+		p.undue[disk] = append(p.undue[disk], move.From)
 		return nil
 	}
 	if !p.realMoves[folderKey{disk, move.From}] || p.crossedRows(disk, move) {
@@ -1586,6 +1590,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	}
 	if waits {
 		p.waited[disk] = append(p.waited[disk], move.From)
+		p.undue[disk] = append(p.undue[disk], move.From)
 		return nil
 	}
 	if err := p.follow(ctx, disk, move, positions); err != nil {
