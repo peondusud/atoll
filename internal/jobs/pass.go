@@ -1625,7 +1625,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		for _, j := range jobs {
 			plan := p.planOf(j.Dst)
 			if !slices.ContainsFunc(plan.folders, func(k catalog.FolderJob) bool { return k.From == j.From && k.To == j.To }) {
-				plan.folders = append(plan.folders, catalog.FolderJob{From: j.From, To: j.To, Past: j.Past, Key: j.Key})
+				plan.folders = append(plan.folders, catalog.FolderJob{From: j.From, To: j.To, Past: j.Past, Key: j.Key, At: j.At})
 			}
 		}
 		return nil

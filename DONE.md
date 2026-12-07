@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Born-after everywhere a folder is known by its inode, 2026-12-07 (specs.md §21.2); flaw 56 found
+
+- **What**: the maintainer's remedy of 2026-12-06 for a folder's inode handed out again. Wherever `internal/jobs` knows a folder by an inode, the key the journal recorded for a holder or for the disk it names, the key of a pass's rename past the view (`FolderJob.At`, never queued), or the inode a disk's entry records from its last walk (`catalog.EntryFolderAt`, its creation time with it), a folder found with that inode, born after the rename was journaled or after the entry's creation time, is another (`isFolder`, `entryRecords`); with no creation time on either side, the inode alone, as before. `catalog.ViewFolderKey` gives the time its key was journaled.
+- **Test**: `TestAFolderMadeAgainWithTheInodeOfTheOneRemovedStays` (`internal/jobs/inodeagain_test.go`, a test double handing the removed folder's inode to the one made again) failed before, passes. Catalog tests for `ViewFolderKey`'s time and `EntryFolderAt`.
+- **The bench**: on its fixed clock, months before the disks' own, a folder reads as born a second before 1970 (`benchBirths`, `internal/jobs/pass_test.go`): known by its inode alone, as before; the tests of creation times run on the real clock (`realClock`).
+- **Models**: unchanged: they never hand an id out again. §21.2's fingerprint follows its new sentence.
+- **Found**: flaw 56 (README.md), the same steps on the rename's own disk, whatever the inode: the user's folder follows the rename. Open, its test behind the build tag `flaws`; candidate remedies in TODO.md.
+
 ## Flaws 53 to 55: flaw 53 fixed with waited-move and own-since, found-waits built, waited-due and born-before kept out, 2026-12-06 (specs.md §15.12, §21.2)
 
 The maintainer chose (c), both remedies, for flaw 53 of `conformance/models/README.md`: a pass that began with an operation of the view planned at a folder's rename's old name gave the folder found at the new name an entry of its own, and the take-in took the rename in while the catalog still held its file below the old name.
