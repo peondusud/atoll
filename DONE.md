@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The model Adoption.tla, flaw 65 and observation 15 found, 2026-12-08 (specs.md §7, §13.4, §15.10, §17.3, §18)
+
+The last of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): scan and adoption, against invariant 16.
+
+- **The model**: `conformance/models/Adoption.tla`: one file at its level on one to three disks, read or not; a disk added holding nothing at the path, the current version, or an older one of its size or not, born before the pool's copies or after; `disk add`, the walk, the reads, the passes with the original and the marks, the plan's copies and `atoll prune`; a disk lost for a while, a pool disk dead. Seven instances: four pass, two find one flaw in two forms, one an observation. `specs.md` §15.10 and §18 each have a line naming the model, their fingerprints refreshed with those lines alone, the models that cite them unchanged. Three parts taken out to see what breaks.
+- **Found, open**: flaw 65 (`ShowsCurrent`, `FlawAdoptionOlder`, `FlawAdoptionAway`): a disk added that holds an older version of a file, of its size and born before the pool's copies, has it recorded `ok` and unverified, and Atoll's own view presents it, the oldest, though R-08 adopts "files with the same content" alone and §7 says that adding a disk with an older version of different content does not change what is presented; of another size, the file a conflict, its original becomes the added disk's copy once the pool's disk was away, and the conflict keeps it. Two tests fail so (`internal/jobs/flaws_test.go`, build tag `flaws`), a form each, and two scenarios show both through the binary (`conformance/models/flaws/scan-disk-added-older-same-size.json`, `scan-disk-added-older-conflict-away.json`). Candidates checked by TLC: (a) `adopted-pending`, every instance passing, the observation's included; (b) `verified-first`, a pool not read yet left; (c) a limit.
+- **Found, open**: observation 15 (`LevelHonest`, `ObsAdoptionLevel`): such an older version counts toward the file's level until a read finds it, so that a pool disk dead leaves the current version a copy short, with no copy made; nothing is lost, as `atoll prune` asks the copies that stay to be verified.
+- **`make model-flaws`** runs the two scenarios and the two tests besides flaw 64's.
+- **Chosen alone, the safest reading, to confirm**: the older version a user copy, as one on a disk from an earlier copy of the library; the flaw recorded as a flaw, as it goes against §7's sentence on a disk added with an older version, and the level's count as an observation, as §13.4 counts a copy `ok`; the reads of `--full`, the daemon's slices and the scrub of a copy never verified one step, deciding alike (§15.10, §16).
+
 ## The model Modes.tla, flaw 64 found, 2026-12-08 (specs.md §12.3, §14.1, §14.3, §15.4)
 
 The third of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): the replication modes, `atoll replicate` and the refresh of a stale copy.

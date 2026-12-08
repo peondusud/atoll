@@ -923,6 +923,7 @@ A scan records what the disks hold. It writes nothing to a disk, moves nothing a
   - A copy with the reference's hash gets `verified_ns`, verified before or not, and `verify_began_ns` when the scan began, before its read (§9, §16). An unverified copy with another hash makes the file a `conflict`, and stays unverified.
   - A verified copy with another hash is added to `changed`, and loses its `verified_ns`, so that nothing relies on it: `atoll prune` would otherwise count it as a good copy, and send the good one to the trash. Deciding between a modification and corruption is for the scrub (§16). Read again by a later `--full`, a copy with the reference's hash is verified again, and one with another makes the file a `conflict`, as any unverified copy does.
 - `conformance/models/Replication.tla` formalizes a walk, the confirmation before anything it found is written, and a copy new to the catalog (§29.4).
+- `conformance/models/Adoption.tla` formalizes the walk of a disk added and the reads that hash its copies, of the file's version, an older one of its size or of another, against the original, the level and `atoll prune` (§29.4).
 
 ### 15.11 `atoll status`
 
@@ -1319,6 +1320,7 @@ A folder below the root that Atoll made, recorded with `created_by = atoll` (§1
 - **`draining`.** Its copies count for no file's level, so the plan re-creates elsewhere what they hold, reading them as sources (§13.4); it is a target for nothing. It is read, and kept in step with the others until it leaves: renames, deletions and modifications reach its copies as they reach any other. Its mergerfs branch is `NC`. Mounted read-only, it is `readonly`: its copies count again, and its evacuation waits until it is mounted read-write. It is drained when every file with a copy on it is `ok` without that copy.
 - **`failed`.** Never read or written again: no walk, no pass, no hash read, no watch, no remount, no alert of its own. Its copies count for nothing and are never sources, so the plan re-creates the replicas of its files at once, from their other copies, without waiting for `health.missing_grace`. A file whose only copies are there has none to read: it stays in the view through the disk's `RO` branch, which comes last, as long as the disk can still be read. It stays `failed` even if it comes back.
 - `conformance/models/Disks.tla` formalizes `draining`, `failed`, a disk missing past `health.missing_grace`, and `disk remove`, `disk remove --evacuate`, `disk fail`, `disk replace` and `disk add`, with a user's edits and the world's disks around the passes (§29.4).
+- `conformance/models/Adoption.tla` formalizes `disk add` of a disk that holds the pool's files, the copies it adopts, and invariant 16 (§29.4).
 
 ## 19. SSD cache (phase 2b)
 

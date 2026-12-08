@@ -17,7 +17,8 @@
     "Rebuild.tla",
     "Attribution.tla",
     "Mergerfs.tla",
-    "Modes.tla"
+    "Modes.tla",
+    "Adoption.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -124,7 +125,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "58d984706d420a7eedc9577ad3026963a953d382353709f5d68116df9d448a69"
+      "sha256": "01f0870eebf4bad07d081766375a30894486134b0bba289a0764b5f7073db55b"
     },
     {
       "section": "15.12",
@@ -179,7 +180,7 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "c363b20ed64c3209270411726b21b61cdfcd860f075c176fa90ca08551d13369"
+      "sha256": "8c91b18d34ed630f188150afa2c893badc050dd6535553768d37db032d79290b"
     },
     {
       "section": "19",
