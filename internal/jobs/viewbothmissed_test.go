@@ -1,0 +1,101 @@
+package jobs
+
+import (
+	"syscall"
+	"testing"
+	"time"
+)
+
+// flaw55Trace runs flaw 55's trace of conformance/models/README.md in the code: Shows/D/x.mkv on t1 and t2. The view
+// makes a folder at Shows/E, on t2, and fails to remove it there, t2 lost at its turn; recorded, the passes take both
+// in and the catalog records the folder at Shows/E on t2. Then the view renames Shows/D to Shows/E and back, t2
+// missing both. Back, t2 holds its folder at Shows/D and the view's own at Shows/E, the rename back's old name.
+func flaw55Trace(t *testing.T, recorded bool) *bench {
+	t.Helper()
+	b := newBench(t, "t1", "t2")
+	b.realClock()
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	time.Sleep(2 * time.Millisecond)
+	b.realClock()
+	made, handles := b.viewAndHandles()
+	handles.Drop("t1")
+	if _, err := made.Mkdir(t.Context(), "Shows/E", 0o755, viewer); err != nil {
+		t.Fatal(err)
+	}
+	w := b.viewOf()
+	if !b.exists("t2", "media/Shows/E") || b.exists("t1", "media/Shows/E") {
+		t.Fatal("the view did not make Shows/E on t2 alone")
+	}
+	if recorded {
+		if err := w.Reprise(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		b.passes(4)
+		if open := b.openViewOps(); len(open) != 0 {
+			t.Fatalf("the view's folder not taken in: %+v", open)
+		}
+		w = b.viewOf()
+	}
+	b.fail[b.dirs["t2"]] = func(call, name string) error {
+		if call == "rmdir" && name == "E" {
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := w.Rmdir(t.Context(), "Shows/E", viewer); err == nil {
+		t.Fatal("the removal of Shows/E went through on a disk lost")
+	}
+	b.fail[b.dirs["t2"]] = nil
+	b.fail[b.dirs["t2"]] = func(call, _ string) error {
+		if call == "rename" {
+			return syscall.EIO
+		}
+		return nil
+	}
+	for _, names := range [][2]string{{"Shows/D", "Shows/E"}, {"Shows/E", "Shows/D"}} {
+		if err := w.Rename(t.Context(), names[0], names[1], false, viewer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.fail[b.dirs["t2"]] = nil
+	if !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/E") {
+		t.Fatalf("the disks do not hold what the view left: %+v", b.openViewOps())
+	}
+	if err := w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.passes(8)
+	return b
+}
+
+// Flaw 55 in the code, the catalog recording the view's folder at Shows/E on t2 before the renames: the catalog
+// presents Shows/D/x.mkv, where both disks hold it, never at Shows/E, and every operation of the view is taken in. The
+// pass reads the rename back as undone by that folder, and takes it in as moot with the rename (back-pair): the
+// catalog then presents the folder at Shows/E, an empty folder of the view's whose removal failed, and the file at
+// Shows/D. Built in the code, flaw 55's remedy "view-made-before" held both renames for good here
+// (conformance/models/README.md, 2026-12-08).
+func TestAFolderTheViewMadeAtARenameBacksOldNameOnADiskThatMissedBothRenames(t *testing.T) {
+	b := flaw55Trace(t, true)
+	flaw55Ends(t, b)
+	if n, err := b.viewOf().Tree().Lookup(t.Context(), "Shows/E"); err != nil || n == nil {
+		t.Errorf("the view presents nothing at Shows/E, which t2 holds (%v)", err)
+	}
+}
+
+// flaw55Ends checks what flaw 55's trace leaves: the file where both disks hold it, every operation taken in.
+func flaw55Ends(t *testing.T, b *bench) {
+	t.Helper()
+	if got := b.filesOf(); got != "Shows/D/x.mkv" {
+		t.Errorf("the catalog holds %s, not Shows/D/x.mkv", got)
+	}
+	if n, err := b.viewOf().Tree().Lookup(t.Context(), "Shows/D/x.mkv"); err != nil || n == nil {
+		t.Errorf("the view presents nothing at Shows/D/x.mkv (%v)", err)
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}

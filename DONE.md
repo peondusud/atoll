@@ -2,6 +2,11 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 55's remedy tried and kept out; observation 11 read in the code, 2026-12-08
+
+- Flaw 55's remedy (b), `view-made-before`, as the maintainer chose on 2026-12-07, built in the model and in the code, then kept out of both: TLC, every instance of MCViewNames.tla run with it on 2026-12-08: one of 54 broke, ViewNamesMadePastLive, whose liveness fails (289,609 states), and which passes without it; FlawViewWaitedOldName still reaches ViewNamesSettled (4,668,221 states), and the other 52 end as they did. In the code, where the catalog records the view's folder at the rename back's old name before the renames, the code without it ends right, every operation taken in, and with it both renames are held for good (`conformance/models/README.md`, flaw 55). `TestAFolderTheViewMadeAtARenameBacksOldNameOnADiskThatMissedBothRenames` pins the code's end there.
+- Observation 11 read in the code: the view's make of the folder never agrees at its name, which the rename back carried away while the disk that missed both renames kept the folder, and the renames wait behind it. Three remedies to put to the maintainer, (a) `make-moot` recommended (README.md); its test, `TestARenameAndItsRenameBackADiskMissedBothAreTakenIn`, fails behind the build tag `flaws`.
+
 ## A link or an attribute through the view no longer reads its copy whole, 2026-12-08 (specs.md §15.4)
 
 - **What was so**: a hard link made through Atoll's own view, or an extended attribute set or removed through it, moves the change time of the copy it touches, and its link count for a link; the next pass read that copy whole, twice (the hash, then the read again without cache), as it reads a `touch`, though the view's journal said what moved it. Sonarr and Radarr import by hard link: through the view, each import read the film again.
