@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The model Modes.tla, flaw 64 found, 2026-12-08 (specs.md §12.3, §14.1, §14.3, §15.4)
+
+The third of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): the replication modes, `atoll replicate` and the refresh of a stale copy.
+
+- **The model**: `conformance/models/Modes.tla`: one file on two or three disks, in each of the four modes; a user writing into its first copy; a disk lost and back; `settle`, `not_before_ns` and the window; the daemon's passes, with their modification, trash jobs, plan and jobs, and `atoll replicate` with `--now` and without; a run cut off and its reprise. Nine instances: five pass, the four others find one flaw in four forms. `specs.md` §12.3 and §14.3 are pinned in `fingerprints.json` now, each with a line naming the model. Three modelling mistakes, found by TLC and fixed, the last by the sensitivity probes; four parts taken out to see what breaks.
+- **Found, open**: flaw 64 (`EventuallyLevel`, `FlawModesRefreshWritten`, `FlawModesRefreshAway`, `FlawModesQueuedWritten`; `RefreshWindowless`, `FlawModesRefreshWindow`): a stale copy's refresh, or a copy `atoll replicate` queued, that a later write takes with every queued job of the file (`catalog.applyModified`), or that the plan cancels on a disk away, is made again as a copy of the file's mode: in manual mode never, the file a copy short until `atoll replicate` runs again; in scheduled mode once the window opens, though a refresh waits for none. Four tests fail so (`internal/jobs/flaws_test.go`, build tag `flaws`), one a form each, and a scenario, `conformance/models/flaws/daemon-replicate-queued-written-manual.json`, shows the fourth through the binary. Candidates checked by TLC: (a) `owed-kept`, every instance passing; (b) `replicated-mark`, the scheduled form left; (c) a limit.
+- **`make model-flaws`** runs that scenario now, the folder `conformance/models/flaws/` back while a flaw the runner can show is open.
+- **Chosen alone, the safest reading, to confirm**: the user's writes into one copy only, as through mergerfs, so that no conflict arises; a refresh held by the battery or by its source changing under it, either of which lets a second write come first; the flaw recorded as a flaw, not an observation, as it goes against §12.3's "refreshing stale copies ignores the mode" and §14.3's "the daemon runs the jobs when they are due".
+
 ## The model Mergerfs.tla, flaws 62 and 63 found, 2026-12-08 (specs.md §7, §15.13, §18, §21.1)
 
 The second of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): the merged view of phase 1 and the daemon's runtime branches, against invariant 14.

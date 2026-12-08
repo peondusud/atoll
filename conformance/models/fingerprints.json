@@ -16,7 +16,8 @@
     "Balance.tla",
     "Rebuild.tla",
     "Attribution.tla",
-    "Mergerfs.tla"
+    "Mergerfs.tla",
+    "Modes.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -41,6 +42,11 @@
       "sha256": "3d87d19c6a5d20935a5c5ad31b4123a659f77d00c820ae1605de19b8a61d179d"
     },
     {
+      "section": "12.3",
+      "title": "### 12.3 Replication modes",
+      "sha256": "641ea0f07ee5cb90ecfb86632e70530a3d3ed6eb4b8ff6f4632133e8afeb1f51"
+    },
+    {
       "section": "12.4",
       "title": "### 12.4 Placement",
       "sha256": "2ed568cff08975c7948b35e3682772296f2c44d9dbe801f0b0c804be9e18fcd7"
@@ -58,7 +64,7 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "82302109c871d8713d1ce79006150bf1d38d383d1942780f025e6c4f708349a0"
+      "sha256": "7bde16bc1c37ea524184a57a042996a478d4307a9b8dde7d6c708f3190d1e6aa"
     },
     {
       "section": "14.1",
@@ -69,6 +75,11 @@
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
       "sha256": "a3fc78640d58dafc2e9b7ea1584370da5047f51d7f9d6c1c535ad75b2961f8f1"
+    },
+    {
+      "section": "14.3",
+      "title": "### 14.3 `atoll replicate`",
+      "sha256": "1d9e2e29bcd0a8df26451dca2ecabed044ec7ed18b9904629c548bf36a4bb7ac"
     },
     {
       "section": "15.1",

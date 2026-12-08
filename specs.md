@@ -436,6 +436,7 @@ Until a strategy is implemented (see §28), it falls back to `most-free`, with a
 - `atoll replicate --now` runs the pending jobs of a path immediately, ignoring the time window. `--force` does the same, also re-verifies the hashes of existing replicas and retries failed jobs.
 - Refreshing stale copies ignores the mode and runs as soon as possible (§15.4).
 - Through mergerfs, or a file written straight to a disk, `immediate` leaves a window of a few seconds to a few minutes with a single copy. Through Atoll's own view, a new file in `immediate` mode is written in parallel (§21.2, the maintainer, 2026-11-19): as the program writes it, its bytes go to each replica's target too, into a part of `<workdir>/tmp/`, so that they are on every target when the program closes it, and the next pass makes each part a replica by the rest of the copy pipeline (§14). A replica exists, as invariant 7 says, once that is done; until then the file's bytes are on each target, not at its name.
+- `conformance/models/Modes.tla` formalizes the four modes over the daemon's passes and `atoll replicate`, with `--now` and without, the refresh of a stale copy whatever the mode, a disk lost and back, and a run cut off (§29.4).
 
 ### 12.4 Placement
 
@@ -645,6 +646,7 @@ Rules:
 - Without `--now` or `--force`, it only queues: the daemon runs the jobs when they are due (§12.3). With `--now`, it then runs every queued job of those files at once, ignoring `[replication].window` and `not_before_ns`. `--force` does the same, and also re-reads first the copies Atoll made of those files, as `atoll scan --full` reads a copy (§15.10): one that reads as its file's hash is verified again, one that does not is no longer, and one that no longer matches its row is a change, for the next scan. With `--dry-run` it writes nothing, and lists what it would queue as `to-replicate`.
 - It holds the catalog's `flock` (§25), resolves the planned operations of each disk it writes to first (§17.2), and lists one line per job it queued or ran, by path in byte order, then by target position. Output: `api/schemas/replicate.schema.json`.
 - It exits with 0 when every job it ran was `replicated`, when it only queued, or with `--dry-run`; with 4 when a job ended otherwise, or a disk could not be relied on; with 1 when the configuration or the catalog cannot be used; and with 2 on a usage error, `--now` with `--force` included. Creating moves and deletes nothing, so it takes no `--yes` (§25).
+- `conformance/models/Modes.tla` formalizes `atoll replicate` and `--now` beside the daemon's passes: its plan of a file released, and the jobs it queues or runs (§29.4).
 
 ## 15. Changes: detection and propagation
 
