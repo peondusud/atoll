@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's remedies for flaws 66 to 68, 2026-12-08
+
+Asked once flaw 65 was closed (`8f420c4`), the maintainer took the remedies recommended, to build one at a time (TODO.md):
+
+- flaw 66, (a) `fail-settled`: `atoll disk fail` of a disk that answers looks at it first, as `disk remove` does, and refuses while anything there waits for a decision, a copy that is not as its row says, a change, a deletion or a rename made through mergerfs that no pass took in yet, or a copy whose clock runs; the daemon decides them with the disk still in service, and the command goes through when run again. A disk missing gives up what waits there, as §18 says, and so does a disk marked failed by hand in the configuration, a limit;
+- flaw 67, (a) `failed-deleted-hidden`: Atoll's own view presents a failed disk's copy, when no copy is eligible, only where `failed-branch-alone` would keep its branch for it: not once the file's deletion is decided, nor while another copy's clock runs; by file, where mergerfs's branch is the disk's;
+- flaw 68, (a) `made-again-replaces`: a copy the walk finds where its disk has no row, at the path of a file whose deletion is decided and waits for a trash job, the file in no conflict, is the file made again: a change of that file, which the modification step decides once due, never a conflict by its size.
+
 ## The CI's model check in six parts balanced by time, 2026-12-08 (specs.md §27)
 
 - **What failed**: the CI run 48148791015 on `6f80585` cancelled the second of the model check's four parts at its 60 minutes: one instance in four by name had put `FlawViewFolderBackThenOnLive`, 32 min 32 s on that runner and 20 min 8 s on the one of run 48139016549 before it, and `FlawViewWaitedOldName`, 9 min 1 s, together in it, while another part took 28 minutes. No instance failed.
