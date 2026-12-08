@@ -27,7 +27,9 @@
    A changed copy is read after a pass, once no copy of the file is gone (solver.mustWaitMod): a stale copy changed, or
    two changed copies that differ, is a conflict, every version kept (solver.Modify, catalog.applyConflict); the same
    content as its row's is a change of metadata, the row given the object found, first seen now when it is another,
-   verified, the jobs queued left as they are (catalog.applyMetadata, takeLook); other content is a modification, made
+   verified, the jobs queued left as they are, but where a copy was replaced, which drops the file's queued trash jobs,
+   as a deletion decided before no longer stands (catalog.applyMetadata, takeLook; flaw 59 of README.md, fixed with
+   the maintainer's remedy of 2026-12-08, metadata-drops); other content is a modification, made
    the user's, which drops the jobs queued and makes every other copy stale and unverified (catalog.applyModified). A
    stale copy goes to the trash, its object checked as above, and is made again from a copy that is there and not
    stale; with none, it stays (jobs.jobStands).
@@ -346,10 +348,12 @@ ReadChanged(d) ==
                      /\ conf' = TRUE
                      /\ UNCHANGED <<jobs, nohash>>
                [] objs[at[d]] = cc[d].ver ->
-                     \* the same content: metadata, who made them kept, the jobs queued left (catalog.applyMetadata)
+                     \* the same content: metadata, who made them kept, the jobs queued left, but where a copy was
+                     \* replaced, a change and never a deletion, which drops them (catalog.applyMetadata, metadata-drops)
                      /\ cc' = [e \in Disks |-> IF e \in ch THEN taken(e, cc[e].by, TRUE) ELSE cc[e]]
+                     /\ jobs' = IF fresh THEN {} ELSE jobs
                      /\ nohash' = FALSE
-                     /\ UNCHANGED <<jobs, conf>>
+                     /\ UNCHANGED conf
                [] OTHER ->
                      \* a modification: made the user's, the jobs queued dropped, the other copies stale
                      /\ cc' = [e \in Disks |-> IF e \in ch THEN taken(e, "user", TRUE)

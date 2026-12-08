@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 59 closed: metadata-drops, 2026-12-08 (specs.md §15.4)
+
+The maintainer's remedy of 2026-12-08 for flaw 59 of `conformance/models/README.md`, (a) `metadata-drops`.
+
+- **What was so**: the same content saved again through mergerfs, the other copy removed: a deletion decided while the replaced copy was spared or on a disk away gave that copy a trash job; the read of the copy, once looked at, a change of metadata, gave its row the new object and left the job queued (`catalog.applyMetadata`), and the job, finding at the name the object the row then recorded, sent the user's file to the trash.
+- **What is so**: where a changed copy was `replaced`, the read that finds the same content drops the file's queued trash jobs in its transaction, before the copies it makes stale get theirs: a copy replaced, even by the same content, is a change, never a deletion (§15.2, invariant 10). A stale copy's own job comes back once the decisions are made (`queueStale`), as after any decision that drops every trash job of a file.
+- **The models**: `ReadChanged` of `Attribution.tla` drops `jobs` in a change of metadata where a changed copy is another object, and `ModifyFile` of `Replication.tla` its file's `tjob` the same way; of the other modules that cite §15.4, none writes the decision `metadata`, and none changes. TLC, the six instances of `Attribution.tla` and the 34 of `Replication.tla`, 2 workers, 19 min 30 s: each gives what it expects, `FlawAttrResaveTrashed` passing now (470 states), `FlawAttrSplitDeletion` still `NoDeletionUnasked` (flaw 60) and `FlawAttrStaleLeftLive` its liveness (flaw 61); `AttributionLive` explores 300,781 states (307,603 before), and every instance of `Replication.tla` the very same states as its last count, the view's as after flaws 8 to 12 (the README's tables of 2026-11-22 kept counts from before those remedies, which the note of that day gives).
+- **Tests that failed first**: `TestASaveOfTheSameContentIsNeverSentToTheTrashByADeletionDecidedBeforeItWasRead` (`internal/jobs/metadatadrops_test.go`, out of the build tag `flaws` now), and the scenario `daemon-delete-replaced-same-content-away.json`, the same through the binary with disk 1 away by a failed mount: without the remedy, the user's file at t1 went to the trash; with it, the file stays and is replicated again to t2.
+- **Chosen alone, the safest reading, to confirm**: every queued trash job of the file goes, whatever its reason, as a modification drops every queued job and `catalog.DropFileJobs` every trash job of a file whose deletion no longer stands: the stale copies' come back in the same pass. Only queued jobs go, as the read waits while a job of its file runs.
+
 ## The maintainer's remedies for flaws 57 to 61 and observation 14, 2026-12-08
 
 Asked once `Attribution.tla` was committed (`53422a6`), the maintainer chose (a), the remedy recommended, for each of the six findings open, to build one at a time (TODO.md):

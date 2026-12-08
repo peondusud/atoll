@@ -792,10 +792,15 @@ ModifyFile ==
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |-> IF d \in C /\ crow[f][d].st = "stale" THEN NoTJob ELSE tjob[f][d]]]
                   /\ UNCHANGED <<rjob, tick>>
              ELSE IF vs = {cfile[f].ver}
-             THEN \* metadata: the same content; the rows take what the look found.
+             THEN \* metadata: the same content; the rows take what the look found. A copy replaced, a change and
+                  \* never a deletion, drops the file's queued trash jobs, as a deletion decided before no longer
+                  \* stands; a stale copy's comes back once the decisions are made (flaw 59 of README.md, the
+                  \* maintainer's remedy of 2026-12-08, metadata-drops).
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by] ELSE crow[f][d]]]
+                  /\ tjob' = IF \E d \in C : look[f][d].obj # crow[f][d].obj
+                             THEN [tjob EXCEPT ![f] = [d \in Disks |-> NoTJob]] ELSE tjob
                   /\ tick' = tick + 1
-                  /\ UNCHANGED <<cfile, rjob, tjob>>
+                  /\ UNCHANGED <<cfile, rjob>>
              ELSE \* modified: the changed copies are the current version, a user's; every other is stale with a
                   \* trash job, overwritten; every queued job of the file goes, with its pending copies.
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]

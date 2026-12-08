@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 )
 
 // EventModified is written for a file whose copies a modification made stale (specs.md §9, §15.4).
@@ -201,6 +202,14 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 		}
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], false, true); err != nil {
 			return err
+		}
+	}
+	// A copy replaced, even by the same content, is a change, never a deletion: a deletion decided before its read no
+	// longer stands, and its trash job would send the file found there to the trash (specs.md §15.4; flaw 59 of
+	// conformance/models/README.md, metadata-drops). A stale copy's own job comes back in the pass (StaleWithoutJob).
+	if slices.ContainsFunc(m.Changed, func(c ChangedCopy) bool { return c.Replaced }) {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND state = ?", m.FileID, JobQueued); err != nil {
+			return fmt.Errorf("jobs: %w", err)
 		}
 	}
 	if err := markStale(ctx, tx, m); err != nil {
