@@ -90,8 +90,9 @@ NoLossButKeyed == \A d \in Disks : dstat[d] = "up" /\ dstat'[d] = "gone" => vpc'
 NoWalkWhilePlanned == (pc.ph = "walk" \/ pc'.ph = "walk") /\ pc' # pc => \A v \in VIds : vops[v].st # "planned"
 
 (* An action constraint, ViewNamesRmdirLive's: no removal of the view meets a holder other than its first that cannot
-   be relied on, lost or back since the view's last check, so that the instance checks "keyed-left" and not flaw 58,
-   such a removal left planned until the view starts again (README.md): the view journals a removal only while every
+   be relied on, lost or back since the view's last check, so that the instance checks "keyed-left" without flaw 58's
+   paths, such a removal left planned until the view started again (README.md), which FlawViewRmdirStoppedLive checks
+   since its remedy, "holder-back": the view journals a removal only while every
    holder but its first is as the view's check last found it, and no holder but its first that the view holds a handle
    on is lost while the removal has yet to reach it. Return, fair, is never held back: a holder with a handle that is
    up has nothing to return from. *)

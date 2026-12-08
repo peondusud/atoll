@@ -23,7 +23,8 @@ func (w *Writer) Reprise(ctx context.Context) error {
 
 // Recheck resolves, while the view runs, what it left planned, as its start does, under the writer's lock, so that no
 // operation of the view is under way meanwhile: what a disk that could not be relied on left planned, once the view's
-// check every 30 s finds that disk there again (specs.md §21.2). A row that work under way still answers for, a part
+// check every 30 s finds that disk there again, and a folder's removal that stopped at such a disk, a holder other than
+// its first, once that holder is (holderBack; specs.md §21.2). A row that work under way still answers for, a part
 // being written or closed or a move during its copy, is that work's, and stays as it is.
 func (w *Writer) Recheck(ctx context.Context, ready Ready) error {
 	w.mu.Lock()
@@ -44,7 +45,8 @@ type Ready func(disk string) (before int64, ok bool)
 
 // reprise resolves what the view left planned: at its start, ready nil, every row of a disk it has a handle on; while it
 // runs, only the rows ready allows, of a disk back on a mount of its own and confirmed, journaled before that mount
-// (the maintainer, 2026-11-23).
+// (the maintainer, 2026-11-23), and a folder's removal one of whose holders, other than its first, ready allows so
+// (holderBack).
 func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 	if ready == nil {
 		// At its start the view holds nothing open: what a stopped view held is let go of (specs.md §21.2, flaw 10).
@@ -74,7 +76,7 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 		if v.State != catalog.OpPlanned || running && w.isHeld(v.ID) {
 			continue
 		}
-		if !allows(v.Disk, v.AtNS) || !allows(v.Disk2, v.AtNS) {
+		if !allows(v.Disk, v.AtNS) && !holderBack(v, allows) || !allows(v.Disk2, v.AtNS) {
 			continue
 		}
 		if v.Kind == catalog.ViewMove {
@@ -111,6 +113,17 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 			append([]any{"kind", v.Kind, "disk", v.Disk, "path", v.Path, "state", state}, askedBy(v)...)...)
 	}
 	return nil
+}
+
+// holderBack says that a folder's removal left planned has a holder other than its first that allows says is back on a
+// mount of its own, confirmed, since the removal was journaled: the holder it stopped at, one that could not be relied
+// on, as its first holder, whose folder it went to first, never left. The view's check resolves the removal then, as
+// it resolves what was journaled on that holder: done once its folder is gone from its first holder, keying the
+// holders its run never keyed (keyUnreached). Before, it stayed planned until the view's next start, and no pass took
+// in what the view did since (specs.md §21.2; conformance/models/README.md, flaw 58, the maintainer's remedy of
+// 2026-12-08, "holder-back").
+func holderBack(v *catalog.ViewOp, allows func(disk string, at int64) bool) bool {
+	return v.Kind == catalog.ViewRmdir && slices.ContainsFunc(v.Holders, func(h string) bool { return h != v.Disk && allows(h, v.AtNS) })
 }
 
 // resolve says what became of an operation left planned on its disk, and whether what was found is what the view

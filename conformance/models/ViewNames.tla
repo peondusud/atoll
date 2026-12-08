@@ -698,12 +698,14 @@ VMkdirDo ==
 
 (* What a stop left planned (§21.2, The view's journal; reprise.go, resolve and resolveReplace): at the view's start,
    every operation planned whose disk it has a handle on; at its check every 30 s, once a disk is back on a mount of
-   its own, the operations planned there. A rename is done when its new name holds the inode it names, undone
-   otherwise; a folder's when its disk holds a folder at the new name; a folder made when its disk holds something at
-   its name; a folder's removal when its disk no longer holds a folder at its name, undone otherwise. A replacement:
-   its trash resolved first, by the table (not in the trash: undone); then done when the new name holds the inode, or
-   the rename made now when the old name still holds it, left planned when that fails; done otherwise. One operation a
-   step. *)
+   its own, the operations planned there, and a folder's removal one of whose holders is back so, the holder it stopped
+   at, as its first holder never left (flaw 58 of README.md, fixed with the maintainer's remedy of 2026-12-08,
+   "holder-back"; writer.holderBack: before, such a removal stayed planned until the view started again). A rename is
+   done when its new name holds the inode it names, undone otherwise; a folder's when its disk holds a folder at the
+   new name; a folder made when its disk holds something at its name; a folder's removal when its disk no longer holds
+   a folder at its name, undone otherwise. A replacement: its trash resolved first, by the table (not in the trash:
+   undone); then done when the new name holds the inode, or the rename made now when the old name still holds it, left
+   planned when that fails; done otherwise. One operation a step. *)
 
 Resolve(v) ==
     LET o == vops[v]
@@ -766,7 +768,8 @@ VCheck ==
     /\ \E d \in Disks : (Up(d) /\ vsess[d] # mgen[d] + 1) \/ (~Up(d) /\ vsess[d] # 0)
     /\ LET back == {d \in Disks : Up(d) /\ vsess[d] # mgen[d] + 1} IN
        /\ vsess' = [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
-       /\ vpc' = [ph |-> "reprise", todo |-> {v \in VIds : vops[v].st = "planned" /\ vops[v].d \in back}]
+       /\ vpc' = [ph |-> "reprise",
+                  todo |-> {v \in VIds : vops[v].st = "planned" /\ (vops[v].d \in back \/ (vops[v].k = "rmdir" /\ vops[v].h \cap back # {}))}]
     /\ UNCHANGED <<disk, cat, vops, nextV, pc, cnt, nver, ghost>>
 
 VRepriseOp ==
