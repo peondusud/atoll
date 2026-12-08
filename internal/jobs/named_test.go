@@ -60,8 +60,9 @@ func TestANamedDeletionIsDecided(t *testing.T) {
 		t.Fatalf("no clock: whole %v", out.Whole)
 	}
 	b.now += 30_000_000_000
-	// No name given: the clock of the copy brings its name back, and nothing more.
-	walks := b.countWalks()
+	// No name given: the clock of the copy brings its name back, and nothing more; on t2, the name of the copy left,
+	// looked at before the deletion is decided (flaw 60 of conformance/models/README.md, deletion-looks), and nothing
+	// more.
 	out = b.passOn()
 	if one := lineOf(out, "t1"); one == nil || !one.Partial {
 		t.Fatalf("lines %+v", out.Disks)
@@ -69,8 +70,8 @@ func TestANamedDeletionIsDecided(t *testing.T) {
 	if got := outcomeOf(out, KindTrash, "a"); got != "trashed" || b.exists("t2", "media/a") {
 		t.Fatalf("the copy on t2: %q, %+v", got, out.Operations)
 	}
-	if walks["t2"] != 0 {
-		t.Errorf("t2 walked: %v", walks)
+	if two := lineOf(out, "t2"); two == nil || two.Spared || !two.Partial || len(out.Whole) != 0 {
+		t.Errorf("t2 not looked at by name alone: lines %+v, whole %v", out.Disks, out.Whole)
 	}
 }
 

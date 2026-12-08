@@ -99,7 +99,6 @@ Still open, though the solver, the scanner and `atoll names check` are built:
 
 ## The models of the maintainer's answers of 2026-12-08 (DONE.md)
 
-- **Flaw 60 of `conformance/models/README.md`, open, to build: the maintainer chose (a) `deletion-looks` on 2026-12-08**: a replacement through mergerfs split across two passes is decided a deletion, from the row of the disk the pass spared. The remedy: the pass looks at the copies left on the disks it spared before deciding a deletion. Nothing is lost.
 - **Flaw 61 of `conformance/models/README.md`, open, to build: the maintainer chose (a) `stale-goes` on 2026-12-08**: a stale copy whose job a pass left queued, then left alone when the user deletes the current copy, stays stale for good. The remedy: the stale copy goes with its file, to the trash. Nothing is lost.
 - **The three models left, one at a time** (DONE.md, "The maintainer's answers of 2026-12-08"): the mergerfs view (§21.1, invariant 14); the modes `immediate` and `scheduled` and `atoll replicate` with their reprises (§12.3, §14.3); scan and adoption (§15.10, invariant 16).
 

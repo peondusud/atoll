@@ -3,7 +3,6 @@
 package jobs
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/watch"
@@ -11,25 +10,6 @@ import (
 
 // The code's tests of the flaws of conformance/models/README.md still open go here, behind the build tag flaws, each
 // failing until the maintainer's remedy is in.
-
-// Flaw 60 of conformance/models/README.md, the model Attribution's trace (FlawAttrSplitDeletion) in the code: through
-// mergerfs, an atomic save on t1 replaces the file there, and mergerfs removes t2's copy. t2's group ripens first: its
-// copy found gone, its clock comes due while t1's group has not ripened, and the pass, which spares t1, reads t1's
-// copy as its row says, there, and a peer (solver.isDeletion): a deletion is decided, a replacement read as a deletion
-// (invariant 10), which the guard counts, and whose trash job only its identity check drops.
-func TestFlaw60AReplacementSplitAcrossPassesIsNeverDecidedADeletion(t *testing.T) {
-	b := pool(t)
-	b.passLater()
-	b.write("t1", "a.tmp", "y")
-	b.rename("t1", "a.tmp", "a")
-	b.remove("t2", "a")
-	b.passNames("t2", watch.Named{Path: "a", Deleted: true})
-	b.now += 30_000_000_000
-	out := b.passOn()
-	if slices.Contains(out.Decisions, Decision{Path: "a", Kind: "deleted"}) {
-		t.Errorf("a replacement decided a deletion: %+v, %+v", out.Decisions, out.Operations)
-	}
-}
 
 // Flaw 61 of conformance/models/README.md, the model Attribution's trace (FlawAttrStaleLeftLive) in the code: a user
 // edits Atoll's replica on t2 directly, which the read takes in as a modification, the original on t1 stale, its trash

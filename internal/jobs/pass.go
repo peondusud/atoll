@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -596,6 +597,9 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 		}
 		walk.Add(id, names)
 	}
+	if err := p.addLeftOfDeletions(ctx, walk); err != nil {
+		return nil, err
+	}
 	for i := range planned {
 		walk[planned[i].Disk] = Whole
 	}
@@ -611,6 +615,35 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 		}
 	}
 	return walk, nil
+}
+
+// addLeftOfDeletions looks, before a deletion is decided, at the name of each copy left of a file a copy of which went,
+// its clock run out, on a disk this pass would spare or look at other names of: such a disk reads its copies as their
+// rows say, and a copy there replaced or edited since makes the file a change, never a deletion, as through mergerfs
+// whose save removes the other copies, each disk's group ripening on its own (specs.md §15.2, §15.13; flaw 60 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-08, deletion-looks). A dry run, whose clocks all
+// count as due, looks at those of every clock. Past watch.MaxNames names, the disk is walked whole.
+func (p *pass) addLeftOfDeletions(ctx context.Context, walk Scope) error {
+	due := int64(math.MaxInt64)
+	if p.apply {
+		due = p.now - p.debounce.Nanoseconds()
+	}
+	left, err := catalog.LeftOfDueDeletions(ctx, p.db, due)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	byDisk := map[string][]watch.Named{}
+	for i := range left {
+		byDisk[left[i].Disk] = append(byDisk[left[i].Disk], watch.Named{Path: left[i].Path})
+	}
+	for _, id := range slices.Sorted(maps.Keys(byDisk)) {
+		if names := byDisk[id]; len(names) > watch.MaxNames {
+			walk[id] = Whole
+		} else {
+			walk.Add(id, names)
+		}
+	}
+	return nil
 }
 
 // viewNames gives, by disk, what this pass looks at for the operations of Atoll's own view no pass has taken in: the

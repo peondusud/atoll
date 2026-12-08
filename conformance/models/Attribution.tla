@@ -9,8 +9,10 @@
    once deletes.debounce has gone by since its last event, and a user who saves again within it keeps it from
    ripening). A group only Atoll made asks for nothing (watch.HeardNames); any other asks the next pass to look at the
    name, "deleted" when an event said so (moved-from never does). A pass that has no reason but events and clocks looks
-   at the names heard and the names its clocks and changed copies wait at, and spares every other disk, whose copies
-   read as their rows say ("there", jobs.verdictOf); a rescan walks every disk.
+   at the names heard and the names its clocks and changed copies wait at, and, once a copy's clock has run out, at the
+   names of the copies left of its file (jobs.addLeftOfDeletions; flaw 60 of README.md, fixed with the maintainer's
+   remedy of 2026-12-08, deletion-looks), and spares every other disk, whose copies read as their rows say ("there",
+   jobs.verdictOf); a rescan walks every disk.
    A look compares every row but a pending one, a stale one as any other (catalog.EachKnownCopy). At a name it concludes
    a copy gone only when an event said it was deleted there or its row says it went (solver.NamedVerdict); otherwise
    nothing, and the next pass walks that disk whole. A copy found gone that Atoll's own trash holds is Atoll's own
@@ -207,12 +209,15 @@ Due(d) ==
 -----------------------------------------------------------------------------
 (* A pass (§15.13): a rescan walks every disk whole; any other needs a reason, a name heard, a disk to walk whole or a
    clock due, and looks at the names heard, the disks to walk whole and the names its clocks and changed copies wait
-   at, sparing every other disk. *)
+   at, and, before a deletion is decided, a copy's clock run out, at the name of each copy left of its file
+   (deletion-looks), sparing every other disk. *)
 Reason == \E d \in Disks : heard[d] # "none" \/ whole[d] \/ cc[d].clk = "due"
 
 Scope(rescan) == [d \in Disks |-> IF rescan \/ whole[d] THEN "whole"
                                   ELSE IF heard[d] # "none" THEN heard[d]
                                   ELSE IF cc[d].st \in {"changed", "gone"} THEN "name"
+                                  ELSE IF cc[d].st = "ok" /\ \E g \in Disks \ {d} : cc[g].st = "gone" /\ cc[g].clk = "due"
+                                  THEN "name"
                                   ELSE "spared"]
 
 (* What a look finds of a copy row, a stale one as any other (solver.VerdictOf, solver.NamedVerdict). *)
