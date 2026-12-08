@@ -333,7 +333,12 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
 	} else {
 		var walked *Walked
-		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads); err == nil {
+		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
+		var known int64
+		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
 			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
 		}
 	}
@@ -382,7 +387,7 @@ func needsConfirming(r *Report) bool {
 	})
 }
 
-func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits, reads *xattrReader) (*Walked, error) {
+func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits, reads *xattrReader, files int) (*Walked, error) {
 	root, err := m.OpenRoot(d.Mount, d.Root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
@@ -392,7 +397,7 @@ func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limit
 		_ = root.Close()
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
 	}
-	walked, err := Walk(ctx, root, limits)
+	walked, err := walkWithRoom(ctx, root, limits, files)
 	if err == nil {
 		err = reads.readAll(ctx, root, walked)
 	}

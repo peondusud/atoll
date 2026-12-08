@@ -184,11 +184,18 @@ func newWalker(ctx context.Context, root fsx.Dir, prefix string, top *fsx.Stat, 
 // Walk reads everything below a root, through handles, never following a symlink, as far as limits say. A listed name
 // that can no longer be reached is reported, and any other error stops the walk.
 func Walk(ctx context.Context, root fsx.Dir, limits Limits) (*Walked, error) {
+	return walkWithRoom(ctx, root, limits, 0)
+}
+
+// walkWithRoom is Walk, its list of files given room for files at once: grown file by file, a list of every file of a
+// disk allocates some five times what it ends with, the runtime growing a large one by a quarter at a time, and holds
+// for a moment both its old size and its new one (specs.md §26).
+func walkWithRoom(ctx context.Context, root fsx.Dir, limits Limits, files int) (*Walked, error) {
 	top, err := root.Info()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
 	}
-	w := &Walked{}
+	w := &Walked{Files: make([]FoundFile, 0, files)}
 	k := newWalker(ctx, root, "", &top, w, limits)
 	k.stack[0].dev, k.stack[0].ino, k.stack[0].mountID = top.Dev, top.Ino, top.MountID
 	if err := k.walkFolder(k.stack[0], ""); err != nil {

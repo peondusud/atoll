@@ -43,7 +43,7 @@ func FileAt(ctx context.Context, db *sql.DB, path string) (*FileRow, error) {
 		return nil, fmt.Errorf("files: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	list, err := r.readFiles(rows)
+	list, err := r.readFiles(rows, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ const fileByIDQuery = "SELECT " + fileColumns + " FROM (SELECT * FROM files WHER
 
 // firstFile gives the file the rows hold, or nil when they hold none.
 func firstFile(r *FileReader, rows *sql.Rows) (*FileRow, error) {
-	list, err := r.readFiles(rows)
+	list, err := r.readFiles(rows, 1)
 	if err != nil {
 		return nil, err
 	}

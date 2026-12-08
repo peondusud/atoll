@@ -500,6 +500,9 @@ type FileReader struct {
 	db     *sql.DB
 	after  []byte
 	shared map[string]string
+	// last is how many files the last page held: the next page is given room for as many at once, a full page's after
+	// a full page, and the first grows from one, as a page of one file must not take a full page's room (specs.md §26).
+	last int
 }
 
 // NewFileReader starts before the first file.
@@ -545,25 +548,39 @@ func (r *FileReader) page(ctx context.Context, files string) ([]FileRow, error) 
 		return nil, fmt.Errorf("files: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	list, err := r.readFiles(rows)
+	list, err := r.readFiles(rows, max(r.last, 1))
 	if err != nil {
 		return nil, err
 	}
+	r.last = len(list)
 	if len(list) > 0 {
 		r.after = []byte(list[len(list)-1].Path)
 	}
 	return list, nil
 }
 
-func (r *FileReader) readFiles(rows *sql.Rows) ([]FileRow, error) {
-	files := []FileRow{}
+// readFiles reads the files the rows hold, given room for that many at once: grown from one, a page's list allocated
+// some three times what it held (specs.md §26).
+func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
+	files := make([]FileRow, 0, room)
 	// RawBytes: most of these are shared, and copying each first is what took the memory.
 	var p, rule, mode, state, original, disk, createdBy, copyState sql.RawBytes
+	// The same variables for every row: their addresses go to Scan, so each declared in the loop went to the heap
+	// at every row. Each is set whole at every row, as Scan sets each column's, NULL included.
+	var f FileRow
+	var c CopyRow
+	var firstSeen sql.NullInt64
+	var old []byte
+	// The copies of the file being read, gathered here, then given to it as a list of their own count.
+	var copies []CopyRow
+	flush := func() {
+		if n := len(files); n > 0 && len(copies) > 0 {
+			files[n-1].Copies = slices.Clone(copies)
+		}
+		copies = copies[:0]
+	}
 	for rows.Next() {
-		var f FileRow
-		var c CopyRow
-		var firstSeen sql.NullInt64
-		var old []byte
+		f, c = FileRow{}, CopyRow{}
 		err := rows.Scan(&f.ID, &p, &f.Size, &f.MtimeNS, &f.Hash, &f.ReplicasTarget, &rule, &mode, &state, &original, &f.FirstSeenNS, &f.ConflictHeld,
 			&disk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BtimeNS, &createdBy, &firstSeen, &c.VerifiedNS, &copyState, &c.FileKey,
 			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS)
@@ -571,6 +588,7 @@ func (r *FileReader) readFiles(rows *sql.Rows) ([]FileRow, error) {
 			return nil, fmt.Errorf("files: %w", err)
 		}
 		if n := len(files); n == 0 || files[n-1].ID != f.ID {
+			flush()
 			f.Path = string(p)
 			f.Rule, f.Original = r.shareNull(rule), r.shareNull(original)
 			f.Mode, f.State = r.share(mode), r.share(state)
@@ -583,13 +601,13 @@ func (r *FileReader) readFiles(rows *sql.Rows) ([]FileRow, error) {
 				place := string(old)
 				c.OldPath = &place
 			}
-			last := &files[len(files)-1]
-			last.Copies = append(last.Copies, c)
+			copies = append(copies, c)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("files: %w", err)
 	}
+	flush()
 	return files, nil
 }
 
