@@ -670,6 +670,7 @@ Rules:
 - File identity (`same`): on one disk, the same inode or NTFS file ID and the same creation time (§7); where either has none, the same inode, size and modification time. A row with no inode recorded matches no inode, so it is the `same` as nothing. The change time is no part of it, as a rename moves it on every driver, and the inode alone is not enough: a new file right after a removal takes the same inode 40 times of 40 on ext4 and on ntfs3, with another creation time each time (measured on Linux 6.12 and 7.3). If this were wrong, the copies at one name would differ, which a read reports (§15.10), and nothing would have left the library on the strength of it (§15.12).
 - Hard links: each name under the root that a look has recorded is a separate logical file, so a name that already has its row is never the target of a rename. This covers Sonarr/Radarr links between `Téléchargements/` and a library, made directly on a disk or through Atoll's own view (§21.2): removing one name is a deletion of that name. A name with no row is the target of a rename when it is the only one the file has, however many links it has outside the root: a torrent client's own link must not turn a rename into a deletion.
 - Operations recorded in `ops` are Atoll's own and are never interpreted as user actions.
+- `conformance/models/Attribution.tla` formalizes who made a change and what the passes make of it: each disk's events grouped at the path and ripe in any order, who made them as the watcher reads it, a user's change read as Atoll's own, inotify, the names a pass looks at and the disks it spares, beside the deletions of §15.5 and the read of a changed copy of §15.4 (§29.4).
 
 ### 15.2 Through the merged view (mergerfs)
 
@@ -678,6 +679,7 @@ Rules:
 - ntfs3 with `ads` does not refuse a name with `:`, even under `windows_names`: it reads `m:n` as the stream `n` of the file `m`. Through the merged view, a rename onto `m:n` succeeds and replaces the content of the file `m` on that branch, even when that was the only copy of an unrelated file. With no file `m`, the copy becomes a file `m` there, and the merged view shows it too. The page cache hides the damage until the cache is dropped or the disk remounted. Measured on Linux 7.3.1. Atoll cannot stop mergerfs from doing this, so it refuses `ads` (§10).
 - An atomic save (`rename(tmp, file)`) renames only on the branch holding `tmp`; mergerfs then removes `file` from the other branches. Atoll sees "replaced on one disk, deleted on the others" and treats it as a modification (§15.4), never as a deletion.
 - Phase 1 limit: a deletion through mergerfs removes every copy immediately. Mitigations: the optional link guard (§17), Samba's `recycle` module with a visible repository at the pool root outside the library folders (`recycle:repository = Recycle`), and the Sonarr/Radarr recycling bins.
+- `conformance/models/Attribution.tla` formalizes a deletion and an atomic save through mergerfs, with new content or the same, beside a user's changes directly on a disk (§29.4).
 
 ### 15.3 Renames directly on one disk
 

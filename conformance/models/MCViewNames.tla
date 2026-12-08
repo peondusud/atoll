@@ -101,6 +101,10 @@ RemovalHoldersChecked ==
     /\ vpc.ph = "op" /\ vpc.s = "rm" =>
            \A h \in vpc.left \ {vops[vpc.v].d} : vsess[h] # 0 => dstat'[h] = dstat[h] /\ mgen'[h] = mgen[h]
 
+(* A state constraint, FlawViewMakeSkippedLive's: the view's operations come as a make, a removal, then two folders'
+   renames, the shape of observation 11's trace (README.md), so that the instance reaches observation 14 in minutes. *)
+ViewOrderMakeMoot == \A v \in VIds : vops[v].k # "none" => vops[v].k = <<"mkdir", "rmdir", "mvdir", "mvdir">>[v]
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)

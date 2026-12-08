@@ -14,7 +14,8 @@
     "Disks.tla",
     "Scrub.tla",
     "Balance.tla",
-    "Rebuild.tla"
+    "Rebuild.tla",
+    "Attribution.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -62,6 +63,16 @@
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
       "sha256": "a3fc78640d58dafc2e9b7ea1584370da5047f51d7f9d6c1c535ad75b2961f8f1"
+    },
+    {
+      "section": "15.1",
+      "title": "### 15.1 Detection",
+      "sha256": "045e137febc5b72bde12ed7a1861a0a48949a7b0774237e8e5f1ec9038477b0a"
+    },
+    {
+      "section": "15.2",
+      "title": "### 15.2 Through the merged view (mergerfs)",
+      "sha256": "db34a0849cac76d26531494d9620bda0d337c6b8ff91501a220e7b2dc7880f74"
     },
     {
       "section": "15.3",

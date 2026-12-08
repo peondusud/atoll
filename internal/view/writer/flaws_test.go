@@ -17,7 +17,7 @@ import (
 // that stops at a holder other than its first, one that cannot be relied on, stays planned while the view runs. Its
 // first holder never left, and the view's check resolves only what was journaled on a disk it finds back on a mount of
 // its own: the removal waits for the view's next start, and no pass takes it in meanwhile.
-func TestARemovalStoppedAtAHolderNotItsFirstIsResolvedOnceThatHolderIsBack(t *testing.T) {
+func TestFlaw58ARemovalStoppedAtAHolderNotItsFirstIsResolvedOnceThatHolderIsBack(t *testing.T) {
 	b := newBench(t, "ext4")
 	ctx := t.Context()
 	for _, disk := range []string{"t1", "t2"} {
