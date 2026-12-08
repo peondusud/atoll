@@ -54,6 +54,9 @@ type Modification struct {
 	Reference string
 	// Answered says that a confirm of the mass-modification guard answered it (specs.md §15.6).
 	Answered bool
+	// Unread says that no copy was read: a metadata change of copies the view only touched, each keeping its
+	// verification (takeLookUnread; jobs.recordViewTouched; specs.md §15.4).
+	Unread bool
 }
 
 // ApplyModification records a modification in one transaction, before anything runs on a disk (specs.md §15.4).
@@ -190,6 +193,12 @@ func QueueOverwrite(ctx context.Context, db *sql.DB, fileID int64, src, disk str
 // applyMetadata records a metadata-only change, once its time has reached each copy it could (specs.md §15.4).
 func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification) error {
 	for i := range m.Changed {
+		if m.Unread {
+			if err := takeLookUnread(ctx, tx, m.FileID, &m.Changed[i]); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], false, true); err != nil {
 			return err
 		}
@@ -250,6 +259,20 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 			mode = ?13, uid = ?14, gid = ?15
 		WHERE file_id = ?1 AND disk_id = ?2`,
 		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verifiedNS, makeUser, c.Replaced, nowNS, c.Mode, c.UID, c.GID)
+	if err != nil {
+		return fmt.Errorf("copy on %q: %w", c.Disk, err)
+	}
+	return nil
+}
+
+// takeLookUnread gives a copy the view only touched what a look found of it, unread, its verification kept: what the
+// view did changed nothing of its content, and the read that verified it began before the change time it holds now,
+// so that a mismatch a later scrub finds in it is a conflict, never rot (racy-conflict, specs.md §15.4, §16).
+func takeLookUnread(ctx context.Context, tx *sql.Tx, fileID int64, c *ChangedCopy) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, mode = ?9, uid = ?10, gid = ?11
+		WHERE file_id = ?1 AND disk_id = ?2`,
+		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, c.Mode, c.UID, c.GID)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
 	}

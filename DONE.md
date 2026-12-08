@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A link or an attribute through the view no longer reads its copy whole, 2026-12-08 (specs.md §15.4)
+
+- **What was so**: a hard link made through Atoll's own view, or an extended attribute set or removed through it, moves the change time of the copy it touches, and its link count for a link; the next pass read that copy whole, twice (the hash, then the read again without cache), as it reads a `touch`, though the view's journal said what moved it. Sonarr and Radarr import by hard link: through the view, each import read the film again.
+- **What is so**: a changed copy whose look holds what its row says of its size, modification time, mode and owner, its change time later, and whose disk's journal of the view since that change time holds, at its name, above it, or at a name such a link gave it, only links from those names and attribute changes at them, done and keyed by its inode, is recorded as the look finds it, unread (`jobs.recordViewTouched`, `viewTouchedOnly`, `changedAlone`, `touchedAlone`; `catalog.ViewOpsOnSince`; `Modification.Unread`, `takeLookUnread`). A file decides so only when every changed copy is such; otherwise it is read as before.
+- **Decided alone, the safest reading, to confirm**: the copy keeps its verification. The read that verified it began before the change time it holds now, so a mismatch a later scrub finds in it is a conflict, never rot (racy-conflict, §16): an edit made directly on the disk in that window, keeping the size and both dates, is kept with the other version, never repaired away; it is no longer propagated as a modification at the next pass. Unverifying the copy instead, as a move does, held back the propagation of a later deletion of that name until a scrub read it (`solver.isDeletion` asks every copy gone verified): `TestAPassTakesInAHardLinkThroughTheView` failed with it.
+- **Tests that failed first**: `TestALinkThroughTheViewReadsNoCopyWhole` and `TestAnAttributeThroughTheViewReadsNoCopyWhole` (two reads each before); with them `TestALinkThroughTheViewThenAnEditIsRead`, and the tables `TestChangedAloneComparesEveryRecordedField` and `TestTouchedAloneReadsTheJournalAtTheCopysNames`, each condition alone.
+- **The models**: §15.4's fingerprint changed; the modules that cite it are unchanged, none of them making a link or an attribute through the view, which the rule needs.
+- **Mutants**: the equivalent `modify.go:291:31` followed to `378:31`.
+
 ## Flaw 56's remedy (a) built as a hardening; flaw 56 never reproduced, 2026-12-07 (specs.md §21.2)
 
 - On a folder's rename's own disk too, a folder at the old name other than the one the journal keyed reads as the rename undone only once the other holders' moves are decided (`jobs.folderUndone`, `keyedDecided`), as on any holder; in the model, `again` in `TMoot` asks `decided(e)` of every holder. Every instance of `MCViewNames.tla` gives what it expects with it.

@@ -657,6 +657,10 @@ const openViewOpsSQL = `
 		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid
 	FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id`
 
+// viewOpsOnSinceSQL is openViewOpsSQL for every operation on a disk journaled at or after a time, taken in or not,
+// undone or not.
+var viewOpsOnSinceSQL = strings.Replace(openViewOpsSQL, "taken_ns IS NULL AND state <> 'undone'", "disk_id = ? AND at_ns >= ?", 1)
+
 // ViewFolderKey gives the inode, in decimal, of the folder the last folder's rename of the view from one name to
 // another, done, taken in or not, keyed on a disk before it renamed it there (view_holders.folder_key): "" when no such
 // rename is journaled, or when it keyed none there, as on a disk the view held no handle on; and the time that rename
@@ -717,7 +721,17 @@ func ViewFolderUnkeyedSince(ctx context.Context, db *sql.DB, disk, from, to stri
 // OpenViewOps gives the operations of the view that no pass has taken in, planned or done, by id: what the view
 // presents over the catalog's rows (specs.md §21.2).
 func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
-	rows, err := db.QueryContext(ctx, openViewOpsSQL)
+	return readViewOps(ctx, db, openViewOpsSQL)
+}
+
+// ViewOpsOnSince gives every operation of the view on a disk journaled at or after a time in Unix nanoseconds UTC, in
+// the order of their ids, taken in or not, undone or not (jobs.viewTouchedOnly).
+func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) ([]ViewOp, error) {
+	return readViewOps(ctx, db, viewOpsOnSinceSQL, disk, since)
+}
+
+func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]ViewOp, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("view journal: %w", err)
 	}
