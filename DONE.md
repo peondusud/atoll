@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 57 closed: later-own, 2026-12-08 (specs.md §21.2)
+
+The maintainer's remedy of 2026-12-08 for flaw 57 of `conformance/models/README.md`, (a) `later-own`.
+
+- **What was so**: the view made a folder at a name on one disk alone, renamed it, the only disk that held it, then made a folder at its old name again, on another disk. The take-in left out at that old name what a disk that held none of the folder renamed holds there (the maintainer's remedy of 2026-12-04, `view.Tree.dropUnheld`): the second disk's folder, which the view presented from that disk. The first make never agreed at the old name, nor the rename, nor the second make, and none of them was taken in, for good; what the view presented stayed laid over the catalog, nothing lost.
+- **What is so**: a renamed folder's old name keeps the disks a later operation of the view named at or below it, as a removal's name does since `keyed-left` (`view.unheldOf`): what the view put there since is its own, which it presents from that disk, and the catalog alone presents it too, so the operations agree and are taken in. A user's folder made there directly on a disk that held none of the folder renamed is still left out, and stays.
+- **The model**: `Kept` of `ViewNames.tla` asks `LaterOn` of a folder's rename as of a removal. TLC, the 53 instances of `MCViewNames.tla`, `test/tla/run.sh`, 2 workers, on 2026-12-08, with observation 14's remedy, each as it expects: `FlawViewFolderMadeAtOldNameLive` passes (144,889 states, 48 s), where its liveness failed at 144,907; flaw 58's `FlawViewRmdirStoppedLive` still fails its liveness, at 571,412 states, 631,679 with observation 14's remedy alone, and observation 8's `FlawViewFolderOntoTakenLive` as before (21,176); the other 50 pass at the very same states. The other modules that cite §21.2, `Conflicts.tla`, `Copies.tla`, `Rebuild.tla`, `Replication.tla`, `Trash.tla` and `ViewMove.tla`, model no folder's rename of the view: none changes.
+- **Test that failed first**: `TestAFolderTheViewMakesAgainWhereItRenamedOneIsTakenIn` (`internal/view/takenleft_test.go`, out of the build tag `flaws`; `internal/view/flaws_test.go`, empty now, is gone): the model's trace, nothing taken in before the remedy, every operation taken in with it.
+- **Chosen alone, the safest reading, to confirm**: the disks kept are those a later operation of the view named at or below the old name, whatever it did there, a make, a rename onto or from it, or a removal, as at a removal's name.
+
 ## Observation 14 closed: make-moot-unkeyed, 2026-12-08 (specs.md §21.2)
 
 The maintainer's remedy of 2026-12-08 for observation 14 of `conformance/models/README.md`, (a) `make-moot-unkeyed`.

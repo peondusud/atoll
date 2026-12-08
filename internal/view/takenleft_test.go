@@ -80,3 +80,17 @@ func takenInAll(t *testing.T, folders map[string][]string, ops []*catalog.ViewOp
 		t.Errorf("taken in: %v, want every operation, %v", taken, want)
 	}
 }
+
+// Flaw 57 of conformance/models/README.md: the view makes a folder at Shows/C on t1 alone, renames it to Shows/B, then
+// makes a folder at Shows/C again, on t2, which held none of the folder renamed. The take-in left out at the old name
+// what such a disk holds there (dropUnheld, the maintainer's remedy of 2026-12-04): t2's folder, which the view presents
+// from t2. The first make never agreed at Shows/C, nor the rename, nor the second make, and none was taken in, for good.
+// A rename's old name keeps the disks a later operation of the view named there now, as a removal's name does (the
+// maintainer's remedy of 2026-12-08, "later-own").
+func TestAFolderTheViewMakesAgainWhereItRenamedOneIsTakenIn(t *testing.T) {
+	takenInAll(t, map[string][]string{"t1": {"Shows", "Shows/B"}, "t2": {"Shows", "Shows/C"}}, []*catalog.ViewOp{
+		{Kind: catalog.ViewMkdir, Disk: "t1", Path: "Shows/C", Folder: true, Holders: []string{"t1"}, AtNS: 10},
+		{Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/C", Path2: "Shows/B", Folder: true, Holders: []string{"t1"}, AtNS: 12},
+		{Kind: catalog.ViewMkdir, Disk: "t2", Path: "Shows/C", Folder: true, Holders: []string{"t2"}, AtNS: 14},
+	})
+}

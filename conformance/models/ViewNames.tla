@@ -1600,11 +1600,13 @@ HeldBy(o) == IF o.k = "mvdir" THEN o.h ELSE Disks
    a folder the view removed, which takes away nothing a disk that held none of it holds there ("keyed-left", the
    maintainer's remedy of 2026-12-08): a folder a walk that waited there recorded only since, or a user's made after;
    before, the removal never agreed, and the view hid that folder for good (observation 13, README.md). A removal's
-   name keeps the disks a later operation of the view named there too (LaterOn): what the view put there since is its
-   own, which it presents from that disk; left out, a folder it made again there on a disk the removal never held never
-   agreed, and nothing at that name was taken in, for good (TLC, ViewNamesRmdirLive, 2026-12-08, README.md). *)
+   name, and a rename's old name, keep the disks a later operation of the view named there too (LaterOn): what the view
+   put there since is its own, which it presents from that disk; left out, a folder it made again there on a disk the
+   removal never held never agreed, and nothing at that name was taken in, for good (TLC, ViewNamesRmdirLive,
+   2026-12-08, README.md), and so at a rename's old name ("later-own", flaw 57's remedy, the maintainer's of 2026-12-08;
+   view.unheldOf). *)
 LaterOn(v, F, ds) == UNION {{vops[w].d} \cup vops[w].h : w \in {x \in ds : x > v /\ (vops[x].p[1] = F \/ vops[x].q[1] = F)}}
-Kept(F, ds) == Disks \ UNION {Disks \ (vops[v].h \cup (IF vops[v].k = "rmdir" THEN LaterOn(v, F, ds) ELSE {})) :
+Kept(F, ds) == Disks \ UNION {Disks \ (vops[v].h \cup LaterOn(v, F, ds)) :
                                   v \in {w \in ds : vops[w].k \in {"mvdir", "rmdir"} /\ vops[w].p[1] = F}}
 CatFilesK(q, ds) == {f \in FileIds : cf[f].on /\ cf[f].path = q /\ \E e \in Kept(q[1], ds) : CopyAtPath(f, e)}
 CatPathK(ps, ds) == LET with == {i \in 1..Len(ps) : CatFilesK(ps[i], ds) # {}} IN IF with = {} THEN None ELSE ps[Min(with)]

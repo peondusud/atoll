@@ -116,11 +116,13 @@ type unheld struct {
 
 // unheldOf gives the folders' renames and removals among the view's operations that journaled their holders (specs.md
 // §21.2): a removal since migration 0034 ("keyed-left", the maintainer's remedy of 2026-12-08), which takes away from a
-// disk only the folder it keyed there, as a rename takes only the folder it held. A removal's name keeps too the disks
-// a later operation of the view named at or below it, the open operations given in the order of their ids: what the
-// view put there since is its own, which it presents from that disk and the catalog alone must present too. Before,
-// a folder the view made again at that name on a disk the removal never held was left out there, and neither the make
-// nor any operation before it at that name was taken in, for good (TLC, ViewNamesRmdirLive, 2026-12-08).
+// disk only the folder it keyed there, as a rename takes only the folder it held. A removal's name, and a rename's old
+// name, keep too the disks a later operation of the view named at or below them, the open operations given in the order
+// of their ids: what the view put there since is its own, which it presents from that disk and the catalog alone must
+// present too. Before, a folder the view made again at that name on a disk the removal never held was left out there,
+// and neither the make nor any operation before it at that name was taken in, for good (TLC, ViewNamesRmdirLive,
+// 2026-12-08); at a rename's old name, the same (conformance/models/README.md, flaw 57, the maintainer's remedy of
+// 2026-12-08, "later-own").
 func unheldOf(open []catalog.ViewOp) []unheld {
 	var list []unheld
 	for i := range open {
@@ -128,13 +130,10 @@ func unheldOf(open []catalog.ViewOp) []unheld {
 		if (v.Kind != catalog.ViewRename && v.Kind != catalog.ViewRmdir) || !v.Folder || v.Holders == nil {
 			continue
 		}
-		holders := v.Holders
-		if v.Kind == catalog.ViewRmdir {
-			holders = slices.Clone(holders)
-			for j := i + 1; j < len(open); j++ {
-				if w := &open[j]; at(w.Path, v.Path) || w.Path2 != "" && at(w.Path2, v.Path) {
-					holders = append(append(holders, w.Disk, w.Disk2), w.Holders...)
-				}
+		holders := slices.Clone(v.Holders)
+		for j := i + 1; j < len(open); j++ {
+			if w := &open[j]; at(w.Path, v.Path) || w.Path2 != "" && at(w.Path2, v.Path) {
+				holders = append(append(holders, w.Disk, w.Disk2), w.Holders...)
 			}
 		}
 		list = append(list, unheld{from: v.Path, holders: holders})
