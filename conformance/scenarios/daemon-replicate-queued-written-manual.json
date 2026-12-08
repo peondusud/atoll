@@ -2,7 +2,7 @@
  "format_version": 1,
  "spec": "specs.md \u00a712.3, \u00a714.3, \u00a715.4",
  "clock": "2030-01-01T00:00:00Z",
- "description": "A file in manual mode: atoll replicate, without --now, queues its copy to t2, for the daemon to run when it is due. The user writes into the file before the daemon has run it: once that change is due, the daemon is to make the copy of the new version, as atoll replicate asked for it (conformance/models/README.md, flaw 64, FlawModesQueuedWritten). Fails while the flaw is open: the modification takes the queued job and its pending copy, and the plan, the file held for atoll replicate, makes no copy.",
+ "description": "A file in manual mode: atoll replicate, without --now, queues its copy to t2, for the daemon to run when it is due. The user writes into the file before the daemon has run it: once that change is due, the modification keeps the queued job and its pending copy, its source the copy that changed, and the daemon makes the copy of the new version, as atoll replicate asked for it (owed-kept, the maintainer's remedy of 2026-12-08 for flaw 64 of conformance/models/README.md, FlawModesQueuedWritten). It failed before the remedy: the modification took the queued job and its pending copy, and the plan, the file held for atoll replicate, made no copy.",
  "disks": [
   {
    "id": "t1",

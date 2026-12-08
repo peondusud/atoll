@@ -45,7 +45,7 @@
     {
       "section": "12.3",
       "title": "### 12.3 Replication modes",
-      "sha256": "641ea0f07ee5cb90ecfb86632e70530a3d3ed6eb4b8ff6f4632133e8afeb1f51"
+      "sha256": "58f8c4f09d7b8dfe891780f94caaf5a04684139d6e5145a7a19b0f74065962fd"
     },
     {
       "section": "12.4",
@@ -60,17 +60,17 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "fdd62666c01f1690ddcc2d71d30973431010ccc751e1056c370a1fd486928ea9"
+      "sha256": "b83ade05990b1602b0d83e8aa3ad0c0dd48181aaf1f457c948ee3c7f8f881f1e"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "7bde16bc1c37ea524184a57a042996a478d4307a9b8dde7d6c708f3190d1e6aa"
+      "sha256": "cfca050da945b4b769eb289a95294027a203a758527c9f8a2bc889ad147bba83"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "2b4d60cc14b7bd1abb20cdc8854a040826d9e9594344dc88508367cb9e6d5ee1"
+      "sha256": "ce2466ebca2481ac9c0311b05a788e0df3e6b6ad8b40f6f33865dd6bfea3b702"
     },
     {
       "section": "14.2",
@@ -80,7 +80,7 @@
     {
       "section": "14.3",
       "title": "### 14.3 `atoll replicate`",
-      "sha256": "1d9e2e29bcd0a8df26451dca2ecabed044ec7ed18b9904629c548bf36a4bb7ac"
+      "sha256": "d761d77fbcef4da81d37c2008b0ab91dc2e52ff648f022ceefff5c07235696b7"
     },
     {
       "section": "15.1",
@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "b10c6a78e276687467b5b569645d4d5c8fe1800bca0cf2fa50b9e1309915ecbb"
+      "sha256": "4778488a7901881af1ebea267c825fee6218297631719a1232da18e6274cb403"
     },
     {
       "section": "15.5",

@@ -258,6 +258,10 @@ BalMove ==
 -----------------------------------------------------------------------------
 (* The passes, each part a step of its own between the balance's runs, once the reprise ran on the disks that answer. *)
 PassReady == "pass" \in AtollActs /\ pc.ph = "idle" /\ NoOps
+(* §15.4, §15.12: the file is decided only once no operation of it is left planned, on a disk away too, as only the
+   reprise of that disk can say what is at its target: a copy's job running, or a move at the name of a copy of it
+   (flaw 2). *)
+NonePlanned == \A e \in Disks : cat.op[e].k = "none"
 
 (* The check of each disk, recorded: found, read-only, its room; a pass's, and the one each balance run's session
    makes as it opens (trash.Open, watch.CheckDisks), so that a run plans with what it found. *)
@@ -270,23 +274,23 @@ PassCheck ==
     /\ UNCHANGED <<w, pc, ghost>>
 
 (* A copy in sync changed against its row, at its name: a modification, its version the file's, the other copies
-   stale, a pending one canceled. Two changed: a conflict, every version kept (§15.7). *)
+   stale, a pending one kept, made later from a copy of that version (owed-kept, the maintainer's remedy of 2026-12-08
+   for flaw 64 of README.md). Two changed: a conflict, every version kept (§15.7). *)
 Changed(d) == w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ AtName(d) /\ w.at[d] # cat.ver[d]
 PassModify(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok" /\ Changed(d)
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok" /\ Changed(d)
     /\ IF \E e \in Disks \ {d} : Changed(e) \/ cat.cs[d] = "stale"
        THEN cat' = [cat EXCEPT !.fst = "conflict"]
        ELSE cat' = [cat EXCEPT !.want = w.at[d], !.ver[d] = w.at[d], !.vfd[d] = TRUE,
                     !.cs = [e \in Disks |-> CASE e = d -> "ok"
                                               [] cat.cs[e] \in {"ok", "surplus"} -> "stale"
-                                              [] cat.cs[e] = "pending" -> "none"
                                               [] OTHER -> cat.cs[e]]]
     /\ UNCHANGED <<w, pc, ghost>>
 
 (* A copy gone from its name, found nowhere on its disk: a deletion, sent to the trash from every other copy, each
    unchanged since in sync, once every one can be looked at; one changed since, a modification, waits for its step. *)
 PassDelete(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok"
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok"
     /\ w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ w.at[d] = 0
     /\ \A e \in Disks \ {d} : cat.cs[e] \in {"ok", "surplus", "stale"} => Unchanged(e)
     /\ w' = [w EXCEPT !.tr = [e \in Disks |-> IF e # d /\ cat.cs[e] \in {"ok", "surplus", "stale"} THEN w.tr[e] \cup {w.at[e]}
@@ -299,7 +303,7 @@ PassDelete(d) ==
 (* A copy in sync found at another name: a rename, the file's name from then on, followed on every other disk that
    answers; one away follows it once back (§15.12). *)
 PassRename(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok"
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok"
     /\ w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ w.at[d] = cat.ver[d] /\ w.nm[d] # cat.nm
     /\ cat' = [cat EXCEPT !.nm = w.nm[d]]
     /\ w' = [w EXCEPT !.nm = [e \in Disks |-> IF w.up[e] /\ w.at[e] # 0 THEN w.nm[d] ELSE w.nm[e]]]

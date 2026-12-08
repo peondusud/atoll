@@ -59,7 +59,21 @@ func PlanSet(ctx context.Context, db *sql.DB, names map[string][]string, cacheDi
 // left planned, which only the reprise of that disk concludes, so the plan keeps that copy, counts it and never cancels
 // it (specs.md §13.4, §14.1). Few, and none most of the time.
 func RunningCopies(ctx context.Context, db *sql.DB) (map[int64][]string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT file_id, dst_disk FROM jobs WHERE kind = 'replicate' AND state = ? ORDER BY file_id, dst_disk", JobRunning)
+	return copiesOfJobs(ctx, db, "SELECT file_id, dst_disk FROM jobs WHERE kind = 'replicate' AND state = ? ORDER BY file_id, dst_disk", JobRunning)
+}
+
+// RefreshCopies gives, by file, the disks of its pending copies whose replicate job, queued or running, is a stale copy's
+// refresh: owed to its disk whatever the mode, the plan keeps it while that disk is away (owed-kept, the maintainer's
+// remedy of 2026-12-08 for flaw 64 of conformance/models/README.md; specs.md §12.3, §13.4, §15.4). Few, and none most of
+// the time.
+func RefreshCopies(ctx context.Context, db *sql.DB) (map[int64][]string, error) {
+	return copiesOfJobs(ctx, db, `SELECT file_id, dst_disk FROM jobs WHERE kind = 'replicate' AND state IN (?, ?)
+		AND json_extract(payload, '$.refresh') = 1 ORDER BY file_id, dst_disk`, JobQueued, JobRunning)
+}
+
+// copiesOfJobs gives, by file, the disks a query of jobs names: its file_id and dst_disk, in their order.
+func copiesOfJobs(ctx context.Context, db *sql.DB, query string, args ...any) (map[int64][]string, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("jobs: %w", err)
 	}

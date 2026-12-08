@@ -62,6 +62,7 @@ type copyVector struct {
 	Away        bool    `json:"away"`
 	Unverified  bool    `json:"unverified"`
 	Running     bool    `json:"running"`
+	Owed        bool    `json:"owed"`
 }
 
 type policyVector struct {
@@ -168,7 +169,7 @@ func (v *planVector) input() (Input, error) {
 			file.Copies = append(file.Copies, Copy{
 				Disk: c.Disk, State: CopyState(or(c.State, "ok")),
 				CreatedBy: or(c.CreatedBy, "user"), FirstSeenNS: c.FirstSeenNS, OldPath: c.OldPath, Away: c.Away, Unverified: c.Unverified,
-				Running: c.Running,
+				Running: c.Running, Owed: c.Owed,
 			})
 		}
 		in.Files = append(in.Files, file)

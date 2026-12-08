@@ -288,11 +288,12 @@ func TestARunningJobKeepsItsPendingCopy(t *testing.T) {
 	})
 	t.Run("a modification", func(t *testing.T) {
 		b, _ := running(t)
-		m := &Modification{FileID: 1, Path: "a", Kind: ModModified, Changed: []ChangedCopy{{Disk: "u1", FileKey: "7", Nlink: 1, Size: 2, MtimeNS: 2, CtimeNS: 2}}}
+		m := &Modification{FileID: 1, Path: "a", Kind: ModModified, Src: "u1", Changed: []ChangedCopy{{Disk: "u1", FileKey: "7", Nlink: 1, Size: 2, MtimeNS: 2, CtimeNS: 2}}}
 		if err := ApplyModification(t.Context(), b.sql(), 30, m); err != nil {
 			t.Fatal(err)
 		}
-		if got := left(b); got != "u1 ok,u2 pending | u2 running" {
+		// The queued copy is owed to its disk: it stays, from the copy that changed (owed-kept, flaw 64).
+		if got := left(b); got != "u1 ok,u2 pending,u3 pending | u2 running,u3 queued" {
 			t.Errorf("%s", got)
 		}
 	})

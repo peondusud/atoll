@@ -13,17 +13,19 @@
    step by step).
    A pass (§15.12, §15.13), in its first step: its reprise; its look at the user's copy against its row, and a
    modification once that change is settle old (§15.4): the file takes the copy's version, every other copy that
-   holds a file becomes stale with a trash job, and every queued job of the file goes, with its pending copies
-   (catalog.applyModified); the trash jobs of the disks that answer, while the file has a copy ok: the stale copy goes
-   to the trash and its row stays, as a pending copy with a refresh job from the first copy ok, which waits for no
-   window (catalog.refreshStale); the plan (§13.4): a copy ok counts, on a disk away too; a pending copy counts on a
-   disk that answers, or whose job is running, and is canceled otherwise, its job with it; past Level, pending copies
-   are canceled first; copies are placed on disks that answer and hold nothing, up to Level, a file in manual mode
-   held (solver.create: f.Hold), and only once settle has passed since the file was first seen, or in immediate mode
-   once the watcher saw it closed after the user's write (jobs.settledCopies, jobs.Closed). Then its due jobs, each
-   once, one copy at a time: a scheduled file's only inside the window as it starts, a refresh whatever the time
-   (jobs.waitsForWindow); each from the first copy, as its row says: a source changed when the copy starts or ends is
-   `changed`, the job queued again, its not_before_ns settle from then (§14.1, §14.2).
+   holds a file becomes stale with a trash job, and its pending copies keep their jobs, each from the copy that changed
+   (catalog.applyModified; owed-kept, the maintainer's remedy for flaw 64 of README.md); the trash jobs of the disks
+   that answer, while the file has a copy ok: the stale copy goes to the trash and its row stays, as a pending copy with
+   a refresh job from the first copy ok, which waits for no window (catalog.refreshStale); the plan (§13.4): a copy ok
+   counts, on a disk away too; a pending copy counts on a disk that answers, or whose job is running; on a disk away,
+   one owed to it, a refresh's or one of a file in manual mode, waits for it uncounted (owed-kept: solver.Copy.Owed),
+   and any other is canceled, its job with it; past Level, pending copies are canceled first; copies are placed on
+   disks that answer and hold nothing, up to Level, a file in manual mode held (solver.create: f.Hold), and only once
+   settle has passed since the file was first seen, or in immediate mode once the watcher saw it closed after the
+   user's write (jobs.settledCopies, jobs.Closed). Then its due jobs, each once, one copy at a time: a scheduled
+   file's only inside the window as it starts, a refresh whatever the time (jobs.waitsForWindow); each from the first
+   copy, as its row says: a source changed when the copy starts or ends is `changed`, the job queued again, its
+   not_before_ns settle from then (§14.1, §14.2).
    atoll replicate, in its first step: its reprise, then the plan from the catalog, the file released and no settle
    waited for (§14.3), its copies queued; with --now it then runs every queued job of the file, once each, whatever
    the window and not_before_ns.
@@ -141,10 +143,11 @@ RepJob == [d \in Disks |-> IF Finished(d) THEN "none" ELSE IF job[d] = "running"
 
 (* What the plan may make of rows r, jobs j, refresh marks f and due marks u (§13.4), the file held or not, its copies
    queued or waiting for settle: the records of the rows, jobs and marks it leaves. A pending copy on a disk away is
-   canceled with its job, but one whose job is running; past Level, pending copies go first, any of them, as the
+   canceled with its job, but one whose job is running, and one owed to its disk, a refresh's or one of a file in
+   manual mode, which waits for it uncounted (owed-kept); past Level, pending copies go first, any of them, as the
    order of their first_seen_ns says; copies are placed on any disks that answer and hold nothing. *)
 Plans(r, j, f, u, held, queues) ==
-    LET away(d) == r[d] = "pending" /\ ~up[d] /\ j[d] # "running"
+    LET away(d) == r[d] = "pending" /\ ~up[d] /\ j[d] # "running" /\ ~(Mode = "manual" \/ f[d])
         r1 == [d \in Disks |-> IF away(d) THEN "none" ELSE r[d]]
         j1 == [d \in Disks |-> IF away(d) THEN "none" ELSE j[d]]
         counted == {d \in Disks : r1[d] = "ok" \/ (r1[d] = "pending" /\ (up[d] \/ j1[d] = "running"))}
@@ -171,13 +174,13 @@ PassStart ==
            v1 == RepVer
            j1 == RepJob
            \* The look at the user's copy, and the modification once due (§15.4).
+           \* A pending copy keeps its job, from the copy that changed (owed-kept).
            modify == ver[1] # v1[1] /\ ~fresh
            r2 == IF ~modify THEN r1
                  ELSE [d \in Disks |-> IF d = 1 THEN "ok"
-                                       ELSE IF r1[d] \in {"ok", "stale"} THEN "stale"
-                                       ELSE IF r1[d] = "pending" THEN "none" ELSE r1[d]]
+                                       ELSE IF r1[d] \in {"ok", "stale"} THEN "stale" ELSE r1[d]]
            v2 == IF ~modify THEN v1 ELSE [d \in Disks |-> IF d = 1 THEN ver[1] ELSE IF r2[d] = "none" THEN 0 ELSE v1[d]]
-           j2 == IF ~modify THEN j1 ELSE [d \in Disks |-> "none"]
+           j2 == j1
            c2 == IF modify THEN ver[1] ELSE cur
            \* The trash jobs (§15.12, step 5): each stale copy has one, which runs on a disk that answers while the
            \* file has a copy ok; its row stays, a pending copy with a refresh job.
@@ -219,8 +222,10 @@ CmdStart ==
             /\ jdue' = p.jdue
             /\ rver' = [d \in Disks |-> IF p.row[d] \in {"ok", "stale"} THEN RepVer[d] ELSE 0]
             /\ todo' = IF CmdNow THEN {d \in Disks : p.job[d] = "queued" /\ up[d]} ELSE {}
-            \* What it asked for: the copies its plan placed, a target away placing nothing, which it says (§14.3).
-            /\ want' = IF Mode = "manual" THEN Max(want, Cardinality({d \in Disks : p.row[d] \in {"ok", "pending"}}))
+            \* What it asked for: the copies its plan placed, a target away placing nothing, which it says (§14.3);
+            \* never more than the level, a pending copy that waits for its disk away counted or not.
+            /\ want' = IF Mode = "manual"
+                       THEN Max(want, Min(Level, Cardinality({d \in Disks : p.row[d] \in {"ok", "pending"}})))
                        ELSE want
     /\ part' = [d \in Disks |-> 0]
     /\ owed' = owed \ {d \in Disks : Finished(d)}

@@ -84,8 +84,10 @@ func TestAModificationWaitsForSettle(t *testing.T) {
 	}
 }
 
-// A copy changed is the user's, whoever made it, and every queued job of its file goes with its pending copies: a
-// deletion no longer stands, and a copy queued may read a source now stale (specs.md §15.4).
+// A copy changed is the user's, whoever made it, and every queued job of its file goes, as a deletion no longer stands
+// and a copy queued may read a source now stale, but the replicate job of a pending copy, which stays with that copy,
+// from the copy changed (owed-kept, specs.md §15.4): the pending copy is made from the new version, and the stale copy
+// goes to the trash, the file at its level without a refresh.
 func TestAModificationTakesItsFileOver(t *testing.T) {
 	b := newBench(t, "t1", "t2", "t3")
 	b.write("t1", "a", "x")
@@ -98,11 +100,11 @@ func TestAModificationTakesItsFileOver(t *testing.T) {
 	b.changeAgain("t2", "a", "y")
 	b.now = b.ctimeOf("t2", "a") + settleNS
 	out := b.pass()
-	refreshed := []Operation{
+	kept := []Operation{
 		{Disk: "t1", Kind: KindTrash, Path: "a", Reason: catalog.ReasonOverwritten, Outcome: trash.OutcomeTrashed},
-		{Disk: "t1", Kind: KindReplicate, Path: "a", Source: "t2", Outcome: OutcomeReplicated},
+		{Disk: "t3", Kind: KindReplicate, Path: "a", Source: "t2", Outcome: OutcomeReplicated},
 	}
-	if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "modified"}}) || !slices.Equal(out.Operations, refreshed) {
+	if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "modified"}}) || !slices.Equal(out.Operations, kept) {
 		t.Fatalf("%+v", out)
 	}
 	if got := b.text("SELECT created_by FROM copies WHERE disk_id = 't2'"); got != "user" {
@@ -111,8 +113,11 @@ func TestAModificationTakesItsFileOver(t *testing.T) {
 	if got := b.count("SELECT count(*) FROM jobs WHERE reason IS NOT 'overwritten'"); got != 0 {
 		t.Errorf("%d jobs of before", got)
 	}
-	if b.read("t1", "a") != "y" {
-		t.Error("not refreshed")
+	if b.read("t3", "a") != "y" {
+		t.Error("the pending copy is not made from the new version")
+	}
+	if b.exists("t1", "media/a") {
+		t.Error("the stale copy is still at its path")
 	}
 }
 

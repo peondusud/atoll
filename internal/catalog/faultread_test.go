@@ -223,6 +223,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			return one(PlanSet(ctx, db, map[string][]string{"u1": {"A", "B/c"}, "u2": {"A/a"}}, []string{"c1"}))
 		}},
 		{"RunningCopies", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RunningCopies(ctx, db)) }},
+		{"RefreshCopies", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RefreshCopies(ctx, db)) }},
 		{"RunningFiles", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RunningFiles(ctx, db)) }},
 		{"FileIDsAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FileIDsAt(ctx, db, []string{"A/a", "B/c"}))

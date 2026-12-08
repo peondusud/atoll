@@ -1117,6 +1117,8 @@ type planKit struct {
 	released   func(string) bool
 	// running gives, by file, the disks of its pending copies whose job is running (specs.md §14.1).
 	running map[int64][]string
+	// refresh gives, by file, the disks of its pending copies whose job is a stale copy's refresh (specs.md §15.4).
+	refresh map[int64][]string
 }
 
 func newPlanKit(ctx context.Context, db *sql.DB, c *config.Config, diskList []catalog.Disk, released func(string) bool) (*planKit, error) {
@@ -1124,8 +1126,12 @@ func newPlanKit(ctx context.Context, db *sql.DB, c *config.Config, diskList []ca
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	refresh, err := catalog.RefreshCopies(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	k := &planKit{c: c, position: make(map[string]int, len(diskList)), state: make(map[string]solver.DiskState, len(diskList)),
-		placements: map[placementKey]*solver.Placement{}, released: released, running: running}
+		placements: map[placementKey]*solver.Placement{}, released: released, running: running, refresh: refresh}
 	for i := range diskList {
 		k.position[diskList[i].ID] = diskList[i].Position
 		k.state[diskList[i].ID] = solver.DiskState(diskList[i].State)
@@ -1157,6 +1163,9 @@ func (k *planKit) planFile(f *catalog.FileRow, leaving bool, residency solver.Re
 			Unverified: !cp.VerifiedNS.Valid}
 		// A pending copy whose job is running is kept and counted, never canceled (specs.md §13.4, §14.1).
 		plan.Running = plan.State == solver.CopyPending && slices.Contains(k.running[f.ID], cp.Disk)
+		// A stale copy's refresh, or a copy of a file in manual mode, which atoll replicate asked for, is owed to its
+		// disk, whatever atoll replicate's own plan releases (owed-kept; specs.md §12.3, §13.4, §15.4).
+		plan.Owed = plan.State == solver.CopyPending && (update.Mode == "manual" || slices.Contains(k.refresh[f.ID], cp.Disk))
 		if cp.OldPath != nil {
 			plan.OldPath = *cp.OldPath
 		}

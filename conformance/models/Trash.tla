@@ -400,8 +400,11 @@ Decide ==
            Changed == {d \in Rows(f) : fs.root[d][f] # 0 /\ ~SameAsRow(d, f)}
            Gone == {d \in Rows(f) : fs.root[d][f] = 0}
            New == {d \in Disks \ Rows(f) : fs.root[d][f] # 0}
-           \* a new decision of the file: every queued job of it goes first, as what they were for no longer holds
+           \* a new decision of the file: every queued job of it goes first, as what they were for no longer holds, but
+           \* a modification keeps the copy of a disk queued, owed to it, from the copy that changed (owed-kept, the
+           \* maintainer's remedy of 2026-12-08 for flaw 64 of README.md)
            rest == SelectSeq(cat.jobs, LAMBDA j : j.f # f)
+           queuedTo(e) == \E i \in 1..Len(cat.jobs) : cat.jobs[i].f = f /\ cat.jobs[i].k = "copy" /\ cat.jobs[i].d = e
            copyTo(e, d) == <<[k |-> "copy", d |-> e, f |-> f, rsn |-> "", from |-> d]>>
        IN /\ pc' = [pc EXCEPT !.todo = @ \ {f}]
           /\ IF ~(Writable(1) /\ Writable(2)) \/ cat.cf[f].cfl THEN UNCHANGED cat
@@ -418,7 +421,7 @@ Decide ==
                                  !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
                                  !.jobs = IF e \in Rows(f) /\ fs.root[e][f] # 0
                                           THEN rest \o <<[k |-> "trash", d |-> e, f |-> f, rsn |-> "overwritten", from |-> 0]>> \o copyTo(e, d)
-                                          ELSE IF e \in Rows(f) THEN rest \o copyTo(e, d)
+                                          ELSE IF e \in Rows(f) \/ queuedTo(e) THEN rest \o copyTo(e, d)
                                           ELSE rest]
                   [] Gone \ Stale # {} ->
                        IF Gone = Rows(f)

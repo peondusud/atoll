@@ -89,9 +89,10 @@ NoRow == [st |-> "none", obj |-> 0, gen |-> 0, cg |-> 0, gver |-> 0, verified |-
 NoOp == [k |-> "none", d |-> 0, f |-> 0, key |-> 0, st |-> "none", part |-> 0, reason |-> "none", link |-> FALSE]
 (* A replicate job (specs.md §14.1): src_disk, the part it owns, the chunk hashes recorded (hver: the version they
    describe), the whole-file hash once verified (whash) with the part's change time then (vcg, of part_look), the
-   change time its copy had right after the rename of operation pop (pcg, placed; pop 0 for none), and running once its
-   operation is journaled. *)
-NoRJob == [on |-> FALSE, src |-> 0, part |-> 0, hver |-> 0, whash |-> 0, vcg |-> 0, pop |-> 0, pcg |-> 0, running |-> FALSE]
+   change time its copy had right after the rename of operation pop (pcg, placed; pop 0 for none), running once its
+   operation is journaled, and ref for a stale copy's refresh (refresh), whose copy is owed to its disk (§12.3, §15.4). *)
+NoRJob == [on |-> FALSE, src |-> 0, part |-> 0, hver |-> 0, whash |-> 0, vcg |-> 0, pop |-> 0, pcg |-> 0, running |-> FALSE,
+           ref |-> FALSE]
 (* A trash job (specs.md §15.12): src_disk and reason. *)
 NoTJob == [on |-> FALSE, src |-> 0, reason |-> "none"]
 (* What this pass's look found of a copy edited or replaced: the changed copies of §15.4. *)
@@ -498,7 +499,8 @@ Emptied(f, crow1, rjob1) ==
     /\ cfile' = IF keep THEN cfile ELSE [cfile EXCEPT ![f].on = FALSE]
 
 (* §17.1 step 6, §15.12 Trash jobs, Finishing: the operation done, the copy's row gone, or for an overwritten copy
-   kept as a pending copy with its replicate job (§15.4), the job gone, and the file gone if that was its last copy. *)
+   kept as a pending copy with its replicate job, a refresh (§15.4), the job gone, and the file gone if that was its
+   last copy. *)
 TrashFinish(d, p) ==
     LET f == ops[p].f
         key == ops[p].key
@@ -507,7 +509,8 @@ TrashFinish(d, p) ==
         row2 == IF toPending THEN [NoRow EXCEPT !.st = "pending", !.by = "atoll", !.seen = tick]
                 ELSE IF hasRow THEN NoRow ELSE crow[f][d]
         crow1 == [crow EXCEPT ![f][d] = row2]
-        rjob1 == IF toPending THEN [rjob EXCEPT ![f][d] = [NoRJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src]] ELSE rjob
+        rjob1 == IF toPending THEN [rjob EXCEPT ![f][d] = [NoRJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src, !.ref = TRUE]]
+                 ELSE rjob
         last == ~\E e \in Disks : crow1[f][e].st \in {"ok", "stale"}
     IN /\ ops' = [ops EXCEPT ![p].st = "done"]
        /\ IF last THEN Emptied(f, crow1, rjob1)
@@ -805,14 +808,21 @@ ModifyFile ==
                   /\ tick' = tick + 1
                   /\ UNCHANGED <<cfile, rjob>>
              ELSE \* modified: the changed copies are the current version, a user's; every other is stale with a
-                  \* trash job, overwritten; every queued job of the file goes, with its pending copies.
+                  \* trash job, overwritten. A pending copy keeps its job, none running, from the first copy that
+                  \* changed, without the part an earlier try of it made, nor its chunk hashes and what its verification
+                  \* and its rename recorded: they are of the version before, and a resume trusts them (owed-kept, the
+                  \* maintainer's remedy of 2026-12-08 for flaw 64 of README.md; the part goes from tmp/ at the next
+                  \* start, RepriseTidy). A pending copy without a job goes.
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
                          IF d \in C THEN [taken(d) EXCEPT !.by = "user"]
                          ELSE IF HoldsFile(f, d) THEN [crow[f][d] EXCEPT !.st = "stale", !.verified = FALSE]
-                         ELSE IF crow[f][d].st = "pending" THEN NoRow
+                         ELSE IF crow[f][d].st = "pending" /\ ~rjob[f][d].on THEN NoRow
                          ELSE crow[f][d]]]
-                  /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |-> NoRJob]]
+                  /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |->
+                         IF crow[f][d].st = "pending" /\ rjob[f][d].on
+                         THEN [NoRJob EXCEPT !.on = TRUE, !.src = Min(C), !.ref = rjob[f][d].ref]
+                         ELSE NoRJob]]
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |->
                          IF HoldsFile(f, d) /\ d \notin C THEN [on |-> TRUE, src |-> Min(C), reason |-> "overwritten"]
                          ELSE NoTJob]]
@@ -1005,8 +1015,9 @@ TrashLost ==
 (* §13.4 The placement plan, §14.1: pending copies kept or canceled, then a replicate job and its pending copy for
    each file below its level, with a source, not leaving and not in conflict. A pending copy counts only on a disk the
    plan can write to: one on a missing disk is canceled, its row with its job, but for one whose job is running, which
-   counts as an ok copy there would and is never canceled. The plan canceled those too until the remedy of flaw 2 of
-   README.md. *)
+   counts as an ok copy there would and is never canceled (the plan canceled those too until the remedy of flaw 2 of
+   README.md), and one owed to its disk, a refresh's, which waits for it uncounted while that disk is within grace and
+   its file is not leaving (flaw 64 of README.md, owed-kept). The room it holds there is left out. *)
 
 Leaving(f) == \E d \in Disks : tjob[f][d].on /\ tjob[f][d].reason = "deleted"
 
@@ -1029,8 +1040,10 @@ PlanStep ==
                        \/ crow[f][d].st = "pending" /\ cdisk[d] = "online" /\ ~Leaving(f)
                        \* A pending copy whose operation only a reprise can conclude counts as an ok copy there would.
                        \/ crow[f][d].st = "pending" /\ rjob[f][d].running /\ (cdisk[d] = "online" \/ d \notin past)
-                \* ... and is never canceled (flaw 2 of README.md, fixed).
-                cancel(f, d) == crow[f][d].st = "pending" /\ ~counts(f, d) /\ ~rjob[f][d].running
+                \* ... and is never canceled (flaw 2 of README.md, fixed). A refresh's pending copy, owed to its disk,
+                \* waits for it uncounted, missing within grace, its file not leaving (flaw 64, owed-kept: Copy.Owed).
+                waits(f, d) == rjob[f][d].ref /\ ~Leaving(f) /\ cdisk[d] = "missing" /\ d \notin past
+                cancel(f, d) == crow[f][d].st = "pending" /\ ~counts(f, d) /\ ~rjob[f][d].running /\ ~waits(f, d)
                 count(f) == Cardinality({d \in Disks : counts(f, d)})
                 sources(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"}
                 held(f) == {Phys[e] : e \in {x \in Disks : crow[f][x].st # "none"}}

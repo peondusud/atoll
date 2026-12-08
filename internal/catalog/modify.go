@@ -101,16 +101,40 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 	if err := setChunks(ctx, tx, m.FileID, m.Chunks); err != nil {
 		return err
 	}
-	// A deletion no longer stands, and a queued copy may read a stale source: the next plan decides again.
-	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ? AND state = ?", m.FileID, JobQueued); err != nil {
+	// A deletion no longer stands, and the next plan decides again. A pending copy keeps its job, its source the copy
+	// that changed, as a stale copy's refresh, or a copy atoll replicate asked for, is owed to its disk whatever the
+	// mode (owed-kept, the maintainer's remedy of 2026-12-08 for flaw 64 of conformance/models/README.md; specs.md
+	// §12.3, §14.3, §15.4). It keeps no part an earlier try of it made, nor what that part's chunks, verification and
+	// rename recorded, as ReplicateJob.dropPart forgets them: they are of the version before, and a resume trusts the
+	// chunks it finds as recorded, reading the source only past them (specs.md §14). The part goes from tmp/ at the next
+	// start, as its operation was undone.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM job_chunks WHERE job_id IN (SELECT id FROM jobs WHERE file_id = ?1 AND state = ?2 AND "+ownJob+")",
+		m.FileID, JobQueued); err != nil {
+		return fmt.Errorf("chunks: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE jobs SET src_disk = ?2, payload = "+partDropped+" WHERE file_id = ?1 AND state = ?3 AND "+ownJob,
+		m.FileID, m.Src, JobQueued); err != nil {
 		return fmt.Errorf("jobs: %w", err)
 	}
-	// A pending copy whose job is running stays: a modification waits for such a job (specs.md §14.1, §15.4).
-	if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+runningThere, m.FileID); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ?1 AND state = ?2 AND NOT ("+ownJob+")", m.FileID, JobQueued); err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	// A pending copy whose job is running stays too: a modification waits for such a job (specs.md §14.1, §15.4). One
+	// with no job goes, as the next plan decides again.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+jobThere, m.FileID); err != nil {
 		return fmt.Errorf("pending copies: %w", err)
 	}
 	return markStale(ctx, tx, m)
 }
+
+// ownJob is the condition of a job of the jobs table that makes a pending copy of its file, ?1.
+const ownJob = "kind = 'replicate' AND EXISTS(SELECT 1 FROM copies p WHERE p.file_id = ?1 AND p.disk_id = jobs.dst_disk AND p.state = 'pending')"
+
+// partDropped is a replicate job's payload without its part: the keys of jobPayload that ReplicateJob.dropPart clears.
+const partDropped = "CASE WHEN json_valid(payload) THEN json_remove(payload, '$.part', '$.blake3', '$.part_look', '$.placed') ELSE payload END"
+
+// jobThere is the condition of a copy c whose replicate job is queued or running.
+const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.state IN ('queued', 'running'))"
 
 // markStale makes copies stale, each that holds a file with a trash job, refreshed from Src once in the trash
 // (specs.md §15.4).
