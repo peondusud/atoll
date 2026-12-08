@@ -135,7 +135,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "d81ba2a89fe9e295a945129fec3a2d1c1e208362734d61ef0fd48f3f67921c82"
+      "sha256": "d56a6e4073772b4931afc7e8ab507da9ef9c7b0ac5f138cff71ec34fe9084cb9"
     },
     {
       "section": "16",
@@ -180,7 +180,7 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "8c91b18d34ed630f188150afa2c893badc050dd6535553768d37db032d79290b"
+      "sha256": "b635f54f11b76cf55f9462c93e858b1821049eb05acd066ad280bb05c58eaeee"
     },
     {
       "section": "19",
@@ -195,7 +195,7 @@
     {
       "section": "21.1",
       "title": "### 21.1 Phase 1: mergerfs",
-      "sha256": "3e9517637544edfac7e6f054032081a9059ba93ad27347a69282b40d255a7681"
+      "sha256": "702a9918d9a3ad4aefb69810555ca9065036e502e80501f8576815325d5f5eca"
     },
     {
       "section": "21.2",

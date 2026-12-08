@@ -206,6 +206,9 @@ type diskState struct {
 	// found; counts are its whole disks' completed I/O at that check (specs.md §10).
 	standby, spinWritten bool
 	counts               map[string]int64
+	// withheld says that the last pass kept its branch out of mergerfs's, though it was found again and walked, as it
+	// holds a copy of a file whose change through another copy meanwhile is not decided yet (branch-settled).
+	withheld bool
 }
 
 type loop struct {
@@ -934,7 +937,7 @@ func (l *loop) pass(ctx context.Context, because []string) {
 				l.log.Warn("a disk went missing", "disk", line.ID, "reason", line.Verdict.Reason, "message", line.Verdict.Message)
 			}
 		}
-		l.branches(ctx, db)
+		l.branches(ctx, db, outcome.Unsettled)
 		l.purge(ctx, db)
 		due = l.prepareAlerts(ctx, db, l.withLastLines(outcome), &sink.refused)
 		count = l.countForMetrics(ctx, db)
@@ -1526,8 +1529,9 @@ func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, e
 }
 
 // branches writes mergerfs's runtime branches when they should change: every branch of the configuration but
-// those of the disks missing, or not walked since they came back (specs.md §15.13).
-func (l *loop) branches(ctx context.Context, db *sql.DB) {
+// those of the disks missing, not walked since they came back, or found again while what changed meanwhile through
+// another copy waits (withhold; specs.md §15.13).
+func (l *loop) branches(ctx context.Context, db *sql.DB, unsettled []string) {
 	if !l.opt.Apply || l.set.viewMount == "" || l.set.ownView {
 		return
 	}
@@ -1562,6 +1566,7 @@ func (l *loop) branches(ctx context.Context, db *sql.DB) {
 	if !ok {
 		return
 	}
+	l.withhold(present, current, m, unsettled)
 	want := m.Runtime(func(disk string) bool { return present[disk] })
 	if want == "" || want == current {
 		return
@@ -1571,6 +1576,33 @@ func (l *loop) branches(ctx context.Context, db *sql.DB) {
 		return
 	}
 	l.log.Info("mergerfs's branches changed", "from", current, "to", want)
+}
+
+// withhold keeps out of the runtime branches a disk found again, its branch not among those mergerfs holds, while it
+// holds a copy of a file whose change or deletion through another copy meanwhile is not decided yet, unsettled as the
+// pass says: mergerfs would present that copy, the version the user replaced or the file the user deleted, first, and
+// a write through mergerfs would go into it (branch-settled, the maintainer's remedy of 2026-12-08 for flaw 62 of
+// conformance/models/README.md; specs.md §18, §21.1). The pass that finds nothing of the kind, the change decided and
+// taken in, gives it its branch back. A disk whose branch mergerfs holds keeps it, as its copies are those mergerfs
+// presented all along; so does a failed disk, never walked, whose branch is another matter (§21.1).
+func (l *loop) withhold(present map[string]bool, current string, m *view.Mergerfs, unsettled []string) {
+	held := view.BranchPaths(current)
+	for _, b := range m.Branches {
+		d := l.set.disksByID[b.Disk]
+		out := present[b.Disk] && !held[b.Path] && slices.Contains(unsettled, b.Disk) && d != nil && d.State != config.DiskFailed
+		if out {
+			present[b.Disk] = false
+		}
+		st := l.disks[b.Disk]
+		if st == nil || st.withheld == out {
+			continue
+		}
+		st.withheld = out
+		if out {
+			l.log.Info("a disk found again stays out of mergerfs's branches until what changed meanwhile through another copy is decided",
+				"disk", b.Disk)
+		}
+	}
 }
 
 // present gives the disks whose branch the runtime branches hold after a pass: those not missing that a pass walked

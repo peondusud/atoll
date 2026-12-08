@@ -20,7 +20,10 @@
    only while the file has a copy ok, which it is made again from (§15.4, jobs.jobStands); a pending copy is made from
    a copy ok that holds what its row says; a copy missing is made where the file has none, on a disk that answers
    (§13.4: a copy on a disk away counts). Then the runtime branches (daemon.loop.branches and present): every disk that
-   answers and that a pass walked since it was found again, in the order of the configuration (§15.13, §21.1).
+   answers and that a pass walked since it was found again, in the order of the configuration (§15.13, §21.1), but one
+   found again, its branch not among them, while it holds a copy of a file in no conflict whose change or deletion
+   through another copy, on a disk walked, is not decided yet: it gets its branch back from the pass after the decision
+   (branch-settled, the maintainer's remedy of 2026-12-08 for flaw 62, README.md; daemon.loop.withhold).
    The model checks that no pass makes the view present a copy in sync with its row whose version is older than another
    the view holds, or one the user deleted, nor leaves a stale copy in it (§7: "Atoll keeps stale and corrupt copies
    out of media/ as soon as it finds them, so mergerfs serves current content"; §18: a disk that comes back is
@@ -224,6 +227,13 @@ Pass ==
         a3 == [d \in Disks |-> IF d \in made THEN newId(d) ELSE a2[d]]
         o3 == [o \in 1..(nobj + Cardinality(made)) |-> IF o <= nobj THEN objs[o] ELSE sv]
         r4 == [d \in Disks |-> IF d \in made THEN [st |-> "ok", obj |-> a3[d], ver |-> sv] ELSE r3[d]]
+        \* branch-settled: a copy there, while another copy of its file, on a disk walked, is changed or gone and not
+        \* decided yet, the file in no conflict (jobs.pass.unsettle, catalog.Unsettled)
+        waits(d) == /\ a3[d] # 0 /\ ~(conflict \/ conf)
+                    /\ \E e \in w \ {d} : r4[e].st \in {"ok", "stale"} /\ (a3[e] = 0 \/ a3[e] # r4[e].obj \/ o3[a3[e]] # r4[e].ver)
+        \* the runtime branches: every disk that answers, each walked by this pass, but one found again whose copy waits,
+        \* and a failed one, which present is enough for
+        nb == {d \in w : d \in br \/ ~waits(d)} \cup {d \in Disks : up[d] /\ failed[d]}
     IN /\ row' = r4
        /\ gclk' = g1
        /\ tjob' = t2
@@ -232,11 +242,10 @@ Pass ==
        /\ objs' = o3
        /\ nobj' = nobj + Cardinality(made)
        /\ fresh' = [d \in Disks |-> fresh[d] /\ d \notin made]
-       \* the runtime branches: every disk that answers, each walked by this pass, or failed, which present is enough for
-       /\ br' = {d \in Disks : up[d]}
+       /\ br' = nb
        /\ regressed' = \/ regressed
-                       \/ (~RegressInSync(br, at, objs, row) /\ RegressInSync({d \in Disks : up[d]}, a3, o3, r4))
-                       \/ (~(conflict \/ conf) /\ StaleShown({d \in Disks : up[d]}, a3, o3, r4))
+                       \/ (~RegressInSync(br, at, objs, row) /\ RegressInSync(nb, a3, o3, r4))
+                       \/ (~(conflict \/ conf) /\ StaleShown(nb, a3, o3, r4))
        /\ UNCHANGED <<up, failed, nver, nuser, nlost, deleted>>
 
 Next ==

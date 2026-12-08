@@ -156,6 +156,35 @@ func Waiting(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) (count in
 	return count, nextDue, nil
 }
 
+// Unsettled gives, by id in byte order, the disks holding a copy, at its name and not pending, of a file in no conflict
+// and not corrupt, another copy of which a look found moved, gone or uncertain, its clock not run out yet: what becomes
+// of that file is not decided yet, and through mergerfs the user may have renamed or deleted it there (branch-settled,
+// specs.md §18, §21.1). A copy that went through Atoll's own operation, own, counts for none.
+func Unsettled(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT o.disk_id FROM copies g
+		JOIN files f ON f.id = g.file_id
+		JOIN copies o ON o.file_id = g.file_id AND o.disk_id <> g.disk_id
+		WHERE g.gone_ns IS NOT NULL AND g.gone_ns > ? AND g.gone_kind IS NOT 'own'
+			AND f.state NOT IN ('conflict', 'corrupt') AND o.gone_ns IS NULL AND o.state <> 'pending'
+		ORDER BY o.disk_id`, nowNS-debounceNS)
+	if err != nil {
+		return nil, fmt.Errorf("unsettled: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("unsettled: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("unsettled: %w", err)
+	}
+	return ids, nil
+}
+
 // eventRow is the data of an event about a copy (specs.md §9).
 type eventRow struct {
 	Disk        string `json:"disk,omitempty"`

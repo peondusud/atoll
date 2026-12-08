@@ -143,6 +143,12 @@ type Outcome struct {
 	// Neither is part of the pass's output.
 	Again map[string][]watch.Named
 	Whole []string
+	// Unsettled holds, by id in byte order, the disks holding a copy of a file in no conflict and not corrupt, that
+	// copy as its row says, while another copy of that file waits for a change or a deletion not decided yet: through
+	// mergerfs, the user changed or deleted the file there. The daemon keeps such a disk, when it is found again, out of
+	// mergerfs's branches until then, as mergerfs would present its copy, the version the user replaced or the file the
+	// user deleted, first (branch-settled, specs.md §18, §21.1). Set by a pass that writes; no part of the pass's output.
+	Unsettled []string
 }
 
 // Scope holds the disks a pass of the daemon is asked to look at, by id (specs.md §15.13). The pass looks at those, and
@@ -299,6 +305,8 @@ type pass struct {
 	// the files whose copy waits for settle, and the changed copies not yet due, and when the first of them is due
 	copiesWaiting int64
 	copiesDue     sql.NullInt64
+	// the disks of the copies, as their rows say, of a changed file not decided yet (Outcome.Unsettled)
+	unsettled map[string]bool
 	// closed is what the watcher saw closed and quiet since: a file in immediate mode there waits for no settle.
 	closed Closed
 	// linkGuardOn is trash.link_guard (specs.md §17).
@@ -1907,6 +1915,14 @@ func (p *pass) finish(ctx context.Context) error {
 	}
 	// The copies that wait for settle count too, so that a timer knows when to run the next pass (§15.12).
 	p.out.Waiting, p.out.NextDue = count+p.copiesWaiting, earliest(next, p.copiesDue)
+	gone, err := catalog.Unsettled(ctx, p.db, p.debounce.Nanoseconds(), p.now)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	for _, id := range gone {
+		p.markUnsettled(id)
+	}
+	p.out.Unsettled = slices.Sorted(maps.Keys(p.unsettled))
 	p.out.Partial = p.out.Partial || p.session.Lost()
 	return nil
 }

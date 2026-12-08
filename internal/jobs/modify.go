@@ -158,6 +158,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// What waits, or has nothing to decide, needs no look.
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
+		if kind == solver.ModWait {
+			p.unsettle(in)
+		}
 		return err
 	}
 	// Held by the mass-modification guard of its disk: nothing is read until someone answers (specs.md §15.6).
@@ -174,6 +177,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		look, ok, err := p.lookAgain(ctx, f, copyOn(f, mc.Disk), ctimes[mc.Disk])
 		if err != nil || !ok {
+			p.unsettle(in)
 			return err
 		}
 		mc.Size = look.Size
@@ -198,6 +202,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 				pending.AnswerID = p.answerOver(first.Disk, ctimes[first.Disk])
 			}
 			p.out.ToRead = append(p.out.ToRead, pending)
+			p.unsettle(in)
 			return nil
 		}
 		for _, disk := range d.Read {
@@ -208,6 +213,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			}
 			in.Copies[at].Hash, chunks[disk] = sum, list
 		}
+	}
+	if d.Kind == solver.ModWait {
+		p.unsettle(in)
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
@@ -220,6 +228,25 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 	}
 	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+}
+
+// unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
+// the daemon keeps such a disk, found again, out of mergerfs's branches until it is (branch-settled, the maintainer's
+// remedy of 2026-12-08 for flaw 62 of conformance/models/README.md; specs.md §18, §21.1). A change the guard holds
+// counts for none, as only an answer ends that wait, which may take days: the disk's branch comes back meanwhile.
+func (p *pass) unsettle(in *solver.ModInput) {
+	for i := range in.Copies {
+		if c := &in.Copies[i]; c.Verdict == solver.VerdictThere {
+			p.markUnsettled(c.Disk)
+		}
+	}
+}
+
+func (p *pass) markUnsettled(id string) {
+	if p.unsettled == nil {
+		p.unsettled = map[string]bool{}
+	}
+	p.unsettled[id] = true
 }
 
 // lookAgain looks at a changed copy before anything is read or decided of it: it must still be the file its walk

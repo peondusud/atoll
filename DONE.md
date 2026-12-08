@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 62 closed: branch-settled, 2026-12-08 (specs.md §15.13, §18, §21.1)
+
+The maintainer's remedy of 2026-12-08 ("The maintainer's remedies for flaws 62 to 65", below), the first of the four, built one at a time.
+
+- **The code**: a disk found again, its branch not among those mergerfs holds, gets it back only once no file it holds a copy of waits for a change or a deletion through another copy not decided yet (`daemon.loop.withhold`, with `view.BranchPaths` reading the branches mergerfs holds). The pass says which disks hold such a copy, `jobs.Outcome.Unsettled`: the copies there of a changed file it leaves undecided, as its change waits for `settle`, for a look again or for its read (`jobs.pass.unsettle`), and the other copies of a file one of whose copies is `moved`, `gone` or `uncertain`, its clock running (`catalog.Unsettled`), the file in no `conflict` and not `corrupt`.
+- **The tests**: `TestADiskFoundAgainGetsItsBranchOnceWhatChangedMeanwhileIsDecided` (`internal/daemon/branchsettled_test.go`, flaw 62's test made regular), which failed before the code: a change of another size, decided by the pass once due, one of the same size, left to read and decided by the slices, and a deletion; `TestABranchHeldStaysWhileAChangeWaits`, `TestADiskFoundAgainGetsItsBranchWhileTheGuardHoldsTheChange`, `TestUnsettledDisks` (`internal/catalog`), `TestBranchPaths` (`internal/view`); `Unsettled` in the read-fault sweep.
+- **The model**: `Mergerfs.tla` takes the remedy; `FlawMergerfsBackChanged` and `FlawMergerfsBackDeleted` pass, regression instances (45 and 102 states); `MergerfsView` (337), `MergerfsLive` (527) and `MergerfsLiveThree` (1,030, 12 min 51 s) pass; flaw 63's instance still fails its liveness (39). The other models that cite §15.13, §18 or §21.1 (`Adoption`, `Attribution`, `Balance`, `Disks`, `Modes`, `Replication`, `Scrub`) have no runtime branches: unchanged.
+- **specs.md**: §15.13's runtime branches, §18's table and §21.1; their fingerprints.
+- **Chosen alone, the safest reading, to confirm**: a change or a deletion a tripped guard holds keeps no branch out, as only an answer ends that wait, which may take days, all the disk's files out of the view meanwhile (the remedy says "not due yet"): mergerfs presents that disk's copy of it until the guard is answered; a file `corrupt` keeps no branch out, as one in `conflict` does not, nothing being decided of either until its user acts; a copy `moved` or `uncertain` whose clock runs keeps it out as one `gone` does, a rename through mergerfs leaving the disk's copy at the old name; a clock running on a disk lost meanwhile keeps the branch out until it runs out, where the model, which asks for a disk walked, would not.
+- **Checks**: `go test -race` of `./internal/daemon/`, `./internal/jobs/`, `./internal/catalog/` and `./internal/view/`; `make conformance`; `make lint` with the `loopdev` and `flaws` tags, the named mutants of `internal/jobs` brought to their moved lines; TLC on the six instances of `Mergerfs.tla`.
+
 ## The maintainer's remedies for flaws 62 to 65 and observation 15, 2026-12-08
 
 Asked once `Adoption.tla` was committed (`d58c63e`), the maintainer took the remedies recommended, to build one at a time (TODO.md):

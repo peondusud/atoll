@@ -255,6 +255,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			n, next, err := Waiting(ctx, db, 10, 100)
 			return pair(n, next), err
 		}},
+		{"Unsettled", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(Unsettled(ctx, db, 1000, 100)) }},
 		{"FilesBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FilesBelow(ctx, NewFileReader(db), "A"))
 		}},
