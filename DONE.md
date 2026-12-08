@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's remedies for flaws 62 to 65 and observation 15, 2026-12-08
+
+Asked once `Adoption.tla` was committed (`d58c63e`), the maintainer took the remedies recommended, to build one at a time (TODO.md):
+
+- flaw 62, (a) `branch-settled`: a disk found again gets its mergerfs branch back once a pass has walked it and no file with a copy there waits for a change or a deletion of another copy that is not due yet;
+- flaw 63, (b) `failed-branch-alone`: a failed disk keeps its branch only while a file there has no other copy to read, no deletion decided and no other copy found gone, a deletion that may wait for `deletes.debounce`; and what it leaves, written as a limit in §18 and §21.1: the branch is the disk's, so it stays while any file there has no other copy, and then presents every file the disk holds, one deleted through mergerfs included;
+- flaw 64, (a) `owed-kept`: a modification keeps the file's pending copies and their jobs, their source the copy that changed, and the plan keeps a refresh's pending copy, or a manual file's, on a disk away;
+- flaw 65 and observation 15, (a) `adopted-pending`: a copy a disk added brought, a user copy first seen after its file and never verified, is set aside from the original, the reference of a read, the plan's sources and the level until a read verifies it, while another copy of its file, not set aside, is on a disk that is not failed.
+
 ## The model Adoption.tla, flaw 65 and observation 15 found, 2026-12-08 (specs.md §7, §13.4, §15.10, §17.3, §18)
 
 The last of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): scan and adoption, against invariant 16.
