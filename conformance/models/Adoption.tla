@@ -14,14 +14,21 @@
    Atoll, one step at a time under the pool's lock: disk add; the walk of that disk, which records a copy new to the
    catalog of a file it holds, ok and unverified with the file's size, the file a conflict with another (§15.10); a
    read of the copies ok or surplus on some disks that answer, against the file's hash or, where it has none, the
-   original's copy's if read and otherwise the first read's, a copy with the reference's hash verified, an unverified one
-   with another a conflict, a verified one with another no longer verified; a pass, which records the original and the
-   marks; the plan's copy of a file not in conflict below its level, from the first source by position to a disk that
-   holds nothing at the path, dropped as changed when the file has a hash and the source holds another (§14.2), which
-   gives a file with none the source's (FinishCreate); and atoll prune of a surplus copy, with its outcomes of §17.3.
-   The model checks invariant 16, that a prune leaves its version at the level, and that the view presents the version
-   the pool held while a copy of it can be presented (§7: "adding a disk with an older version of different content does
-   not change what is presented"), and, as an observation, that the copies counted toward the level hold that version. *)
+   original's copy's if read and otherwise the first read's, never a copy set aside's, a copy with the reference's hash
+   verified, an unverified one with another a conflict, a verified one with another no longer verified; a pass, which
+   records the original and the marks; the plan's copy of a file not in conflict below its level, from the first source
+   by position to a disk that holds nothing at the path, dropped as changed when the file has a hash and the source
+   holds another (§14.2), which gives a file with none the source's (FinishCreate); and atoll prune of a surplus copy,
+   with its outcomes of §17.3.
+   A copy adopted, a user copy first seen after its file and never verified, as one a disk added brings, is set aside
+   while another copy of its file, not adopted, is on a disk that is not failed: the original is chosen among the
+   eligible copies not set aside when there are some, and a copy set aside is out of the reference of a read, which
+   leaves the file unread when such copies alone were read, out of the plan's sources and out of the level, with no mark
+   (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 and observation 15, README.md).
+   The model checks invariant 16, that a prune leaves its version at the level, that the view presents the version the
+   pool held while a copy of it can be presented (§7: "adding a disk with an older version of different content does not
+   change what is presented"), and that the copies counted toward the level hold that version, observation 15 before
+   adopted-pending. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -98,6 +105,13 @@ Init ==
 
 Rowed(d) == row[d] # "none"
 Eligible(d) == row[d] \in {"ok", "surplus"} /\ st[d] = "online"
+
+(* A copy adopted: a user copy first seen after its file, never verified, as one a disk added brings. It is set aside
+   while another copy of its file, not adopted, is on a disk that is not failed, missing or not (adopted-pending,
+   solver.SetAside). *)
+Adopted(d) == kind[d] = "user" /\ seen[d] > 1 /\ ~vfd[d]
+Aside(d) == Adopted(d) /\ \E x \in Disks \ {d} : Rowed(x) /\ ~Adopted(x) /\ st[x] # "failed"
+
 (* §7: the oldest creation time, then the earliest first_seen, then the position. *)
 Older(a, b) ==
     \/ born[a] < born[b]
@@ -105,8 +119,12 @@ Older(a, b) ==
     \/ born[a] = born[b] /\ seen[a] = seen[b] /\ a < b
 Oldest(S) == CHOOSE d \in S : \A x \in S \ {d} : Older(d, x)
 
-(* The copies the original is chosen among: the eligible ones (§7). *)
-Choice == {d \in Disks : Eligible(d)}
+(* The copies the original is chosen among: the eligible ones not set aside when there are some, otherwise the eligible
+   ones (§7, solver.SelectOriginal). *)
+Choice ==
+    LET e == {d \in Disks : Eligible(d)}
+        first == {d \in e : ~Aside(d)}
+    IN IF first # {} THEN first ELSE e
 
 (* What Atoll's own view presents (view.presentFile): of a file in conflict its previous original while that is among
    them, otherwise the oldest of them, none when no copy is eligible. *)
@@ -116,8 +134,9 @@ Shown ==
 (* The original a pass records (watch.settleFile): the same, or files.original_disk kept with no eligible copy. *)
 Settled == IF Choice = {} THEN orig ELSE Shown
 
-(* §13.4: a copy ok or surplus on a disk online, or missing within missing_grace, counts toward the level. *)
-Counts(d) == row[d] \in {"ok", "surplus"} /\ st[d] \in {"online", "missing"}
+(* §13.4: a copy ok or surplus on a disk online, or missing within missing_grace, counts toward the level, but one set
+   aside, which gets no mark either (Marks). *)
+Counts(d) == row[d] \in {"ok", "surplus"} /\ st[d] \in {"online", "missing"} /\ ~Aside(d)
 Count == Cardinality({d \in Disks : Counts(d)})
 
 (* §13.4, copies beyond the level: a copy not on a missing disk, user before atoll, the oldest first_seen, the lowest
@@ -154,12 +173,16 @@ Walk ==
     /\ UNCHANGED <<ver, born, kind, st, inPool, vfd, hash, orig, naway, ndead, broke>>
 
 (* The reference of a read of the copies on R (§15.10): the file's hash, or where it has none the original's copy's if
-   read, otherwise the first copy read. *)
-Reference(R) == IF hash # 0 THEN hash ELSE IF orig \in R THEN ver[orig] ELSE ver[Min(R)]
+   read, otherwise the first copy read, never one set aside: read alone, copies set aside leave the file unread, 0. *)
+Reference(R) ==
+    IF hash # 0 THEN hash
+    ELSE LET from == {d \in R : ~Aside(d)}
+         IN IF from = {} THEN 0 ELSE IF orig \in from THEN ver[orig] ELSE ver[Min(from)]
 
 HashRead(R) ==
     /\ R # {}
     /\ \A d \in R : Eligible(d)
+    /\ Reference(R) # 0
     /\ LET ref == Reference(R)
        IN /\ hash' = ref
           /\ vfd' = [d \in Disks |-> IF d \in R THEN ver[d] = ref ELSE vfd[d]]
@@ -173,10 +196,11 @@ Settle ==
     /\ UNCHANGED <<ver, born, seen, kind, st, inPool, vfd, hash, conflict, clock, naway, ndead, broke>>
 
 (* The plan's copy (§13.4, §14.2): of a file not in conflict below its level, from the first source by position, a copy
-   ok or surplus on a disk online, to a disk of the pool online with no row and nothing at the path (a name taken is
-   never written over); its verification against the file's hash, which drops it when the source holds another; the new
-   copy an Atoll copy, verified, born now, the source verified, the file given the source's hash when it had none. *)
-Sources == {d \in Disks : Eligible(d)}
+   ok or surplus on a disk online, not set aside, to a disk of the pool online with no row and nothing at the path (a
+   name taken is never written over); its verification against the file's hash, which drops it when the source holds
+   another; the new copy an Atoll copy, verified, born now, the source verified, the file given the source's hash when
+   it had none. *)
+Sources == {d \in Disks : Eligible(d) /\ ~Aside(d)}
 Copy(t) ==
     /\ ~conflict
     /\ Count < Level

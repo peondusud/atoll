@@ -253,13 +253,13 @@ func fileOf(f *catalog.ViewFile) *File {
 	if f == nil {
 		return nil
 	}
-	out := &File{State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS}
+	out := &File{State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS, FirstSeenNS: f.FirstSeenNS}
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		out.Copies = append(out.Copies, Copy{
 			Disk: c.Disk, State: solver.CopyState(c.State), Size: int64Of(c.Size), MtimeNS: int64Of(c.MtimeNS), Nlink: int64Of(c.Nlink),
 			Mode: uint32Of(c.Mode), UID: uint32Of(c.UID), GID: uint32Of(c.GID), CreationNS: int64Of(c.BtimeNS), FirstSeenNS: c.FirstSeenNS,
-			GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey,
+			GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey, CreatedBy: c.CreatedBy, Unverified: !c.Verified,
 		})
 	}
 	return out

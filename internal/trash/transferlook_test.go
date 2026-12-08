@@ -36,6 +36,15 @@ func TestATransferPurgesOnlyWhileTheDataCopiesHold(t *testing.T) {
 				b.t.Fatal(err)
 			}
 		}, OutcomeChanged, 1},
+		// A copy set aside, which may hold an older version a disk added brought, is looked at but never holds the file
+		// alone (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md;
+		// specs.md §7, §19).
+		{"a copy set aside alone", func(b *bench) { b.setAside("t2", "t1") }, OutcomeChanged, 1},
+		{"a copy set aside, beside one that holds", func(b *bench) { b.setAside("t2", "") }, OutcomeTrashed, 0},
+		{"a copy set aside, edited since its row", func(b *bench) {
+			b.setAside("t2", "")
+			b.write("t2", "a", "edited since")
+		}, OutcomeChanged, 1},
 	} {
 		b := newBench(t)
 		tc.dress(b)
@@ -62,5 +71,18 @@ func TestOnlyADiskOfTheTypeNTFSLeavesItsWildcardNames(t *testing.T) {
 	b.config.Disks = append(b.config.Disks, config.Disk{ID: "t9"})
 	if s.LeavesWildcards("t9") {
 		t.Error("a disk the configuration gained since, and it leaves its wildcard names")
+	}
+}
+
+// setAside makes the copy of a on a disk one set aside: a user copy first seen after its file, never verified, beside
+// the others, which hold the file (solver.SetAside); and the copy on stale, when one is named, stale.
+func (b *bench) setAside(disk, stale string) {
+	b.t.Helper()
+	if _, err := b.db.ExecContext(b.t.Context(), `UPDATE copies SET created_by = 'user', verified_ns = NULL,
+		first_seen_ns = (SELECT first_seen_ns + 1 FROM files WHERE id = copies.file_id) WHERE disk_id = ?`, disk); err != nil {
+		b.t.Fatal(err)
+	}
+	if _, err := b.db.ExecContext(b.t.Context(), "UPDATE copies SET state = 'stale' WHERE disk_id = ?", stale); err != nil {
+		b.t.Fatal(err)
 	}
 }

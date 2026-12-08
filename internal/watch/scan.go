@@ -1156,11 +1156,12 @@ func (k *planKit) planFile(f *catalog.FileRow, leaving bool, residency solver.Re
 			colocate: policy.Colocate}
 	}
 	copies := make([]solver.Copy, 0, len(f.Copies))
+	aside := AsideDisks(f, k.state)
 	for j := range f.Copies {
 		cp := &f.Copies[j]
 		// A copy whose clock runs is no source: nothing is at its name until its file is decided (specs.md §13.4).
 		plan := solver.Copy{Disk: cp.Disk, State: solver.CopyState(cp.State), CreatedBy: cp.CreatedBy, FirstSeenNS: cp.FirstSeenNS, Away: cp.GoneNS.Valid,
-			Unverified: !cp.VerifiedNS.Valid}
+			Unverified: !cp.VerifiedNS.Valid, Aside: slices.Contains(aside, cp.Disk)}
 		// A pending copy whose job is running is kept and counted, never canceled (specs.md §13.4, §14.1).
 		plan.Running = plan.State == solver.CopyPending && slices.Contains(k.running[f.ID], cp.Disk)
 		// A stale copy's refresh, or a copy of a file in manual mode, which atoll replicate asked for, is owed to its
@@ -1242,10 +1243,12 @@ func placementFor(known map[placementKey]*solver.Placement, key placementKey) *s
 
 func originalOf(f *catalog.FileRow, position map[string]int, state map[string]solver.DiskState) (string, error) {
 	candidates := make([]solver.Candidate, 0, len(f.Copies))
+	aside := AsideDisks(f, state)
 	for i := range f.Copies {
 		cp := &f.Copies[i]
 		candidate := solver.Candidate{
 			Disk: cp.Disk, Position: position[cp.Disk], State: solver.CopyState(cp.State), DiskState: state[cp.Disk], FirstSeenNS: cp.FirstSeenNS,
+			Aside: slices.Contains(aside, cp.Disk),
 		}
 		if cp.BtimeNS.Valid {
 			candidate.CreationNS = &cp.BtimeNS.Int64
@@ -1262,6 +1265,38 @@ func originalOf(f *catalog.FileRow, position map[string]int, state map[string]so
 		return "", fmt.Errorf("original: %w", err)
 	}
 	return original, nil
+}
+
+// AsideDisks gives the disks of a file's copies set aside, nil for most files: a user copy first seen after its file
+// and never verified, as one a disk added brings, while another copy holds the file (adopted-pending, the maintainer's
+// remedy of 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4, §15.10). The
+// state of each disk is the catalog's.
+func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	at := func(i int) solver.AsideCopy {
+		c := &f.Copies[i]
+		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
+			Verified: c.VerifiedNS.Valid}
+	}
+	// Most files have no copy a disk added may have brought: they are told so with nothing made.
+	some := false
+	for i := range f.Copies {
+		c := at(i)
+		some = some || solver.Adopted(&c, f.FirstSeenNS)
+	}
+	if !some {
+		return nil
+	}
+	copies := make([]solver.AsideCopy, len(f.Copies))
+	for i := range copies {
+		copies[i] = at(i)
+	}
+	var out []string
+	for i, aside := range solver.SetAside(f.FirstSeenNS, copies) {
+		if aside {
+			out = append(out, f.Copies[i].Disk)
+		}
+	}
+	return out
 }
 
 // applyResults gives each file the state the plan says, with conflict and corrupt kept, as they
@@ -1330,9 +1365,24 @@ type hashWriter struct {
 	db      *sql.DB
 	machine disks.Machine
 	// stamp is the time the catalog records: when the run began.
-	stamp   int64
+	stamp int64
+	// states are the disks' states the catalog holds, which say whether a copy is set aside (AsideDisks).
+	states  map[string]solver.DiskState
 	pending []catalog.HashWrite
 	since   int64
+}
+
+// newHashWriter gives a run of reads its writer, with the disks' states the catalog holds.
+func newHashWriter(ctx context.Context, db *sql.DB, m disks.Machine, stamp int64) (*hashWriter, error) {
+	list, err := catalog.Disks(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	states := make(map[string]solver.DiskState, len(list))
+	for i := range list {
+		states[list[i].ID] = solver.DiskState(list[i].State)
+	}
+	return &hashWriter{db: db, machine: m, stamp: stamp, states: states}, nil
 }
 
 // add takes what reading one file gave, and commits what waits when a second has gone by, or at once for a file
@@ -1368,7 +1418,10 @@ func (w *hashWriter) kept(ctx context.Context, err error) error {
 
 // hashCopies reads the copies on the disks that were walked, file after file (specs.md §15.10).
 func hashCopies(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, out *Outcome, now int64) error {
-	w := &hashWriter{db: db, machine: m, stamp: now}
+	w, err := newHashWriter(ctx, db, m, now)
+	if err != nil {
+		return err
+	}
 	return w.kept(ctx, hashWalked(ctx, db, c, m, out, w))
 }
 
@@ -1441,7 +1494,10 @@ type HashSlice struct {
 // §15.13). It walks nothing: a copy that is no longer what its row says is left as it is, for the next pass to look
 // at, and so is one on a disk that fails.
 func HashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64) (*HashSlice, error) {
-	w := &hashWriter{db: db, machine: m, stamp: m.Now()}
+	w, err := newHashWriter(ctx, db, m, m.Now())
+	if err != nil {
+		return nil, err
+	}
 	out, err := hashNew(ctx, db, c, m, until, w)
 	if err = w.kept(ctx, err); err != nil {
 		return nil, err
@@ -1634,8 +1690,22 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 	}
 	slices.SortFunc(copies, func(a, b *catalog.CopyRow) int { return cmp.Compare(order[a.Disk], order[b.Disk]) })
+	// A file with no hash takes it from a copy that stands for it, never from one set aside, which may hold an older
+	// version a disk added brought (adopted-pending, specs.md §15.10): those come after the others, each by position.
+	var aside []string
+	if f.Hash == nil {
+		aside = AsideDisks(f, w.states)
+	}
+	slices.SortStableFunc(copies, func(a, b *catalog.CopyRow) int {
+		return cmp.Compare(asideRank(aside, a), asideRank(aside, b))
+	})
 	var read []copyHash
 	for _, cp := range copies {
+		// Read alone, a copy set aside would give its file no hash, and be read whole again at each pass for nothing
+		// while the copies that stand for the file cannot be: it is read only beside one of them.
+		if len(read) == 0 && slices.Contains(aside, cp.Disk) {
+			return nil
+		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
 		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
@@ -1655,9 +1725,11 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	write := catalog.HashWrite{FileID: f.ID}
 	reference := f.Hash
 	if reference == nil {
+		// The reference is the original's copy, when it was read, or the first read, which stands for the file; never a
+		// copy set aside, which the catalog's original may be, chosen while no other copy was eligible.
 		pick := &read[0]
 		for i := range read {
-			if read[i].cp.Disk == f.Original.String {
+			if read[i].cp.Disk == f.Original.String && !slices.Contains(aside, read[i].cp.Disk) {
 				pick = &read[i]
 			}
 		}
@@ -1678,6 +1750,14 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 	}
 	return w.add(ctx, &write, alone)
+}
+
+// asideRank sorts a copy set aside after the others.
+func asideRank(aside []string, c *catalog.CopyRow) int {
+	if slices.Contains(aside, c.Disk) {
+		return 1
+	}
+	return 0
 }
 
 // readCopy reads one copy to its end. It says false when that gives no hash to use: the name can

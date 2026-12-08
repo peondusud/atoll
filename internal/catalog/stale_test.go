@@ -92,3 +92,44 @@ func TestStaleWithoutJob(t *testing.T) {
 		}
 	}
 }
+
+// A stale copy is made again from a copy that stands for its file, never from one set aside (adopted-pending, the
+// maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md; specs.md §7, §13.4): a user copy
+// first seen after its file and never verified, which may hold an older version a disk added brought, while another
+// copy holds the file, ok, surplus or unavailable, on a disk not failed or retired. The first copy by position that is
+// not one is the source; with none, the stale copy waits.
+func TestStaleWithoutJobNeverFromACopySetAside(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// u3 comes first by position: its copy, first seen after the file (2), never verified, and u2's
+		verifiedU3              any
+		anchorState, anchorDisk string
+		want                    []StaleCopy
+	}{
+		{"set aside", nil, "ok", "online", []StaleCopy{{FileID: 1, Path: "a", Size: 5, Disk: "u1", Src: "u2"}}},
+		{"verified", 3, "ok", "online", []StaleCopy{{FileID: 1, Path: "a", Size: 5, Disk: "u1", Src: "u3"}}},
+		{"beside a copy on a failed disk", nil, "ok", "failed", []StaleCopy{{FileID: 1, Path: "a", Size: 5, Disk: "u1", Src: "u3"}}},
+		{"beside a copy surplus", nil, "surplus", "missing", []StaleCopy{{FileID: 1, Path: "a", Size: 5, Disk: "u1", Src: "u2"}}},
+		{"beside a copy unavailable alone", nil, "unavailable", "online", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := openForOps(t)
+			for i, id := range []string{"u1", "u2", "u3"} {
+				state := "online"
+				if id == "u2" {
+					state = c.anchorDisk
+				}
+				b.exec("INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state) VALUES (?, ?, 'ext4', ?, 'media', 'Atoll', 'data', ?, '[]', ?)",
+					id, id, "/"+id, 2-i, state)
+			}
+			b.exec("INSERT INTO files(id, lpath, lpath_key, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (1, CAST('a' AS BLOB), 'A', 5, 1, 1, 'deferred', 'degraded', 2, 2)")
+			b.exec("INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, state, file_key) VALUES (1, 'u1', 'atoll', 2, 'stale', '11')")
+			b.exec("INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, state, file_key) VALUES (1, 'u2', 'user', 2, ?, '12')", c.anchorState)
+			b.exec("INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, verified_ns, state, file_key) VALUES (1, 'u3', 'user', 9, ?, 'ok', '13')", c.verifiedU3)
+			got, err := StaleWithoutJob(t.Context(), b.db, "")
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("%+v, %v; want %+v", got, err, c.want)
+			}
+		})
+	}
+}

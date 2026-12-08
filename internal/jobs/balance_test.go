@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/solver"
 )
 
 // An old copy goes to the trash only when the plan marked it surplus, and only an Atoll copy: a copy the plan keeps,
@@ -122,7 +121,10 @@ func TestBalanceAtollLeavesUserCopies(t *testing.T) {
 // A copy atoll balance --move-originals makes in place of a user copy, found by a reprise after a crash between its rename
 // and the commit of the change time it had then, is recorded unverified, as its change time may be a write's: it is the
 // user copy from then on, and the one it stands in for, an Atoll copy now, stays where it is, as atoll prune would keep
-// it, until a full scan reads the new one (specs.md §13.3, §14.2, §17.3; the maintainer, 2026-11-20).
+// it, until a full scan reads the new one (specs.md §13.3, §14.2, §17.3; the maintainer, 2026-11-20). A user copy first
+// seen after its file and never verified, the new one is set aside while the old one holds the file (adopted-pending,
+// specs.md §7, §13.4): it counts toward no level, so that the old one is no surplus, and holds its disk and its name, so
+// that the old one, out of place, has no disk to go to and stays, no-target, until the full scan.
 func TestAMoveOfAnOriginalStopsAtACopyRecordedUnverified(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	b.write("t1", "a", "x")
@@ -153,13 +155,13 @@ func TestAMoveOfAnOriginalStopsAtACopyRecordedUnverified(t *testing.T) {
 		run()
 	}()
 	items := run()
-	if len(items) != 1 || items[0].From != "t1" || items[0].Outcome != string(solver.PruneUnverified) {
+	if len(items) != 1 || items[0].From != "t1" || items[0].Outcome != OutcomeNoTarget {
 		t.Fatalf("%+v", items)
 	}
 	copies := func() string {
 		return b.text("SELECT group_concat(line, ', ') FROM (SELECT disk_id || ' ' || created_by || ' ' || state || ' ' || (verified_ns IS NOT NULL) AS line FROM copies ORDER BY disk_id)")
 	}
-	if got := copies(); got != "t1 atoll surplus 1, t2 user ok 0" {
+	if got := copies(); got != "t1 atoll ok 1, t2 user ok 0" {
 		t.Errorf("the copies: %s", got)
 	}
 	if b.read("t1", "a") != "x" {

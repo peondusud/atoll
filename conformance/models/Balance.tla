@@ -31,7 +31,10 @@
    - the reprise of what is planned on a disk that answers (§17.2).
    A user edits a copy in place, deletes it or renames it, directly or through the view, which writes to a disk as a
    user does; the world loses a disk and brings it back, mounts one read-only, drains one (disk remove --evacuate), or
-   fills one past its room with other files; Atoll's process may be killed between any two steps.
+   fills one past its room with other files; Atoll's process may be killed between any two steps. Since 2026-12-08, a
+   file of the user's that a pass records where the catalog had no copy, never verified, is set aside while another copy
+   holds the file (adopted-pending, the maintainer's remedy for flaw 65 and observation 15 of README.md): here it holds
+   another version, and the file is a conflict, whose marks leave it as it is.
 
    What it leaves out: a second file, so that room is copies, and colocate and the equalizing of the free space;
    domains and spread_mode (the plan.json vectors' and the property tests'); --move-originals' hand-over of a user copy
@@ -109,16 +112,23 @@ Init ==
 First(S) == CHOOSE x \in S : \A y \in S : x <= y
 Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 
+(* §7, §13.4: a copy adopted, a user copy a pass recorded (PassFound) that no read verified, as the copies the pool
+   starts with and those Atoll makes are; set aside while another copy of the file that is not one is ok or surplus, the
+   model having no disk failed or retired (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 and
+   observation 15 of README.md; solver.SetAside). It counts toward no level, gets no mark, is no source and is never
+   misplaced; its disk still holds a copy. *)
+AdoptedIn(c, d) == c.by[d] = "user" /\ ~c.vfd[d] /\ c.cs[d] \in {"ok", "surplus"}
+AsideIn(c, d) == AdoptedIn(c, d) /\ \E e \in Disks \ {d} : c.cs[e] \in {"ok", "surplus"} /\ ~AdoptedIn(c, e)
 (* The plan (§13.4), of a catalog c: a copy counts when it is ok or surplus, on a disk not draining, one missing
-   within its grace included; the copies kept, the level's number of them, a copy not on a missing disk first, then a
-   user copy, then one on a listed disk, then by position. *)
-CountsIn(c, d) == c.cs[d] \in {"ok", "surplus"} /\ ~c.drain[d]
+   within its grace included, but one set aside; the copies kept, the level's number of them, a copy not on a missing
+   disk first, then a user copy, then one on a listed disk, then by position. *)
+CountsIn(c, d) == c.cs[d] \in {"ok", "surplus"} /\ ~c.drain[d] /\ ~AsideIn(c, d)
 RankIn(c, d) == (IF c.seen[d] THEN 0 ELSE 8) + (IF c.by[d] = "user" THEN 0 ELSE 4) + (IF d \in Listed THEN 0 ELSE 2)
 BeforeIn(c, d, e) == RankIn(c, d) < RankIn(c, e) \/ (RankIn(c, d) = RankIn(c, e) /\ d < e)
 KeptIn(c) == {d \in Disks : CountsIn(c, d) /\ Cardinality({e \in Disks : CountsIn(c, e) /\ BeforeIn(c, e, d)}) < Level}
-(* the marks: a copy kept ok, one that counts and is not kept surplus; a pending copy beyond the level canceled, but
-   one whose job is running, its operation planned: only the reprise of its disk can say what is at its target (§13.4,
-   flaw 2) *)
+(* the marks: a copy kept ok, one that counts and is not kept surplus, one set aside as it is; a pending copy beyond
+   the level canceled, but one whose job is running, its operation planned: only the reprise of its disk can say what is
+   at its target (§13.4, flaw 2) *)
 Marked(c) == [d \in Disks |-> CASE CountsIn(c, d) -> IF d \in KeptIn(c) THEN "ok" ELSE "surplus"
                                 [] c.cs[d] = "pending" /\ c.op[d].k = "none" /\ Cardinality(KeptIn(c)) >= Level -> "none"
                                 [] OTHER -> c.cs[d]]
@@ -129,9 +139,9 @@ Pendings == {d \in Disks : cat.cs[d] = "pending" /\ Writable(d)}
    physical disk in any state, room past min_free, nothing planned there *)
 Candidate(t) == /\ t \in Listed /\ Writable(t) /\ cat.cs[t] = "none" /\ cat.free[t] >= 1 /\ cat.op[t].k = "none"
                 /\ \A e \in Disks \ {t} : cat.cs[e] # "none" => Phys(e) # Phys(t)
-(* a source: ok or surplus, on a disk the last check found, recording the file's version *)
-Source(s) == cat.cs[s] \in {"ok", "surplus"} /\ cat.seen[s] /\ cat.ver[s] = cat.want
-Misplaced(d, orig) == cat.cs[d] \in {"ok", "surplus"} /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
+(* a source: ok or surplus, not set aside, on a disk the last check found, recording the file's version *)
+Source(s) == cat.cs[s] \in {"ok", "surplus"} /\ ~AsideIn(cat, s) /\ cat.seen[s] /\ cat.ver[s] = cat.want
+Misplaced(d, orig) == cat.cs[d] \in {"ok", "surplus"} /\ ~AsideIn(cat, d) /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
 
 (* what a look finds, by the world: the copy at the file's name, as its row says *)
 AtName(d) == w.at[d] # 0 /\ w.nm[d] = cat.nm

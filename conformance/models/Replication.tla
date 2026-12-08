@@ -9,7 +9,9 @@
    names of each disk as the kernel shows them and as they would survive a power cut, the catalog's rows (files,
    copies, jobs, the ops journal), the parts in <workdir>/tmp/, the entries of <workdir>/trash/ and the links of
    <workdir>/links/, and the mount check; and since 2026-11-22 Atoll's own view (§21.2), the SSD cache's transfer (§19)
-   and the link guard (§17), each with constants that leave every action as it was without them. What it leaves out:
+   and the link guard (§17), each with constants that leave every action as it was without them. Since 2026-12-08, a
+   user copy first seen after its file and never verified, as a walk records one a disk added brings, is set aside
+   while another copy holds the file (adopted-pending, the maintainer's remedy for flaw 65 and observation 15). What it leaves out:
    names and paths (one logical path a file), renames and folders (Rename.tla's), NTFS, the bytes of the hashes, the
    guards (a decision may always wait), copies at once (Copies.tla's), repair and scrub, the CLI:
    conformance/models/README.md says more.
@@ -122,7 +124,8 @@ VARIABLES
     dur,     \* [Disks -> [Names -> object or 0]]: the names as they would survive a power cut
     dstat,   \* [Disks -> {"up", "gone"}]: gone answers EIO, or is an empty mount point
     mgen,    \* [Disks -> Nat]: the mount id, new at each mount
-    cfile,   \* the catalog's files: [on (a row), ver (blake3: the version it describes, 0 for none), size, conflict]
+    cfile,   \* the catalog's files: [on (a row), ver (blake3: the version it describes, 0 for none), size, conflict, seen
+             \* (first_seen_ns, on the clock of the copies')]
     crow,    \* the catalog's copies: [Files -> [Disks -> row]]
     cdisk,   \* the catalog's disk states, from the last mount check: "online" or "missing"
     ops,     \* the journal: [OpIds -> operation]
@@ -207,7 +210,8 @@ NextIn(d, S) == LET c == {e \in S : e > d} IN IF c = {} THEN NDisks + 1 ELSE Min
 Max(S) == CHOOSE x \in S : \A y \in S : x >= y
 
 (* §21.2 What a path presents. The catalog alone: the original (§7), the copy ok on a disk that presents, its clock not
-   running, with the oldest creation time, which the order the model makes its objects in stands for. With the view's
+   running, with the oldest creation time, which the order the model makes its objects in stands for, of those not set
+   aside when there are some (Aside). With the view's
    operations no pass has taken in, planned or done: the latest at the path says, a file made or written presenting its
    disk, a deletion nothing (view.Resolve). 0 is nothing. *)
 VOk(d) == Up(d) /\ vsess[d] = mgen[d] + 1
@@ -215,19 +219,31 @@ ViewCheck == [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
 OpenAt(f) == {v \in VIds : vops[v].k \in {"create", "write", "unlink"} /\ vops[v].f = f /\ vops[v].st \in {"planned", "done"}
                            /\ ~vops[v].taken}
 Presenting(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"}
+(* §7 A copy adopted: a user copy first seen after its file and never verified, ok, as a walk records one a disk added
+   brings, whatever version it holds (§15.10). It is set aside while another copy of its file that is not one is ok, on
+   a disk missing or not, the model having no disk failed or retired (adopted-pending, the maintainer's remedy of
+   2026-12-08 for flaw 65 and observation 15 of README.md; solver.SetAside). A copy set aside is out of the original's
+   choice while another copy is eligible, out of the level and the plan's sources (§13.4), never the source of a stale
+   copy's trash job queued again (ModifyDone) nor a transfer's heir (XHeirs); and a copy adopted holds the file alone
+   for no transfer's purge (XHeld). *)
+Adopted(f, d) == crow[f][d].st = "ok" /\ crow[f][d].by = "user" /\ crow[f][d].seen > cfile[f].seen /\ ~crow[f][d].verified
+Aside(f, d) == Adopted(f, d) /\ \E e \in Disks \ {d} : crow[f][e].st = "ok" /\ ~Adopted(f, e)
+(* The copies of S the original is chosen among: those not set aside when there are some (solver.SelectOriginal). *)
+NotAside(f, S) == IF \E d \in S : ~Aside(f, d) THEN {d \in S : ~Aside(f, d)} ELSE S
 CatDisk(f) == IF cfile[f].on /\ Presenting(f) # {}
-              THEN CHOOSE d \in Presenting(f) : \A e \in Presenting(f) : crow[f][d].obj <= crow[f][e].obj
+              THEN LET P == NotAside(f, Presenting(f)) IN CHOOSE d \in P : \A e \in P : crow[f][d].obj <= crow[f][e].obj
               ELSE 0
 ViewDisk(f) == IF OpenAt(f) = {} THEN CatDisk(f)
                ELSE LET v == Max(OpenAt(f)) IN IF vops[v].k = "unlink" THEN 0 ELSE vops[v].d
 AllOnline == \A e \in Disks : Up(e) /\ cdisk[e] = "online"
 (* What the view reads a file from (view.Tree.Open, read.policy = "oldest"): the disk it presents, or the next copy that
-   holds the file at its path, in the order of §7, when the one it presents from the catalog is no longer at its name,
-   as a move of Atoll's own leaves it until its commit (README.md, flaw 9, fixed: the view once read nothing then). *)
+   holds the file at its path, in the order of §7, a copy set aside after those that are not, when the one it presents
+   from the catalog is no longer at its name, as a move of Atoll's own leaves it until its commit (README.md, flaw 9,
+   fixed: the view once read nothing then). *)
 HereAt(f, e) == crow[f][e].obj # 0 /\ vol[e][M(f)] = crow[f][e].obj
 ReadDisk(f) ==
     LET d == ViewDisk(f)
-        next == {e \in Presenting(f) : HereAt(f, e)}
+        next == NotAside(f, {e \in Presenting(f) : HereAt(f, e)})
     IN IF d # 0 /\ OpenAt(f) = {} /\ cfile[f].on /\ ~HereAt(f, d) /\ next # {}
        THEN CHOOSE e \in next : \A x \in next : crow[f][e].obj <= crow[f][x].obj
        ELSE d
@@ -242,7 +258,8 @@ Init ==
     /\ dstat = [d \in Disks |-> "up"]
     /\ mgen = [d \in Disks |-> 0]
     \* A file with no copy at the start is none yet: a path the view makes a file at.
-    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE]]
+    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE,
+                                  seen |-> 0]]
     /\ crow = [f \in Files |-> [d \in Disks |->
             IF d \in Start[f]
             THEN [st |-> "ok", obj |-> ObjOf(f, d), gen |-> 0, cg |-> 0, gver |-> f, verified |-> TRUE, by |-> "user", gone |-> "no",
@@ -675,7 +692,8 @@ WalkCommit(d) ==
               ELSE crow[f][d]]]
        /\ cfile' = [f \in Files |->
               IF ~isNew(f) THEN cfile[f]
-              ELSE IF ~cfile[f].on THEN [on |-> TRUE, ver |-> 0, size |-> Size(objs[s[f].obj].ver), conflict |-> FALSE]
+              ELSE IF ~cfile[f].on THEN [on |-> TRUE, ver |-> 0, size |-> Size(objs[s[f].obj].ver), conflict |-> FALSE,
+                                         seen |-> tick + 1]
               ELSE [cfile[f] EXCEPT !.conflict = @ \/ Size(objs[s[f].obj].ver) # cfile[f].size]]
        /\ look' = [f \in Files |-> [e \in Disks |->
               IF e = d /\ HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"} THEN s[f] ELSE look[f][e]]]
@@ -845,14 +863,15 @@ ModifySkip ==
     /\ pc' = [ph |-> "modify", f |-> pc.f + 1]
     /\ UNCHANGED <<phys, cat, sess, look, cnt, nver, ghost>>
 
-(* §15.4 A stale copy: one that lost its trash job gets it again, once the decisions are made. *)
+(* §15.4 A stale copy: one that lost its trash job gets it again, once the decisions are made, to be made again from
+   the first copy ok by position that is not set aside (catalog.StaleWithoutJob); with none, it waits. *)
 ModifyDone ==
     /\ pc.ph = "modify" /\ pc.f > NFiles
     /\ tjob' = [f \in Files |-> [d \in Disks |->
            IF /\ crow[f][d].st = "stale" /\ ~tjob[f][d].on /\ cfile[f].on /\ ~cfile[f].conflict
               /\ crow[f][d].gone = "no" /\ look[f][d] = NoLook
-              /\ \E e \in Disks : crow[f][e].st = "ok"
-           THEN [on |-> TRUE, src |-> Min({e \in Disks : crow[f][e].st = "ok"}), reason |-> "overwritten"]
+              /\ \E e \in Disks : crow[f][e].st = "ok" /\ ~Aside(f, e)
+           THEN [on |-> TRUE, src |-> Min({e \in Disks : crow[f][e].st = "ok" /\ ~Aside(f, e)}), reason |-> "overwritten"]
            ELSE tjob[f][d]]]
     /\ pc' = [ph |-> "trash", i |-> 1]
     /\ UNCHANGED <<phys, cfile, crow, cdisk, ops, nextOp, rjob, tick, sess, look, cnt, nver, ghost>>
@@ -1042,10 +1061,11 @@ PlanStep ==
          /\ (Grace \/ past = {})
          \* §13.4, §19: a copy on a cache disk counts toward no level, its file resident or leaving: a resident file
          \* gets no job (cache.mirror and cache.replicate_early left out), one that leaves its copies on data disks; and
-         \* a cache disk is never a candidate.
+         \* a cache disk is never a candidate. A copy set aside counts toward no level and is no source, its disk still
+         \* held (adopted-pending).
          /\ LET counts(f, d) ==
                     /\ d \notin CacheDisks
-                    /\ \/ crow[f][d].st = "ok" /\ (cdisk[d] = "online" \/ d \notin past)
+                    /\ \/ crow[f][d].st = "ok" /\ ~Aside(f, d) /\ (cdisk[d] = "online" \/ d \notin past)
                        \/ crow[f][d].st = "pending" /\ cdisk[d] = "online" /\ ~Leaving(f)
                        \* A pending copy whose operation only a reprise can conclude counts as an ok copy there would.
                        \/ crow[f][d].st = "pending" /\ rjob[f][d].running /\ (cdisk[d] = "online" \/ d \notin past)
@@ -1054,7 +1074,7 @@ PlanStep ==
                 waits(f, d) == rjob[f][d].ref /\ ~Leaving(f) /\ cdisk[d] = "missing" /\ d \notin past
                 cancel(f, d) == crow[f][d].st = "pending" /\ ~counts(f, d) /\ ~rjob[f][d].running /\ ~waits(f, d)
                 count(f) == Cardinality({d \in Disks : counts(f, d)})
-                sources(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"}
+                sources(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online" /\ ~Aside(f, d)}
                 held(f) == {Phys[e] : e \in {x \in Disks : crow[f][x].st # "none"}}
                 cands(f) == {d \in Disks \ CacheDisks : cdisk[d] = "online" /\ crow[f][d].st = "none" /\ Phys[d] \notin held(f)}
                 queue(f) == /\ cfile[f].on /\ ~cfile[f].conflict /\ ~Leaving(f) /\ f \notin res
@@ -1315,8 +1335,10 @@ CopyLost ==
    moves (README.md). *)
 
 Data == Disks \ CacheDisks
-(* The copies on data disks that count toward the file's level (§13.4), and its copies on a cache disk that may go. *)
-XCounted(f) == {d \in Data : crow[f][d].st = "ok"}
+(* The copies on data disks that count toward the file's level (§13.4), not set aside, and its copies on a cache disk
+   that may go. *)
+XOk(f) == {d \in Data : crow[f][d].st = "ok"}
+XCounted(f) == {d \in XOk(f) : ~Aside(f, d)}
 XCached(f) == {c \in CacheDisks : crow[f][c].st = "ok" /\ crow[f][c].gone = "no" /\ cdisk[c] = "online"}
 XDue(f) ==
     /\ cfile[f].on /\ ~cfile[f].conflict /\ ~Leaving(f)
@@ -1324,8 +1346,9 @@ XDue(f) ==
     /\ Cardinality(XCounted(f)) >= Level
     /\ \A d \in XCounted(f) : crow[f][d].verified /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"
     /\ XCached(f) # {}
-(* transferHeir: a copy ok on a data disk that can be read, a user copy first, then the first seen, then by position. *)
-XHeirs(f) == {d \in Data : crow[f][d].st = "ok" /\ cdisk[d] = "online"}
+(* transferHeir: a copy ok on a data disk that can be read, not set aside, a user copy first, then the first seen, then
+   by position. *)
+XHeirs(f) == {d \in Data : crow[f][d].st = "ok" /\ cdisk[d] = "online" /\ ~Aside(f, d)}
 XHeir(f) ==
     LET H == XHeirs(f)
         U == {d \in H : crow[f][d].by = "user"}
@@ -1334,10 +1357,10 @@ XHeir(f) ==
     IN Min({d \in S : crow[f][d].seen = m})
 (* What the transfer looks at right before its purge (trash.Session.dataCopiesHold; README.md, flaw 8, fixed): each copy
    on a data disk that the catalog calls ok, as its row says, by its inode, size and times, on a disk the session can
-   read, and one at least. *)
+   read, and one at least that is not adopted, which may hold an older version (adopted-pending). *)
 XHeld(f) ==
-    /\ XCounted(f) # {}
-    /\ \A d \in XCounted(f) : Ok(d) /\ vol[d][M(f)] = crow[f][d].obj /\ crow[f][d].obj # 0
+    /\ \E d \in XOk(f) : ~Adopted(f, d)
+    /\ \A d \in XOk(f) : Ok(d) /\ vol[d][M(f)] = crow[f][d].obj /\ crow[f][d].obj # 0
                            /\ objs[crow[f][d].obj].gen = crow[f][d].gen /\ objs[crow[f][d].obj].cg = crow[f][d].cg
 
 XferPick ==

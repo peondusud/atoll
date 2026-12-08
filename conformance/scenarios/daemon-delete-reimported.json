@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "Imported again on another disk while a job waits: the deletion no longer stands, and nothing goes.",
+  "description": "Imported again on another disk while a job waits: the deletion no longer stands, and nothing goes. The copy imported again, first seen after its file and never read, is set aside while t2's holds the file (specs.md \u00a77, adopted-pending): the file's level is made again from t2 once settle has passed since the file was first seen, and the copy that makes it is surplus once a full scan has read t3's.",
   "disks": [
     {
       "id": "t1",
@@ -143,8 +143,8 @@
           }
         ],
         "guards": [],
-        "waiting": 0,
-        "next_due": null
+        "waiting": 1,
+        "next_due": "2026-01-01T00:10:00.000000000Z"
       }
     },
     {
@@ -182,6 +182,112 @@
       "rows": [
         [
           0
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [
+          {
+            "disk": "t1",
+            "kind": "replicate",
+            "path": "a",
+            "source": "t2",
+            "outcome": "replicated"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "atoll",
+          "ok",
+          1
+        ],
+        [
+          "t2",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t3",
+          "user",
+          "ok",
+          0
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "atoll",
+          "surplus",
+          1
+        ],
+        [
+          "t2",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t3",
+          "user",
+          "ok",
+          1
         ]
       ]
     }

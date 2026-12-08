@@ -845,7 +845,11 @@ func (s *Session) Transfer(ctx context.Context, f *catalog.FileRow, c *catalog.C
 }
 
 // dataCopiesHold says whether every copy of a file on a data disk the catalog calls ok is what its row says, as a look
-// finds it now, and whether there is one: what a transfer leans on before its purge. A disk that fails the look is lost
+// finds it now, and whether there is one that stands for the file: what a transfer leans on before its purge. A copy a
+// disk added may have brought, a user copy first seen after its file and never verified, may hold an older version
+// (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md; specs.md §7): it
+// is looked at, and never holds the file alone. It is set aside while the copy on the cache holds the file, and the
+// copy's row is gone by now, so that whether it is set aside can no longer tell. A disk that fails the look is lost
 // (invariant 4), and says the copy does not hold.
 func (s *Session) dataCopiesHold(ctx context.Context, fileID int64, cacheDisk string) (bool, error) {
 	f, err := catalog.FileByID(ctx, s.db, fileID)
@@ -866,7 +870,10 @@ func (s *Session) dataCopiesHold(ctx context.Context, fileID int64, cacheDisk st
 		if err != nil || !same {
 			return false, err
 		}
-		held++
+		adopted := solver.AsideCopy{State: solver.CopyState(c.State), CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid}
+		if !solver.Adopted(&adopted, f.FirstSeenNS) {
+			held++
+		}
 	}
 	return held > 0, nil
 }

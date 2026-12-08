@@ -63,6 +63,7 @@ type copyVector struct {
 	Unverified  bool    `json:"unverified"`
 	Running     bool    `json:"running"`
 	Owed        bool    `json:"owed"`
+	Aside       bool    `json:"aside"`
 }
 
 type policyVector struct {
@@ -169,7 +170,7 @@ func (v *planVector) input() (Input, error) {
 			file.Copies = append(file.Copies, Copy{
 				Disk: c.Disk, State: CopyState(or(c.State, "ok")),
 				CreatedBy: or(c.CreatedBy, "user"), FirstSeenNS: c.FirstSeenNS, OldPath: c.OldPath, Away: c.Away, Unverified: c.Unverified,
-				Running: c.Running, Owed: c.Owed,
+				Running: c.Running, Owed: c.Owed, Aside: c.Aside,
 			})
 		}
 		in.Files = append(in.Files, file)
@@ -381,6 +382,10 @@ func randomInput(x *xorshift) Input {
 				})
 			}
 		}
+		// A user copy may be set aside, as one a disk added brought (adopted-pending, specs.md §7, §13.4).
+		for i := range f.Copies {
+			f.Copies[i].Aside = f.Copies[i].CreatedBy == CreatedByUser && rowHolds(f.Copies[i].State) && x.intn(8) == 0
+		}
 		// A file with a copy on a cache disk may be on the SSD cache, resident or leaving it (specs.md §19).
 		if slices.ContainsFunc(f.Copies, func(c Copy) bool { return roleOf(in.Disks, c.Disk) == RoleCache }) {
 			f.Cache = oneOf(x, CacheNone, CacheResident, CacheTransfer, CacheTransfer)
@@ -571,6 +576,9 @@ func TestPlanProperties(t *testing.T) {
 			if in.Files[i].Leaving && slices.ContainsFunc(in.Files[i].Copies, func(c Copy) bool { return c.State == CopyPending }) {
 				reach["leaving"]++
 			}
+			if slices.ContainsFunc(in.Files[i].Copies, func(c Copy) bool { return c.Aside && c.State == CopyOK }) {
+				reach["aside"]++
+			}
 		}
 	}
 	// The generator must reach what it is meant to test.
@@ -579,7 +587,7 @@ func TestPlanProperties(t *testing.T) {
 	}
 	for _, what := range []string{
 		"refresh", "replicate", "transfer", "mirror", "surplus", "back", "cancel", "overflow",
-		"unavailable", "name-incompatible", "name-collision", "degraded", "pending", "unprotected", "leaving",
+		"unavailable", "name-incompatible", "name-collision", "degraded", "pending", "unprotected", "leaving", "aside",
 	} {
 		if reach[what] < 100 {
 			t.Errorf("the generator reached %q only %d times", what, reach[what])
@@ -618,6 +626,28 @@ func checkPlan(t reporter, round int, in Input, plan Plan) {
 	results := map[string]*Result{}
 	for i := range plan.Results {
 		results[plan.Results[i].Path] = &plan.Results[i]
+	}
+	// A copy set aside is no source, gets no mark, is never misplaced and never goes (adopted-pending; specs.md §7,
+	// §13.4).
+	aside := func(path, disk string) bool {
+		f := files[path]
+		if f == nil {
+			return false
+		}
+		at := slices.IndexFunc(f.Copies, func(c Copy) bool { return c.Disk == disk })
+		return at >= 0 && f.Copies[at].Aside
+	}
+	for _, j := range plan.Jobs {
+		if aside(j.Path, j.Src) {
+			t.Errorf("round %d: job %+v from a copy set aside", round, j)
+		}
+	}
+	for _, r := range plan.Results {
+		for _, d := range slices.Concat(r.Surplus, r.Back, r.Cancel, r.Misplaced) {
+			if aside(r.Path, d) {
+				t.Errorf("round %d: %q on %s, set aside, is marked or misplaced: %+v", round, r.Path, d, r)
+			}
+		}
 	}
 	kept := map[string]bool{}
 	for _, f := range in.Files {
@@ -865,6 +895,10 @@ func checkMarks(t reporter, round int, f File, r *Result, disks map[string]*Disk
 		}
 		if cancelable(c) && f.Leaving {
 			t.Errorf("round %d: %q, whose deletion waits, keeps its pending copy on %s", round, f.Path, c.Disk)
+		}
+		// A copy set aside counts for nothing, and has no mark: checkPlan.
+		if c.Aside {
+			continue
 		}
 		if onCache(&f, disks[c.Disk]) {
 			// Kept toward no level, and never surplus; a file leaving gives it no mark at all.

@@ -39,6 +39,10 @@ type Copy struct {
 	OldPath  string
 	// FileKey is the copy's file key on its disk, its inode (copies.file_key), "" when its row records none.
 	FileKey string
+	// CreatedBy is who made the copy (copies.created_by), and Unverified says that no read verified it
+	// (copies.verified_ns NULL): with its file's FirstSeenNS, they say whether it is set aside (asideOf).
+	CreatedBy  string
+	Unverified bool
 }
 
 // File is the file at a path, as its row holds it.
@@ -50,7 +54,43 @@ type File struct {
 	ConflictHeld bool
 	Size         int64
 	MtimeNS      int64
+	FirstSeenNS  int64
 	Copies       []Copy
+}
+
+// asideOf gives the disks of a file's copies set aside, nil for most files: a user copy first seen after its file and
+// never verified, which may hold an older version a disk added brought, while another copy holds the file. The view
+// presents one only when no other copy is eligible, and reads none but the copy it presents (adopted-pending, the
+// maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md; specs.md §7).
+func asideOf(disks []Disk, file *File) []string {
+	state := map[string]solver.DiskState{}
+	at := func(i int) solver.AsideCopy {
+		c := &file.Copies[i]
+		return solver.AsideCopy{State: c.State, DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: !c.Unverified}
+	}
+	// Most files have no copy a disk added may have brought: they are told so with nothing made.
+	some := false
+	for i := range file.Copies {
+		c := at(i)
+		some = some || solver.Adopted(&c, file.FirstSeenNS)
+	}
+	if !some {
+		return nil
+	}
+	for _, d := range disks {
+		state[d.ID] = d.State
+	}
+	copies := make([]solver.AsideCopy, len(file.Copies))
+	for i := range copies {
+		copies[i] = at(i)
+	}
+	var out []string
+	for i, aside := range solver.SetAside(file.FirstSeenNS, copies) {
+		if aside {
+			out = append(out, file.Copies[i].Disk)
+		}
+	}
+	return out
 }
 
 // Entry is what one disk holds at a path that is no file of the catalog: a folder, a symlink or an ignored file.
@@ -231,13 +271,14 @@ func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*No
 		position[d.ID], state[d.ID] = d.Position, d.State
 	}
 	candidates := make([]solver.Candidate, 0, len(file.Copies))
+	aside := asideOf(disks, file)
 	for _, c := range file.Copies {
 		dstate, ok := state[c.Disk]
 		if _, ranked := rank[c.Disk]; !ok || !ranked || !holds(&c) {
 			continue
 		}
 		candidates = append(candidates, solver.Candidate{Disk: c.Disk, Position: position[c.Disk], State: c.State, DiskState: dstate,
-			CreationNS: c.CreationNS, FirstSeenNS: c.FirstSeenNS})
+			CreationNS: c.CreationNS, FirstSeenNS: c.FirstSeenNS, Aside: slices.Contains(aside, c.Disk)})
 	}
 	previous := ""
 	if file.State == solver.StateConflict || file.ConflictHeld {

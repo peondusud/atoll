@@ -2,7 +2,7 @@
  "format_version": 1,
  "spec": "specs.md \u00a77, \u00a715.10, \u00a718",
  "clock": "2030-01-01T00:00:00Z",
- "description": "A disk added holds an older version of a file the pool holds, of its size, born before the pool's copy. The walk records its copy ok and unverified, as one of the file's size is, and it is to stay out of the original, which R-08 adopts files with the same content alone for, and \u00a77 says adding a disk with an older version of different content does not change what is presented (conformance/models/README.md, flaw 65, FlawAdoptionOlder). Fails while the flaw is open: the older version becomes the file's original, the oldest by its creation time, which Atoll's own view presents.",
+ "description": "A disk added holds an older version of a file the pool holds, of its size, born before the pool's copy. The walk records its copy ok and unverified, as one of the file's size is, and it is to stay out of the original, which R-08 adopts files with the same content alone for, and \u00a77 says adding a disk with an older version of different content does not change what is presented (conformance/models/README.md, flaw 65, FlawAdoptionOlder). The clock moves on before the disk is added, as no disk is added at the instant of the pool's scan: a copy first seen with its file is one a pool's scan found with the others. Failed while the flaw was open: the older version became the file's original, the oldest by its creation time, which Atoll's own view presented; with the maintainer's remedy, adopted-pending (2026-12-08), a user copy first seen after its file and never verified is set aside while another copy holds the file: out of the original, and of the level, so that the file stays degraded, its version on one disk alone (observation 15). The full scan then reads it: another version, the file is a conflict, which keeps its original, the pool's copy.",
  "disks": [
   {
    "id": "t1",
@@ -62,6 +62,10 @@
    ]
   },
   {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
    "do": "atoll",
    "args": [
     "disk",
@@ -98,7 +102,40 @@
    "query": "SELECT state, original_disk FROM files",
    "rows": [
     [
+     "degraded",
+     "t1"
+    ]
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.state, c.verified_ns IS NOT NULL FROM copies c ORDER BY c.disk_id",
+   "rows": [
+    [
+     "t1",
      "ok",
+     1
+    ],
+    [
+     "t2",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT state, original_disk FROM files",
+   "rows": [
+    [
+     "conflict",
      "t1"
     ]
    ]

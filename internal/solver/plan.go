@@ -73,6 +73,11 @@ type Copy struct {
 	// disk, as nothing else would make it again (owed-kept, the maintainer's remedy of 2026-12-08 for flaw 64 of
 	// conformance/models/README.md; specs.md §12.3, §13.4, §15.4).
 	Owed bool
+	// Aside says that it is set aside (SetAside): a user copy first seen after its file and never verified, which may hold
+	// an older version a disk added brought, while another copy holds the file. It holds its disk and its name, counts
+	// for nothing, gets no mark, and is no source, until a read verifies it (adopted-pending, the maintainer's remedy of
+	// 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4).
+	Aside bool
 }
 
 // Residency is what the SSD cache says of a file with a copy on a cache disk (specs.md §19).
@@ -634,6 +639,11 @@ func (p *planner) addCopies(f *planFile) error {
 			d.old[c.OldPath] = true
 		}
 		left := leftAsItIs(f, c, d)
+		if c.Aside {
+			// It holds its disk and its name, counts for nothing and gets no mark: nothing is made from it, written over or
+			// sent to the trash, and its file is made at its level from the others (adopted-pending; specs.md §13.4).
+			continue
+		}
 		if left {
 			// It holds its disk and its name, counts for nothing and gets no mark: no job moves it, writes to it or
 			// sends it to the trash, and its file is reported. It may be read, the source of a copy to a disk that
@@ -752,6 +762,11 @@ func checkCopy(c *Copy) error {
 	}
 	if c.Running && c.State != CopyPending {
 		return fmt.Errorf("a job running for a copy %s, not pending", c.State)
+	}
+	// Only a copy that holds its file as its row says is set aside (SetAside): one pending, stale or corrupt is out of
+	// the level, the sources and the original already, and a pending one is its job's to make.
+	if c.Aside && !rowHolds(c.State) {
+		return fmt.Errorf("a copy %s set aside", c.State)
 	}
 	return nil
 }
@@ -1217,7 +1232,8 @@ func (p *planner) transfers(f *planFile, jobs []Job) []Job {
 		if slices.Contains(f.counted, d) && (c.State != CopyOK || c.Unverified || c.Away || c.OldPath != "" || !up && d.State != DiskReadOnly) {
 			return jobs
 		}
-		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
+		// A copy set aside never goes: it may hold another version than those its file's level leans on (adopted-pending).
+		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Aside && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
 			from = append(from, d)
 		}
 	}
@@ -1272,7 +1288,7 @@ func (p *planner) misplaced(f *planFile) []*planDisk {
 		c := &f.Copies[i]
 		d := p.byID[c.Disk]
 		// A copy on the SSD cache of a file there is where the cache wants it: it leaves by its transfer (specs.md §19).
-		if !counts(c, d) || c.State == CopyPending || f.Cache != CacheNone && d.Role == RoleCache || leftAsItIs(f, c, d) {
+		if c.Aside || !counts(c, d) || c.State == CopyPending || f.Cache != CacheNone && d.Role == RoleCache || leftAsItIs(f, c, d) {
 			continue
 		}
 		if p.movable(c) && onlyListed(f.Placement) && !listed(d, f.Placement) {

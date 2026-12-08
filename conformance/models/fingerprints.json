@@ -30,7 +30,7 @@
     {
       "section": "7",
       "title": "## 7. Choosing the original",
-      "sha256": "8af8ad56fb097a061e81f2f8435cd0f869fd8c791d0c64eaf0ba5573b1b4e853"
+      "sha256": "ff8b33faae715581b33a3e009b0fe9fd9fac0989f8fb7e0a126eae3bbe971e16"
     },
     {
       "section": "9",
@@ -60,7 +60,7 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "b83ade05990b1602b0d83e8aa3ad0c0dd48181aaf1f457c948ee3c7f8f881f1e"
+      "sha256": "2c25e09aeeeb40829a77a7f3fa8bfd060dfdbf8540a75eb3bd9d6d1e09da11f9"
     },
     {
       "section": "14",
@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "4778488a7901881af1ebea267c825fee6218297631719a1232da18e6274cb403"
+      "sha256": "c67ffb0b1b8f10ee611e392163d2a798f0fa47da8aadbf0510677aba6abb418b"
     },
     {
       "section": "15.5",
@@ -125,7 +125,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "01f0870eebf4bad07d081766375a30894486134b0bba289a0764b5f7073db55b"
+      "sha256": "8ad45928872e31440fc15bc0ebf4bda0791279663b5976a54a99f205f81ea72a"
     },
     {
       "section": "15.12",
@@ -185,7 +185,7 @@
     {
       "section": "19",
       "title": "## 19. SSD cache (phase 2b)",
-      "sha256": "dd9f56e77f04360f9b1f24e5e673996f45683125f8b143fd09034ac76c3857ed"
+      "sha256": "7d1d9440235afa420d6656f477ac1cda50aed641946747ac21c259e3272d8d7a"
     },
     {
       "section": "20",

@@ -86,7 +86,9 @@ func TestAFileWithAJobRunningOnAReadOnlyDiskWaitsForItsDeletion(t *testing.T) {
 // §15.7, the maintainer's remedy, 2026-12-02); kept, nothing moves. Once the disk can be written and a pass has run its
 // reprise, the resolve run again ends the conflict: the copy the job made there is one like any, or the job undone left
 // none, and the version kept is copied again. A copy kept that the reprise undid is no longer there to keep, and both
-// versions stay.
+// versions stay, but on t2: the copy of the other version on t3, a user copy first seen after its file and never
+// verified, is set aside while t1's holds the file, and counts toward no level (adopted-pending, specs.md §7, §13.4), so
+// that the pass makes t2's copy again from t1, the version t2 held, which the resolve run again keeps.
 func TestAResolveLeavesThePendingCopyOfAJobLeftPlanned(t *testing.T) {
 	const kept, other = "content", "another version"
 	for _, tc := range []struct {
@@ -96,7 +98,7 @@ func TestAResolveLeavesThePendingCopyOfAJobLeftPlanned(t *testing.T) {
 	}{
 		{"verified", "t1", "a:t1/ok/user a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
 		{"verified", "t3", "a:t1/ok/atoll a:t3/ok/user", map[string]string{"t1": other, "t3": other}},
-		{"verified", "t2", "a:t1/ok/user a:t3/ok/user", map[string]string{"t1": kept, "t3": other}},
+		{"verified", "t2", "a:t1/ok/atoll a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
 		{"source-synced", "t1", "a:t1/ok/user a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},
 		{"source-synced", "t3", "a:t1/ok/atoll a:t3/ok/user", map[string]string{"t1": other, "t3": other}},
 		{"source-synced", "t2", "a:t1/ok/atoll a:t2/ok/atoll", map[string]string{"t1": kept, "t2": kept}},

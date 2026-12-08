@@ -14,6 +14,7 @@ type originalCopyVector struct {
 	DiskState   *DiskState `json:"disk_state"`
 	CreationNS  *int64     `json:"creation_ns"`
 	FirstSeenNS *int64     `json:"first_seen_ns"`
+	Aside       bool       `json:"aside"`
 }
 
 type originalVector struct {
@@ -41,7 +42,7 @@ func TestSelectOriginalVectors(t *testing.T) {
 				complete = false
 				break
 			}
-			copies = append(copies, Candidate{*c.Disk, *c.Position, *c.State, *c.DiskState, c.CreationNS, *c.FirstSeenNS})
+			copies = append(copies, Candidate{*c.Disk, *c.Position, *c.State, *c.DiskState, c.CreationNS, *c.FirstSeenNS, c.Aside})
 		}
 		if !complete {
 			t.Errorf("vector %d (%s): a copy needs disk, position, state, disk_state and first_seen_ns", i, v.Note)
@@ -84,7 +85,8 @@ func TestSelectOriginalIgnoresInputOrder(t *testing.T) {
 	for range 5000 {
 		copies := make([]Candidate, 0, len(names))
 		for p, d := range names {
-			c := Candidate{Disk: d, Position: p, State: copyStates[next(len(copyStates))], DiskState: diskStates[next(len(diskStates))], FirstSeenNS: int64(next(3))}
+			c := Candidate{Disk: d, Position: p, State: copyStates[next(len(copyStates))], DiskState: diskStates[next(len(diskStates))], FirstSeenNS: int64(next(3)),
+				Aside: next(4) == 0}
 			if next(2) == 0 {
 				created := int64(next(3))
 				c.CreationNS = &created

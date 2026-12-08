@@ -163,16 +163,28 @@ type StaleCopy struct {
 	Src    string
 }
 
+// notAsideSQL says that a copy o of the file f is not set aside (solver.SetAside; specs.md §7): it is not a user copy
+// first seen after its file and never verified, holding the file as its row says, or no other copy of the file that is
+// not one holds it, ok, surplus or unavailable, on a disk that is not failed or retired (adopted-pending, the
+// maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md).
+const notAsideSQL = `NOT (o.created_by = 'user' AND o.first_seen_ns > f.first_seen_ns AND o.verified_ns IS NULL
+		AND o.state IN ('ok', 'surplus', 'unavailable')
+		AND EXISTS(SELECT 1 FROM copies a JOIN disks ad ON ad.id = a.disk_id
+			WHERE a.file_id = o.file_id AND a.disk_id <> o.disk_id AND a.state IN ('ok', 'surplus', 'unavailable')
+				AND ad.state NOT IN ('failed', 'retired')
+				AND NOT (a.created_by = 'user' AND a.first_seen_ns > f.first_seen_ns AND a.verified_ns IS NULL)))`
+
 // staleNoJobSQL finds, through the index of the stale copies, those that hold a file and that no queued trash job
 // covers, of a file that is neither in conflict nor corrupt and has a copy to make them again from: the first ok or
-// surplus one by disk position. Those are the copies whose overwrite would stand (specs.md §15.4, §15.12).
+// surplus one by disk position, never one set aside, which may hold an older version a disk added brought (notAsideSQL;
+// specs.md §13.4). Those are the copies whose overwrite would stand (specs.md §15.4, §15.12).
 const staleNoJobSQL = `
 	SELECT c.file_id, f.lpath, f.size, c.disk_id,
 		(SELECT o.disk_id FROM copies o JOIN disks d ON d.id = o.disk_id
-			WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') ORDER BY d.position LIMIT 1)
+			WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') AND ` + notAsideSQL + ` ORDER BY d.position LIMIT 1)
 	FROM copies c JOIN files f ON f.id = c.file_id
 	WHERE c.state = 'stale' AND (?1 = '' OR c.disk_id = ?1) AND c.file_key IS NOT NULL AND f.state NOT IN ('conflict', 'corrupt')
-		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus'))
+		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') AND ` + notAsideSQL + `)
 		AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'trash' AND j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.state = 'queued')
 	ORDER BY c.disk_id, c.file_id`
 
