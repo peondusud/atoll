@@ -29,11 +29,19 @@
    out of media/ as soon as it finds them, so mergerfs serves current content"; §18: a disk that comes back is
    reconciled first, "copies deleted, renamed or modified meanwhile are updated", then its branch is added back;
    invariant 14); and that, the user and the world done, the view comes to present the newest version, or nothing once
-   deleted, and no stale copy, with every disk's branch.
+   deleted, and no stale copy, with every disk's branch, and, while the user deleted nothing, presents the file as long
+   as a disk that answers holds it; and hides no version on a failed disk that answers newer than the one it presents
+   (Hidden), but once a disk marked failed while away gave up what waited there, as §18 says (the ghost gaveUp). It
+   finds flaw 66 (README.md): what the user changed through mergerfs on a disk the maintainer then marks failed, before
+   a pass decided it, is never decided.
    A disk the maintainer marks failed (§18), MaxFail at most: never walked nor written again, its copy a copy on a disk
-   away to the decisions (VerdictUnknown) and never a source, its branch there as long as it answers, RO and after
-   every other (§21.1): ff reads its copy only when no other branch holds the file, a write in place into it fails
-   (EROFS), and epall's deletion passes it over, as mergerfs's action policies leave RO branches out. *)
+   away to the decisions (VerdictUnknown) and never a source, its branch RO and after every other (§21.1): ff reads its
+   copy only when no other branch holds the file, a write in place into it fails (EROFS), and epall's deletion passes
+   it over, as mergerfs's action policies leave RO branches out. Its branch is there while it answers and its copy,
+   as its row says and not pending, has no other to read: none ok, its clock not running, on a disk whose branch the
+   pass keeps, none whose clock runs, a deletion through mergerfs that may wait for deletes.debounce, and no deletion
+   decided, whose trash job never runs on a failed disk (failed-branch-alone, the maintainer's remedy of 2026-12-08
+   for flaw 63, README.md; daemon.loop.keepNeededFailed, catalog.FailedNeeded). *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -64,10 +72,11 @@ VARIABLES
     nuser,      \* the user's actions so far
     nlost,      \* the losses of a disk so far
     deleted,    \* ghost: the versions a deletion of the user's took from the view
+    gaveUp,     \* ghost: a disk marked failed while away gave up what waited there (§18)
     regressed   \* ghost: a pass made the view present a version older than another it holds, one deleted, or a
                 \* stale copy
 
-vars == <<up, failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>
+vars == <<up, failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, gaveUp, regressed>>
 
 (* What mergerfs presents through the branches B, the disks holding a, the objects holding o (§21.1, ff): a failed
    disk's RO branch after every other. *)
@@ -106,6 +115,7 @@ TypeOK ==
     /\ gclk \in [Disks -> {"none", "wait", "due"}]
     /\ tjob \in [Disks -> {"none", "deleted", "overwritten"}]
     /\ conflict \in BOOLEAN
+    /\ gaveUp \in BOOLEAN
     /\ regressed \in BOOLEAN
 
 Init ==
@@ -124,6 +134,7 @@ Init ==
     /\ nuser = 0
     /\ nlost = 0
     /\ deleted = {}
+    /\ gaveUp = FALSE
     /\ regressed = FALSE
 
 (* Through mergerfs: a write in place into the copy ff finds, a new version (§21.1); on a failed disk's RO branch,
@@ -136,7 +147,7 @@ UserWrite ==
           /\ fresh' = [fresh EXCEPT ![p] = TRUE]
     /\ nver' = nver + 1
     /\ nuser' = nuser + 1
-    /\ UNCHANGED <<up, failed, br, at, row, gclk, tjob, conflict, nobj, nlost, deleted, regressed>>
+    /\ UNCHANGED <<up, failed, br, at, row, gclk, tjob, conflict, nobj, nlost, deleted, gaveUp, regressed>>
 
 (* Through mergerfs: a deletion, epall, on every branch that holds the file and answers, but a failed disk's RO
    branch (§21.1). *)
@@ -147,36 +158,41 @@ UserDelete ==
     /\ at' = [d \in Disks |-> IF d \in Writable(br, at) THEN 0 ELSE at[d]]
     /\ fresh' = [d \in Disks |-> IF d \in Writable(br, at) THEN FALSE ELSE fresh[d]]
     /\ nuser' = nuser + 1
-    /\ UNCHANGED <<up, failed, br, objs, row, gclk, tjob, conflict, nobj, nver, nlost, regressed>>
+    /\ UNCHANGED <<up, failed, br, objs, row, gclk, tjob, conflict, nobj, nver, nlost, gaveUp, regressed>>
 
 Lose(d) ==
     /\ up[d] /\ nlost < MaxLost
     /\ up' = [up EXCEPT ![d] = FALSE]
     /\ nlost' = nlost + 1
-    /\ UNCHANGED <<failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, deleted, regressed>>
+    /\ UNCHANGED <<failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, deleted, gaveUp, regressed>>
 
 Back(d) ==
     /\ ~up[d]
     /\ up' = [up EXCEPT ![d] = TRUE]
-    /\ UNCHANGED <<failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>
+    /\ UNCHANGED <<failed, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, gaveUp, regressed>>
 
-(* The maintainer marks disk d failed, `atoll disk fail` (§18). *)
+(* Nothing on disk d waits for a decision: its copy is as its row says, no clock running (§15.12). *)
+Settled(d) == /\ gclk[d] = "none"
+              /\ row[d].st \in {"ok", "stale"} => at[d] # 0 /\ at[d] = row[d].obj /\ objs[at[d]] = row[d].ver
+
+(* The maintainer marks disk d failed, `atoll disk fail` (§18): one away gives up what waits there. *)
 Fail(d) ==
     /\ ~failed[d] /\ Cardinality({e \in Disks : failed[e]}) < MaxFail
     /\ failed' = [failed EXCEPT ![d] = TRUE]
+    /\ gaveUp' = (gaveUp \/ (~up[d] /\ ~Settled(d)))
     /\ UNCHANGED <<up, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>
 
 (* settle goes by since the copy on disk d last changed. *)
 Settle(d) ==
     /\ fresh[d]
     /\ fresh' = [fresh EXCEPT ![d] = FALSE]
-    /\ UNCHANGED <<up, failed, br, objs, at, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>
+    /\ UNCHANGED <<up, failed, br, objs, at, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, gaveUp, regressed>>
 
 (* deletes.debounce goes by since a look first found the copy on disk d gone. *)
 Tick(d) ==
     /\ gclk[d] = "wait"
     /\ gclk' = [gclk EXCEPT ![d] = "due"]
-    /\ UNCHANGED <<up, failed, br, objs, at, fresh, row, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>
+    /\ UNCHANGED <<up, failed, br, objs, at, fresh, row, tjob, conflict, nobj, nver, nuser, nlost, deleted, gaveUp, regressed>>
 
 (* A pass of the daemon, its runtime branches written at its end (§15.12, §15.13). *)
 Pass ==
@@ -232,8 +248,15 @@ Pass ==
         waits(d) == /\ a3[d] # 0 /\ ~(conflict \/ conf)
                     /\ \E e \in w \ {d} : r4[e].st \in {"ok", "stale"} /\ (a3[e] = 0 \/ a3[e] # r4[e].obj \/ o3[a3[e]] # r4[e].ver)
         \* the runtime branches: every disk that answers, each walked by this pass, but one found again whose copy waits,
-        \* and a failed one, which present is enough for
-        nb == {d \in w : d \in br \/ ~waits(d)} \cup {d \in Disks : up[d] /\ failed[d]}
+        \* wb, and a failed one whose copy needs it
+        wb == {d \in w : d \in br \/ ~waits(d)}
+        \* failed-branch-alone: a failed disk's branch, while its copy, as its row says and not pending, has no other to
+        \* read, ok and its clock not running, on a disk of wb, none whose clock runs, and no deletion
+        \* decided, whose trash job never runs on a failed disk (daemon.loop.keepNeededFailed, catalog.FailedNeeded)
+        needed(d) == /\ r4[d].st \in {"ok", "stale"} /\ g1[d] = "none" /\ t2[d] # "deleted"
+                     /\ ~(\E e \in wb : r4[e].st = "ok" /\ g1[e] = "none")
+                     /\ \A e \in Disks : g1[e] = "none"
+        nb == wb \cup {d \in Disks : up[d] /\ failed[d] /\ needed(d)}
     IN /\ row' = r4
        /\ gclk' = g1
        /\ tjob' = t2
@@ -246,7 +269,7 @@ Pass ==
        /\ regressed' = \/ regressed
                        \/ (~RegressInSync(br, at, objs, row) /\ RegressInSync(nb, a3, o3, r4))
                        \/ (~(conflict \/ conf) /\ StaleShown(nb, a3, o3, r4))
-       /\ UNCHANGED <<up, failed, nver, nuser, nlost, deleted>>
+       /\ UNCHANGED <<up, failed, nver, nuser, nlost, deleted, gaveUp>>
 
 Next ==
     \/ UserWrite \/ UserDelete \/ Pass
@@ -259,8 +282,20 @@ FairSpec == Spec /\ WF_vars(Pass) /\ \A d \in Disks : WF_vars(Back(d)) /\ WF_var
    nor leaves a stale copy in it. *)
 NoRegress == ~regressed
 
+(* A failed disk that answers, its branch out, holds a version newer than any the user deleted and than what the view
+   presents, or the view presents none: a version the view hides. *)
+Hidden(B, a, o) ==
+    \E d \in Disks : /\ up[d] /\ failed[d] /\ d \notin B /\ a[d] # 0
+                     /\ \A v \in deleted : o[a[d]] > v
+                     /\ Pres(B, a) = 0 \/ o[a[d]] > o[a[Pres(B, a)]]
+
 (* The view presents the newest version it holds, or nothing once deleted, and no stale copy, but for a conflict,
-   which shows the first branch's copy (§15.7), with every disk that answers. *)
-Current == br = {d \in Disks : up[d]} /\ (conflict \/ (~Regress(br, at, objs) /\ ~StaleShown(br, at, objs, row)))
+   which shows the first branch's copy (§15.7), with every disk that answers but a failed one, whose branch is there
+   while its copy has no other to read; and, while the user deleted nothing, it presents the file as long as a disk
+   that answers holds it (§18: what only a failed disk holds stays in the view); and it hides no version on a failed
+   disk newer than the one it presents, but once a disk marked failed while away gave up what waited there (§18). *)
+Current == /\ {d \in Disks : up[d] /\ ~failed[d]} \subseteq br
+           /\ conflict \/ gaveUp \/ (~Regress(br, at, objs) /\ ~StaleShown(br, at, objs, row) /\ ~Hidden(br, at, objs))
+           /\ (deleted = {} /\ \E d \in Disks : up[d] /\ at[d] # 0) => Pres(br, at) # 0
 EventuallyCurrent == <>[]Current
 =============================================================================
