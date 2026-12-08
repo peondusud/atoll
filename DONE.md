@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's remedies for flaws 57 to 61 and observation 14, 2026-12-08
+
+Asked once `Attribution.tla` was committed (`53422a6`), the maintainer chose (a), the remedy recommended, for each of the six findings open, to build one at a time (TODO.md):
+
+- flaw 59, `metadata-drops`: a read that finds a copy replaced by the same content drops the file's queued trash jobs, as a modification's does;
+- flaw 60, `deletion-looks`: before deciding a deletion, the pass looks at the names of the copies left on the disks it spared;
+- flaw 61, `stale-goes`: a stale copy left goes with its file's deletion, to the trash (§15.4);
+- observation 14, `make-moot-unkeyed`: a later folder's rename of the view that keyed nothing on the make's disk counts as one that disk missed;
+- flaw 57, `later-own`: a renamed folder's old name keeps the disks a later operation of the view named there, as a removal's name does since `keyed-left`;
+- flaw 58, `holder-back`: the view's check resolves a removal planned once a holder it stopped at is back, on a mount confirmed.
+
+## The last mutants of `modify.go` killed, 2026-12-08
+
+The weekly run's part of `internal/jobs/modify.go` alone, on `53422a6`, with the weekly run's skips (the four sweeps of a whole pass), passed the gate; two mutants lived, each a `continue` turned `break` in a loop over what may come first:
+
+- `modify.go:259:4`, in `recordViewTouched`: a link through the view to the copy that comes second among its file's copies, the first unchanged, was recorded unread only because the test's link landed on the first. `TestALinkToTheSecondCopyReadsNoCopyWhole` makes the second copy the one born first, so that the view links there: with `break`, the copy is read whole, twice.
+- `modify.go:319:4`, in `touchedAlone`: no case had an operation elsewhere before the copy's own. The case `a link elsewhere, then one` of `TestTouchedAloneReadsTheJournalAtTheCopysNames` gives false with `break`.
+
+Each test fails against its mutant, applied by hand in a copy of the tree.
+
 ## The model Attribution.tla, flaws 59 to 61 and observation 14 found, 2026-12-08 (specs.md §15.1, §15.2, §15.4, §15.5, §15.12, §15.13, §21.2)
 
 The first of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): who made a change, and what the daemon's passes make of it.
@@ -62,6 +82,19 @@ Item 14 of the list of 2026-12-07, more room under the 200 MB. The steps bound b
 - **What is so**: the reader scans each row into the same variables, gives a page room at once for as many files as the page before it held, a file read alone room for one (a first build gave every read a full page's room, 200 kB for a file read alone, which `TestPlacingAFileHoldsNoNameOfItsDisk` caught; `TestReadingOneFileTakesNoRoomForAPage`, 6 kB since), and gives each file its copies as a list of their own count, gathered first, so that what a page gives holds nothing of another file's, as it is the caller's (`catalog.FileReader.readFiles`). A look at a whole disk gives its walk room at once for the copies the catalog says that disk holds, pending ones left out, which is what it finds when nothing changed (`catalog.CopyCount`, `watch.walkWithRoom`).
 - **Measured**: the same pass allocates 570 MiB, collected 17 times, in 5.0 s where it took 5.3; the first pass 2,741 MiB where it allocated 3,042, collected 117 times for 121. Its live heap at the end is the same, 122 MiB: the plan of the whole pool holds what it held, its few MiB each (TODO.md) left.
 - **Tests that failed first**: `TestReadingFilesAllocatesLittleForEachFile` (`internal/catalog/readfiles_test.go`), 3,044 bytes allocated for each file of two copies read, 1,615 since, its bound 1,700; and `TestALookAtADiskGivesItsWalkRoomForItsCopiesAtOnce` (`internal/watch/walkroom_test.go`), 757 bytes a file for a look at 3,000 files, 433 since, its bound 520. Under the race detector, which allocates on its own (`sync.Pool` drops what it is given at random), the two read 1,838 and 566 bytes a file: their bounds are 2,100 and 640 there (`raceBuild`, `race_test.go` and `norace_test.go` in both packages, as in `internal/jobs`), still far below what was before. No other test changed.
+- **In qemu**: `TestScale` at 200,000 files a disk on two disks, on `53422a6`'s tree, in qemu on Debian's 6.12 without KVM, at the soft limit of 148 MiB, the export off, every step under the 200 MB (190.7 MiB). A pass with nothing to do peaked at 170.8 MiB, its runtime at 141.1 MiB, under its limit, where it peaked at 172.6 to 185.7 MiB on 2026-12-04, its runtime at its limit and past it; a scan with every copy known at 170.8 MiB, where it peaked at 175.3 to 177.5. The first pass is now the step closest to the 200 MB, 1.1 MiB under it: 189.6 MiB, its runtime at 159.0 MiB, past its limit, and its live heap 129.2 MiB, the plan of the whole pool, which no garbage less lowers, where it peaked at 180.9 to 188.5 MiB in the runs of 2026-12-04 (TODO.md). Each step, its time, the most the process held, by the kernel's count, then what the runtime held and what its heap held live, in MiB:
+
+  | Step | Time | Peak | Runtime | Live |
+  |---|---|---|---|---|
+  | the first pass | 12 min 23 s | **189.6** | 159.0 | 129.2 |
+  | a scan, every copy known | 53 s | 170.8 | 141.2 | 97.2 |
+  | reading every hash | 19 min 54 s | 59.2 | 69.1 | 29.6 |
+  | a pass with nothing to do | 1 min 4 s | 170.8 | 141.1 | 93.7 |
+  | `atoll status` | 31 s | 47.7 | 17.9 | 1.8 |
+  | `atoll status`, a strict rule | 1 min 14 s | 182.7 | 153.1 | 128.5 |
+  | the first pass with the link guard | 20 min 19 s | 172.8 | 148.0 | 107.3 |
+  | a pass with the link guard | 1 min 33 s | 174.9 | 145.1 | 107.2 |
+  | the pass that removes the links | 24 min 14 s | 181.7 | 152.6 | 93.6 |
 
 ## Flaw 55's remedy tried and kept out; observation 11 read in the code, 2026-12-08
 

@@ -1,6 +1,9 @@
 package jobs
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // readsOfName counts the reads of file content at a name on one disk of the bench.
 func (b *bench) readsOfName(disk, name string) *int {
@@ -44,6 +47,32 @@ func TestALinkThroughTheViewReadsNoCopyWhole(t *testing.T) {
 	b.now += 60_000_000_000
 	if again := b.pass(); len(again.Operations) != 0 || len(again.Decisions) != 0 {
 		t.Errorf("a pass after: %+v, %+v", again.Decisions, again.Operations)
+	}
+}
+
+// The same link, to the copy that comes second among its file's copies, the first unchanged: the pass looks past the
+// unchanged copy and records the linked one unread all the same.
+func TestALinkToTheSecondCopyReadsNoCopyWhole(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
+	b.now = time.Now().UnixNano()
+	b.write("t2", "Films/a.mkv", "a film")
+	waitPast(b.birthOf("t2", "Films/a.mkv"))
+	b.write("t1", "Films/a.mkv", "a film")
+	b.scan(true)
+	n, err := b.viewOf().Link(t.Context(), "Films/a.mkv", "Films/b.mkv", viewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Disk != "t2" {
+		t.Fatalf("the link is on %s, not on t2, whose copy was made first", n.Disk)
+	}
+	reads := b.readsOfName("t2", "a.mkv")
+	b.settle()
+	if *reads != 0 {
+		t.Errorf("the linked copy read whole: %d reads", *reads)
+	}
+	if !b.rowTouched("t2", "Films/a.mkv", b.ctimeOf("t2", "Films/a.mkv"), 2) {
+		t.Errorf("the linked copy's row does not hold its change time and two links, verified before")
 	}
 }
 

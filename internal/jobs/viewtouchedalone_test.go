@@ -73,6 +73,7 @@ func TestTouchedAloneReadsTheJournalAtTheCopysNames(t *testing.T) {
 		{"an attribute", []catalog.ViewOp{xattr}, "42", true},
 		{"elsewhere alone", []catalog.ViewOp{with(link, func(v *catalog.ViewOp) { v.Path, v.Path2 = "Films/c.mkv", "Films/d.mkv" })}, "42", false},
 		{"a link, and an attribute elsewhere", []catalog.ViewOp{link, with(xattr, func(v *catalog.ViewOp) { v.Path = "Films/c.mkv" })}, "42", true},
+		{"a link elsewhere, then one", []catalog.ViewOp{with(link, func(v *catalog.ViewOp) { v.Path, v.Path2 = "Films/c.mkv", "Films/d.mkv" }), link}, "42", true},
 		{"a link, then an attribute at its new name", []catalog.ViewOp{link, with(xattr, func(v *catalog.ViewOp) { v.Path = "Films/b.mkv" })}, "42", true},
 		{"a link, then a write at its new name", []catalog.ViewOp{link, {Kind: catalog.ViewWrite, Path: "Films/b.mkv", State: catalog.OpDone}}, "42", false},
 		{"an attribute at a name no link gave", []catalog.ViewOp{with(xattr, func(v *catalog.ViewOp) { v.Path = "Films/b.mkv" })}, "42", false},
