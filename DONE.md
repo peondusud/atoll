@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-08
+
+Asked after the night's report, the maintainer set the goal: the whole Go core finished, every flaw found fixed, and as much of the core as can be modelled in TLA+.
+
+- **Confirmed**: flaw 56's remedy (a), built on 2026-12-07 as a hardening though the flaw was never reproduced (observation 12 of `conformance/models/README.md`), is kept; and a copy a link or an attribute through the view only touched is recorded unread, its verification kept, a mismatch a later scrub finds in it a conflict (racy-conflict), as built on 2026-12-08 ("A link or an attribute through the view no longer reads its copy whole").
+- **Chosen, to build**: for flaw 54's form left and observation 13, a new additive migration of format 1 in which the view's `mkdir` and `rmdir` journal each disk's folder by its inode, `removeLeftFolders` and a folder's job taking away only that folder ("keyed-left"); for flaw 55 and observation 11, (a) `make-moot` (TODO.md).
+- **Models to write, one at a time, in this order**, every flaw found put to him for its remedy: the attribution of operations (§15.1, §15.2, invariant 11), the mergerfs view (§21.1, invariant 14), the modes `immediate` and `scheduled` and `atoll replicate` with their reprises (§12.3, §14.3), and scan and adoption (§15.10, invariant 16).
+
 ## Half the garbage of a pass with nothing to do, 2026-12-08 (specs.md §26)
 
 Item 14 of the list of 2026-12-07, more room under the 200 MB. The steps bound by garbage, a pass with nothing to do the worst, hold the runtime at its soft limit and at times past it (TODO.md): a pass with nothing to do peaked at 172.6 to 185.7 MiB from one run to the next on 2026-12-04, 5 MiB under the 200 MB at the worst.
