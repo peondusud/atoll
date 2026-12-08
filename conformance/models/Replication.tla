@@ -681,12 +681,21 @@ WalkCommit(d) ==
               IF e = d /\ HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"} THEN s[f] ELSE look[f][e]]]
        /\ tick' = IF anyNew THEN tick + 1 ELSE tick
 
+(* A conflict the walk of disk d records that no user made: the file's deletion is decided, each of its other copies
+   at its path waiting for its trash job, deleted, so that the copy found on d, the one that makes the conflict, is
+   the file the user made again, no second version of it (flaw 68 of README.md). *)
+FalseConflict(d) ==
+    \E f \in Files :
+        /\ ~cfile[f].conflict /\ cfile'[f].conflict
+        /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+        /\ \A e \in Disks \ {d} : vol[e][M(f)] # 0 => tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+
 WalkEnd ==
     /\ pc.ph = "walkend"
     /\ LET d == pc.d IN
        IF Up(d) /\ mgen[d] = pc.mg /\ InSess(d)
        THEN /\ WalkCommit(d)
-            /\ ghost' = Flag(ghost, "inv4", ~pc.real)
+            /\ ghost' = Flag(Flag(ghost, "inv4", ~pc.real), "false-conflict", FalseConflict(d))
             /\ UNCHANGED <<sess, cdisk>>
        ELSE /\ Lose(d)
             /\ UNCHANGED <<crow, cfile, look, tick, ghost>>
@@ -2346,6 +2355,11 @@ Inv12_JournalFirst ==
 (* 13. Never two copies of a file on one physical disk: no plan queues one where a disk on the same physical disk
    holds a copy of it. *)
 Inv13_OnePhysicalDisk == "inv13" \notin ghost.flags
+
+(* §15.7: a conflict is two versions a user made, every one kept until the user chooses: never one the user made
+   against versions the user deleted, which leaves the new file without its replicas until the user resolves a
+   conflict with what they deleted (flaw 68 of README.md). *)
+NoFalseConflict == "false-conflict" \notin ghost.flags
 
 (* A replica is a replica: a copy Atoll made, that the catalog calls ok and that nobody touched since its row was
    written, holds the version the catalog says is current (G2: a file with N replicas survives N disks). But for one a

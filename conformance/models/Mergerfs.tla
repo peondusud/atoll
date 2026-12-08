@@ -41,7 +41,16 @@
    as its row says and not pending, has no other to read: none ok, its clock not running, on a disk whose branch the
    pass keeps, none whose clock runs, a deletion through mergerfs that may wait for deletes.debounce, and no deletion
    decided, whose trash job never runs on a failed disk (failed-branch-alone, the maintainer's remedy of 2026-12-08
-   for flaw 63, README.md; daemon.loop.keepNeededFailed, catalog.FailedNeeded). *)
+   for flaw 63, README.md; daemon.loop.keepNeededFailed, catalog.FailedNeeded).
+   Atoll's own view (§21.2), which a media server reads beside mergerfs in phase 2a, presents by the catalog: of the
+   copies that hold the file at its path, ok as their rows say with no clock running, on a disk that presents, one
+   lost presenting nothing, the original (§7), the oldest not on a failed disk by its creation, which the object a
+   copy was made as stands for, a copy made later being younger and those of the start tying by position; with none
+   eligible, the first on a failed disk (AtollPres). The model checks that, the user and the world done, it presents
+   the newest version the disks that answer hold, or nothing once the user deleted it, but for a conflict, and, while
+   the user deleted nothing, the file as long as a disk that answers holds it (EventuallyAtollCurrent). It finds flaw
+   67 (README.md): a failed disk's copy of a file whose deletion is decided waits for a trash job that never runs,
+   and Atoll's own view presents it for good. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -103,6 +112,17 @@ StaleShown(B, a, o, r) ==
     IN /\ p # 0 /\ ~failed[p]
        /\ r[p].st = "stale" /\ a[p] = r[p].obj /\ o[a[p]] = r[p].ver
        /\ \E e \in Disks : r[e].st = "ok"
+
+(* What Atoll's own view presents, the rows r and the clocks g (§21.2): of the copies that hold the file at its path,
+   ok with no clock running, on a disk that presents, one lost presenting nothing, the original (§7), the oldest
+   eligible copy, not on a failed disk, by its creation, which the object a copy was made as stands for; with none
+   eligible, the first on a failed disk. *)
+AtollHolds(d, r, g) == up[d] /\ r[d].st = "ok" /\ g[d] = "none"
+AtollPres(r, g) ==
+    LET elig == {d \in Disks : AtollHolds(d, r, g) /\ ~failed[d]}
+        last == {d \in Disks : AtollHolds(d, r, g) /\ failed[d]}
+    IN IF elig # {} THEN CHOOSE d \in elig : \A e \in elig : r[d].obj <= r[e].obj
+       ELSE IF last # {} THEN First(last) ELSE 0
 
 TypeOK ==
     /\ up \in [Disks -> BOOLEAN]
@@ -298,4 +318,15 @@ Current == /\ {d \in Disks : up[d] /\ ~failed[d]} \subseteq br
            /\ conflict \/ gaveUp \/ (~Regress(br, at, objs) /\ ~StaleShown(br, at, objs, row) /\ ~Hidden(br, at, objs))
            /\ (deleted = {} /\ \E d \in Disks : up[d] /\ at[d] # 0) => Pres(br, at) # 0
 EventuallyCurrent == <>[]Current
+
+(* Atoll's own view presents the newest version the disks that answer hold, or nothing once the user deleted it, but
+   for a conflict (§15.7), or once a disk marked failed while away gave up what waited there (§18); and, while the
+   user deleted nothing, it presents the file as long as a disk that answers holds it. *)
+AtollCurrent ==
+    LET p == AtollPres(row, gclk)
+    IN /\ \/ conflict \/ gaveUp
+          \/ p # 0 => /\ at[p] # 0 /\ objs[at[p]] \notin deleted
+                      /\ \A e \in Disks : up[e] /\ at[e] # 0 => objs[at[e]] <= objs[at[p]]
+       /\ (deleted = {} /\ \E d \in Disks : up[d] /\ at[d] # 0) => p # 0
+EventuallyAtollCurrent == <>[]AtollCurrent
 =============================================================================
