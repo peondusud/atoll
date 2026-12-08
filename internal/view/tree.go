@@ -27,7 +27,7 @@ type Tree struct {
 	// cacheInView says that it presents the cache disks, as Atoll's own view does with view.engine = "atoll"
 	// (specs.md §19).
 	cacheInView bool
-	// unheld are, for a take-in, the folders' renames of the view that journaled their holders (TakenIn).
+	// unheld are, for a take-in, the folders' renames and removals of the view that journaled their holders (TakenIn).
 	unheld []unheld
 	// xattrsFromCatalog says that it gives the user. attributes of a file or a folder from a look's read the catalog
 	// vouches for, view.xattrs_from_catalog (specs.md §21.2).

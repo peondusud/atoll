@@ -373,7 +373,7 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 		if err := w.mayCreate(ctx, asking(who), disk, path); err != nil {
 			return nil, err
 		}
-		v := &catalog.ViewOp{Kind: catalog.ViewMkdir, Disk: disk, Path: path, Folder: true}
+		v := &catalog.ViewOp{Kind: catalog.ViewMkdir, Disk: disk, Path: path, Folder: true, Holders: []string{disk}}
 		if err := w.journal(ctx, v, who); err != nil {
 			return nil, err
 		}
@@ -388,6 +388,15 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 			return nil, ferr
 		case again:
 			continue
+		}
+		// The journal keys the folder made, on its disk, before it is done: a removal of the view that cannot reach that
+		// disk keys that folder there, the view's own, which a pass then takes away alone (specs.md §21.2;
+		// conformance/models/README.md, flaw 54, the maintainer's remedy of 2026-12-08, "keyed-left"). The journal
+		// failing, the operation stays planned, for the reprise to find the folder made.
+		if err == nil {
+			if kerr := catalog.KeyViewHolder(ctx, w.db, v.ID, disk, fmt.Sprintf("%d", st.Ino)); kerr != nil {
+				return nil, fmt.Errorf("%w", kerr)
+			}
 		}
 		if err := w.finish(ctx, v, err); err != nil {
 			return nil, err
@@ -1210,21 +1219,56 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 			return ErrRefused
 		}
 	}
-	v := &catalog.ViewOp{Kind: catalog.ViewRmdir, Disk: holders[0], Path: path, Folder: true}
+	v := &catalog.ViewOp{Kind: catalog.ViewRmdir, Disk: holders[0], Path: path, Folder: true, Holders: slices.Clone(holders)}
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}
 	for _, id := range holders {
-		err := w.handles.Use(id, func(d *ops.Disk) error { return d.RemoveUser(path, true) }) //nolint:wrapcheck // ops says what failed
+		// The journal keys each holder's folder before the view removes it there: a pass takes away from a disk the
+		// removal skipped only that folder, and a folder made at that name since, a user's or the view's, stays (specs.md
+		// §21.2; conformance/models/README.md, flaw 54 and observation 13, the maintainer's remedy of 2026-12-08,
+		// "keyed-left").
+		err := w.handles.Use(id, func(d *ops.Disk) error {
+			st, found, err := d.StatRoot(path)
+			switch {
+			case err != nil:
+				return err //nolint:wrapcheck // ops says what failed
+			case !found || st.Kind != fsx.KindDir:
+				return ops.ErrGone
+			}
+			if err := catalog.KeyViewHolder(ctx, w.db, v.ID, id, fmt.Sprintf("%d", st.Ino)); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			return d.RemoveUser(path, true) //nolint:wrapcheck // ops says what failed
+		})
 		switch {
 		case err == nil, errors.Is(err, ops.ErrGone), errors.Is(err, ops.ErrNotEmpty):
 		case errors.Is(err, ops.ErrDiskLost):
 			return w.finish(ctx, v, err)
+		case errors.Is(err, ErrNoHandle):
+			w.keyLeft(ctx, v, id)
+			w.log.Warn("a folder removed through the view stays on a disk it holds no handle on, for a pass", "disk", id, "path", path)
 		default:
 			w.log.Warn("a folder removed through the view stays on a disk, for a pass", "disk", id, "path", path, "error", err)
 		}
 	}
 	return w.finish(ctx, v, nil)
+}
+
+// keyLeft keys, of a folder's removal, the folder a disk the view holds no handle on keeps at the name, the one a pass
+// takes away there once it is empty: the folder the view's own last operation there put, as its journal keyed it, else
+// the one the disk's entry records there (catalog.ViewLeftKey; the maintainer's remedy of 2026-12-08, "keyed-left").
+// The entry may record a folder a rename of the view took away from that name while the disk's walk waited there, and
+// the view's own folder made there since is the one it removes. Unkeyed, the folder stays: a pass takes none away it
+// cannot know.
+func (w *Writer) keyLeft(ctx context.Context, v *catalog.ViewOp, disk string) {
+	key, err := catalog.ViewLeftKey(ctx, w.db, v.ID, disk, v.Path)
+	if err == nil && key != "" {
+		err = catalog.KeyViewHolder(ctx, w.db, v.ID, disk, key)
+	}
+	if err != nil {
+		w.log.Warn("a folder removed through the view stays unkeyed on a disk it holds no handle on", "disk", disk, "path", v.Path, "error", err)
+	}
 }
 
 // Rename moves what a path presents to another (specs.md §21.2): a file on the disk it is presented from, a folder on

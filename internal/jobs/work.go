@@ -360,12 +360,16 @@ func (p *pass) folderReady(ctx context.Context, d *config.Disk, handle *ops.Disk
 	if refused {
 		return false, from, nil
 	}
-	_, there, err = handle.StatRoot(job.To)
+	to, there, err := handle.StatRoot(job.To)
 	if err != nil {
 		return false, from, fmt.Errorf("%w: %w", errLook, err)
 	}
 	if there {
-		return false, from, nil
+		// The folder a removal of the view keyed there and left goes first, alone (leftGoesFirst, "left-first"); in a
+		// run that may not write, it stays, and the job is listed as one whose copies follow one by one.
+		if gone, err := p.leftGoesFirst(ctx, d.ID, job.To, &to); err != nil || !gone {
+			return false, from, err
+		}
 	}
 	taken, _, err := handle.LookAt(job.To, job.From)
 	switch {

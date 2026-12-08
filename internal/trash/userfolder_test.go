@@ -2,6 +2,7 @@ package trash
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -18,7 +19,7 @@ func (b *bench) removedUserFolder(id, folder string, apply bool) {
 		b.t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.RemoveUserFolder(b.t.Context(), id, folder); err != nil {
+	if err := s.RemoveUserFolder(b.t.Context(), id, folder, ""); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -120,5 +121,53 @@ func TestAUserFolderThatCannotBeRemoved(t *testing.T) {
 	b.removedUserFolder("t3", "d", true)
 	if !b.there("t3", "d/new") || b.text("SELECT state FROM ops WHERE kind = 'rmdir'") != "undone" {
 		t.Error("a folder that holds something went")
+	}
+}
+
+// removedKeyed removes the folder a removal of Atoll's own view keyed on a disk, by its inode.
+func (b *bench) removedKeyed(id, folder, key string) {
+	b.t.Helper()
+	s, err := Open(b.t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.RemoveUserFolder(b.t.Context(), id, folder, key); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// The folder a removal of Atoll's own view keyed on a disk goes alone once it is empty, by its inode, whatever the
+// catalog holds of that disk below its name, and the disk's entry there with it only where it records that folder; a
+// key that names another folder takes none away, and one that is not empty stays (the maintainer's remedy of
+// 2026-12-08, "keyed-left"; conformance/models/README.md, flaw 54 and observation 13).
+func TestAKeyedFolderGoesAloneOnceEmpty(t *testing.T) {
+	b := newBench(t)
+	b.addFiles("d/x")
+	b.prune()
+	folder := filepath.Join(b.dirs["t3"], "media", "d")
+	key := fmt.Sprintf("%d", inodeOf(t, folder))
+	// The entry records another folder, as one a rename of the view took away from that name, and the catalog still holds
+	// something of t3 below it, which the folder does not hold.
+	b.exec("UPDATE entries SET file_key = '1' WHERE disk_id = 't3' AND lpath = ?", []byte("d"))
+	b.exec("INSERT INTO entries(lpath, disk_id, kind, created_by) VALUES (?, 't3', 'dir', 'user')", []byte("d/e"))
+	b.removedUserFolder("t3", "d", true)
+	b.removedKeyed("t3", "d", "2")
+	if !b.there("t3", "d") || b.count("SELECT count(*) FROM ops WHERE kind = 'rmdir' AND state = 'done'") != 0 {
+		t.Fatal("a key that names another folder, or none, took the folder away")
+	}
+	b.removedKeyed("t1", "d", fmt.Sprintf("%d", inodeOf(t, filepath.Join(b.dirs["t1"], "media", "d"))))
+	if !b.there("t1", "d/x") {
+		t.Fatal("a folder that holds a file went")
+	}
+	b.removedKeyed("t3", "d", key)
+	if b.there("t3", "d") {
+		t.Fatal("the keyed folder stays")
+	}
+	if got := b.text("SELECT state FROM ops WHERE kind = 'rmdir' AND disk_id = 't3' ORDER BY id DESC LIMIT 1"); got != "done" {
+		t.Fatalf("the keyed folder's removal is %s, not done", got)
+	}
+	if got := b.count("SELECT count(*) FROM entries WHERE disk_id = 't3' AND lpath = x'64'"); got != 1 {
+		t.Errorf("%d rows for the folder another walk is to look for, not 1", got)
 	}
 }

@@ -449,8 +449,8 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 	rows := make(map[string]bool, len(walked))
 	// The folders found at their own names. An inode number alone is no folder: each btrfs subvolume has its own.
 	here := make(map[folderID]bool, len(walked))
-	// The folders the rows at or below a name that waits record (waited-move).
-	waited := map[folderID]bool{}
+	// The folders the rows at or below a name that waits record, by the name of the row (waited-move).
+	waited := map[folderID]string{}
 	each := func(fn func(*catalog.EntryIdentity)) error { return catalog.EachFolderRow(ctx, db, disk, fn) }
 	if named != nil {
 		each = func(fn func(*catalog.EntryIdentity)) error {
@@ -461,7 +461,7 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 		rows[e.Path] = true
 		if atOrBelow(notReached, e.Path) {
 			if atOrBelow(waits, e.Path) && e.FileKey.Valid && e.BtimeNS.Valid {
-				waited[folderID{e.FileKey.String, e.BtimeNS.Int64}] = true
+				waited[folderID{e.FileKey.String, e.BtimeNS.Int64}] = e.Path
 			}
 			return
 		}
@@ -491,10 +491,14 @@ func moveFolders(ctx context.Context, db *sql.DB, disk string, w *Walked, r *Rep
 		}
 		// One folder at two names: renamed once the walk had read the old one. No row, and the next look reads it. Nor
 		// one a row at a name that waits records, while it waits (waited-move).
-		if here[id] || waited[id] {
+		if here[id] || waited[id] != "" {
 			tops[path] = true
 		}
+		if from := waited[id]; from != "" && from != path {
+			r.PutOff = append(r.PutOff, FolderMove{From: from, To: path})
+		}
 	}
+	slices.SortFunc(r.PutOff, func(a, b FolderMove) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To)) })
 	if len(absent) == 0 {
 		return tops, nil
 	}

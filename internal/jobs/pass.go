@@ -262,6 +262,10 @@ type pass struct {
 	// undue holds, by disk, the folders found renamed that wait for their files, a copy still below the old name or one
 	// whose clock runs, not decided yet: a folder's rename of the view waits for them (foundWaits, flaw 54).
 	undue map[string][]string
+	// putOff holds, by disk, the folders a walk found renamed from a name that waits, their moves put off with it
+	// (watch.Report.PutOff): a folder's rename of the view between those names waits for them too (foundWaits, flaw 54's
+	// "put-off-waits").
+	putOff map[string][]watch.FolderMove
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
 	// are decided: what lands at or below the old name of one of them waits for it
 	held map[string][]watch.FolderMove
@@ -369,7 +373,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, putOff: map[string][]watch.FolderMove{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -530,6 +534,7 @@ func (p *pass) look(ctx context.Context) error {
 			p.seen[d.ID] = report.Seen
 			p.moves[d.ID] = topMoves(report.FolderMoves)
 			p.unfound[d.ID] = report.UnfoundFolders
+			p.putOff[d.ID] = report.PutOff
 		}
 		line := DiskLine{ID: d.ID, Verdict: report.Verdict, Walked: report.Walked, Partial: report.Walked && p.partial[d.ID]}
 		if report.Walked {

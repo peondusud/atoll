@@ -74,13 +74,16 @@ func BeginRmdir(ctx context.Context, db *sql.DB, disk, folder, fileKey string, n
 	return op, nil
 }
 
-// FinishRmdir says that a folder is gone, and its row with it.
+// FinishRmdir says that a folder is gone, and its row with it, where its row records that folder: a row that records
+// another, as the folder a rename of the view took away from that name while the disk's walk waited there, stays for
+// the walk to look for (the maintainer's remedy of 2026-12-08, "keyed-left").
 func FinishRmdir(ctx context.Context, db *sql.DB, op *Op) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if err := markOp(ctx, tx, op.ID, "done"); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM entries WHERE disk_id = ? AND lpath = ?", op.Disk, []byte(op.Path)); err != nil {
+		const deleteSQL = "DELETE FROM entries WHERE disk_id = ? AND lpath = ? AND (COALESCE(file_key, '') = '' OR ? = '' OR file_key = ?)"
+		if _, err := tx.ExecContext(ctx, deleteSQL, op.Disk, []byte(op.Path), op.FileKey, op.FileKey); err != nil {
 			return fmt.Errorf("entry %q: %w", op.Path, err)
 		}
 		return nil

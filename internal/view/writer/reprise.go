@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -100,6 +101,9 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 			w.log.Warn("an operation of the view stays planned", append([]any{"disk", v.Disk, "path", v.Path, "error", err}, askedBy(v)...)...)
 			continue
 		}
+		if v.Kind == catalog.ViewRmdir && state == catalog.OpDone {
+			w.keyUnreached(ctx, v)
+		}
 		if err := catalog.FinishViewOp(ctx, w.db, v, state, warn, w.now()); err != nil {
 			return fmt.Errorf("%w", err)
 		}
@@ -162,6 +166,34 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, op
 		return catalog.OpUndone, false, nil
 	}
 	return catalog.OpDone, false, nil
+}
+
+// keyUnreached keys, of a folder's removal its reprise resolves done, each holder its run never keyed, as Rmdir keys one
+// it holds no handle on: through its handle, the folder there; with none, or one that cannot be relied on, the one
+// keyLeft gives. A pass takes that folder away alone, once it is empty (specs.md §21.2; conformance/models/README.md,
+// flaw 54, the maintainer's remedy of 2026-12-08, "keyed-left"). Before, a removal stopped at its first holder, which
+// held no folder at the name, left every other holder's folder unkeyed, which no pass took away, and the removal was
+// never taken in (TLC, ViewNamesRmdirLive, 2026-12-08).
+func (w *Writer) keyUnreached(ctx context.Context, v *catalog.ViewOp) {
+	for _, id := range v.Holders {
+		if v.HolderKeys[id] != "" {
+			continue
+		}
+		err := w.handles.Use(id, func(d *ops.Disk) error {
+			st, found, err := d.StatRoot(v.Path)
+			if err != nil || !found || st.Kind != fsx.KindDir {
+				return err //nolint:wrapcheck // ops says what failed
+			}
+			return catalog.KeyViewHolder(ctx, w.db, v.ID, id, strconv.FormatUint(st.Ino, 10)) //nolint:wrapcheck // the catalog says what failed
+		})
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrNoHandle), errors.Is(err, ops.ErrDiskLost):
+			w.keyLeft(ctx, v, id)
+		default:
+			w.log.Warn("a folder removed through the view stays unkeyed on a disk its removal never reached", "disk", id, "path", v.Path, "error", err)
+		}
+	}
 }
 
 // reachedLater says that a later folder's rename of the view, done, took a folder from the new name of a folder's

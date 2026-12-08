@@ -65,6 +65,11 @@ type Report struct {
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
 	FolderMoves []FolderMove
+	// PutOff holds the folders found renamed from a name that waits, an operation planned at or above it, whose move
+	// waits with it (waited-move), from that name to the one the walk found them at, in byte order: a folder's rename
+	// of the view between those names waits for them (conformance/models/README.md, flaw 54, the maintainer's remedy of
+	// 2026-12-07, "put-off-waits"). Their clocks are left as they are: the walk that finds the move counts the debounce.
+	PutOff []FolderMove
 	// UnfoundFolders holds the folders found at neither name whose rows stay for the copies below them. What their
 	// rows say of a name is on its way out.
 	UnfoundFolders []string
