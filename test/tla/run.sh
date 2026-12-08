@@ -13,8 +13,10 @@
 # 3 GiB, so that it leaves the machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The
 # exit code is 0 when every instance gave what it expects, 1 otherwise, and 2 when nothing could run.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's four parts run
-# them at once. With instances named, it changes nothing.
+# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's six parts run them at once: the slowest first,
+# by the time test/tla/times.txt gives each on GitHub's runner, a minute for one it does not name, each instance goes
+# to the part that takes the least so far, so that the parts take about as long. With instances named, it changes
+# nothing.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.
 export MSYS_NO_PATHCONV=1
@@ -141,13 +143,31 @@ if [ $# -eq 0 ]; then
 			echo "TLA_PART=$TLA_PART: give K/N, 1 <= K <= N" >&2
 			exit 2
 		}
-		i=0 mine=()
-		for cfg in "$@"; do
-			[ $((i % parts + 1)) -eq "$part" ] && mine+=("$cfg")
-			i=$((i + 1))
+		# One instance in N by name put the slow ones together as instances came and went: a part passed the CI's 60
+		# minutes on 2026-12-08, another took 28 (run 48148791015). Ties go by name, in byte order, then to the first
+		# part, so that every part shares them alike.
+		declare -A weight=()
+		while read -r seconds name; do
+			case $seconds in '' | \#* | *[!0-9]*) continue ;; esac
+			weight[$name]=$seconds
+		done <"$top/test/tla/times.txt"
+		sums=() mine=()
+		for ((k = 1; k <= parts; k++)); do
+			sums[k]=0
 		done
-		set -- "${mine[@]}"
-		echo "part $part of $parts: $# instances"
+		while read -r seconds cfg; do
+			least=1
+			for ((k = 2; k <= parts; k++)); do
+				[ "${sums[k]}" -lt "${sums[least]}" ] && least=$k
+			done
+			sums[least]=$((sums[least] + seconds))
+			[ "$least" -eq "$part" ] && mine+=("$cfg")
+		done < <(for cfg in "$@"; do
+			name=${cfg%.cfg}
+			echo "${weight[$name]:-60} $cfg"
+		done | LC_ALL=C sort -k1,1nr -k2,2)
+		set -- ${mine[@]+"${mine[@]}"}
+		echo "part $part of $parts: $# instances, about $((sums[part] / 60)) min on GitHub's runner"
 	fi
 fi
 

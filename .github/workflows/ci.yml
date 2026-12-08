@@ -172,12 +172,16 @@ jobs:
 
   # The TLA+ model of conformance/models/, each instance against what it expects (specs.md §27), by TLC in the image of
   # test/tla/run.sh, which runs it there with --inside: 2 workers, the jar's SHA-256 checked, the jar kept in the cache.
-  # The model in parts that run at once, one instance in four by name each (test/tla/run.sh, TLA_PART): the whole
-  # took 37 minutes on GitHub's runners on 2026-11-27, and passed the 60 the maintainer gave it on a slower one on
-  # 2026-11-28, as he had planned the split once it passed 45; in two halves, one passed 60 on 2026-12-05, holding the
-  # 18 minutes of FlawViewFolderBackThenOnLive, and three parts took 27, 35 and 28 minutes that day; with made-past's
-  # four instances the same day, one of three would pass 45 by those times, and the maintainer's fourth part keeps each
-  # near 35 at most.
+  # The model in parts that run at once (test/tla/run.sh, TLA_PART), each instance, the slowest first, in the part that
+  # takes the least so far by its time on GitHub's runner (test/tla/times.txt): the whole took 37 minutes on GitHub's
+  # runners on 2026-11-27, and passed the 60 the maintainer gave it on a slower one on 2026-11-28, as he had planned the
+  # split once it passed 45; in two halves, one passed 60 on 2026-12-05, holding the 18 minutes of
+  # FlawViewFolderBackThenOnLive, and three parts took 27, 35 and 28 minutes that day; with made-past's four instances
+  # the same day, one of three would pass 45 by those times, and the maintainer chose a fourth part. One instance in four
+  # by name, one part passed 60 on 2026-12-08 (run 48148791015), holding FlawViewFolderBackThenOnLive, 33 minutes on
+  # that runner and 20 on the one before, and FlawViewWaitedOldName, 9, while another took 28: the whole takes 3 hours
+  # by those times, and six parts by time 29 to 33 minutes each, FlawViewFolderBackThenOnLive alone in one, so that a
+  # runner half again as slow stays near 50.
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -186,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,7 +202,7 @@ jobs:
           restore-keys: tla2tools-
       - run: bash test/tla/run.sh --inside
         env:
-          TLA_PART: ${{ matrix.part }}/4
+          TLA_PART: ${{ matrix.part }}/6
 
   # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
   # being skipped, when one did not.

@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI's model check in six parts balanced by time, 2026-12-08 (specs.md §27)
+
+- **What failed**: the CI run 48148791015 on `6f80585` cancelled the second of the model check's four parts at its 60 minutes: one instance in four by name had put `FlawViewFolderBackThenOnLive`, 32 min 32 s on that runner and 20 min 8 s on the one of run 48139016549 before it, and `FlawViewWaitedOldName`, 9 min 1 s, together in it, while another part took 28 minutes. No instance failed.
+- **The change**: `test/tla/run.sh` shares the instances of `TLA_PART=K/N` by time: the slowest first, each in the part that takes the least so far, by the time `test/tla/times.txt`, new, gives each instance on GitHub's runner, a minute for one it does not name, ties by name in byte order, then to the first part; each part says how long it should take. `times.txt` holds the times of the runs 48139016549 (`e78cbb3`) and 48148791015 (`6f80585`), the later's where both have one, and for the two instances neither ran, `AdoptionOneSizes` and `AdoptionRoomSizes`, their time here. `.github/workflows/ci.yml`'s `tla-part` runs six parts: by those times the whole takes 179 minutes, and the six parts 32 minutes, `FlawViewFolderBackThenOnLive` alone, then 29 each, where four parts by time would take 45 each and five 36, so that a runner half again as slow as that one stays near 50 minutes, under the 60.
+- **Chosen alone, to confirm**: six parts by time, where the maintainer had chosen four by name on 2026-12-05, before the instances added since put the slowest together. A time that no longer holds only makes the parts less even: it is taken again from a run's log when one part grows past the others.
+- **Checks**: `bash -n` and shellcheck 0.11.0 on `test/tla/run.sh`, its one warning as before (`hop` unused); actionlint 1.7.12 on `ci.yml`; the share run alone for each of the six parts on the day's 255 instances, each in exactly one part, with the minutes a share worked out apart gives. The next CI run is the test.
+
 ## Flaw 65 and observation 15 closed: adopted-pending, 2026-12-08 (specs.md §7, §13.4, §15.4, §15.10, §19)
 
 The maintainer's remedy of 2026-12-08 for flaw 65 and observation 15 ("The maintainer's remedies for flaws 62 to 65", below), the last of the four, built after flaw 64's.
