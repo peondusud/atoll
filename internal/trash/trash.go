@@ -902,9 +902,10 @@ func (s *Session) sendFor(ctx context.Context, f *catalog.FileRow, c *catalog.Co
 	if handle.Leaves(place) {
 		return OutcomeNameRefused, nil, nil
 	}
-	// A stale copy holds a version that came before the file's hash, and a corrupt one holds none.
+	// A stale copy holds a version that came before the file's hash, whatever sends it, a deletion of its file included
+	// (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes), and a corrupt one holds none.
 	hash := f.Hash
-	if reason == catalog.ReasonOverwritten || reason == catalog.ReasonQuarantined || reason == catalog.ReasonRepaired {
+	if reason == catalog.ReasonOverwritten || reason == catalog.ReasonQuarantined || reason == catalog.ReasonRepaired || c.State == string(solver.CopyStale) {
 		hash = nil
 	}
 	op, err := catalog.BeginTrash(ctx, s.db, &catalog.TrashStart{

@@ -697,12 +697,15 @@ WalkDone ==
     /\ UNCHANGED ghost
 
 -----------------------------------------------------------------------------
-(* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone. *)
+(* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone; a stale
+   one when one of them was not, as a stale copy goes when its file is deleted (§15.4; flaw 61 of README.md, fixed with
+   the maintainer's remedy of 2026-12-08, stale-goes). *)
 
 Peer(f, e, G) ==
     \/ crow[f][e].by = "atoll"
     \/ /\ crow[f][e].verified
        /\ \A g \in G : crow[f][g].verified /\ crow[f][e].seen <= crow[f][g].seen
+    \/ crow[f][e].st = "stale" /\ \E g \in G : crow[f][g].st # "stale"
 
 DecideFile ==
     /\ pc.ph = "decide" /\ pc.f <= NFiles

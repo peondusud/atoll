@@ -1,0 +1,235 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.4, \u00a715.12",
+ "clock": "2030-01-01T00:00:00Z",
+ "description": "A copy edited while the other copy's disk is away: the copy away becomes stale, its trash job waiting for its disk. The edited copy then deleted, the current version went: the stale copy, unchanged since it was last in sync, goes with its file, to the trash, once its disk is back, and its entry holds no hash, as the file's describes another version (conformance/models/README.md, flaw 61, stale-goes).",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "the film",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "the film",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "unmount",
+   "disk": "t1"
+  },
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/a",
+   "text": "the film, edited",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.created_by, c.state FROM copies c JOIN files f ON f.id = c.file_id ORDER BY c.disk_id",
+   "rows": [
+    [
+     "a",
+     "t1",
+     "user",
+     "stale"
+    ],
+    [
+     "a",
+     "t2",
+     "user",
+     "ok"
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+   "rows": [
+    [
+     "trash",
+     "t1",
+     "overwritten",
+     "queued"
+    ]
+   ]
+  },
+  {
+   "do": "delete",
+   "disk": "t2",
+   "path": "media/a"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "advance",
+   "by": "30s"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+   "rows": [
+    [
+     "trash",
+     "t1",
+     "deleted",
+     "queued"
+    ]
+   ]
+  },
+  {
+   "do": "mount",
+   "disk": "t1"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t1",
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    },
+    {
+     "path": "Atoll/trash/2030-01-01/1/a",
+     "text": "the film",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM files",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM jobs",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(lpath AS TEXT), disk_id, reason, blake3 IS NULL FROM trash ORDER BY id",
+   "rows": [
+    [
+     "a",
+     "t1",
+     "deleted",
+     1
+    ]
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ],
+   "stdout_json": {
+    "dry_run": false,
+    "disks": [
+     {
+      "id": "t1",
+      "state": "online",
+      "reason": null,
+      "message": null,
+      "walked": true
+     },
+     {
+      "id": "t2",
+      "state": "online",
+      "reason": null,
+      "message": null,
+      "walked": true
+     }
+    ],
+    "decisions": [],
+    "operations": [],
+    "guards": [],
+    "waiting": 0,
+    "next_due": null
+   }
+  }
+ ]
+}

@@ -1025,7 +1025,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
 			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
-			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target),
+			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 		})
 	}
 	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").

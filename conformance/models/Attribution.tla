@@ -18,7 +18,8 @@
    nothing, and the next pass walks that disk whole. A copy found gone that Atoll's own trash holds is Atoll's own
    (solver.VerdictOf, ops.Disk.OwnFiles). Another starts a clock (gone_ns), due after deletes.debounce; while a clock is
    not due, nothing is decided (solver.mustWait). Then, with every copy left there and a peer, made by Atoll, or
-   verified, as every copy that went was, and first seen no later than what went, the file is deleted
+   verified, as every copy that went was, and first seen no later than what went, or stale, when a copy that went was
+   not (flaw 61 of README.md, fixed with the maintainer's remedy of 2026-12-08, stale-goes), the file is deleted
    (solver.isDeletion): the rows that went dropped, every other copy given a trash job; with a copy left changed, or
    not a peer, the file is kept, the rows that went dropped, and, when every copy left came after what went or none is
    verified, the file's hash with them, every copy unverified (solver.decideRest, catalog.applyFile). A file with no
@@ -34,7 +35,7 @@
    the maintainer's remedy of 2026-12-08, metadata-drops); other content is a modification, made
    the user's, which drops the jobs queued and makes every other copy stale and unverified (catalog.applyModified). A
    stale copy goes to the trash, its object checked as above, and is made again from a copy that is there and not
-   stale; with none, it stays (jobs.jobStands).
+   stale; with none, it stays (jobs.jobStands), unless its file is deleted, which it goes with.
    The model checks that the user's last word stays on some disk while they have not deleted the file, nor moved it
    out of the root; that no deletion is decided while so; and that every change is taken in at last. *)
 EXTENDS Naturals, FiniteSets, Sequences
@@ -246,7 +247,9 @@ PassStart(rescan) ==
            due == gone # {} /\ \A d \in gone : seen[d].clk = "due"
            early == IF gone = {} THEN 0 ELSE Min({seen[g].fs : g \in gone})
            allVf == \A g \in gone : seen[g].vf
-           peer(d) == seen[d].by = "atoll" \/ (seen[d].vf /\ allVf /\ seen[d].fs <= early)
+           \* what went held the current version: a stale copy left goes with it (stale-goes)
+           cur == \E g \in gone : ~seen[g].old
+           peer(d) == seen[d].by = "atoll" \/ (seen[d].vf /\ allVf /\ seen[d].fs <= early) \/ (seen[d].old /\ cur)
            del == due /\ left # {} /\ ~conf /\ \A d \in left : seen[d].st = "ok" /\ peer(d)
            \* kept, the rows that went dropped: the hash goes with them when every copy left came after them, or none
            \* is verified, and every copy left loses verified_ns
@@ -410,14 +413,5 @@ Settled == /\ jobs = {} /\ \A d \in Disks : pend[d] = 0
                                   /\ cc[d].st = "ok" => Matches(d) /\ ~cc[d].old
 EventuallySettled == <>[]Settled
 
-(* What is left of a file: a stale copy with no copy left not stale to make it again from stays (jobs.jobStands,
-   specs.md §15.4), never presented by Atoll's own view, never refreshed, and deleted with its file only when a peer
-   (flaw 61 of README.md, open). *)
-StaleLeft(d) == cc[d].old /\ ~(\E e \in Disks \ {d} : cc[e].st # "none" /\ ~cc[e].old)
-SettledButStaleLeft == /\ jobs = {} /\ \A d \in Disks : pend[d] = 0
-                       /\ \/ conf
-                          \/ \A d \in Disks : /\ cc[d].st \in {"ok", "none"}
-                                             /\ cc[d].st = "ok" => Matches(d) /\ (cc[d].old => StaleLeft(d))
-EventuallySettledButStaleLeft == <>[]SettledButStaleLeft
 
 =============================================================================

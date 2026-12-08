@@ -239,9 +239,11 @@ func TestARunningJobHoldsAModification(t *testing.T) {
 	}
 }
 
-// A stale copy whose file has no copy left to refresh it from is what is left of the file: its trash job goes, and
-// it stays where it is (specs.md §15.4).
-func TestAStaleCopyWithNothingToRefreshItFrom(t *testing.T) {
+// A stale copy whose file is deleted, the current version gone, goes with it, to the trash, once its disk is back, as
+// it would have gone there to be made again from what went (specs.md §15.4; conformance/models/README.md, flaw 61, the
+// maintainer's remedy of 2026-12-08, stale-goes). Before, nothing was left to refresh it from: its trash job went, and
+// it stayed, stale, for good, never presented by Atoll's own view, never made again, never deleted.
+func TestAStaleCopyGoesWhenItsFileIsDeleted(t *testing.T) {
 	b := pool(t)
 	b.gone[b.dirs["t2"]] = true
 	b.changeAgain("t1", "a", "longer")
@@ -251,19 +253,16 @@ func TestAStaleCopyWithNothingToRefreshItFrom(t *testing.T) {
 	}
 	b.remove("t1", "a")
 	out := b.settle()
-	if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "kept"}}) {
+	if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "deleted"}}) {
 		t.Fatalf("%+v", out)
 	}
 	delete(b.gone, b.dirs["t2"])
 	out = b.pass()
-	if !slices.Equal(out.Operations, []Operation{overwritten(OutcomeCanceled)}) {
+	if !slices.Equal(out.Operations, []Operation{deletedOf("t2", trash.OutcomeTrashed)}) {
 		t.Fatalf("%+v", out)
 	}
-	if b.read("t2", "a") != "x" {
-		t.Error("what was left of the file went")
-	}
-	if got := b.text("SELECT state FROM copies"); got != "stale" {
-		t.Errorf("the copy is %s", got)
+	if b.exists("t2", "media/a") || b.count("SELECT count(*) FROM files") != 0 {
+		t.Error("the stale copy stayed")
 	}
 }
 
@@ -369,6 +368,10 @@ func (b *bench) awayWhileModified(away ...string) {
 
 func overwriteOf(disk, outcome string) Operation {
 	return Operation{Disk: disk, Kind: KindTrash, Path: "a", Reason: catalog.ReasonOverwritten, Outcome: outcome}
+}
+
+func deletedOf(disk, outcome string) Operation {
+	return Operation{Disk: disk, Kind: KindTrash, Path: "a", Reason: reasonDeleted, Outcome: outcome}
 }
 
 // A file in conflict counts in nothing: none of its changed copies waits for anything (specs.md §15.4).
@@ -510,13 +513,14 @@ func TestAStaleCopyRefreshedFromASurplusCopy(t *testing.T) {
 	}
 }
 
-// Stale copies whose file has nothing left to refresh them from each keep what they hold: a job that goes takes no
-// other with it, in a dry run as in a real pass.
-func TestStaleCopiesWithNothingToRefreshThemFrom(t *testing.T) {
+// Stale copies of a file whose current version was deleted go with it, each by its own job, to its own disk's trash:
+// one on a disk away waits for it, and takes no other with it, in a dry run as in a real pass (conformance/models/
+// README.md, flaw 61, stale-goes). Before, they had nothing left to refresh them from, and each kept what it held.
+func TestStaleCopiesGoWhenTheirFileIsDeleted(t *testing.T) {
 	b := threeDisks(t)
 	b.awayWhileModified("t2", "t3")
 	b.remove("t1", "a")
-	if out := b.settle(); !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "kept"}}) {
+	if out := b.settle(); !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "deleted"}}) {
 		t.Fatalf("%+v", out)
 	}
 	delete(b.gone, b.dirs["t2"])
@@ -525,19 +529,22 @@ func TestStaleCopiesWithNothingToRefreshThemFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(out.Operations, []Operation{overwriteOf("t2", OutcomeCanceled), overwriteOf("t3", OutcomeCanceled)}) {
+	if !slices.Equal(out.Operations, []Operation{deletedOf("t2", OutcomeToTrash), deletedOf("t3", OutcomeToTrash)}) {
 		t.Fatalf("a dry run: %+v", out)
+	}
+	if b.read("t2", "a") != "x" || b.read("t3", "a") != "x" {
+		t.Fatal("a dry run moved a copy")
 	}
 	b.gone[b.dirs["t3"]] = true
 	out = b.pass()
-	if !slices.Equal(out.Operations, []Operation{overwriteOf("t2", OutcomeCanceled), overwriteOf("t3", OutcomeUnavailable)}) {
+	if !slices.Equal(out.Operations, []Operation{deletedOf("t2", trash.OutcomeTrashed), deletedOf("t3", OutcomeUnavailable)}) {
 		t.Fatalf("%+v", out)
 	}
 	if got := b.count("SELECT count(*) FROM jobs"); got != 1 {
 		t.Errorf("%d jobs: t3's waits for it", got)
 	}
-	if b.read("t2", "a") != "x" {
-		t.Error("what was left of the file went")
+	if b.exists("t2", "media/a") || b.read("t3", "a") != "x" {
+		t.Error("t2's stale copy stayed, or t3's went while away")
 	}
 }
 
