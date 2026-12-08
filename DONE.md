@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 55 and observation 11 closed: make-moot, 2026-12-08 (specs.md §21.2)
+
+The maintainer's remedy of 2026-12-08 for flaw 55 and observation 11 of `conformance/models/README.md`, (a) `make-moot`.
+
+- **What was so**: the view's make of a folder, compared at its name with every later operation of the view laid over the catalog, never agreed where a later folder's rename of the view carried that name away while the make's disk, which missed the rename, kept the view's own folder there: the make, the rename and its rename back were held for good, and that disk's walk waited at those names (observation 11, read in the code on 2026-12-08).
+- **What is so**: such a make is taken in as moot: a later folder's rename of the view, done, from its name keyed on its disk the folder the make keyed there (`view_holders.folder_key`, migration `0034`), which that disk, looked at by the pass, holds there still, born no later than that rename was journaled, no later folder's rename of the view not undone keying it at another name (`jobs.makeMissed`). The next walk looks at the name, where the rename back reads as undone, and is taken in as moot with its rename (back-pair): the file where both disks hold it, the view's empty folder presented again, as when the catalog recorded it first.
+- **The model**: `TMoot`, a disjunct for a make. Of the eight instances where the view makes folders, seven give what they expect with the count each had; `FlawViewRmdirStoppedLive`, flaw 58's, still fails its liveness, over 638,827 states where it had 625,145, the makes the remedy takes in reaching states no instance reached.
+- **Test that failed first**: `TestARenameAndItsRenameBackADiskMissedBothAreTakenIn`, out of the build tag `flaws` now (`internal/jobs/viewbothmissed_test.go`); `flaw55Ends` checks the view's folder at Shows/E for both forms of flaw 55's trace. `internal/jobs/flaws_test.go`, emptied, is gone.
+- **Chosen alone, the safest reading, to confirm**: a make that keyed nothing, from before migration `0034` or one a reprise resolved, is never moot so; any later folder's rename of the view not undone that keyed the make's folder at another name keeps the make compared, the folder having left the name through the view; the journal read is the journal as it stands at the take-in (a rename journaled since the pass began counts, as it does for `folderUndone`'s trail); and the folder must not be born after the first such rename was journaled.
+- **Left**: why `FlawViewWaitedOldName` no longer reaches flaw 55's own trace since `keyed-left` is not read; the harm, `ViewReadable`, is not reached, and the other end of the trace is closed.
+
 ## Flaw 54 and observation 13 closed: keyed-left, with put-off-waits, 2026-12-08 (specs.md §9, §17.2, §21.2)
 
 The maintainer's remedy of 2026-12-08 for flaw 54's form left and observation 13 of `conformance/models/README.md`, "keyed-left", with his remedy of 2026-12-07, "put-off-waits", kept out until now: each alone left a form of flaw 54, which the two close.

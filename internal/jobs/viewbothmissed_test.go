@@ -79,14 +79,22 @@ func flaw55Trace(t *testing.T, recorded bool) *bench {
 // Shows/D. Built in the code, flaw 55's remedy "view-made-before" held both renames for good here
 // (conformance/models/README.md, 2026-12-08).
 func TestAFolderTheViewMadeAtARenameBacksOldNameOnADiskThatMissedBothRenames(t *testing.T) {
-	b := flaw55Trace(t, true)
-	flaw55Ends(t, b)
-	if n, err := b.viewOf().Tree().Lookup(t.Context(), "Shows/E"); err != nil || n == nil {
-		t.Errorf("the view presents nothing at Shows/E, which t2 holds (%v)", err)
-	}
+	flaw55Ends(t, flaw55Trace(t, true))
 }
 
-// flaw55Ends checks what flaw 55's trace leaves: the file where both disks hold it, every operation taken in.
+// Observation 11 of conformance/models/README.md: flaw 55's trace with the catalog recording nothing at Shows/E on t2
+// before the renames. The view's make of the folder at Shows/E is taken in as moot: the rename back keyed on t2 the
+// folder the make made there, which t2 holds there still, having missed both renames (jobs.makeMissed; the maintainer's
+// remedy of 2026-12-08, "make-moot"). The passes then end as when the catalog recorded the folder first. Before, the
+// make, the rename and the rename back were never taken in: the view, with every operation, presented nothing at
+// Shows/E, which the rename back took away, while t2 held there the view's own folder, and the make disagreed there,
+// the renames waiting behind it.
+func TestARenameAndItsRenameBackADiskMissedBothAreTakenIn(t *testing.T) {
+	flaw55Ends(t, flaw55Trace(t, false))
+}
+
+// flaw55Ends checks what flaw 55's trace leaves: the file where both disks hold it, the view's empty folder at Shows/E,
+// which t2 holds, every operation taken in.
 func flaw55Ends(t *testing.T, b *bench) {
 	t.Helper()
 	if got := b.filesOf(); got != "Shows/D/x.mkv" {
@@ -94,6 +102,9 @@ func flaw55Ends(t *testing.T, b *bench) {
 	}
 	if n, err := b.viewOf().Tree().Lookup(t.Context(), "Shows/D/x.mkv"); err != nil || n == nil {
 		t.Errorf("the view presents nothing at Shows/D/x.mkv (%v)", err)
+	}
+	if n, err := b.viewOf().Tree().Lookup(t.Context(), "Shows/E"); err != nil || n == nil {
+		t.Errorf("the view presents nothing at Shows/E, which t2 holds (%v)", err)
 	}
 	if open := b.openViewOps(); len(open) != 0 {
 		t.Errorf("operations of the view not taken in: %+v", open)

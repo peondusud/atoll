@@ -1655,7 +1655,9 @@ ViewMadeAt(i, e) == ViewMadeAtName(i, e, vops[i].p[1])
    its disk no longer holds the inode of; a folder's rename whose new name holds the folder it renamed on no disk whose
    entry holds it at either name, on its first holder the one it records by its inode, on another any folder; and a
    folder's whose old name a disk holds a folder at that no job of that disk will move, on its first holder another
-   than the one it records, or one the catalog holds nothing of that disk below. *)
+   than the one it records, or one the catalog holds nothing of that disk below. And a folder's make whose disk missed a
+   later folder's rename of the view from its name ("make-moot", flaw 55 and observation 11's remedy, the maintainer's
+   of 2026-12-08, README.md; jobs.makeMissed). *)
 TMoot(i) ==
     LET o == vops[i]
         F == o.p[1]
@@ -1695,6 +1697,17 @@ TMoot(i) ==
           /\ \A y \in Trail(o.q, i + 1, o.d, OpenOps) : At(o.d, y) # o.key
        \/ o.k = "mvdir" /\ \A e \in THolders(i) : Up(e) /\ gone(e)
        \/ o.k = "mvdir" /\ \E e \in HeldBy(o) : again(e)
+       \* "make-moot": a folder the view made, its disk looked at by this pass and holding there still the folder the make
+       \* keyed, which a later folder's rename of the view, done, from that name keyed there too, no later one not undone
+       \* keying it at another name: that disk missed the rename, and the make, compared with the later operations laid
+       \* over the catalog, would never agree there; before, it held them for good, and the walk of that disk waited at
+       \* those names (observation 11, README.md)
+       \/ o.k = "mkdir" /\ Up(o.d) /\ \E x \in pc.wk : x[1] = o.d
+          /\ \E k \in o.hk : /\ k[1] = o.d /\ root[o.d][F] = k[2]
+                             /\ \E w \in OpenOps : /\ w > i /\ vops[w].k = "mvdir" /\ vops[w].st = "done"
+                                                 /\ vops[w].p[1] = F /\ k \in vops[w].hk
+                             /\ ~\E w \in OpenOps : /\ w > i /\ vops[w].k = "mvdir" /\ vops[w].st # "undone"
+                                                  /\ vops[w].p[1] # F /\ k \in vops[w].hk
 
 (* Observation 5's remedy (README.md; jobs.missedViewOps): the last folder's rename of the view at its names, a file's
    operation inside the folder leaving it the last (2026-12-04), made on its disk, waits while another disk holds at

@@ -1199,7 +1199,8 @@ func (p *pass) leftGoesFirst(ctx context.Context, disk, name string, st *fsx.Sta
 // no longer holds the inode of; and a folder's rename that every disk whose entry holds the folder at either name no
 // longer holds at the new name, the disk the journal names by the inode it names, another by any folder there, or whose
 // old name a disk holds a folder at again that no job of that disk will move, on the disk the journal names another
-// than the one of its inode, or one the catalog holds nothing of that disk below.
+// than the one of its inode, or one the catalog holds nothing of that disk below. And a folder's make whose disk missed
+// a later folder's rename of the view from its name (makeMissed).
 func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int64]bool, error) {
 	moot := map[int64]bool{}
 	for i := range open {
@@ -1214,6 +1215,8 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 			undone, err = p.fileUndone(ctx, v)
 		case v.Kind == catalog.ViewRename:
 			undone, err = p.folderUndone(ctx, v)
+		case v.Kind == catalog.ViewMkdir:
+			undone, err = p.makeMissed(ctx, v)
 		}
 		if err != nil {
 			return nil, err
@@ -1223,6 +1226,46 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 		}
 	}
 	return moot, nil
+}
+
+// makeMissed says that the view's make of a folder is moot: a later folder's rename of the view, done, from the make's
+// name keyed on the make's disk the folder the make made there, by its inode, and that disk, which this pass looked at,
+// holds it there still, born no later than that rename was journaled, no later folder's rename of the view not undone
+// having keyed it at another name, the journal as it stands now: the disk missed the rename, and the make, compared
+// with every later operation of the view laid over the catalog, would never agree there, the rename having carried that
+// name away from the view while the disk holds the view's own folder there (specs.md §21.2; conformance/models/
+// README.md, flaw 55 and observation 11, the maintainer's remedy of 2026-12-08, "make-moot": before, the make, the
+// rename and its rename back were held for good, and the walk of that disk waited at those names). Taken in as it is,
+// the next walk looks at that name, where a rename back then reads as undone, and is taken in as moot with its rename
+// (back-pair). A make that keyed nothing, from before migration 0034 or resolved by a reprise, is never moot so.
+func (p *pass) makeMissed(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	key := v.HolderKeys[v.Disk]
+	if key == "" {
+		return false, nil
+	}
+	var missed *catalog.ViewOp
+	for i := range p.viewNow {
+		w := &p.viewNow[i]
+		if w.ID <= v.ID || w.Kind != catalog.ViewRename || !w.Folder || w.State == catalog.OpUndone ||
+			w.HolderKeys[v.Disk] != key {
+			continue
+		}
+		if w.Path != v.Path {
+			// Keyed at another name: the folder left the make's name through the view.
+			return false, nil
+		}
+		if missed == nil && w.State == catalog.OpDone {
+			missed = w
+		}
+	}
+	if missed == nil {
+		return false, nil
+	}
+	st, found, looked, err := p.statLooked(ctx, v.Disk, v.Path)
+	if err != nil || !looked {
+		return false, err
+	}
+	return found && st.Kind == fsx.KindDir && isFolder(&st, key, missed.AtNS), nil
 }
 
 // fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved,
