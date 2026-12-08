@@ -1657,7 +1657,8 @@ ViewMadeAt(i, e) == ViewMadeAtName(i, e, vops[i].p[1])
    folder's whose old name a disk holds a folder at that no job of that disk will move, on its first holder another
    than the one it records, or one the catalog holds nothing of that disk below. And a folder's make whose disk missed a
    later folder's rename of the view from its name ("make-moot", flaw 55 and observation 11's remedy, the maintainer's
-   of 2026-12-08, README.md; jobs.makeMissed). *)
+   of 2026-12-08, README.md; jobs.makeMissed), a rename that keyed nothing on that disk one it missed too
+   ("make-moot-unkeyed", observation 14's remedy, the maintainer's of 2026-12-08). *)
 TMoot(i) ==
     LET o == vops[i]
         F == o.p[1]
@@ -1698,14 +1699,17 @@ TMoot(i) ==
        \/ o.k = "mvdir" /\ \A e \in THolders(i) : Up(e) /\ gone(e)
        \/ o.k = "mvdir" /\ \E e \in HeldBy(o) : again(e)
        \* "make-moot": a folder the view made, its disk looked at by this pass and holding there still the folder the make
-       \* keyed, which a later folder's rename of the view, done, from that name keyed there too, no later one not undone
-       \* keying it at another name: that disk missed the rename, and the make, compared with the later operations laid
+       \* keyed, which a later folder's rename of the view, done, from that name keyed there too, or keyed nothing on that
+       \* disk, which it skipped ("make-moot-unkeyed"), no later one not undone keying it at another name: that disk
+       \* missed the rename, and the make, compared with the later operations laid
        \* over the catalog, would never agree there; before, it held them for good, and the walk of that disk waited at
-       \* those names (observation 11, README.md)
+       \* those names (observations 11 and 14, README.md)
        \/ o.k = "mkdir" /\ Up(o.d) /\ \E x \in pc.wk : x[1] = o.d
           /\ \E k \in o.hk : /\ k[1] = o.d /\ root[o.d][F] = k[2]
                              /\ \E w \in OpenOps : /\ w > i /\ vops[w].k = "mvdir" /\ vops[w].st = "done"
-                                                 /\ vops[w].p[1] = F /\ k \in vops[w].hk
+                                                 /\ vops[w].p[1] = F
+                                                 /\ \/ k \in vops[w].hk
+                                                    \/ ~\E kk \in vops[w].hk : kk[1] = o.d
                              /\ ~\E w \in OpenOps : /\ w > i /\ vops[w].k = "mvdir" /\ vops[w].st # "undone"
                                                   /\ vops[w].p[1] # F /\ k \in vops[w].hk
 
