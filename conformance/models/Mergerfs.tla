@@ -31,9 +31,10 @@
    invariant 14); and that, the user and the world done, the view comes to present the newest version, or nothing once
    deleted, and no stale copy, with every disk's branch, and, while the user deleted nothing, presents the file as long
    as a disk that answers holds it; and hides no version on a failed disk that answers newer than the one it presents
-   (Hidden), but once a disk marked failed while away gave up what waited there, as §18 says (the ghost gaveUp). It
-   finds flaw 66 (README.md): what the user changed through mergerfs on a disk the maintainer then marks failed, before
-   a pass decided it, is never decided.
+   (Hidden), but once a disk marked failed while away gave up what waited there, as §18 says (the ghost gaveUp). Flaw
+   66, fixed (README.md): what the user changed through mergerfs on a disk the maintainer then marked failed, before a
+   pass decided it, was never decided; with fail-settled, the maintainer's remedy of 2026-12-08, disk fail of a disk
+   that answers waits until nothing there waits for a decision (Settled).
    A disk the maintainer marks failed (§18), MaxFail at most: never walked nor written again, its copy a copy on a disk
    away to the decisions (VerdictUnknown) and never a source, its branch RO and after every other (§21.1): ff reads its
    copy only when no other branch holds the file, a write in place into it fails (EROFS), and epall's deletion passes
@@ -195,9 +196,13 @@ Back(d) ==
 Settled(d) == /\ gclk[d] = "none"
               /\ row[d].st \in {"ok", "stale"} => at[d] # 0 /\ at[d] = row[d].obj /\ objs[at[d]] = row[d].ver
 
-(* The maintainer marks disk d failed, `atoll disk fail` (§18): one away gives up what waits there. *)
+(* The maintainer marks disk d failed, `atoll disk fail` (§18): one that answers once nothing there waits for a
+   decision, its copy as its row says and no clock running, as its look refuses it before (fail-settled, the
+   maintainer's remedy of 2026-12-08 for flaw 66, README.md; cmd/atoll lookBeforeFail); one away gives up what waits
+   there. *)
 Fail(d) ==
     /\ ~failed[d] /\ Cardinality({e \in Disks : failed[e]}) < MaxFail
+    /\ up[d] => Settled(d)
     /\ failed' = [failed EXCEPT ![d] = TRUE]
     /\ gaveUp' = (gaveUp \/ (~up[d] /\ ~Settled(d)))
     /\ UNCHANGED <<up, br, objs, at, fresh, row, gclk, tjob, conflict, nobj, nver, nuser, nlost, deleted, regressed>>

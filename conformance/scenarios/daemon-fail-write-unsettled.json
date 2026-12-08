@@ -2,7 +2,7 @@
  "format_version": 1,
  "spec": "specs.md \u00a715.4, \u00a715.12, \u00a718",
  "clock": "2030-01-01T00:00:00Z",
- "description": "A file on t1 and its replica on t2, in sync. The user writes a new version into t1's copy, as through mergerfs, whose first branch is t1's, and the maintainer marks t1 failed at once, before the daemon has decided that change, which waits for settle: disk fail is to refuse while a change there waits for its decision, so that the daemon takes it in with t1 still in service, t2 refreshed from it, and then to go through (conformance/models/README.md, flaw 66, FlawMergerfsFailedUnsettled; its candidate (a), fail-settled). Fails while the flaw is open: disk fail goes through at once, t1 is never looked at again, and the new version is given up, t2 keeping the old one.",
+ "description": "A file on t1 and its replica on t2, in sync. The user writes a new version into t1's copy, as through mergerfs, whose first branch is t1's, and the maintainer marks t1 failed at once, before the daemon has decided that change, which waits for settle: disk fail refuses, as a change there waits for its decision (fail-settled, the maintainer's remedy of 2026-12-08 for flaw 66 of conformance/models/README.md, FlawMergerfsFailedUnsettled). The daemon takes the change in with t1 still in service, t2 refreshed from it, and disk fail then goes through, t2 holding the new version.",
  "disks": [
   {
    "id": "t1",
