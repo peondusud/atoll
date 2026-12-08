@@ -15,7 +15,8 @@
     "Scrub.tla",
     "Balance.tla",
     "Rebuild.tla",
-    "Attribution.tla"
+    "Attribution.tla",
+    "Mergerfs.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -23,6 +24,11 @@
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
       "sha256": "c6ea0a4de076715a0b643c31be30f181b931e2eb10511830c3f156d17608ac7a"
+    },
+    {
+      "section": "7",
+      "title": "## 7. Choosing the original",
+      "sha256": "8af8ad56fb097a061e81f2f8435cd0f869fd8c791d0c64eaf0ba5573b1b4e853"
     },
     {
       "section": "9",
@@ -173,6 +179,11 @@
       "section": "20",
       "title": "## 20. Power loss",
       "sha256": "6692b88fbd1ee76edabf8080f5dd21732fa73dda4888bf3263052be3744e9326"
+    },
+    {
+      "section": "21.1",
+      "title": "### 21.1 Phase 1: mergerfs",
+      "sha256": "3e9517637544edfac7e6f054032081a9059ba93ad27347a69282b40d255a7681"
     },
     {
       "section": "21.2",

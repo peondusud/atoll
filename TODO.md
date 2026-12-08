@@ -99,7 +99,9 @@ Still open, though the solver, the scanner and `atoll names check` are built:
 
 ## The models of the maintainer's answers of 2026-12-08 (DONE.md)
 
-- **The three models left, one at a time** (DONE.md, "The maintainer's answers of 2026-12-08"): the mergerfs view (§21.1, invariant 14); the modes `immediate` and `scheduled` and `atoll replicate` with their reprises (§12.3, §14.3); scan and adoption (§15.10, invariant 16).
+- **Flaw 62 of `conformance/models/README.md`, open, its remedy to ask the maintainer** (README.md, "The merged view of mergerfs"; DONE.md, "The model Mergerfs.tla"): a disk found again gets its mergerfs branch back once a pass walked it, before a change or a deletion made through mergerfs while it was away is due: mergerfs presents the version the user replaced, or the file deleted, for up to `settle`. Candidate remedies: (a) `branch-settled`, the branch back once no file with a copy there waits for a change of another copy; (b) `branch-last`, the branch back after every other until nothing waits; (c) a limit in §18 and §21.1. Nothing is lost.
+- **Flaw 63 of `conformance/models/README.md`, open, its remedy to ask the maintainer**: a file deleted, or renamed, through mergerfs stays in the view through a failed disk's `RO` branch, which `epall` passes over and Atoll never writes, until `disk remove`. Candidate remedies: (a) `failed-branch-needed`, a failed disk's branch only while a file there has no other copy to read and no deletion decided, which brings a file deleted through mergerfs back while its deletion waits; (b) `failed-branch-alone`, the same, a copy found gone keeping the branch out until its deletion is decided; both keep the branch, the disk's, while any file there has no other copy; (c) a limit in §18 and §21.1. Nothing is lost.
+- **The two models left, one at a time** (DONE.md, "The maintainer's answers of 2026-12-08"): the modes `immediate` and `scheduled` and `atoll replicate` with their reprises (§12.3, §14.3); scan and adoption (§15.10, invariant 16).
 
 ## Atoll's own view, after 2026-11-19 (DONE.md)
 

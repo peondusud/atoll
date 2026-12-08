@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The model Mergerfs.tla, flaws 62 and 63 found, 2026-12-08 (specs.md §7, §15.13, §18, §21.1)
+
+The second of the four models the maintainer asked for on 2026-12-08, one at a time ("The maintainer's answers of 2026-12-08", below): the merged view of phase 1 and the daemon's runtime branches, against invariant 14.
+
+- **The model**: `conformance/models/Mergerfs.tla`: one file on two or three disks; a user writing and deleting through mergerfs (`ff`, `epall`); a disk lost and back; a disk marked failed, its `RO` branch after every other; the clocks of `settle` and `deletes.debounce`, the decisions, the trash jobs and their checks, the copies of the plan, and the runtime branches after each pass. Six instances: `MergerfsView`, `MergerfsLive` and `MergerfsLiveThree` pass; the three others find two flaws. `specs.md` §7 and §21.1 are pinned in `fingerprints.json` now, each with a line naming the model. One modelling mistake, found by TLC and fixed; two parts taken out to see what breaks.
+- **Found, open**: flaw 62 (`NoRegress`, `FlawMergerfsBackChanged`, `FlawMergerfsBackDeleted`): a disk found again gets its mergerfs branch back once a pass walked it, before a change or a deletion made through mergerfs while it was away is due: mergerfs presents the version the user replaced, as its branch comes first, or the file the user deleted, for up to `settle`. `TestFlaw62ADiskBackGetsItsBranchBeforeWhatChangedMeanwhileIsTakenIn` (`internal/daemon/flaws_test.go`, build tag `flaws`) fails so, for both. Candidates checked by TLC: (a) `branch-settled`, every instance passing; (b) `branch-last`, the deletion's form left; (c) a limit.
+- **Found, open**: flaw 63 (`EventuallyCurrent`, `FlawMergerfsFailedDeletedLive`): a file deleted through mergerfs stays in the view for good through a failed disk's `RO` branch, which `epall` passes over and Atoll never writes, the deletion's trash job there never running. `TestFlaw63AFileDeletedThroughMergerfsStaysOnAFailedDisksBranch` fails so: the deletion decided, the failed disk's trash job queued, its copy and its branch stay. Candidates checked by TLC: (a) `failed-branch-needed`, which brings a file deleted through mergerfs back while its deletion waits (`NoRegress`); (b) `failed-branch-alone`, which closes it and keeps `MergerfsView`'s pool passing; both keep the branch, the disk's, while any file there has no other copy; (c) a limit.
+- **`make model-flaws`** runs `./internal/daemon/` too, where the two tests are.
+- **Chosen alone, the safest reading, to confirm**: `epall` leaving `RO` branches out, as mergerfs's documentation says, not measured here yet; a failed disk's copy, to the decisions, a copy on a disk away, as `VerdictUnknown` reads it; one path, no crash, no guard, no `draining` disk; the two recorded as flaws, not observations, as each goes against a sentence of `specs.md` (§18's table and §21.1 for flaw 62, §21.1's `epall` for flaw 63).
+
 ## Flaw 58 closed: holder-back, 2026-12-08 (specs.md §21.2)
 
 The maintainer's remedy of 2026-12-08 for flaw 58 of `conformance/models/README.md`, (a) `holder-back`.

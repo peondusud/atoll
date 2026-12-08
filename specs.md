@@ -180,6 +180,7 @@ Removal rules: `prune`, rebalancing and evacuation remove Atoll copies first and
 - If the original's disk goes missing, the oldest remaining in-sync copy is presented. When the disk returns in sync, its copy becomes the original again.
 - A refresh or a `file` repair gives a copy a new creation time, so the original may move to another disk; a `chunk` repair keeps it (§16). Protection decisions never depend on the original (§6.1).
 - Phase 1 (mergerfs, `category.search=ff`): the copy on the first branch holding the file is presented, not necessarily the oldest. Atoll keeps stale and corrupt copies out of `media/` as soon as it finds them (§15.4, §16), so mergerfs serves current content. mergerfs exposes no creation time through its view (measured), so Atoll reads it on the disks.
+- `conformance/models/Mergerfs.tla` formalizes the copy mergerfs presents through its branches, the stale copies Atoll moves out of `media/`, and the branches around a disk lost and back (§29.4).
 
 ## 8. Architecture
 
@@ -1375,6 +1376,7 @@ A folder below the root that Atoll made, recorded with `created_by = atoll` (§1
 - It reads and writes them only where mergerfs is mounted, and in its control file itself (`docs/threat-model.md`, G19): `view.mount` is opened as it is, a symbolic link there refused, and must be the top of a mount whose type the mount table, read by that mount's id, gives as `fuse.mergerfs`; the attribute is read and set with `lgetxattr` and `lsetxattr` through that handle, so that a link named `.mergerfs` is not followed. Anything else there, a plain folder holding a `.mergerfs` of its own included, is no mergerfs: nothing is read there and nothing written.
 - Media servers and the SMB share use this mount. The same configuration is the break-glass fallback.
 - Prefer SMB for network access: NFS exports of a FUSE mount handle out-of-band changes poorly (stale file handles).
+- `conformance/models/Mergerfs.tla` formalizes `category.search=ff` and `category.action=epall` over the branches, a failed disk's `RO` branch after every other, and the runtime branches the daemon writes after each pass around a disk lost and back (§29.4).
 
 ### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
