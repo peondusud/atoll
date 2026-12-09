@@ -316,11 +316,12 @@ func TestLooksSayNothingOfWhatTheyCannotRead(t *testing.T) {
 	sweep(t, sweepCase{name: "a part opened again", prepare: func(t *testing.T, mount string) swept {
 		put(t, mount, "Atoll/tmp/5.part", "half")
 		op := &Op{ID: 5, Disk: "t1", Kind: catalog.OpCreate, Path: "a", Path2: "5.part"}
+		key := keyAt(t, mount, "Atoll/tmp/5.part")
 		var part *Part
 		return swept{
 			op: func(d *Disk) error {
 				var err error
-				if part, err = d.OpenPart(op); err == nil {
+				if part, err = d.OpenPart(op, key, TrustedOwners("")); err == nil {
 					_ = part.Close()
 				}
 				return err

@@ -35,6 +35,9 @@ var (
 	ErrGone = errors.New("the name no longer holds that file")
 	// ErrOtherMount says that a folder on the way is another mount, which no check confirmed.
 	ErrOtherMount = errors.New("another mount on the way")
+	// ErrNotItsPart says that the file at the name of a part a copy would resume cannot be told from one another account
+	// put there, and that nothing was written to it (specs.md §14).
+	ErrNotItsPart = errors.New("the file at the part's name may not be the part")
 	// ErrNamesDisagree says that a name leads to a file whose record no longer holds it, so that unlink
 	// cannot remove it: only a repair of the volume can say which name is the file's (specs.md §17.2).
 	ErrNamesDisagree = errors.New("a name and its file's record disagree: the volume needs a repair")

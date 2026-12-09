@@ -835,6 +835,13 @@ func IsUnreadableName(err error) bool {
 		errors.Is(err, ErrNotARegularFile) || errors.Is(err, ErrNotALink)
 }
 
+// IsNoFile says whether an error of an open means that the name holds something other than a regular file: a symbolic
+// link, which O_NOFOLLOW refuses, or a folder, a FIFO, a device or a socket, which an open that is to be a file's
+// refuses.
+func IsNoFile(err error) bool {
+	return errors.Is(err, unix.ELOOP) || errors.Is(err, ErrNotARegularFile)
+}
+
 // IsAccessRefused says whether an error means that a name refuses the account that asks: the mount of another user
 // below a root, which answers so whatever the rights of who asks, a rule of the system's, or a command run without
 // Atoll's rights. It says nothing about the disk (specs.md §15.10).

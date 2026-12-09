@@ -77,11 +77,14 @@ func ownerAt(folder, name string) (uid uint32, found bool, err error) {
 
 // TrustedOwners gives the accounts whose work folder Atoll takes as its own (specs.md §10): root's, the one this
 // process runs as, and the one that owns the catalog, which is the daemon's when a command is run by someone else.
-// Each once, in order.
+// Each once, in order. No catalog's path names no third.
 func TrustedOwners(catalogPath string) []uint32 {
 	trusted := []uint32{0}
 	if uid := os.Geteuid(); uid > 0 {
 		trusted = append(trusted, uint32(uid)) //nolint:gosec // an account's number, never negative here
+	}
+	if catalogPath == "" {
+		return trusted
 	}
 	if uid, found, err := ownerAt(filepath.Dir(catalogPath), filepath.Base(catalogPath)); err == nil && found && !slices.Contains(trusted, uid) {
 		trusted = append(trusted, uid)
