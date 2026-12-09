@@ -44,6 +44,12 @@ func errnoOf(what, p string, err error) syscall.Errno {
 		return 0
 	case errors.Is(err, writer.ErrExists), errors.Is(err, ops.ErrPathTaken):
 		return syscall.EEXIST
+	case errors.Is(err, ops.ErrDiskLost) && errors.Is(err, ops.ErrGone):
+		// A disk lost during an operation that found its entry changed or gone on another disk, a folder's rename: what
+		// the lost disk did is not known, so the answer says neither that the operation did nothing nor that the entry
+		// is not there (the second review of 2026-12-09 of the day's fixes, its item 5). Before, ESTALE, on which the
+		// kernel asked once more, or ENOENT.
+		return failed(what, p, err)
 	case errors.Is(err, ops.ErrChanged):
 		// What a path leads to on a disk changed between the check of an operation and the operation, which did nothing:
 		// the kernel looks the path up again and asks once more, on ESTALE (scrutineer's finding 9, 2026-12-09).

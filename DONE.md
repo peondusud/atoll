@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The second review of the day: a folder's rename with a holder lost during it answers EIO, 2026-12-09 (specs.md §21.2)
+
+- **What**: the second review's item 5. A folder's rename that found another folder at the old name on one holder (`ErrChanged`) and lost another holder during its rename there, once the journal named it, joined the two errors: the operation rightly stayed `planned` of the lost holder, which may have made the rename, but `errnoOf` tested `ErrChanged` before the lost disk and answered `ESTALE`, which says the operation did nothing, on which the kernel asks once more, and a join with the folder gone answered `ENOENT`. Before da1f920 it answered `EIO`. A lost disk joined with an entry gone or changed now answers `EIO`, what that disk did being unknown.
+- **Tests first**: `TestTheErrnoOfAWrite`, with `ErrChanged` alone (`ESTALE`, not in the table till now) and joined with `ErrDiskLost`, and `ErrGone` joined with it: `ESTALE` and `ENOENT` before.
+- **Specs and models**: §21.2 says so, and its fingerprint follows; `ViewNames.tla` models what the rename does, not what the caller is answered: unchanged.
+
 ## The second review of the day: a file at a folder's name since its check is told again, 2026-12-09 (specs.md §21.2)
 
 - **What**: the second review's item 6. A folder's removal and rename through the view looked at the folder's name on each holder and took anything but a folder there for the folder gone before asking whether it was what the check found: a file, a symbolic link or a FIFO another account put at the name since the check (`mv x x.old; touch x`) was skipped as no folder, and with every holder so, a removal answered success, the operation done, and a rename that the folder was not found, not the `ESTALE` da1f920 gives for another folder there. What the look finds is now compared with what the check found before its kind is asked: another entry there is `ErrChanged`, whatever its kind, and stays.
