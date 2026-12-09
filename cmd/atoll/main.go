@@ -71,10 +71,11 @@ func logsFor(stderr io.Writer) *telemetry.Logs {
 }
 
 // softMemoryLimit keeps the process under the 200 MB of specs.md §26 at 200,000 files a disk, with what is outside
-// the Go heap: SQLite's own allocator, about 10 MiB, and the binary's pages, about 23 since the OTLP exporters brought
-// gRPC and protobuf in, where they were 15 when the limit was 155 MiB. It costs no time there, measured, as the
-// collector only works harder near the limit. A larger pool goes past it and is slowed down, not stopped: GOMEMLIMIT
-// raises it.
+// the Go heap: SQLite's own allocator, about 10 MiB, and the binary's pages, 23.5 MiB on 2026-12-04 with the gRPC and
+// protobuf the OTLP exporters brought in, where they were 15 when the limit was 155 MiB. OpenTelemetry v1.48.0 took
+// gRPC out again on 2026-12-09, 6.5 MB less on disk, its pages not measured since. It costs no time there, measured,
+// as the collector only works harder near the limit. A larger pool goes past it and is slowed down, not stopped:
+// GOMEMLIMIT raises it.
 const softMemoryLimit = 148 << 20
 
 // limitMemory sets the soft limit, and turns transparent huge pages off for the process and what it starts: the
