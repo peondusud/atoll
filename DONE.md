@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The CI of the gate: `TestViewWrites` renames its folder once the passes took it in, 2026-12-09 (specs.md §21.2)
+
+The CI failed on `4b7f44b` (run 48230099863) in its qemu job alone, on both kernels, in `TestViewWrites` on ext4 and on `ntfs-3g`: `rename …/pool/Series …/pool/Shows: invalid cross-device link`. Every other job passed: the race detector, `integration`, `conformance`, `lint`, `cover`, `arm64`, `govulncheck`, `blake3-amd64`, and the model check in six parts, the four instances with the gate among them.
+
+- **The cause**: the test makes `Series/S01`, and `e01.mkv` in it, through the view, then renames `Series` to `Shows` at once. The gate refuses that rename, as §21.2 says since `4b7f44b`: what the view made below the folder waits to be taken in. It is reading (2) of the entry below and its limit for a user, met by a test written as a user uses a library.
+- **The test** (`test/loopdev/viewwrites_test.go`) now asks for that `EXDEV`, the folder keeping its name and its file, then lets the passes take it all in (`catchUp`, a scan, `settle`), the folder then on both disks, and renames it through the view; the rest is unchanged, every operation of the view taken in at the end. No code changed.
+- **Checks**: `go vet` and golangci-lint with the tag `loopdev` on `test/loopdev`; `TestViewWrites` alone in qemu (`RUN='^TestViewWrites$'`), passing on ext4 and `ntfs-3g` on Debian's kernel 6.12.121 and the mainline 7.3.6.
+- **To confirm with reading (2)**: the maintainer's answer on that reading decides whether the test keeps its refusal. The other reading, the view's own operations done on every holder let through, would rename the folder at once, as before `4b7f44b`.
+
 ## The gate of a folder's rename through the view, 2026-12-09 (specs.md §21.2)
 
 Asked on 2026-12-09 whether to simplify folder renames through the view, 24 of the 68 flaws having come from them, 16 found while checking the remedy before ("the view renames a folder only if every disk holding it is online and nothing waits below it, on all of them or none; otherwise `EXDEV`, the program copying then deleting as `mv` across disks"), the maintainer answered "garder l'actuelle et simplifier".

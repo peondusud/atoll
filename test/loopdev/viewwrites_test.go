@@ -17,9 +17,10 @@ import (
 
 // TestViewWrites: Atoll's own view that writes, served as atoll mount serves it at view.mount (specs.md §21.2), used as
 // Sonarr and a user use a library, on a pool of ext4 and of each driver: a file made, a folder made, a rename, an
-// atomic save, a file written in place, given a time and a mode, a folder renamed, a file deleted, an empty folder
-// removed; a hard link made on the disk the file is presented from, one of a folder refused, and on NTFS a name the
-// disk refuses. Then the passes take it all in: the deleted file's other copy goes to the trash, what is new is
+// atomic save, a file written in place, given a time and a mode; a folder renamed, refused with EXDEV while what the
+// view made below it waits to be taken in, as the gate says, and renamed once a pass took it in; a file deleted, an
+// empty folder removed; a hard link made on the disk the file is presented from, one of a folder refused, and on NTFS
+// a name the disk refuses. Then the passes take it all in: the deleted file's other copy goes to the trash, what is new is
 // replicated, the new name of the hard link as an independent copy, the file written makes its other copy stale and
 // refreshed, and every operation of the view is taken in, the view presenting the same as before from the catalog
 // alone. Then break glass: the view stopped, plain mergerfs at the same point presents the same.
@@ -62,6 +63,18 @@ func TestViewWrites(t *testing.T) {
 			when := time.Unix(1_700_000_000, 0)
 			mustDo(t, os.Chtimes(in("Films/A.mkv"), when, when))
 			mustDo(t, os.Chmod(in("Films/A.mkv"), 0o640))
+			// The gate (specs.md §21.2): the folder the view made, and what it made below it, wait to be taken in, so
+			// the view does not rename it; the program gets EXDEV, as across disks, and the folder keeps its name.
+			if err := os.Rename(in("Series"), in("Shows")); !errors.Is(err, syscall.EXDEV) {
+				t.Fatalf("a folder renamed while what the view made below it waits: %v, want EXDEV", err)
+			}
+			if _, err := os.Stat(in("Series/S01/e01.mkv")); err != nil {
+				t.Fatalf("the folder refused moved: %v", err)
+			}
+			// Once a pass took it in, on both disks, nothing waits below the folder: the view renames it on both.
+			catchUp(b)
+			b.scan(false)
+			b.settle()
 			mustDo(t, os.Rename(in("Series"), in("Shows")))
 			mustDo(t, os.Remove(in("Films/B.mkv")))
 			mustDo(t, os.Mkdir(in("Empty"), 0o755))
