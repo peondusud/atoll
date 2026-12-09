@@ -173,12 +173,27 @@ type Walk struct {
 	Xattrs *XattrLook
 }
 
+// MadeAgain is a copy a walk found where its disk had no row, at the path of a file in no conflict and not corrupt
+// whose deletion is decided and waits for a trash job deleted, queued or running: the file made again, a change of that
+// file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
+// the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). Its row holds what
+// the walk found but its file key and its change time, NULL: every look finds it replaced, and no read takes it for
+// the file's (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the
+// walk found, the look of a copy replaced that the pass decides on.
+type MadeAgain struct {
+	FileID  int64
+	CtimeNS int64
+	Nlink   int64
+}
+
 // WriteWalk writes what the walk of one disk found, in one transaction, so a walk is written whole
 // or not at all (specs.md §15.10). Files new to the catalog take their ids in the order given. A
-// copy of another size than its file makes that file a conflict.
-func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) error {
+// copy of another size than its file makes that file a conflict, but for the file made again, which it gives back,
+// by the order of the copies given (MadeAgain).
+func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) ([]MadeAgain, error) {
+	var again []MadeAgain
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
-		if err := writeCopies(ctx, tx, disk, nowNS, w.Copies); err != nil {
+		if err := writeCopies(ctx, tx, disk, nowNS, w.Copies, &again); err != nil {
 			return err
 		}
 		if err := writeClocks(ctx, tx, disk, nowNS, w.Clocks); err != nil {
@@ -193,9 +208,9 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 		return writeXattrs(ctx, tx, disk, w)
 	})
 	if err != nil {
-		return fmt.Errorf("walk of %q: %w", disk, err)
+		return nil, fmt.Errorf("walk of %q: %w", disk, err)
 	}
-	return nil
+	return again, nil
 }
 
 // DisksWithGoneCopies gives the disks holding a copy whose row says it went or moved, by id: the clock of each runs
@@ -274,8 +289,14 @@ func writeModes(ctx context.Context, tx *sql.Tx, disk string, modes []CopyMode) 
 	return nil
 }
 
-func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copies []NewCopy) error {
-	find, err := tx.PrepareContext(ctx, "SELECT id, size FROM files WHERE lpath = ?")
+// writeCopies records copies new to their disk. Given again, a walk's, it takes the file made again for a change of it,
+// which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
+func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copies []NewCopy, again *[]MadeAgain) error {
+	// The file's state says whether it is in conflict, or corrupt, which holds the conflict (specs.md §4), and the jobs
+	// whether its deletion is decided and waits for a trash job (made-again-replaces).
+	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND EXISTS(SELECT 1 FROM jobs j
+		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
+		FROM files f WHERE f.lpath = ?`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -302,6 +323,15 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 		return fmt.Errorf("prepare: %w", err)
 	}
 	defer func() { _ = addCopy.Close() }()
+	// The file made again: what the walk found, but no file key and no change time, so that a look finds it replaced and
+	// no read takes it for the file's version, until the modification gives it its look (MadeAgain).
+	addAgain, err := tx.PrepareContext(ctx, `
+		INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, btime_ns, created_by, first_seen_ns, state, mode, uid, gid)
+		VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, 'user', ?, 'ok', ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare: %w", err)
+	}
+	defer func() { _ = addAgain.Close() }()
 	// What took the place of a pending copy is the file's copy on that disk now, and the job that would
 	// have made one goes with it: its rename would meet this file (specs.md §14.1).
 	dropPending, err := tx.PrepareContext(ctx, "DELETE FROM copies WHERE file_id = ? AND disk_id = ? AND state = 'pending'")
@@ -325,7 +355,8 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 	for i := range copies {
 		c := &copies[i]
 		var id, size int64
-		err := find.QueryRowContext(ctx, []byte(c.Path)).Scan(&id, &size)
+		var leaving, made bool
+		err := find.QueryRowContext(ctx, []byte(c.Path)).Scan(&id, &size, &leaving)
 		switch {
 		case err == nil:
 			var running bool
@@ -335,7 +366,10 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 			if running {
 				continue
 			}
-			if size != c.Size {
+			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
+			// version the user deleted (made-again-replaces).
+			made = again != nil && leaving
+			if !made && size != c.Size {
 				if _, err := conflict.ExecContext(ctx, nowNS, id); err != nil {
 					return fmt.Errorf("%q: conflict: %w", c.Path, err)
 				}
@@ -356,6 +390,13 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 		}
 		if _, err := dropJob.ExecContext(ctx, id, disk); err != nil {
 			return fmt.Errorf("%q: job: %w", c.Path, err)
+		}
+		if made {
+			if _, err := addAgain.ExecContext(ctx, id, disk, c.Nlink, c.Size, c.MtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID); err != nil {
+				return fmt.Errorf("%q: copy: %w", c.Path, err)
+			}
+			*again = append(*again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
+			continue
 		}
 		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID); err != nil {
 			return fmt.Errorf("%q: copy: %w", c.Path, err)

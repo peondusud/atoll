@@ -310,7 +310,7 @@ func TestAWalkRecordsModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	walk := &Walk{Copies: []NewCopy{{Path: "a", Size: 1, FileKey: "1", Nlink: 1, Mode: 0o640}, {Path: "b", Size: 1, FileKey: "2", Nlink: 1, Mode: 0o644}, {Path: "c", Size: 1, FileKey: "3", Nlink: 1, Mode: 0o644}}}
-	if err := WriteWalk(t.Context(), db, "t1", 1, walk); err != nil {
+	if _, err := WriteWalk(t.Context(), db, "t1", 1, walk); err != nil {
 		t.Fatal(err)
 	}
 	if got := countOf(t, db, "SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST('a' AS BLOB) AND c.mode = 416"); got != 1 {
@@ -322,7 +322,7 @@ func TestAWalkRecordsModes(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT (SELECT id FROM files WHERE lpath = CAST('b' AS BLOB)), (SELECT id FROM files WHERE lpath = CAST('c' AS BLOB))").Scan(&b, &c); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteWalk(t.Context(), db, "t1", 2, &Walk{Modes: []CopyMode{{FileID: b, Mode: 0o600}, {FileID: c, Mode: 0o600}}}); err != nil {
+	if _, err := WriteWalk(t.Context(), db, "t1", 2, &Walk{Modes: []CopyMode{{FileID: b, Mode: 0o600}, {FileID: c, Mode: 0o600}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := countOf(t, db, "SELECT count(*) FROM copies WHERE (file_id = ? AND mode = 384) OR (file_id = ? AND mode = 420)", b, c); got != 2 {

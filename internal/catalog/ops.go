@@ -1102,7 +1102,7 @@ func FinishRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewC
 			return fmt.Errorf("copy: %w", err)
 		}
 		if !behind {
-			if err := writeCopies(ctx, tx, op.Disk, nowNS, []NewCopy{*c}); err != nil {
+			if err := writeCopies(ctx, tx, op.Disk, nowNS, []NewCopy{*c}, nil); err != nil {
 				return err
 			}
 		}

@@ -665,21 +665,28 @@ WalkStart ==
 Verdict(f, d, s, own) ==
     LET r == crow[f][d] IN
     IF PlannedAt(d, f) THEN "unknown"
-    ELSE IF s.obj = r.obj /\ s.gen = r.gen /\ s.cg = r.cg THEN "there"
-    ELSE IF s.obj = r.obj THEN "edited"
+    ELSE IF s.obj # 0 /\ s.obj = r.obj /\ s.gen = r.gen /\ s.cg = r.cg THEN "there"
+    ELSE IF s.obj # 0 /\ s.obj = r.obj THEN "edited"
     ELSE IF s.obj # 0 THEN "replaced"
     ELSE IF r.obj \in own THEN "own"
     ELSE "gone"
 
 (* §15.10: what the walk found, written in one transaction: verdicts into gone_kind, new copies as user copies,
-   never verified, a file new to the catalog with no hash, another size a conflict. *)
+   never verified, a file new to the catalog with no hash, another size a conflict. But a copy found where its disk has
+   no row, at the path of a file in no conflict whose deletion is decided and waits for a trash job, is the file made
+   again: a change of that file, as an atomic save is, never a conflict by its size. Its row is the version deleted,
+   which no object holds, so that a look finds it replaced, and its look is recorded, for ModifyFile to decide
+   (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68, README.md; catalog.writeCopies). *)
 WalkCommit(d) ==
     LET s == pc.snap
         own == pc.own
         isNew(f) == crow[f][d].st = "none" /\ s[f].obj # 0 /\ ~PlannedAt(d, f)
+        again(f) == /\ isNew(f) /\ cfile[f].on /\ ~cfile[f].conflict
+                    /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
         anyNew == \E f \in Files : isNew(f)
         newRow(f) == [st |-> "ok", obj |-> s[f].obj, gen |-> s[f].gen, cg |-> s[f].cg, gver |-> objs[s[f].obj].ver,
                       verified |-> FALSE, by |-> "user", gone |-> "no", seen |-> tick + 1, doubt |-> FALSE]
+        againRow(f) == [newRow(f) EXCEPT !.obj = 0, !.gen = 0, !.cg = 0, !.gver = cfile[f].ver]
         v(f) == Verdict(f, d, s[f], own)
     IN /\ crow' = [f \in Files |-> [e \in Disks |->
               IF e # d THEN crow[f][e]
@@ -688,15 +695,16 @@ WalkCommit(d) ==
                           [] v(f) = "gone" -> [crow[f][d] EXCEPT !.gone = "gone"]
                           [] v(f) = "own" -> [crow[f][d] EXCEPT !.gone = "own"]
                           [] OTHER -> crow[f][d]
+              ELSE IF again(f) THEN againRow(f)
               ELSE IF isNew(f) THEN newRow(f)
               ELSE crow[f][d]]]
        /\ cfile' = [f \in Files |->
-              IF ~isNew(f) THEN cfile[f]
+              IF ~isNew(f) \/ again(f) THEN cfile[f]
               ELSE IF ~cfile[f].on THEN [on |-> TRUE, ver |-> 0, size |-> Size(objs[s[f].obj].ver), conflict |-> FALSE,
                                          seen |-> tick + 1]
               ELSE [cfile[f] EXCEPT !.conflict = @ \/ Size(objs[s[f].obj].ver) # cfile[f].size]]
        /\ look' = [f \in Files |-> [e \in Disks |->
-              IF e = d /\ HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"} THEN s[f] ELSE look[f][e]]]
+              IF e = d /\ ((HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"}) \/ again(f)) THEN s[f] ELSE look[f][e]]]
        /\ tick' = IF anyNew THEN tick + 1 ELSE tick
 
 (* A conflict the walk of disk d records that no user made: the file's deletion is decided, each of its other copies

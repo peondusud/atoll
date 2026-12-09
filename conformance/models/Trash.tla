@@ -437,8 +437,27 @@ Decide ==
                        IN cat' = [cat EXCEPT !.cr[d][f] = NoRow, !.jobs = rest \o copyTo(d, Other(d))]
                   [] New # {} ->
                        LET d == CHOOSE x \in New : TRUE
+                           e == Other(d)
                            o == fs.root[d][f]
-                       IN IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE]
+                           \* the file made again: a copy where its disk has no row, of a file whose deletion is decided
+                           \* and waits for a trash job, is a change of that file, never a conflict with the version the
+                           \* user deleted (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68 of
+                           \* README.md): another version makes the copy left stale, sent to the trash, overwritten, then
+                           \* refreshed, as a copy changed does; the same drops the deletion's jobs (metadata-drops)
+                           again == cat.cf[f].on /\ \E i \in 1..Len(cat.jobs) :
+                                        cat.jobs[i].f = f /\ cat.jobs[i].k = "trash" /\ cat.jobs[i].rsn = "deleted"
+                       IN IF again /\ cat.cf[f].v # fs.obj[o].v
+                          THEN cat' = [cat EXCEPT
+                                 !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
+                                 !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v],
+                                 !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
+                                 !.jobs = IF e \in Rows(f) /\ fs.root[e][f] # 0
+                                          THEN rest \o <<[k |-> "trash", d |-> e, f |-> f, rsn |-> "overwritten", from |-> 0]>> \o copyTo(e, d)
+                                          ELSE IF e \in Rows(f) \/ queuedTo(e) THEN rest \o copyTo(e, d)
+                                          ELSE rest]
+                          ELSE IF again
+                          THEN cat' = [cat EXCEPT !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v], !.jobs = rest]
+                          ELSE IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE]
                           ELSE cat' = [cat EXCEPT !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
                                                   !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v]]
                   [] OTHER -> UNCHANGED cat

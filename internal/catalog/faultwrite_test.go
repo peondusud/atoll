@@ -363,13 +363,13 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		}},
 		{"SetLinksUnnamed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(SetLinksUnnamed(ctx, db, "u2", 2)) }},
 		{"WriteWalk", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(WriteWalk(ctx, db, "c1", 100, &Walk{
+			return WriteWalk(ctx, db, "c1", 100, &Walk{
 				Copies:  []NewCopy{{Path: "N/n", Size: 1, MtimeNS: 5, CtimeNS: 6, FileKey: "61", Nlink: 1, Mode: 420}, {Path: "E/e", Size: 9, MtimeNS: 5, CtimeNS: 7, FileKey: "65", Nlink: 1, Mode: 420}},
 				Entries: []EntryRow{{Path: "N", Kind: "dir", Mode: 493, MtimeNS: 5, FileKey: &key}},
 				Clocks:  []CopyClock{{FileID: 1, Kind: "gone"}, {FileID: 2}},
 				Modes:   []CopyMode{{FileID: 1, Mode: 384, UID: 1, GID: 1}},
 				Kept:    map[string]bool{"A": true},
-			}))
+			})
 		}},
 		{"ApplyPlan", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(ApplyPlan(ctx, db, 100,

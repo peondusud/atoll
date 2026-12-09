@@ -378,8 +378,15 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		}
 	}
 	if look.Write {
-		if err := catalog.WriteWalk(ctx, db, d.ID, now, found); err != nil {
+		again, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
+		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		// The file made again at the path of one whose deletion waits is a change of that file, which the pass decides
+		// once due, as it does an atomic save's: what it looks at is a copy replaced by a regular file, at the change
+		// time the walk found (made-again-replaces; specs.md §15.10).
+		for _, a := range again {
+			r.Seen = append(r.Seen, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
 		}
 	}
 	r.Walked = true

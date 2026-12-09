@@ -24,7 +24,7 @@ func xattrBench(t *testing.T) *testDB {
 // writeLook writes what a look of a disk read of the attributes, as WriteWalk does at the end of a pass's look.
 func writeLook(b *testDB, disk string, names []string, x *XattrLook) {
 	b.t.Helper()
-	if err := WriteWalk(b.t.Context(), b.sql(), disk, 1, &Walk{Names: names, Xattrs: x, Kept: keptOf(b, disk)}); err != nil {
+	if _, err := WriteWalk(b.t.Context(), b.sql(), disk, 1, &Walk{Names: names, Xattrs: x, Kept: keptOf(b, disk)}); err != nil {
 		b.t.Fatal(err)
 	}
 }
