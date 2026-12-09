@@ -549,79 +549,10 @@ VReplaceOnto ==
     /\ vpc' = VIdle
     /\ UNCHANGED <<trash, dstat, mgen, cat, nextV, vsess, pc, cnt, nver>>
 
-(* A folder renamed on every disk that holds it (writer.renameFolder), onto a name that presents nothing: one
-   operation, of the first disk that holds it, journaled with no inode; then on each holder in turn, its folder looked
-   at and renamed without replacing: a disk with no handle or no folder there skipped, one whose name is taken or that
-   cannot be relied on skipped, and one whose name is taken failed. Until a rename went through, the journal names, in
-   a transaction of its own before each, the holder and its folder by inode (catalog.NameViewFolder, flaw 19's remedy;
-   one step with the look here), and each holder's folder by inode once looked at, before its rename
-   (catalog.KeyViewHolder, the maintainer's remedy of 2026-12-05, "holder-keys"). Done once it reached one; with none,
-   undone. A holder found lost before the view named
-   it is skipped, as one with no handle: no rename was tried there (flaw 39's remedy, the maintainer's of 2026-12-04;
-   writer.renameFolder). The code leaves the operation planned of a holder lost once named, its rename perhaps made,
-   which the model does not have: it names and renames a holder in one step. *)
-VMvDir(F, G) ==
-    /\ VAct("mvdir") /\ F # G
-    /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps) /\ ~Unreadable(G)
-    /\ \A n \in Names : PresentFile(<<G, n>>, OpenOps).k = "none"
-    /\ HoldersOf(F) # {}
-    /\ Gate => GateOpen(F, G)
-    /\ LET h == Min(HoldersOf(F)) IN
-       VNew([NoV EXCEPT !.k = "mvdir", !.d = h, !.p = <<F, 0>>, !.q = <<G, 0>>, !.st = "planned",
-                        !.real = {<<e, root[e][F]>> : e \in {x \in HoldersOf(F) : root[x][F] # 0}},
-                        !.h = HoldersOf(F)],
-            "dir", HoldersOf(F))
-    /\ ghost' = [ghost EXCEPT !.um = ClearUm(@, F, HoldersOf(F))]
-    /\ UNCHANGED <<disk, cat, vsess, pc, cnt, nver>>
-
-VMvDirStep ==
-    /\ VStep("dir") /\ vpc.left # {}
-    /\ LET o == vops[vpc.v]
-           h == Min(vpc.left)
-           F == o.p[1]
-           G == o.q[1]
-           rest == vpc.left \ {h}
-           moves == vsess[h] # 0 /\ VUp(h) /\ root[h][F] # 0 /\ root[h][G] = 0
-           named == VUp(h) /\ root[h][F] # 0 /\ vpc.moved = 0
-       IN /\ CASE vsess[h] = 0 \/ (VUp(h) /\ root[h][F] = 0) ->
-                    /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ vsess[h] = 0] /\ UNCHANGED root
-               [] ~VUp(h) \/ root[h][G] # 0 ->
-                    /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ ~VUp(h)]
-                    /\ UNCHANGED root
-               [] OTHER ->
-                    /\ root' = [root EXCEPT ![h][G] = root[h][F], ![h][F] = 0]
-                    /\ vpc' = [vpc EXCEPT !.left = rest, !.moved = @ + 1]
-          /\ vops' = [vops EXCEPT ![vpc.v].did = @ \/ moves,
-                                  ![vpc.v].d = IF named THEN h ELSE @,
-                                  ![vpc.v].key = IF named THEN root[h][F] ELSE @,
-                                  ![vpc.v].hk = IF vsess[h] # 0 /\ VUp(h) /\ root[h][F] # 0
-                                                THEN @ \cup {<<h, root[h][F]>>} ELSE @]
-          /\ ghost' = IF moves THEN ClearUr(ghost, h, root[h][F]) ELSE ghost
-    /\ UNCHANGED <<objs, trash, dstat, mgen, cat, nextV, vsess, pc, cnt, nver>>
-
-(* A holder the view keyed by its folder's inode, then lost before its rename: catalog.KeyViewHolder commits the key in
-   a transaction of its own before writer.renameFolder, which the disk lost then refuses (observation 2 of 2026-12-05).
-   One after the first the view renamed, the operation named already: the model has no holder lost once named
-   (VMvDir). *)
-VMvDirKeyLost ==
-    /\ VStep("dir") /\ vpc.left # {} /\ vpc.moved > 0 /\ cnt.drop < MaxDrop
-    /\ LET o == vops[vpc.v]
-           h == Min(vpc.left)
-       IN /\ vsess[h] # 0 /\ VUp(h) /\ root[h][o.p[1]] # 0 /\ root[h][o.q[1]] = 0
-          /\ vpc' = [vpc EXCEPT !.left = @ \ {h}, !.missed = TRUE]
-          /\ vops' = [vops EXCEPT ![vpc.v].hk = @ \cup {<<h, root[h][o.p[1]]>>}]
-          /\ dstat' = [dstat EXCEPT ![h] = "gone"]
-          /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
-    /\ UNCHANGED <<objs, root, trash, mgen, cat, nextV, vsess, pc, nver, ghost>>
-
-VMvDirEnd ==
-    /\ VStep("dir") /\ vpc.left = {}
-    /\ SetSt(vpc.v, IF vpc.moved = 0 THEN "undone" ELSE "done", objs, root, FALSE)
-    /\ vpc' = VIdle
-    /\ UNCHANGED <<disk, cat, nextV, vsess, pc, cnt, nver>>
-
 (* The folder a removal of the view, operation v, keys on a disk h it holds no handle on, at F (writer.keyLeft,
-   catalog.ViewLeftKey; the maintainer's remedy of 2026-12-08, "keyed-left"): the one the view's last operation before
+   catalog.ViewLeftKey; the maintainer's remedy of 2026-12-08, "keyed-left"), and a folder's rename on a holder it
+   looked at that holds no folder at F, or another than its check found, where its check found none there
+   (writer.keyMissed; the review of 2026-12-09 of scrutineer's fixes, its finding 2): the one the view's last operation before
    it, not undone, put there, as it keyed it on h, a make there or a folder's rename onto F, unless a later one took a
    folder away from F there, a removal or a folder's rename from F; else the one h's entry at F records, but for a
    folder an operation of the view took away from F and never put back, as a rename of the view whose walk waited at F
@@ -647,6 +578,98 @@ LeftKey(h, F, v) ==
     IN IF e = 0 \/ e \in acc.gone THEN acc.cur
        ELSE IF acc.cur = 0 \/ e > acc.nb THEN e
        ELSE acc.cur
+
+(* A folder renamed on every disk that holds it (writer.renameFolder), onto a name that presents nothing: one
+   operation, of the first disk that holds it, journaled with no inode; then on each holder in turn, its folder looked
+   at and renamed without replacing: a disk with no handle or no folder there skipped, one whose name is taken or that
+   cannot be relied on skipped, and one whose name is taken failed. Until a rename went through, the journal names, in
+   a transaction of its own before each, the holder and its folder by inode (catalog.NameViewFolder, flaw 19's remedy;
+   one step with the look here), and each holder's folder by inode once looked at, before its rename
+   (catalog.KeyViewHolder, the maintainer's remedy of 2026-12-05, "holder-keys"). Done once it reached one; with none,
+   undone. A holder found lost before the view named
+   it is skipped, as one with no handle: no rename was tried there (flaw 39's remedy, the maintainer's of 2026-12-04;
+   writer.renameFolder). The code leaves the operation planned of a holder lost once named, its rename perhaps made,
+   which the model does not have: it names and renames a holder in one step. A holder that holds at the old name
+   another folder than the view's check found there (real), put there since, is skipped too, neither named nor
+   renamed, as the view acts only on what its check found (scrutineer's finding 9, 2026-12-09, ESTALE: before, the
+   model renamed whatever folder stood there, which the code no longer does). A holder the view looked at, up, that
+   holds no folder at the old name, or another than its check found, is keyed all the same: with the folder its
+   check found there, else with the one LeftKey gives, the view's last put there or its entry's (writer.keyMissed;
+   the review of 2026-12-09 of scrutineer's fixes, its finding 2, the maintainer's remedy that day). Before, it
+   stayed unkeyed, as one with no handle, and a pass took a folder born before the rename, put at the old name there,
+   for the one the rename missed (Made, KeyedBy). *)
+VMvDir(F, G) ==
+    /\ VAct("mvdir") /\ F # G
+    /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps) /\ ~Unreadable(G)
+    /\ \A n \in Names : PresentFile(<<G, n>>, OpenOps).k = "none"
+    /\ HoldersOf(F) # {}
+    /\ Gate => GateOpen(F, G)
+    /\ LET h == Min(HoldersOf(F)) IN
+       VNew([NoV EXCEPT !.k = "mvdir", !.d = h, !.p = <<F, 0>>, !.q = <<G, 0>>, !.st = "planned",
+                        !.real = {<<e, root[e][F]>> : e \in {x \in HoldersOf(F) : root[x][F] # 0}},
+                        !.h = HoldersOf(F)],
+            "dir", HoldersOf(F))
+    /\ ghost' = [ghost EXCEPT !.um = ClearUm(@, F, HoldersOf(F))]
+    /\ UNCHANGED <<disk, cat, vsess, pc, cnt, nver>>
+
+(* The folder the view's check found at the old name of its folder's rename v on a disk h, 0 for none: real holds one
+   at most for each disk. *)
+Seen(v, h) == LET rs == {r \in vops[v].real : r[1] = h} IN IF rs = {} THEN 0 ELSE (CHOOSE r \in rs : TRUE)[2]
+
+VMvDirStep ==
+    /\ VStep("dir") /\ vpc.left # {}
+    /\ LET o == vops[vpc.v]
+           h == Min(vpc.left)
+           F == o.p[1]
+           G == o.q[1]
+           rest == vpc.left \ {h}
+           \* what h holds at F is the folder the check found there (ops.Checked.Holds)
+           same == root[h][F] # 0 /\ root[h][F] = Seen(vpc.v, h)
+           moves == vsess[h] # 0 /\ VUp(h) /\ same /\ root[h][G] = 0
+           named == VUp(h) /\ same /\ vpc.moved = 0
+           \* a holder looked at that holds no folder at F, or another than the check found (writer.keyMissed)
+           missed == vsess[h] # 0 /\ VUp(h) /\ ~same
+           mkey == IF Seen(vpc.v, h) # 0 THEN Seen(vpc.v, h) ELSE LeftKey(h, F, vpc.v)
+       IN /\ CASE vsess[h] = 0 \/ (VUp(h) /\ root[h][F] = 0) ->
+                    /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ vsess[h] = 0] /\ UNCHANGED root
+               [] VUp(h) /\ ~same ->
+                    /\ vpc' = [vpc EXCEPT !.left = rest] /\ UNCHANGED root
+               [] ~VUp(h) \/ root[h][G] # 0 ->
+                    /\ vpc' = [vpc EXCEPT !.left = rest, !.missed = @ \/ ~VUp(h)]
+                    /\ UNCHANGED root
+               [] OTHER ->
+                    /\ root' = [root EXCEPT ![h][G] = root[h][F], ![h][F] = 0]
+                    /\ vpc' = [vpc EXCEPT !.left = rest, !.moved = @ + 1]
+          /\ vops' = [vops EXCEPT ![vpc.v].did = @ \/ moves,
+                                  ![vpc.v].d = IF named THEN h ELSE @,
+                                  ![vpc.v].key = IF named THEN root[h][F] ELSE @,
+                                  ![vpc.v].hk = IF vsess[h] # 0 /\ VUp(h) /\ same THEN @ \cup {<<h, root[h][F]>>}
+                                                ELSE IF missed /\ mkey # 0 THEN @ \cup {<<h, mkey>>}
+                                                ELSE @]
+          /\ ghost' = IF moves THEN ClearUr(ghost, h, root[h][F]) ELSE ghost
+    /\ UNCHANGED <<objs, trash, dstat, mgen, cat, nextV, vsess, pc, cnt, nver>>
+
+(* A holder the view keyed by its folder's inode, then lost before its rename: catalog.KeyViewHolder commits the key in
+   a transaction of its own before writer.renameFolder, which the disk lost then refuses (observation 2 of 2026-12-05).
+   One after the first the view renamed, the operation named already: the model has no holder lost once named
+   (VMvDir). Only the folder its check found there: another one the code never keys so, but as VMvDirStep keys a
+   holder that holds no folder at the old name, or another than its check found. *)
+VMvDirKeyLost ==
+    /\ VStep("dir") /\ vpc.left # {} /\ vpc.moved > 0 /\ cnt.drop < MaxDrop
+    /\ LET o == vops[vpc.v]
+           h == Min(vpc.left)
+       IN /\ vsess[h] # 0 /\ VUp(h) /\ root[h][o.p[1]] # 0 /\ root[h][o.p[1]] = Seen(vpc.v, h) /\ root[h][o.q[1]] = 0
+          /\ vpc' = [vpc EXCEPT !.left = @ \ {h}, !.missed = TRUE]
+          /\ vops' = [vops EXCEPT ![vpc.v].hk = @ \cup {<<h, root[h][o.p[1]]>>}]
+          /\ dstat' = [dstat EXCEPT ![h] = "gone"]
+          /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
+    /\ UNCHANGED <<objs, root, trash, mgen, cat, nextV, vsess, pc, nver, ghost>>
+
+VMvDirEnd ==
+    /\ VStep("dir") /\ vpc.left = {}
+    /\ SetSt(vpc.v, IF vpc.moved = 0 THEN "undone" ELSE "done", objs, root, FALSE)
+    /\ vpc' = VIdle
+    /\ UNCHANGED <<disk, cat, nextV, vsess, pc, cnt, nver>>
 
 (* A folder that presents nothing below it removed (writer.Rmdir): one operation, of its first holder; then from each
    holder where it is empty; a disk with no handle, no folder or something in it skipped; one that cannot be relied on

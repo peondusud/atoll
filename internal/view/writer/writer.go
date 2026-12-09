@@ -1661,8 +1661,17 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 			// it was told the folder was not found.
 			w.log.Warn("a folder renamed through the view stays at its old name on a disk that holds there what its check did not find",
 				"disk", id, "from", from, "to", to, "error", err)
+			if key == "" {
+				w.keyMissed(ctx, v, id, a.checked(id))
+			}
 			failed = errors.Join(failed, err)
-		case errors.Is(err, ops.ErrGone), errors.Is(err, ErrNoHandle):
+		case errors.Is(err, ErrNoHandle):
+		case errors.Is(err, ops.ErrGone):
+			// No folder at the old name there, or none its check found: keyed all the same, so that what a user puts
+			// there since follows nothing of the rename (keyMissed).
+			if key == "" {
+				w.keyMissed(ctx, v, id, a.checked(id))
+			}
 		case errors.Is(err, errUnreached):
 			// Lost before the view named it, the disk is skipped as one it holds no handle on: no rename was tried there,
 			// and the folder follows there once a pass finds the disk back, as on one the view could not reach
@@ -1699,6 +1708,32 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		return w.finish(ctx, v, cmp.Or(failed, ErrNotFound))
 	}
 	return w.finish(ctx, v, nil)
+}
+
+// keyMissed keys, of a folder's rename, a holder the view looked at that holds no folder at the old name, or another
+// than its check found there, put at that name since: with the folder its check found there, else with the one the
+// view's journal last put there or the disk's entry records there, as keyLeft gives it (catalog.ViewLeftKey). Whatever
+// else stands at the old name there is then a user's, which follows nothing of the rename, and only that folder
+// follows it there, as on a holder the view renamed (specs.md §21.2; the review of 2026-12-09 of scrutineer's fixes,
+// its finding 2, the maintainer's remedy that day). Before, such a holder stayed unkeyed, as one the view held no
+// handle on, and a pass took a folder born before the rename, put at the old name there, for the one the rename
+// missed, and carried the rename to it: an account could have the view move another account's folder, which it could
+// not move itself. A holder neither gives a folder for stays unkeyed, as before.
+func (w *Writer) keyMissed(ctx context.Context, v *catalog.ViewOp, disk string, seen ops.Checked) {
+	var key string
+	var err error
+	if pin, looked := seen[v.Path]; looked && pin.Found && pin.Kind == fsx.KindDir {
+		key = fmt.Sprintf("%d", pin.Ino)
+	} else {
+		key, err = catalog.ViewLeftKey(ctx, w.db, v.ID, disk, v.Path)
+	}
+	if err == nil && key != "" {
+		err = catalog.KeyViewHolder(ctx, w.db, v.ID, disk, key)
+	}
+	if err != nil {
+		w.log.Warn("a folder renamed through the view stays unkeyed on a disk that held at its old name no folder, or another than its check found",
+			"disk", disk, "path", v.Path, "error", err)
+	}
 }
 
 // errUnreached says that a holder of a folder the view renames was lost before the view looked at its folder there.
