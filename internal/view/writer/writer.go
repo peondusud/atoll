@@ -1271,6 +1271,10 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}
+	// went counts the holders the removal went on to, now or by a pass; changed, those that held at the name another
+	// folder than the check found.
+	went := 0
+	var changed error
 	for _, id := range holders {
 		// The journal keys each holder's folder before the view removes it there: a pass takes away from a disk the
 		// removal skipped only that folder, and a folder made at that name since, a user's or the view's, stays (specs.md
@@ -1293,15 +1297,29 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 			return d.RemoveUser(path, true, asker.checked(id)) //nolint:wrapcheck // ops says what failed
 		})
 		switch {
-		case err == nil, errors.Is(err, ops.ErrGone), errors.Is(err, ops.ErrNotEmpty):
+		case err == nil, errors.Is(err, ops.ErrNotEmpty):
+			went++
+		case errors.Is(err, ops.ErrChanged):
+			// Another account's folder, put at the name since the check, stays there (scrutineer's finding 9 and its
+			// review, 2026-12-09).
+			w.log.Warn("a folder removed through the view stays on a disk that holds there what its check did not find", "disk", id, "path", path, "error", err)
+			changed = errors.Join(changed, err)
+		case errors.Is(err, ops.ErrGone):
 		case errors.Is(err, ops.ErrDiskLost):
 			return w.finish(ctx, v, err)
 		case errors.Is(err, ErrNoHandle):
 			w.keyLeft(ctx, v, id)
 			w.log.Warn("a folder removed through the view stays on a disk it holds no handle on, for a pass", "disk", id, "path", path)
+			went++
 		default:
 			w.log.Warn("a folder removed through the view stays on a disk, for a pass", "disk", id, "path", path, "error", err)
+			went++
 		}
+	}
+	if went == 0 && changed != nil {
+		// Removed nowhere, and another folder at the name since the check: the caller is told so, ESTALE, and the kernel
+		// looks the path up again and asks once more. Before, it was told the folder was removed, though it stayed.
+		return w.finish(ctx, v, changed)
 	}
 	return w.finish(ctx, v, nil)
 }
@@ -1599,6 +1617,13 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		switch {
 		case err == nil:
 			moved++
+		case errors.Is(err, ops.ErrChanged):
+			// Another account's folder, put at the old name since the check, stays there: moved nowhere else, the caller
+			// is told so, ESTALE, and the kernel asks again (scrutineer's finding 9 and its review, 2026-12-09). Before,
+			// it was told the folder was not found.
+			w.log.Warn("a folder renamed through the view stays at its old name on a disk that holds there what its check did not find",
+				"disk", id, "from", from, "to", to, "error", err)
+			failed = errors.Join(failed, err)
 		case errors.Is(err, ops.ErrGone), errors.Is(err, ErrNoHandle):
 		case errors.Is(err, errUnreached):
 			// Lost before the view named it, the disk is skipped as one it holds no handle on: no rename was tried there,
