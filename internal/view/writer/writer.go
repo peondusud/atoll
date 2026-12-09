@@ -1394,19 +1394,19 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	if err != nil {
 		return err
 	}
-	if err := w.refusedBy(ctx, holders, from, to, n.Kind == view.NodeDir); err != nil {
+	a := asking(who)
+	if err := w.refusedBy(ctx, a, holders, from, to, n.Kind == view.NodeDir); err != nil {
 		return err
 	}
 	acting := []string{n.Disk}
 	if n.Kind == view.NodeDir {
 		acting = holders
 	}
-	a := asking(who)
 	if err := w.mayRename(ctx, a, acting, from, to, n, t); err != nil {
 		return err
 	}
 	if n.Kind == view.NodeDir {
-		if err := w.gate(ctx, holders, from, to); err != nil {
+		if err := w.gate(ctx, a, holders, from, to); err != nil {
 			return err
 		}
 		w.abandonAt(from, "renamed")
@@ -1422,9 +1422,11 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 // gate holds a folder's rename back (specs.md §21.2, the gate; the maintainer, 2026-12-09, "garder l'actuelle et
 // simplifier"): ErrWaits while anything waits at or below either name, as the catalog and the view's journal say, and
 // ErrHolderAway while a disk that holds the folder, as they say, the catalog's copies below it included, has no handle
-// of the view. What follows the gate stays for what it cannot know: a holder lost during the rename, a user acting
-// directly on a disk, atoll mount stopped short. It runs under mu, so that what it read still holds at the rename.
-func (w *Writer) gate(ctx context.Context, holders []string, from, to string) error {
+// of the view, or had none when the rename's checks looked there, though the view took one since: they looked at
+// nothing there (the second review of 2026-12-09 of the day's fixes, its items 1 and 2). What follows the gate stays
+// for what it cannot know: a holder lost during the rename, a user acting directly on a disk, atoll mount stopped
+// short. It runs under mu, so that what it read still holds at the rename.
+func (w *Writer) gate(ctx context.Context, a *asker, holders []string, from, to string) error {
 	if w.ungated {
 		return nil
 	}
@@ -1440,7 +1442,7 @@ func (w *Writer) gate(ctx context.Context, holders []string, from, to string) er
 		return fmt.Errorf("%w", err)
 	}
 	for _, id := range append(slices.Clone(holders), below...) {
-		if !w.handles.Has(id) {
+		if a.blind[id] || !w.handles.Has(id) {
 			return ErrHolderAway
 		}
 	}
@@ -1457,8 +1459,9 @@ func (w *Writer) Ungated() {
 }
 
 // refusedBy refuses a rename that a disk holding a copy at or below the old name would refuse: the new name, and below
-// a folder the longest path it holds there, which must still reach its branch.
-func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to string, isFolder bool) error {
+// a folder the longest path it holds there, which must still reach its branch. It is the first of the rename's checks,
+// whose disks with no handle a records.
+func (w *Writer) refusedBy(ctx context.Context, a *asker, holders []string, from, to string, isFolder bool) error {
 	for _, id := range holders {
 		d := w.disk(id)
 		if d == nil {
@@ -1481,7 +1484,7 @@ func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to strin
 		if refused {
 			return ErrRefused
 		}
-		if err := w.collidesOn(id, d, from, to); err != nil {
+		if err := w.collidesOn(a, id, d, from, to); err != nil {
 			return err
 		}
 	}
@@ -1492,8 +1495,11 @@ func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to strin
 // to it, a name of its key no row says yet, a user's made there directly or one the view made that no pass took in: the
 // catalog's keys cannot answer for it, and the disk can, before any disk is asked to rename, so that the rename goes on
 // every disk or on none (specs.md §15.7; conformance/models/README.md, flaw 24, the maintainer's remedy disk-key-look,
-// 2026-11-25). Each rename checks it again right before it runs. A disk not open now has nothing to rename.
-func (w *Writer) collidesOn(id string, d *config.Disk, from, to string) error {
+// 2026-11-25). Each rename checks it again right before it runs. A disk not open now has nothing to rename: a records
+// it as one this check found no handle on, though the view takes one there before the rename, which then acts there on
+// nothing, and the gate holds a folder's rename back for it (the second review of 2026-12-09 of the day's fixes, its
+// item 2). Before, the rename went on there unlooked at, or on the other disks alone once that one refused the name.
+func (w *Writer) collidesOn(a *asker, id string, d *config.Disk, from, to string) error {
 	if d.FS != names.NTFS {
 		return nil
 	}
@@ -1505,6 +1511,7 @@ func (w *Writer) collidesOn(id string, d *config.Disk, from, to string) error {
 	case errors.Is(err, ops.ErrNameRefused):
 		return ErrRefused
 	case errors.Is(err, ErrNoHandle):
+		a.noHandle(id)
 		return nil
 	}
 	return err
