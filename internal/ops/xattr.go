@@ -49,18 +49,19 @@ func (d *Disk) UserXattrs(logical string) (map[string][]byte, fsx.Stat, error) {
 }
 
 // SetUserXattr sets an extended attribute of what is at a logical path, a file or a folder, with the flags of
-// setxattr(2), as a user asked through Atoll's own view, then makes it durable (specs.md §21.2). What the filesystem
-// answers of the attribute, as EEXIST, ENODATA or ENOTSUP, passes as it is.
-func (d *Disk) SetUserXattr(logical, attr string, value []byte, flags int) error {
-	return d.changeUserXattr(logical, func(parent fsx.Dir, name string) error { return parent.SetXattr(name, attr, value, flags) })
+// setxattr(2), as a user asked through Atoll's own view, then makes it durable (specs.md §21.2): of what c found there,
+// through a handle on it that finds it so. What the filesystem answers of the attribute, as EEXIST, ENODATA or ENOTSUP,
+// passes as it is.
+func (d *Disk) SetUserXattr(logical, attr string, value []byte, flags int, c Checked) error {
+	return d.changeUserXattr(logical, c, func(x xattrs) error { return x.SetXattr(attr, value, flags) })
 }
 
 // RemoveUserXattr removes an extended attribute of what is at a logical path, as SetUserXattr sets one.
-func (d *Disk) RemoveUserXattr(logical, attr string) error {
-	return d.changeUserXattr(logical, func(parent fsx.Dir, name string) error { return parent.RemoveXattr(name, attr) })
+func (d *Disk) RemoveUserXattr(logical, attr string, c Checked) error {
+	return d.changeUserXattr(logical, c, func(x xattrs) error { return x.RemoveXattr(attr) })
 }
 
-func (d *Disk) changeUserXattr(logical string, change func(parent fsx.Dir, name string) error) error {
+func (d *Disk) changeUserXattr(logical string, c Checked, change func(x xattrs) error) error {
 	if err := d.Verify(); err != nil {
 		return err
 	}
@@ -74,7 +75,18 @@ func (d *Disk) changeUserXattr(logical string, change func(parent fsx.Dir, name 
 	}
 	defer parent.close()
 	name := path[len(path)-1]
-	err = change(parent.Dir, name)
+	st, err := parent.Stat(name)
+	if err == nil {
+		err = c.changed(logical, &st)
+		if err == nil {
+			err = throughHandle(parent.Dir, name, st.Kind, func(at *fsx.Stat) error {
+				if at.Kind != st.Kind {
+					return fmt.Errorf("%w: %q holds another kind of entry", ErrChanged, logical)
+				}
+				return c.changed(logical, at)
+			}, change)
+		}
+	}
 	switch {
 	case fsx.IsDiskLost(err):
 		return lost(err)
@@ -84,6 +96,55 @@ func (d *Disk) changeUserXattr(logical string, change func(parent fsx.Dir, name 
 		return fmt.Errorf("%w", err)
 	}
 	return syncEntry(parent.Dir, name)
+}
+
+// throughHandle changes the attributes of a file or a folder through a handle on it, once check takes what that handle
+// finds; of anything else, by its name, which the view never asks of a symbolic link.
+func throughHandle(parent fsx.Dir, name string, kind fsx.Kind, check func(*fsx.Stat) error, change func(x xattrs) error) error {
+	var x xattrs
+	var at fsx.Stat
+	var err error
+	switch kind {
+	case fsx.KindDir:
+		var dir fsx.Dir
+		if dir, err = parent.OpenDir(name); err != nil {
+			return err //nolint:wrapcheck // the caller says what failed
+		}
+		defer func() { _ = dir.Close() }()
+		at, err = dir.Info()
+		x = folderXattrs{dir}
+	case fsx.KindFile:
+		var f fsx.File
+		if f, err = parent.OpenFile(name); err != nil {
+			return err //nolint:wrapcheck // the caller says what failed
+		}
+		defer func() { _ = f.Close() }()
+		at, err = f.Info()
+		x = f
+	case fsx.KindSymlink, fsx.KindOther:
+		return change(namedXattrs{parent, name})
+	}
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what failed
+	}
+	if err := check(&at); err != nil {
+		return err
+	}
+	return change(x)
+}
+
+// namedXattrs sets and removes the attributes of a name of a folder.
+type namedXattrs struct {
+	dir  fsx.Dir
+	name string
+}
+
+func (n namedXattrs) SetXattr(attr string, value []byte, flags int) error {
+	return n.dir.SetXattr(n.name, attr, value, flags) //nolint:wrapcheck // the caller says what failed
+}
+
+func (n namedXattrs) RemoveXattr(attr string) error {
+	return n.dir.RemoveXattr(n.name, attr) //nolint:wrapcheck // the caller says what failed
 }
 
 // GiveXattrs gives a copy the user. attributes of another, after a look that its name still holds what its row says:

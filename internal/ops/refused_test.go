@@ -53,7 +53,7 @@ func TestARenameRefusedOnTheTypeNTFS(t *testing.T) {
 			defer d.Close()
 			like := func(string) (*fsx.Stat, error) { return &fsx.Stat{Mode: 0o755}, nil }
 
-			err = d.RenameUser("Films/a.mkv", "Films/b.mkv", false, keyOfPath(t, filepath.Join(media, "Films", "a.mkv")), like)
+			err = d.RenameUser("Films/a.mkv", "Films/b.mkv", false, keyOfPath(t, filepath.Join(media, "Films", "a.mkv")), like, nil)
 			switch {
 			case tc.refused && !errors.Is(err, ErrNameRefused):
 				t.Errorf("a file: %v", err)
@@ -71,7 +71,7 @@ func TestARenameRefusedOnTheTypeNTFS(t *testing.T) {
 			}
 
 			tried = nil
-			err = d.RenameUser("Films/Old", "Films/New", true, keyOfPath(t, filepath.Join(media, "Films", "Old")), like)
+			err = d.RenameUser("Films/Old", "Films/New", true, keyOfPath(t, filepath.Join(media, "Films", "Old")), like, nil)
 			switch {
 			case tc.refused && !errors.Is(err, ErrNameRefused):
 				t.Errorf("a folder: %v", err)

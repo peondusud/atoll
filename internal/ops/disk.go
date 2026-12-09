@@ -195,6 +195,8 @@ func (d *Disk) trashPlace(trashPath string) []string {
 type folder struct {
 	fsx.Dir
 	opened []fsx.Dir
+	// made says that the walk to it made it, where the disk lacked it: a user's walk alone says so (userParent).
+	made bool
 }
 
 func (f *folder) close() {

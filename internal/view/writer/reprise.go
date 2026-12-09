@@ -247,7 +247,8 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 		// What was to move is gone: what was replaced is in the trash, which is all there is to finish.
 		return catalog.OpDone, true, err
 	}
-	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx)); err != nil {
+	// The reprise finishes what the operation's own checks let start, by the file's inode: nothing it checks again.
+	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx), nil); err != nil {
 		return "", false, fmt.Errorf("%w", err)
 	}
 	return catalog.OpDone, false, nil

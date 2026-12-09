@@ -50,10 +50,30 @@ type Asked struct {
 	Now bool
 }
 
-// asker is who asks an operation, and its credentials once a check read them.
+// asker is who asks an operation, its credentials once a check read them, and what the checks found on each disk at
+// each path they looked at: what the operation then acts on, and nothing else (specs.md §21.2; scrutineer's finding 9,
+// 2026-12-09).
 type asker struct {
 	who   Caller
 	creds *view.Credentials
+	seen  map[string]ops.Checked
+}
+
+// saw records what a look of a check found on a disk at a path.
+func (a *asker) saw(disk, path string, st *fsx.Stat, found bool) {
+	if a.seen == nil {
+		a.seen = map[string]ops.Checked{}
+	}
+	if a.seen[disk] == nil {
+		a.seen[disk] = ops.Checked{}
+	}
+	a.seen[disk][path] = ops.PinOf(st, found)
+}
+
+// checked gives what the checks found on a disk, for the operation to act on that alone: each operation's checks look
+// on every disk it acts on, at what it acts on there.
+func (a *asker) checked(disk string) ops.Checked {
+	return a.seen[disk]
 }
 
 func asking(who Caller) *asker { return &asker{who: who} }
@@ -124,10 +144,15 @@ func (w *Writer) allowed(a *asker, disk, path string, acc *view.Access) (uint32,
 }
 
 // held gives what a disk holds at a logical path, as a check reads it, "" for the root; false when it holds nothing.
-func held(d *ops.Disk, path string) (view.Attrs, bool, error) {
+// It records what it found, for the operation to act on that alone.
+func (a *asker) held(d *ops.Disk, path string) (view.Attrs, bool, error) {
 	st, found, err := d.StatUser(path)
-	if err != nil || !found {
+	if err != nil {
 		return view.Attrs{}, false, err //nolint:wrapcheck // ops says what failed
+	}
+	a.saw(d.ID, path, &st, found)
+	if !found {
+		return view.Attrs{}, false, nil
 	}
 	return view.AttrsOf(view.NodeOfStat(d.ID, &st, "")), true, nil
 }
@@ -153,7 +178,7 @@ func (w *Writer) mayCreate(ctx context.Context, a *asker, disk, path string) err
 		return err
 	}
 	return w.handles.Use(disk, func(d *ops.Disk) error {
-		h, found, err := held(d, dir)
+		h, found, err := a.held(d, dir)
 		if err != nil || !found || h.Kind != view.NodeDir {
 			return err
 		}
@@ -170,11 +195,11 @@ func (w *Writer) mayDelete(ctx context.Context, a *asker, disk, path string, n *
 		return err
 	}
 	return w.handles.Use(disk, func(d *ops.Disk) error {
-		entry, found, err := held(d, path)
+		entry, found, err := a.held(d, path)
 		if err != nil || !found {
 			return err
 		}
-		parent, found, err := held(d, dir)
+		parent, found, err := a.held(d, dir)
 		if err != nil || !found {
 			return err
 		}
@@ -187,6 +212,7 @@ func (w *Writer) mayDelete(ctx context.Context, a *asker, disk, path string, n *
 // mayLink checks a hard link on h, the disk of the file, which the caller holds: the file at from, as
 // fs.protected_hardlinks asks, and the folder the new name is made in, when that disk holds it.
 func (w *Writer) mayLink(ctx context.Context, a *asker, h *ops.Disk, from string, n *view.Node, st *fsx.Stat, to string) error {
+	a.saw(h.ID, from, st, true)
 	source := &view.Access{Kind: view.AccessLink, Presented: view.AttrsOf(n), Disk: view.AttrsOf(view.NodeOfStat(h.ID, st, ""))}
 	if source.Differs() && protectedHardlinks() {
 		if _, err := w.allowed(a, h.ID, from, source); err != nil {
@@ -198,7 +224,7 @@ func (w *Writer) mayLink(ctx context.Context, a *asker, h *ops.Disk, from string
 	if err != nil {
 		return err
 	}
-	f, found, err := held(h, dir)
+	f, found, err := a.held(h, dir)
 	if err != nil || !found || f.Kind != view.NodeDir {
 		return err
 	}
@@ -234,7 +260,7 @@ func (w *Writer) mayRename(ctx context.Context, a *asker, acting []string, from,
 // something there; kind gives the check of what it holds.
 func (w *Writer) mayOn(a *asker, disk, path string, n *view.Node, kind view.AccessKind) error {
 	return w.handles.Use(disk, func(d *ops.Disk) error {
-		h, found, err := held(d, path)
+		h, found, err := a.held(d, path)
 		if err != nil || !found {
 			return err
 		}
@@ -248,7 +274,7 @@ func (w *Writer) mayOn(a *asker, disk, path string, n *view.Node, kind view.Acce
 func (w *Writer) mayChange(a *asker, disk, path string, n *view.Node, change *ops.UserAttrs, how *Asked) (*ops.UserAttrs, error) {
 	out := *change
 	err := w.handles.Use(disk, func(d *ops.Disk) error {
-		h, found, err := held(d, path)
+		h, found, err := a.held(d, path)
 		if err != nil || !found {
 			return err
 		}

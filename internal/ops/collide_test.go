@@ -77,35 +77,35 @@ func TestEachNameMadeOnNTFSIsLookedAtByItsKey(t *testing.T) {
 			return d.RenameFolder(&Op{ID: 6, Disk: "t1", Kind: catalog.OpRename, Path: "Other", Path2: "Films", FileKey: keyAt(t, mount, "media/Other")})
 		}, "media/Films/x", true},
 		{"the view's new file in a folder of another's key", []string{"media/films/x"}, func(_ *testing.T, d *Disk, _ string) error {
-			f, _, err := d.CreateUserFile("Films/a.mkv", 0o644, 0, 0, like)
+			f, _, err := d.CreateUserFile("Films/a.mkv", 0o644, 0, 0, like, nil)
 			if err == nil {
 				_ = f.Close()
 			}
 			return err
 		}, "media/Films/a.mkv", true},
 		{"the view's new file beside one of its key", []string{"media/films/a.mkv"}, func(_ *testing.T, d *Disk, _ string) error {
-			f, _, err := d.CreateUserFile("films/A.mkv", 0o644, 0, 0, like)
+			f, _, err := d.CreateUserFile("films/A.mkv", 0o644, 0, 0, like, nil)
 			if err == nil {
 				_ = f.Close()
 			}
 			return err
 		}, "media/films/A.mkv", true},
 		{"the view's new folder", []string{"media/films/x"}, func(_ *testing.T, d *Disk, _ string) error {
-			_, err := d.MakeUserFolder("Films", 0o755, 0, 0, like)
+			_, err := d.MakeUserFolder("Films", 0o755, 0, 0, like, nil)
 			return err
 		}, "media/Films", true},
 		{"the view's new link", []string{"media/films/x"}, func(_ *testing.T, d *Disk, _ string) error {
-			_, err := d.MakeUserSymlink("Films", "x", 0, 0, like)
+			_, err := d.MakeUserSymlink("Films", "x", 0, 0, like, nil)
 			return err
 		}, "media/Films", true},
 		{"the view's rename", []string{"media/a.mkv", "media/B.mkv"}, func(t *testing.T, d *Disk, mount string) error {
-			return d.RenameUser("a.mkv", "b.mkv", false, keyAt(t, mount, "media/a.mkv"), like)
+			return d.RenameUser("a.mkv", "b.mkv", false, keyAt(t, mount, "media/a.mkv"), like, nil)
 		}, "media/b.mkv", true},
 		{"the view's case-only rename", []string{"media/a.mkv"}, func(t *testing.T, d *Disk, mount string) error {
-			return d.RenameUser("a.mkv", "A.mkv", false, keyAt(t, mount, "media/a.mkv"), like)
+			return d.RenameUser("a.mkv", "A.mkv", false, keyAt(t, mount, "media/a.mkv"), like, nil)
 		}, "media/A.mkv", false},
 		{"the view's link", []string{"media/a.mkv", "media/B.mkv"}, func(t *testing.T, d *Disk, mount string) error {
-			_, err := d.LinkUser("a.mkv", "b.mkv", keyAt(t, mount, "media/a.mkv"), like)
+			_, err := d.LinkUser("a.mkv", "b.mkv", keyAt(t, mount, "media/a.mkv"), like, nil)
 			return err
 		}, "media/b.mkv", true},
 	} {

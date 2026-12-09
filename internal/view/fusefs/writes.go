@@ -44,6 +44,10 @@ func errnoOf(what, p string, err error) syscall.Errno {
 		return 0
 	case errors.Is(err, writer.ErrExists), errors.Is(err, ops.ErrPathTaken):
 		return syscall.EEXIST
+	case errors.Is(err, ops.ErrChanged):
+		// What a path leads to on a disk changed between the check of an operation and the operation, which did nothing:
+		// the kernel looks the path up again and asks once more, on ESTALE (scrutineer's finding 9, 2026-12-09).
+		return syscall.ESTALE
 	case errors.Is(err, writer.ErrNotFound), errors.Is(err, ops.ErrGone), fsx.IsAbsent(err):
 		return syscall.ENOENT
 	case errors.Is(err, writer.ErrNotFolder):

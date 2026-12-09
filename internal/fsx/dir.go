@@ -127,8 +127,11 @@ type Dir interface {
 	SetOwner(uid, gid uint32) error
 	// Symlink makes a symbolic link with that target, and fails on a name that exists; Lchown gives a name the
 	// owner, the symbolic link itself and not what it leads to. Only Atoll's own view makes one, on a user's behalf.
+	// LchownIf gives one an owner through a handle on it, once is takes what that handle finds, and says whether it
+	// did: never what the name leads to a moment later.
 	Symlink(target, name string) error
 	Lchown(name string, uid, gid uint32) error
+	LchownIf(name string, uid, gid uint32, is func(*Stat) bool) (bool, error)
 	// Xattrs gives the extended attributes of a name itself, a symbolic link's included, whose names begin with
 	// namespace, with their values: none where its filesystem holds none. SetXattr sets one, with the flags of
 	// setxattr(2), and RemoveXattr removes one, as lsetxattr and lremovexattr do: what Atoll's own view writes on a

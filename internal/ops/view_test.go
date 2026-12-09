@@ -43,7 +43,7 @@ func TestUserOperations(t *testing.T) {
 			old := time.Unix(1000, 0)
 			mustTime(t, media, old)
 
-			w, st, err := d.CreateUserFile("Series/S01/e01.mkv", 0o640, uid, gid, like)
+			w, st, err := d.CreateUserFile("Series/S01/e01.mkv", 0o640, uid, gid, like, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,11 +63,11 @@ func TestUserOperations(t *testing.T) {
 			if info := mustStat(t, media); !info.ModTime().After(old) {
 				t.Errorf("the root's time was given back: %v", info.ModTime())
 			}
-			if _, _, err := d.CreateUserFile("Series/S01/e01.mkv", 0o640, uid, gid, like); !errors.Is(err, ErrPathTaken) {
+			if _, _, err := d.CreateUserFile("Series/S01/e01.mkv", 0o640, uid, gid, like, nil); !errors.Is(err, ErrPathTaken) {
 				t.Errorf("made again: %v", err)
 			}
 
-			w, _, err = d.OpenUserFile("Series/S01/e01.mkv")
+			w, _, err = d.OpenUserFile("Series/S01/e01.mkv", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,10 +79,10 @@ func TestUserOperations(t *testing.T) {
 				t.Errorf("written in place: %q", data)
 			}
 
-			if _, err := d.MakeUserFolder("Series/S02", 0o700, uid, gid, like); err != nil {
+			if _, err := d.MakeUserFolder("Series/S02", 0o700, uid, gid, like, nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := d.MakeUserSymlink("Series/latest", "S01/e01.mkv", uid, gid, like); err != nil {
+			if _, err := d.MakeUserSymlink("Series/latest", "S01/e01.mkv", uid, gid, like, nil); err != nil {
 				t.Fatal(err)
 			}
 			if target, err := os.Readlink(filepath.Join(media, "Series", "latest")); err != nil || target != "S01/e01.mkv" {
@@ -91,7 +91,7 @@ func TestUserOperations(t *testing.T) {
 
 			key := keyOfPath(t, filepath.Join(media, "Series", "S01", "e01.mkv"))
 			mustTime(t, filepath.Join(media, "Series", "S01"), old)
-			if err := d.RenameUser("Series/S01/e01.mkv", "Films/Moved/e01.mkv", false, key, like); err != nil {
+			if err := d.RenameUser("Series/S01/e01.mkv", "Films/Moved/e01.mkv", false, key, like, nil); err != nil {
 				t.Fatal(err)
 			}
 			if data := mustRead(t, filepath.Join(media, "Films", "Moved", "e01.mkv")); data != "EPIsode" {
@@ -100,32 +100,32 @@ func TestUserOperations(t *testing.T) {
 			if info := mustStat(t, filepath.Join(media, "Series", "S01")); !info.ModTime().After(old) {
 				t.Errorf("the folder it left has its time back: %v", info.ModTime())
 			}
-			if err := d.RenameUser("Films/Moved/e01.mkv", "Series/S01/e01.mkv", false, "999999999", like); !errors.Is(err, ErrGone) {
+			if err := d.RenameUser("Films/Moved/e01.mkv", "Series/S01/e01.mkv", false, "999999999", like, nil); !errors.Is(err, ErrGone) {
 				t.Errorf("another file at the name: %v", err)
 			}
-			if err := d.RenameUser("Films/Moved", "Series/S02", true, keyOfPath(t, filepath.Join(media, "Films", "Moved")), like); !errors.Is(err, ErrPathTaken) {
+			if err := d.RenameUser("Films/Moved", "Series/S02", true, keyOfPath(t, filepath.Join(media, "Films", "Moved")), like, nil); !errors.Is(err, ErrPathTaken) {
 				t.Errorf("a folder renamed onto one: %v", err)
 			}
-			if err := d.RenameUser("Films/Moved", "Films/Kept", true, keyOfPath(t, filepath.Join(media, "Films", "Moved")), like); err != nil {
+			if err := d.RenameUser("Films/Moved", "Films/Kept", true, keyOfPath(t, filepath.Join(media, "Films", "Moved")), like, nil); err != nil {
 				t.Fatal(err)
 			}
 
-			if err := d.RemoveUser("Films/Kept", true); !errors.Is(err, ErrNotEmpty) {
+			if err := d.RemoveUser("Films/Kept", true, nil); !errors.Is(err, ErrNotEmpty) {
 				t.Errorf("a folder that holds a file removed: %v", err)
 			}
-			if err := d.RemoveUser("Films/Kept/e01.mkv", false); !errors.Is(err, ErrGone) {
+			if err := d.RemoveUser("Films/Kept/e01.mkv", false, nil); !errors.Is(err, ErrGone) {
 				t.Errorf("a regular file removed: %v", err)
 			}
-			if err := d.RemoveUser("Series/latest", false); err != nil {
+			if err := d.RemoveUser("Series/latest", false, nil); err != nil {
 				t.Errorf("a symlink: %v", err)
 			}
-			if err := d.RemoveUser("Series/S02", true); err != nil {
+			if err := d.RemoveUser("Series/S02", true, nil); err != nil {
 				t.Errorf("an empty folder: %v", err)
 			}
 
 			mode, size := uint32(0o600), int64(3)
 			mtime := fsx.TimeOf(5_000_000_000)
-			st, err = d.SetUserAttrs("Films/Kept/e01.mkv", &UserAttrs{Mode: &mode, Size: &size, Mtime: &mtime})
+			st, err = d.SetUserAttrs("Films/Kept/e01.mkv", &UserAttrs{Mode: &mode, Size: &size, Mtime: &mtime}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestUserOperations(t *testing.T) {
 				t.Errorf("attributes set: %+v", st)
 			}
 			folderMode := uint32(0o711)
-			if st, err = d.SetUserAttrs("Films", &UserAttrs{Mode: &folderMode, Mtime: &mtime}); err != nil || st.Mode != 0o711 || st.Mtime != mtime {
+			if st, err = d.SetUserAttrs("Films", &UserAttrs{Mode: &folderMode, Mtime: &mtime}, nil); err != nil || st.Mode != 0o711 || st.Mtime != mtime {
 				t.Errorf("a folder's attributes: %+v, %v", st, err)
 			}
 			if err := d.TouchParent("Films/Kept/e01.mkv", fsx.TimeOf(7_000_000_000)); err != nil {
@@ -175,7 +175,7 @@ func TestAFileTheViewMakesIsPrivateUntilItIsTheCallers(t *testing.T) {
 		}
 		uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
 		like := func(string) (*fsx.Stat, error) { return &fsx.Stat{Mode: 0o755, Uid: uid, Gid: gid}, nil }
-		w, st, err := d.CreateUserFile("Series/e01.mkv", 0o6755, uid, gid, like)
+		w, st, err := d.CreateUserFile("Series/e01.mkv", 0o6755, uid, gid, like, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,13 +263,13 @@ func TestTheViewSetsEachAttributeAlone(t *testing.T) {
 		st := mustStat(t, full).Sys().(*syscall.Stat_t)
 		return st.Atim.Sec, st.Mtim.Sec
 	}
-	if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{Atime: at(5)}); err != nil {
+	if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{Atime: at(5)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if atime, mtime := times(); atime != 5 || mtime != 100 {
 		t.Errorf("the access time alone: %d and %d", atime, mtime)
 	}
-	if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{Mtime: at(6)}); err != nil {
+	if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{Mtime: at(6)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if atime, mtime := times(); atime != 5 || mtime != 6 {
@@ -280,13 +280,13 @@ func TestTheViewSetsEachAttributeAlone(t *testing.T) {
 	}
 	uid, gid := uint32(1000), uint32(1001)
 	for _, name := range []string{"Series/e01", "Series/S01", "Series/latest"} {
-		if _, err := d.SetUserAttrs(name, &UserAttrs{UID: &uid}); err != nil {
+		if _, err := d.SetUserAttrs(name, &UserAttrs{UID: &uid}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if st := statAt(t, mount, "media/"+name); st.Uid != uid || st.Gid != 0 {
 			t.Errorf("%s, its account alone: %d:%d", name, st.Uid, st.Gid)
 		}
-		if _, err := d.SetUserAttrs(name, &UserAttrs{GID: &gid}); err != nil {
+		if _, err := d.SetUserAttrs(name, &UserAttrs{GID: &gid}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if st := statAt(t, mount, "media/"+name); st.Uid != uid || st.Gid != gid {
@@ -302,15 +302,15 @@ func TestASymbolicLinkTheViewMakesIsDurable(t *testing.T) {
 	put(t, mount, "media/Series/e01", "episode")
 	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
 	like := func(string) (*fsx.Stat, error) { return &fsx.Stat{Mode: 0o755, Uid: uid, Gid: gid}, nil }
-	st, err := openAt(t, mount, nil).MakeUserSymlink("Series/latest", "e01", uid, gid, like)
+	st, err := openAt(t, mount, nil).MakeUserSymlink("Series/latest", "e01", uid, gid, like, nil)
 	if err != nil || st.Kind != fsx.KindSymlink || st.Ino != statAt(t, mount, "media/Series/latest").Ino {
 		t.Fatalf("%+v, %v", st, err)
 	}
-	if st, err := openAt(t, mount, nil).SetUserAttrs("Series/latest", &UserAttrs{GID: &gid}); err != nil || st.Kind != fsx.KindSymlink {
+	if st, err := openAt(t, mount, nil).SetUserAttrs("Series/latest", &UserAttrs{GID: &gid}, nil); err != nil || st.Kind != fsx.KindSymlink {
 		t.Errorf("its owner given: %+v, %v", st, err)
 	}
 	sync := &failingOn{call: "sync", name: "Series"}
-	if _, err := openAt(t, mount, sync.fail).MakeUserSymlink("Series/next", "e01", uid, gid, like); !errors.Is(err, ErrDiskLost) || sync.calls != 1 {
+	if _, err := openAt(t, mount, sync.fail).MakeUserSymlink("Series/next", "e01", uid, gid, like, nil); !errors.Is(err, ErrDiskLost) || sync.calls != 1 {
 		t.Errorf("%d syncs: %v", sync.calls, err)
 	}
 }
