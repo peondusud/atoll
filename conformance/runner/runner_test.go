@@ -299,6 +299,33 @@ func TestComparingATree(t *testing.T) {
 	})
 }
 
+// A file's holes are made as holes in a disk's tree, read as zeros, and an expected file holds no byte of them as data,
+// whatever reads as zeros there (specs.md §14).
+func TestHoles(t *testing.T) {
+	const holed = `{"path": "media/h", "size": 12288, "holes": [[4096, 4096]]}`
+	tree := func(tree, list string) string {
+		return `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 100000, "tree": [` + tree + `]}], "steps": [` + list + `]}`
+	}
+	expect := func(tree string) string { return `{"do": "expect_tree", "disk": "d", "tree": [` + tree + `]}` }
+	// The bytes of the hole are zeros, and those around it the pattern's: 4095 mod 251 and 8192 mod 251.
+	const zeros = `[ -z "$(od -An -v -tu1 -j4096 -N4096 "$PWD/disks/d/media/h" | tr -d ' 0\n')" ] && ` +
+		`[ "$(od -An -tu1 -j4095 -N1 "$PWD/disks/d/media/h" | tr -d ' ')" = 79 ] && [ "$(od -An -tu1 -j8192 -N1 "$PWD/disks/d/media/h" | tr -d ' ')" = 160 ]`
+	checkVerdicts(t, []verdictCase{
+		{"made and kept", "exit 0", tree(holed, expect(holed)), ""},
+		{"zeros there, the pattern around", zeros, tree(holed, `{"do": "atoll"}`), ""},
+		{"a hole to the end", "exit 0", tree(`{"path": "media/h", "size": 8000, "holes": [[4096, 3904]]}`, expect(`{"path": "media/h", "size": 8000, "holes": [[4096, 3904]]}`)), ""},
+		{"zeros written into the hole", `printf '\0' | dd of="$PWD/disks/d/media/h" bs=1 seek=4100 conv=notrunc status=none`, tree(holed, `{"do": "atoll"}, `+expect(holed)), "held as data"},
+		{"a hole expected where the file holds zeros as data", "exit 0", tree(`{"path": "media/h", "text": "\u0000\u0000"}`, expect(`{"path": "media/h", "text": "\u0000\u0000", "holes": [[0, 2]]}`)), "held as data"},
+		{"the pattern where a hole is expected", "exit 0", tree(`{"path": "media/h", "size": 12288}`, expect(holed)), "other content"},
+		{"holes out of order", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[8192, 4096], [0, 4096]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a hole past the end", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[8192, 8192]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"an empty hole", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[4096, 0]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a hole in a text", "exit 0", tree(`{"path": "media/h", "text": "ab", "holes": [[0, 3]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a folder has no hole", "exit 0", tree(`{"path": "media/e", "kind": "dir", "holes": [[0, 1]]}`, `{"do": "atoll"}`), "a folder has only"},
+		{"a symlink has no hole", "exit 0", tree(`{"path": "media/l", "kind": "symlink", "target": "e", "holes": [[0, 1]]}`, `{"do": "atoll"}`), "a symlink has only"},
+	})
+}
+
 // A tree deeper than PATH_MAX, which no path given whole reaches, is made, changed and compared as any other: a
 // scenario can hold what is past the limit of a mergerfs branch (specs.md §15.8).
 func TestATreePastPathMax(t *testing.T) {

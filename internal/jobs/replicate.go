@@ -812,8 +812,10 @@ func (c *copier) kept(ctx context.Context, part *ops.Part) (int, error) {
 
 // fill copies the source into the part from a chunk on, and records each chunk's hash as it goes. A part resumed is
 // compared with the source chunk by chunk, and written only where it differs, as one the view wrote in parallel holds
-// the source's bytes already; what it holds past the source's size goes. Either way, the re-read without cache checks
-// every chunk against the source's hashes afterwards (specs.md §14, step 5).
+// the source's bytes already; what it holds past the source's size goes. A chunk the source holds as a hole whole, and
+// that reads as zeros, is not written to a new part, which keeps the hole and takes its size from ftruncate at the end
+// (scrutineer's finding 14, the maintainer's remedy). Either way, the re-read without cache checks every chunk against
+// the source's hashes afterwards (specs.md §14, steps 3 and 5).
 func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, start int, size int64, compare bool) error {
 	buf := make([]byte, integrity.ChunkSize)
 	var held []byte
@@ -824,9 +826,15 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 	first := start
 	// What the part holds past which a write takes room on its disk: each such write checks min_free first, so that no
 	// copy takes its disk past it, whatever else wrote there since the plan, as the view's parts do (specs.md §14;
-	// conformance/models/README.md, flaw 12).
+	// conformance/models/README.md, flaw 12). A hole the part keeps counts as written: its filesystem may write the
+	// zeros there all the same, as NTFS does for a file it does not hold as sparse, and the copy's placement counted it.
 	end := part.Stat.Size
 	var space room
+	// data is where the source's data goes on, as its last look found it: a chunk that ends before it is a hole. zero
+	// is a chunk of zeros, and zeroSum its hash, once a hole needs them.
+	data := int64(-1)
+	var zero []byte
+	var zeroSum *[integrity.HashSize]byte
 	record := func() error {
 		if err := catalog.RecordChunks(ctx, c.r.db, c.job.ID, first, hashes); err != nil {
 			return fmt.Errorf("%w: %w", errCatalog, err)
@@ -847,6 +855,13 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 		}
 		off := int64(idx) * integrity.ChunkSize
 		want := min(integrity.ChunkSize, size-off)
+		if data < off {
+			next, err := source.NextData(off)
+			if err != nil {
+				return c.sourceFailed(ctx, err)
+			}
+			data = next
+		}
 		n, err := source.ReadAt(buf[:want], off)
 		switch {
 		case int64(n) < want && (err == nil || errors.Is(err, io.EOF)):
@@ -855,15 +870,26 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 		case err != nil && !errors.Is(err, io.EOF):
 			return c.sourceFailed(ctx, err)
 		}
+		// A hole is one only if it reads as zeros: a filesystem that called data a hole, as OpenZFS did for data not yet
+		// written out (2023), loses nothing.
+		hole := data >= off+want
+		if hole {
+			if zero == nil {
+				zero = make([]byte, integrity.ChunkSize)
+			}
+			hole = bytes.Equal(buf[:n], zero[:n])
+		}
 		same := false
 		if compare {
 			m, err := part.ReadAt(held[:n], off)
 			if err != nil && !errors.Is(err, io.EOF) {
 				return classifyDisk(err)
 			}
-			same = m == n && bytes.Equal(held[:m], buf[:n])
+			// A hole is what the part holds when that reads as zeros as far as it goes: past it, the ftruncate below
+			// gives zeros.
+			same = (m == n || hole) && bytes.Equal(held[:m], buf[:m])
 		}
-		if !same {
+		if !same && (compare || !hole) {
 			grow := max(off+int64(n)-end, 0)
 			if grow > 0 && !space.keeps(c.r, c.op.Disk, grow) {
 				return c.drop(ctx, OutcomeNoRoom, true)
@@ -877,16 +903,31 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 			end = max(end, off+int64(n))
 			space.written += grow
 		}
-		sum := integrity.ChunkSum(buf[:n])
-		hashes = append(hashes, sum[:]...)
+		if hole && n == integrity.ChunkSize {
+			if zeroSum == nil {
+				sum := integrity.ChunkSum(zero)
+				zeroSum = &sum
+			}
+			hashes = append(hashes, zeroSum[:]...)
+		} else {
+			sum := integrity.ChunkSum(buf[:n])
+			hashes = append(hashes, sum[:]...)
+		}
 		if len(hashes) == chunksPerCommit*integrity.HashSize {
 			if err := record(); err != nil {
 				return err
 			}
 		}
 	}
-	if compare {
+	// What the source holds as a hole at its end, the part takes by ftruncate, its room counted as a write's.
+	if compare || end < size {
+		if grow := size - end; grow > 0 && !space.keeps(c.r, c.op.Disk, grow) {
+			return c.drop(ctx, OutcomeNoRoom, true)
+		}
 		if err := part.Truncate(size); err != nil {
+			if isNoRoom(err) {
+				return c.drop(ctx, OutcomeNoRoom, true)
+			}
 			return classifyDisk(err)
 		}
 	}

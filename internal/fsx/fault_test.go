@@ -211,8 +211,9 @@ func TestTheFaultLayerFailsOneCallOfAFile(t *testing.T) {
 		"removexattr": func(f file) error { return f.RemoveXattr("user.atoll-test") },
 	}
 	reading := map[string]func(f File) error{
-		"read":   func(f File) error { _, err := f.Read(make([]byte, 3)); return err },
-		"readat": func(f File) error { _, err := f.ReadAt(make([]byte, 3), 0); return err },
+		"read":     func(f File) error { _, err := f.Read(make([]byte, 3)); return err },
+		"readat":   func(f File) error { _, err := f.ReadAt(make([]byte, 3), 0); return err },
+		"nextdata": func(f File) error { _, err := f.NextData(0); return err },
 	}
 	writing := map[string]func(f WritableFile) error{
 		"write":    func(f WritableFile) error { _, err := f.Write([]byte("xyz")); return err },

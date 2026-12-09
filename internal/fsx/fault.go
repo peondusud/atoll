@@ -209,6 +209,13 @@ func (f *faultFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.File.ReadAt(p, off)
 }
 
+func (f *faultFile) NextData(off int64) (int64, error) {
+	if err := f.fail("nextdata", f.name); err != nil {
+		return 0, err
+	}
+	return f.File.NextData(off)
+}
+
 func (f *faultFile) Info() (Stat, error) {
 	if err := f.fail("fileinfo", f.name); err != nil {
 		return Stat{}, err

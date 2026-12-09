@@ -210,6 +210,16 @@ func (f *keptFile) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+func (f *keptFile) NextData(off int64) (int64, error) {
+	var next int64
+	err := f.use(func() error {
+		var err error
+		next, err = f.File.NextData(off)
+		return err //nolint:wrapcheck // fsx says what failed
+	})
+	return next, err
+}
+
 func (f *keptFile) Info() (fsx.Stat, error) {
 	var st fsx.Stat
 	err := f.use(func() error {

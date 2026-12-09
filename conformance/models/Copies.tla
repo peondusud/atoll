@@ -558,7 +558,8 @@ CopyStep(f, d) ==
             [] r.s = "made" ->
                  \* the copy, read from the source: ENOSPC, or a write that would take the disk past min_free
                  \* (room.keeps; README.md's flaw 12, the remedy copy-room), is no-room: the part goes,
-                 \* undone, the job queued again
+                 \* undone, the job queued again. The part grows by the file's whole size: a hole it keeps
+                 \* (specs.md §14, step 3) counts as written, so the model needs no hole of its own
                  /\ Ok(src)
                  /\ LET grow == Size[f] - objs[r.o].size
                     IN IF FreeNow(d) >= grow + MinFree[d]

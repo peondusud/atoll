@@ -83,6 +83,9 @@ type entry struct {
 	GID *int64 `json:"gid"`
 	// Xattrs are a file's extended attributes of the user. namespace, compared as a whole set when given.
 	Xattrs []xattrEntry `json:"xattrs"`
+	// Holes are ranges of a file, each its offset and its length in bytes, that read as zeros and that its filesystem
+	// holds as holes: left unwritten in a disk's tree, and no byte of them held as data in an expected one (specs.md §14).
+	Holes [][2]int64 `json:"holes"`
 }
 
 // xattrEntry is one extended attribute: its name and its value, as text.
@@ -345,8 +348,11 @@ func checkEntry(e *entry) error {
 		if err := checkOwner(e.UID, e.GID, false); err != nil {
 			return err
 		}
+		if err := checkHoles(e); err != nil {
+			return err
+		}
 	case "dir":
-		if e.Text != nil || e.Size != nil || e.Target != "" || e.MtimeNS != nil || e.UID != nil || e.GID != nil {
+		if e.Text != nil || e.Size != nil || e.Target != "" || e.MtimeNS != nil || e.UID != nil || e.GID != nil || e.Holes != nil {
 			return errors.New("a folder has only a path, and a mode")
 		}
 		if e.Mode != nil {
@@ -355,7 +361,7 @@ func checkEntry(e *entry) error {
 			}
 		}
 	case "symlink":
-		if e.Text != nil || e.Size != nil || e.MtimeNS != nil || e.Mode != nil || e.UID != nil || e.GID != nil {
+		if e.Text != nil || e.Size != nil || e.MtimeNS != nil || e.Mode != nil || e.UID != nil || e.GID != nil || e.Holes != nil {
 			return errors.New("a symlink has only a path and a target")
 		}
 		if e.Target == "" {
@@ -363,6 +369,25 @@ func checkEntry(e *entry) error {
 		}
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
+	}
+	return nil
+}
+
+// checkHoles refuses holes out of order, empty, or past the end of the file's content.
+func checkHoles(e *entry) error {
+	var size int64
+	switch {
+	case e.Text != nil:
+		size = int64(len(*e.Text))
+	case e.Size != nil:
+		size = int64(*e.Size)
+	}
+	var end int64
+	for _, h := range e.Holes {
+		if h[0] < end || h[1] <= 0 || h[1] > size || h[0] > size-h[1] {
+			return fmt.Errorf("hole %v: holes go in order, apart, each of a byte at least, within the file's %d bytes", h, size)
+		}
+		end = h[0] + h[1]
 	}
 	return nil
 }
@@ -802,6 +827,81 @@ func (d diskAt) writeFile(rel string, data []byte) error {
 	return os.WriteFile(filepath.Join(d.top, rel), data, 0o644)
 }
 
+// writeHoles writes a file with holes: what lies between them alone, each range at its offset, and the file's size by
+// ftruncate, so that its filesystem holds them as holes. A filesystem that holds data there, as one that keeps no hole
+// does, would leave the scenario showing nothing: the run fails (specs.md §14).
+func (d diskAt) writeHoles(rel string, data []byte, holes [][2]int64) error {
+	return d.inRoot(func(r *os.Root) error {
+		f, err := r.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		var at int64
+		for _, h := range holes {
+			if _, err := f.WriteAt(data[at:h[0]], at); err != nil {
+				return err
+			}
+			at = h[0] + h[1]
+		}
+		if _, err := f.WriteAt(data[at:], at); err != nil {
+			return err
+		}
+		if err := f.Truncate(int64(len(data))); err != nil {
+			return err
+		}
+		held, err := dataOf(f, int64(len(data)))
+		if err != nil {
+			return err
+		}
+		if err := holesKept(holes, held); err != nil {
+			return fmt.Errorf("%q: the sandbox's filesystem keeps no hole there, as the scenarios need: %w", rel, err)
+		}
+		return f.Close()
+	})
+}
+
+// lseek's SEEK_DATA and SEEK_HOLE, on Linux.
+const (
+	seekData = 3
+	seekHole = 4
+)
+
+// dataOf gives the ranges of a file its filesystem holds as data, as lseek's SEEK_DATA and SEEK_HOLE say them: what lies
+// between them is a hole.
+func dataOf(f *os.File, size int64) ([][2]int64, error) {
+	var out [][2]int64
+	fd := int(f.Fd())
+	for off := int64(0); off < size; {
+		start, err := syscall.Seek(fd, off, seekData)
+		if errors.Is(err, syscall.ENXIO) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("seek data: %w", err)
+		}
+		end, err := syscall.Seek(fd, start, seekHole)
+		if err != nil {
+			return nil, fmt.Errorf("seek hole: %w", err)
+		}
+		out = append(out, [2]int64{start, end})
+		off = end
+	}
+	return out, nil
+}
+
+// holesKept says which hole a range held as data reaches into, if any.
+func holesKept(holes, data [][2]int64) error {
+	for _, h := range holes {
+		for _, d := range data {
+			if d[0] < h[0]+h[1] && d[1] > h[0] {
+				return fmt.Errorf("bytes %d to %d held as data, in the hole of %d bytes at %d", max(d[0], h[0]), min(d[1], h[0]+h[1]), h[1], h[0])
+			}
+		}
+	}
+	return nil
+}
+
 func (d diskAt) chmod(rel string, mode os.FileMode) error {
 	if d.long(rel) {
 		return d.inRoot(func(r *os.Root) error { return r.Chmod(rel, mode) })
@@ -1201,10 +1301,16 @@ func pattern(size int) []byte {
 
 // contentOf reads an entry that checkEntry has accepted as a file.
 func contentOf(e *entry) []byte {
+	var out []byte
 	if e.Text != nil {
-		return []byte(*e.Text)
+		out = []byte(*e.Text)
+	} else {
+		out = pattern(*e.Size)
 	}
-	return pattern(*e.Size)
+	for _, h := range e.Holes {
+		clear(out[h[0] : h[0]+h[1]])
+	}
+	return out
 }
 
 // writeEntry creates what an entry of a tree describes.
@@ -1226,7 +1332,11 @@ func writeEntry(root, rel string, e *entry) error {
 	if e.Kind == "symlink" {
 		return at.symlink(e.Target, rel)
 	}
-	if err := at.writeFile(rel, contentOf(e)); err != nil {
+	write := at.writeFile
+	if e.Holes != nil {
+		write = func(rel string, data []byte) error { return at.writeHoles(rel, data, e.Holes) }
+	}
+	if err := write(rel, contentOf(e)); err != nil {
 		return err
 	}
 	if e.Mode != nil {
@@ -1324,6 +1434,7 @@ type found struct {
 	gid     int64
 	empty   bool              // for a folder
 	xattrs  map[string]string // for a file: its extended attributes of the user. namespace
+	data    [][2]int64        // for a file: the ranges its filesystem holds as data, between which lie its holes
 }
 
 // listTree reads a whole disk, by path relative to its top, one name at a time through a root on it, following no
@@ -1339,6 +1450,16 @@ func listTree(root string) (map[string]*found, error) {
 		return nil, fmt.Errorf("read the disk: %w", err)
 	}
 	return out, nil
+}
+
+// dataIn gives the ranges a file of a root holds as data.
+func dataIn(r *os.Root, rel string, size int64) ([][2]int64, error) {
+	f, err := r.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return dataOf(f, size)
 }
 
 // names lists a folder of a root.
@@ -1388,6 +1509,9 @@ func listBelow(r *os.Root, dir string, out map[string]*found) error {
 				f.uid, f.gid = int64(st.Uid), int64(st.Gid)
 			}
 			if err := throughRoot(r, rel, func(proc string) (err error) { f.xattrs, err = userXattrs(proc); return err }); err != nil {
+				return fmt.Errorf("%q: %w", rel, err)
+			}
+			if f.data, err = dataIn(r, rel, int64(len(content))); err != nil {
 				return fmt.Errorf("%q: %w", rel, err)
 			}
 			out[rel] = f
@@ -1484,6 +1608,9 @@ func sameEntry(e *entry, f *found) error {
 		content := contentOf(e)
 		if !bytes.Equal(f.content, content) {
 			return fmt.Errorf("%d bytes of other content, want %d", len(f.content), len(content))
+		}
+		if err := holesKept(e.Holes, f.data); err != nil {
+			return err
 		}
 		if e.MtimeNS != nil && f.mtimeNS != *e.MtimeNS {
 			return fmt.Errorf("mtime %d, want %d", f.mtimeNS, *e.MtimeNS)

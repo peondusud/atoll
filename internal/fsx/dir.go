@@ -142,11 +142,19 @@ type Dir interface {
 	Close() error
 }
 
+// NoData is what NextData gives past the last data of a file, or past its end.
+const NoData int64 = 1<<63 - 1
+
 // File is a regular file open for reading. Its times can be set, which writes nothing to its content.
 type File interface {
 	io.Reader
 	// ReaderAt serves a resume, which reads the source from the first chunk it still needs.
 	io.ReaderAt
+	// NextData gives where the file's data goes on, at off or past it, as lseek with SEEK_DATA does: what lies between
+	// off and it is a hole, which reads as zeros, and NoData past the last data. A filesystem that knows no hole holds
+	// data everywhere: off itself. It moves the offset Read reads from. The copy pipeline keeps a source's holes so
+	// (specs.md §14).
+	NextData(off int64) (int64, error)
 	Info() (Stat, error)
 	// SetTimes sets the access and modification times, as futimens does, and SetMode the permission bits, as fchmod
 	// does: a metadata change applied to a copy (specs.md §15.4). Sync is fsync of the file.
@@ -610,6 +618,21 @@ func (f *realFile) Read(p []byte) (int, error) {
 
 func (f *realFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.file.ReadAt(p, off) // not wrapped: io.EOF must stay as it is
+}
+
+func (f *realFile) NextData(off int64) (int64, error) {
+	next, err := unix.Seek(int(f.file.Fd()), off, unix.SEEK_DATA)
+	switch {
+	case errors.Is(err, unix.ENXIO):
+		// Only a hole past off, or off past the end.
+		return NoData, nil
+	case errors.Is(err, unix.EINVAL), errors.Is(err, unix.EOPNOTSUPP), errors.Is(err, unix.ENOSYS):
+		// A kernel or a filesystem that knows no hole: data everywhere.
+		return off, nil
+	case err != nil:
+		return 0, fmt.Errorf("seek data in %q: %w", f.file.Name(), err)
+	}
+	return next, nil
 }
 
 func (f *realFile) Info() (Stat, error) {

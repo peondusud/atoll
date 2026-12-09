@@ -163,6 +163,9 @@ func TestACopyOpenOnADiskFoundLostIsLetGo(t *testing.T) {
 	if _, err := read(f); !errors.Is(err, syscall.EIO) || !errors.Is(err, ErrLetGo) {
 		t.Errorf("a read of a copy let go of answers %v, not EIO", err)
 	}
+	if _, err := f.NextData(0); !errors.Is(err, ErrLetGo) {
+		t.Errorf("a look for the data of a copy let go of answers %v", err)
+	}
 	time.Sleep(50 * time.Millisecond)
 	if kept.closes.Load() != 0 {
 		t.Error("the copy was closed under a read")
