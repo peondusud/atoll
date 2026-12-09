@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The OTLP tests decode with `proto/slim/otlp`: grpc, grpc-gateway, genproto and x/net leave go.mod, 2026-12-09 (specs.md §26)
+
+- **What**: the maintainer's answer of 13:10 UTC ("Oui, retirer gRPC"). The three test files that decode what the export sends, `cmd/atoll/telemetry_test.go`, `internal/telemetry/export_test.go` and `test/collectors/collectors_test.go`, import `go.opentelemetry.io/proto/slim/otlp`, whose messages the exporters of OpenTelemetry v1.48.0 send, in place of `go.opentelemetry.io/proto/otlp`, whose collector packages bring gRPC's service stubs. `go mod tidy` then takes `proto/otlp`, `google.golang.org/grpc`, `grpc-gateway`, `genproto`'s `api` and `rpc`, and `golang.org/x/net` out of `go.mod`, and their lines out of `go.sum`; `proto/slim/otlp` becomes a direct requirement. Nothing the binary holds changes: gRPC had left it with v1.48.0.
+- **x/tools**: the first tidy kept `golang.org/x/tools` at the commit `x/net` had raised it to, `v0.52.1-0.20261106145633-d407941a339a`, needed by the tests of `modernc.org/libc` alone; without that line the build selects v0.52.0, the release `x/text` and `libc` ask for, and a second tidy leaves it out.
+- **Checks**: `go build ./...`, `go mod verify`, `go vet -tags collectors ./test/collectors/`, and `go test` of `internal/telemetry` and `cmd/atoll`, in the CI's image.
+
 ## The maintainer's answers of 2026-12-09 at 13:10 UTC, on every decision left open (specs.md §9, §14, §17.4, §21.2, §26, §27)
 
 Asked after the status of 2026-12-09 ("Oui, pose-les"), each with its options and what each costs; he took every recommended one.
