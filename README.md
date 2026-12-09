@@ -62,7 +62,7 @@ Then `sudo atoll init --pool-id <id> --view-mount <path>` writes `/etc/atoll/ato
 
 ## Building and testing
 
-Go 1.27.4 or later:
+Go 1.27.5 or later:
 
 ```bash
 make build              # bin/atoll
