@@ -39,7 +39,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				var made fsx.Stat
 				return swept{
 					op: func(d *Disk) error {
-						w, st, err := d.CreateUserFile("Series/S01/e01", 0o640, uid, gid, like)
+						w, st, err := d.CreateUserFile("Series/S01/e01", 0o640, uid, gid, like, nil)
 						if err == nil {
 							made = st
 							_ = w.Close()
@@ -57,7 +57,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				var opened fsx.Stat
 				return swept{
 					op: func(d *Disk) error {
-						w, st, err := d.OpenUserFile("Series/e01")
+						w, st, err := d.OpenUserFile("Series/e01", nil)
 						if err == nil {
 							opened = st
 							_ = w.Close()
@@ -71,10 +71,10 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 			sweep(t, sweepCase{name: "a folder and a symbolic link made", driver: driver.fail, prepare: func(t *testing.T, mount string) swept {
 				return swept{
 					op: func(d *Disk) error {
-						if _, err := d.MakeUserFolder("Series/S02", 0o700, uid, gid, like); err != nil {
+						if _, err := d.MakeUserFolder("Series/S02", 0o700, uid, gid, like, nil); err != nil {
 							return err
 						}
-						if _, err := d.MakeUserSymlink("Series/latest", "S02", uid, gid, like); err != nil {
+						if _, err := d.MakeUserSymlink("Series/latest", "S02", uid, gid, like, nil); err != nil {
 							return err
 						}
 						target, err := d.ReadLinkRoot("Series/latest")
@@ -93,7 +93,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				put(t, mount, "media/Series/e01", "episode")
 				key := keyAt(t, mount, "media/Series/e01")
 				return swept{
-					op: func(d *Disk) error { return d.RenameUser("Series/e01", "Films/New/e01", false, key, like) },
+					op: func(d *Disk) error { return d.RenameUser("Series/e01", "Films/New/e01", false, key, like, nil) },
 					done: func() bool {
 						return holding(mount, "media/Films/New/e01", "episode") && absent(mount, "media/Series/e01")
 					},
@@ -106,7 +106,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				put(t, mount, "media/Series/S01/e01", "episode")
 				key := keyAt(t, mount, "media/Series/S01")
 				return swept{
-					op: func(d *Disk) error { return d.RenameUser("Series/S01", "Films/New/S01", true, key, like) },
+					op: func(d *Disk) error { return d.RenameUser("Series/S01", "Films/New/S01", true, key, like, nil) },
 					done: func() bool {
 						return holding(mount, "media/Films/New/S01/e01", "episode") && absent(mount, "media/Series/S01")
 					},
@@ -121,7 +121,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				key := keyAt(t, mount, "media/Series/e01")
 				return swept{
 					op: func(d *Disk) error {
-						_, err := d.LinkUser("Series/e01", "Films/New/e01", key, like)
+						_, err := d.LinkUser("Series/e01", "Films/New/e01", key, like, nil)
 						return err
 					},
 					done: func() bool { return sameFile(t, mount, "media/Series/e01", "media/Films/New/e01") },
@@ -134,10 +134,10 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 				symlink(t, mount, "media/Series/latest", "e01")
 				return swept{
 					op: func(d *Disk) error {
-						if err := d.RemoveUser("Series/Empty", true); err != nil {
+						if err := d.RemoveUser("Series/Empty", true, nil); err != nil {
 							return err
 						}
-						if err := d.RemoveUser("Series/latest", false); err != nil {
+						if err := d.RemoveUser("Series/latest", false, nil); err != nil {
 							return err
 						}
 						return d.TouchParent("Series/e01", fsx.Time{Sec: 7})
@@ -160,7 +160,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 		return swept{
 			op: func(d *Disk) error {
 				var err error
-				placed, err = d.PlaceUserPart(op, "Series/S01/e01", like)
+				placed, err = d.PlaceUserPart(op, "Series/S01/e01", like, nil)
 				return err
 			},
 			done: func() bool {
@@ -203,13 +203,13 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 		symlink(t, mount, "media/Series/latest", "e01")
 		return swept{
 			op: func(d *Disk) error {
-				if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{UID: &uid, GID: &gid, Mode: mode(0o600), Size: size(3), Atime: at(5), Mtime: at(6)}); err != nil {
+				if _, err := d.SetUserAttrs("Series/e01", &UserAttrs{UID: &uid, GID: &gid, Mode: mode(0o600), Size: size(3), Atime: at(5), Mtime: at(6)}, nil); err != nil {
 					return err
 				}
-				if _, err := d.SetUserAttrs("Series/S01", &UserAttrs{UID: &uid, Mode: mode(0o700), Mtime: at(8)}); err != nil {
+				if _, err := d.SetUserAttrs("Series/S01", &UserAttrs{UID: &uid, Mode: mode(0o700), Mtime: at(8)}, nil); err != nil {
 					return err
 				}
-				_, err := d.SetUserAttrs("Series/latest", &UserAttrs{GID: &gid})
+				_, err := d.SetUserAttrs("Series/latest", &UserAttrs{GID: &gid}, nil)
 				return err
 			},
 			done: func() bool {
@@ -227,10 +227,10 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 		var read map[string][]byte
 		return swept{
 			op: func(d *Disk) error {
-				if err := d.SetUserXattr("Series/e01", "user.new", []byte("2"), 0); err != nil {
+				if err := d.SetUserXattr("Series/e01", "user.new", []byte("2"), 0, nil); err != nil {
 					return err
 				}
-				if err := d.RemoveUserXattr("Series/e01", "user.old"); err != nil {
+				if err := d.RemoveUserXattr("Series/e01", "user.old", nil); err != nil {
 					return err
 				}
 				var err error

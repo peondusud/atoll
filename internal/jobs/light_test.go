@@ -69,20 +69,22 @@ func TestALightPassWalksOnlyTheDisksItIsGiven(t *testing.T) {
 }
 
 // A copy on a disk spared reads as its row says, as a walk of a disk that changed in nothing would find it, and not as
-// one on a disk unknown: a deletion on the disk walked reaches it. A disk whose rows say a copy went is walked whatever
-// the scope, as the next walk must see it again for its clock to run out.
+// one on a disk unknown. Once the clock of a copy that went has run out, the copy left there is looked at by its name
+// before the deletion is decided, its disk's line partial, never spared (flaw 60 of conformance/models/README.md,
+// deletion-looks), and the deletion reaches it. A disk whose rows say a copy went is walked whatever the scope, as the
+// next walk must see it again for its clock to run out.
 func TestASparedDiskReadsAsItsRowsSay(t *testing.T) {
 	b := pool(t)
 	b.passLater()
 	b.remove("t1", "a")
 	out := b.passOn("t1")
-	if len(out.Decisions) != 0 {
-		t.Fatalf("decided before the debounce: %+v", out.Decisions)
+	if len(out.Decisions) != 0 || !lineOf(out, "t2").Spared {
+		t.Fatalf("decided before the debounce, or t2 not spared: %+v", out)
 	}
 	b.now += 30_000_000_000
 	walks := b.countWalks()
 	out = b.passOn()
-	if walks["t1"] == 0 || !lineOf(out, "t1").Walked || !lineOf(out, "t2").Spared {
+	if two := lineOf(out, "t2"); walks["t1"] == 0 || !lineOf(out, "t1").Walked || two == nil || two.Spared || !two.Partial {
 		t.Fatalf("walks %v, lines %+v", walks, out.Disks)
 	}
 	if got := outcomeOf(out, KindTrash, "a"); got != trash.OutcomeTrashed {

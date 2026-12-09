@@ -455,7 +455,7 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | Field | Type | Meaning |
 |---|---|---|
 | `direct` | string | `deletes.direct` |
-| `files` | array of objects | `path`, `state` (one of §4), `conflict_held`, `true` for a corrupt file that holds a conflict (§4), `follow` when a folder renamed gives it a new path, `running`, `true` for a file with a job running, which waits for every decision and holds its path (§14.1), and `copies`: `disk`, `position`, `verdict`, `target`, `due`, `gone_ns`, `created_by`, `first_seen`, `verified`, `old_path`, `guard_held`, `size`, 0 when absent, `through_view`, `true` for a copy that went through Atoll's own view to the trash, which propagates whatever `direct` says (§21.2), and `left`, `true` for a copy left as it is at a wildcard name on a disk of the type `ntfs`, which a restore reads only when no other copy is there, and whose job of a deletion the trash refuses (§15.8) |
+| `files` | array of objects | `path`, `state` (one of §4), `conflict_held`, `true` for a corrupt file that holds a conflict (§4), `follow` when a folder renamed gives it a new path, `running`, `true` for a file with a job running, which waits for every decision and holds its path (§14.1), and `copies`: `disk`, `position`, `verdict`, `target`, `due`, `gone_ns`, `created_by`, `first_seen`, `verified`, `old_path`, `guard_held`, `size`, 0 when absent, `stale`, `true` for a copy the catalog calls `stale`, a peer of the copies gone when one of them is not (§15.4), `through_view`, `true` for a copy that went through Atoll's own view to the trash, which propagates whatever `direct` says (§21.2), and `left`, `true` for a copy left as it is at a wildcard name on a disk of the type `ntfs`, which a restore reads only when no other copy is there, and whose job of a deletion the trash refuses (§15.8) |
 | `taken` | array of strings | optional: the paths held by files outside this step |
 | `decisions` | array of objects | for each file, by path: `path`, `kind` (`none`, `wait`, `held`, `rename`, `path-taken`, `deletion`, `kept` or `gone`), and when they apply `target`, `src`, `drop_hash` and `clear_conflict`, then `copies`, each `disk` and `action` (`follow`, `pending`, `clear`, `own-file`, `other-target`, `stay`, `drop`, `keep-gone`, `trash` or `restore`), with `target` for `other-target`; `restore`, with `deletes.direct = "restore"`, makes a copy gone again in its place, from the copy `src` names |
 | `error` | boolean | `true` on an unknown word, a path that appears twice, a disk or a position that appears twice in one file, or a `moved` with no target |
@@ -491,10 +491,18 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 
 | Field | Type | Meaning |
 |---|---|---|
-| `copies` | array of objects | the copies, in any order: `disk`, `position`, `state`, `disk_state` and `first_seen_ns`, all required, and `creation_ns`, left out when the creation time is absent |
-| `previous` | string | optional: the previous original, given for a file in conflict only |
+| `copies` | array of objects | the copies, in any order: `disk`, `position`, `state`, `disk_state` and `first_seen_ns`, all required; `creation_ns`, left out when the creation time is absent; and `aside`, `true` for a copy set aside (`aside.json`), chosen only when no other copy is eligible, `false` when left out |
+| `previous` | string | optional: the previous original, given for a file in conflict only, which stays while its copy is among those the choice is made among |
 | `original` | string | the disk of the original; empty when no copy is eligible |
 | `error` | boolean | `true` when a state is unknown, a disk has no name, or a disk or position appears twice |
+
+### `aside.json` — which copies of a file are set aside (§7)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `first_seen_ns` | integer | the file's `first_seen_ns` |
+| `copies` | array of objects | its copies, in the order given: `disk`, `state`, `disk_state`, `created_by` (`user` or `atoll`) and `first_seen_ns`, all required; `verified`, `true` for a copy a read verified (`copies.verified_ns` set), `false` when left out |
+| `aside` | array of strings | the disks of the copies set aside, in the order of `copies`: each a user copy first seen after its file and never verified, `ok`, `surplus` or `unavailable`, while another copy that is not one is `ok`, `surplus` or `unavailable` on a disk not `failed` or `retired` |
 
 ### `view_node.json` — what a path of Atoll's own view presents (§21.2)
 
@@ -502,8 +510,8 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 |---|---|---|
 | `cache_in_view` | boolean | whether the view presents the cache disks, as Atoll's own view does; `false` when left out, as with mergerfs, whose line leaves them out (`specs.md` §19) |
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `original.json` has them; `role`, `data` when left out |
-| `file` | object | optional: the file at the path, as its row holds it: `state`, `size`, `mtime_ns` and `copies`, all required; `original`, the disk `files.original_disk` names, when it names one; and `conflict_held`, `true` when the file holds a conflict (§4) |
-| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink`, `creation_ns` and `file_key`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise |
+| `file` | object | optional: the file at the path, as its row holds it: `state`, `size`, `mtime_ns` and `copies`, all required; `original`, the disk `files.original_disk` names, when it names one; `conflict_held`, `true` when the file holds a conflict (§4); and `first_seen_ns`, the earliest of its copies' when left out |
+| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink`, `creation_ns` and `file_key`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise; `created_by` (`user` when left out) and `unverified` (`false`), `true` for a copy no read verified, which with the file's `first_seen_ns` say whether the copy is set aside (`aside.json`): presented only when no other copy is eligible |
 | `entries` | array of objects | optional: the entries at the path, one a disk: `disk` and `kind` (`dir`, `symlink` or `ignored`), required; `mode`, `uid`, `gid`, `size`, `mtime_ns` and `target`, each left out when its row holds none |
 | `node` | object or null | what the path presents, null when it is absent: `kind` (`file`, `dir` or `symlink`), `disk`, the disk whose copy or entry it presents, `mode`, `uid`, `gid`, `size`, `mtime_ns` and `nlink`; `file_key`, the key of the copy a file presents, left out when its row holds none (`view_number.json`); `target` for a symlink, and `ignored`, `true` for an ignored file. The view's own process is owned by 4242:4343 in every case |
 
@@ -558,7 +566,8 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 |---|---|---|
 | `cache_in_view` | boolean | whether the view presents the cache disks, as Atoll's own view does; `false` when left out, as with mergerfs, whose line leaves them out (`specs.md` §19) |
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `view_node.json` has them; `role`, `data` when left out; `tags`, none when left out |
-| `copies` | array of objects | the file's copies: `disk` and `state`, required; `gone_kind` and `old_path`, as `view_node.json` has them, each left out when the copy has none |
+| `copies` | array of objects | the file's copies: `disk` and `state`, required; `gone_kind` and `old_path`, as `view_node.json` has them, each left out when the copy has none; `first_seen_ns` (0), `created_by` (`user`) and `unverified` (`false`), which say whether the copy is set aside (`aside.json`): one is never read, but the copy presented |
+| `first_seen_ns` | integer | the file's `first_seen_ns`, the earliest of its copies' when left out |
 | `presented` | string | the disk whose copy the path presents, the original (`view_node.json`) |
 | `policy` | string | `read.policy`: `oldest` or `prefer-spinning` |
 | `classes` | array of strings | `read.classes` |
@@ -578,6 +587,21 @@ The kernel checked the caller against what the view presents. Where the disk hol
 | `uid`, `gid` | integer | for `chown`, the owner and the group asked, each left out when it is left as it is; for `chmod`, `gid`, the group given with the mode, if any |
 | `refused` | string | `EACCES` or `EPERM`, as Linux answers on the disk; left out when it allows the operation |
 | `applied` | integer | for `chmod` allowed: the mode applied, without setgid when the caller is in neither the file's group, the one given with the mode if any, nor holds `fsetid` |
+
+### `view_gate.json` — the gate of a folder's rename through Atoll's own view (§21.2)
+
+Each case starts from a pool of two disks, `t1` and `t2`, each holding `Films/a.mkv`, the catalog's file 1, with a copy `ok` on each and the folder `Films` on each, the view holding a handle on each; it changes that pool as the case says, then asks the view to rename `Films` to `Movies`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file_path` | string | file 1's path; `Films/a.mkv` when left out |
+| `copies` | array of objects | changes to file 1's copies: `disk`, and `state`, `gone_kind`, its clock started, and `old_path`, where it sits behind a rename, each left as it is when left out |
+| `files` | array of objects | other files: `path`, and `copies`, each `ok` but for what it changes, as above |
+| `entries_gone`, `copies_gone` | array of strings | the disks whose entries, or copies, the catalog no longer holds |
+| `jobs` | array of objects | jobs: `kind`, `state`, and `file`, the path of its file, or `from` and `to`, a folder's job |
+| `view_ops` | array of objects | operations of the view: `kind`, `disk`, `path`, `folder`, `state`, and `taken`, `true` when a pass took it in |
+| `away` | array of strings | the disks the view holds no handle on |
+| `want` | string | `renamed`; or, nothing changed and the view answering `EXDEV`, `waits` when something waits, `holder-away` when nothing waits and a disk that holds the folder has no handle |
 
 ### `proc_status.json` — what Atoll's own view reads of the thread that asks it (§21.2)
 
@@ -837,7 +861,7 @@ A case gives a pool and its files, and the whole plan: `jobs`, then `results`, w
 |---|---|---|
 | `disks` | array of objects | `id`, `position`, `capacity` and `free`, in bytes; `state` (`online` when left out), `role` (`data`), `fs` (`ext4`), `domain` (none), `tags` (none), `mount` (`/mnt/<id>`), `root` (`media`), `past_grace` (`false`), `physical` (none): the physical disk it lives on, which two disks share when a start found them on one (R-06); the plan counts them as one, so that no two copies of a file are on it; `leaves_wildcards` (`false`): a disk of the type `ntfs`, whose copies at a path that holds a wildcard character (`wildcard_name.json`) are left as they are: counted for nothing, never marked, never a target, a source only when no other copy of their file is, and their files `name-incompatible` (§15.8) |
 | `files` | array of objects | `path` or `path_b64`, `size`, `copies`; `manual` (`false`), for a file that waits for `atoll replicate`; `leaving` (`false`), for a file whose deletion is decided and waits for a trash job (`specs.md` §13.4); `cache` (none), `resident` or `transfer` for a file on the SSD cache that stays or leaves it (`specs.md` §19), which must hold a copy on a cache disk; `policy` (below) |
-| `copies` | array of objects | `disk`; `state` (`ok`), `created_by` (`user`), `first_seen_ns` (0), `old_path` (none), `away` (`false`): `true` for a copy whose clock runs (`specs.md` §15.12), which counts and is no source; `unverified` (`false`): `true` for a copy not read back since it last changed (`copies.verified_ns` NULL), on which no transfer leans; `running` (`false`): `true` for a `pending` copy whose job is running, its operation left planned (`specs.md` §14.1), which counts as an `ok` copy there would, holds no room and is never canceled, and an error on any other copy |
+| `copies` | array of objects | `disk`; `state` (`ok`), `created_by` (`user`), `first_seen_ns` (0), `old_path` (none), `away` (`false`): `true` for a copy whose clock runs (`specs.md` §15.12), which counts and is no source; `unverified` (`false`): `true` for a copy not read back since it last changed (`copies.verified_ns` NULL), on which no transfer leans; `running` (`false`): `true` for a `pending` copy whose job is running, its operation left planned (`specs.md` §14.1), which counts as an `ok` copy there would, holds no room and is never canceled, and an error on any other copy; `owed` (`false`): `true` for a `pending` copy owed to its disk whatever the mode, a stale copy's refresh or a copy `atoll replicate` asked for (`specs.md` §12.3), which on a disk `missing` not yet past `missing_grace` counts for nothing, is not canceled and holds its room there, waiting for its disk (`specs.md` §13.4); `aside` (`false`): `true` for a copy set aside (`specs.md` §7, `aside.json`), which counts for nothing and is no loss, is no source, gets no mark, is never misplaced nor a transfer's, its disk and name still held, and an error on a copy not `ok`, `surplus` or `unavailable` |
 | `policy` | object | `replicas` (1), `priority` (0), `tags` (none), `tags_mode` (`prefer`), `domains` (none), `spread` (`domain`), `spread_mode` (`prefer`), `overflow` (`allow`), `colocate` (`none`) |
 | `entries` | array of objects | `disk`, `path`, `kind`: `dir`, `symlink` or `ignored` |
 | `taken` | array of objects | `disk`, `path`: what the catalog answers when the plan asks whether a disk has another name with the collision key of that path (`specs.md` §15.7). Taken for the names listed, free for every other; none when left out. The plan asks of an NTFS disk alone, of each folder above a file, then of the file. The files and the entries of the case do not answer: a case whose collision is with a name on the disk lists it here |

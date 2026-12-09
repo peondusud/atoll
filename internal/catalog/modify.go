@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 )
 
 // EventModified is written for a file whose copies a modification made stale (specs.md §9, §15.4).
@@ -54,6 +55,9 @@ type Modification struct {
 	Reference string
 	// Answered says that a confirm of the mass-modification guard answered it (specs.md §15.6).
 	Answered bool
+	// Unread says that no copy was read: a metadata change of copies the view only touched, each keeping its
+	// verification (takeLookUnread; jobs.recordViewTouched; specs.md §15.4).
+	Unread bool
 }
 
 // ApplyModification records a modification in one transaction, before anything runs on a disk (specs.md §15.4).
@@ -97,16 +101,40 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 	if err := setChunks(ctx, tx, m.FileID, m.Chunks); err != nil {
 		return err
 	}
-	// A deletion no longer stands, and a queued copy may read a stale source: the next plan decides again.
-	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ? AND state = ?", m.FileID, JobQueued); err != nil {
+	// A deletion no longer stands, and the next plan decides again. A pending copy keeps its job, its source the copy
+	// that changed, as a stale copy's refresh, or a copy atoll replicate asked for, is owed to its disk whatever the
+	// mode (owed-kept, the maintainer's remedy of 2026-12-08 for flaw 64 of conformance/models/README.md; specs.md
+	// §12.3, §14.3, §15.4). It keeps no part an earlier try of it made, nor what that part's chunks, verification and
+	// rename recorded, as ReplicateJob.dropPart forgets them: they are of the version before, and a resume trusts the
+	// chunks it finds as recorded, reading the source only past them (specs.md §14). The part goes from tmp/ at the next
+	// start, as its operation was undone.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM job_chunks WHERE job_id IN (SELECT id FROM jobs WHERE file_id = ?1 AND state = ?2 AND "+ownJob+")",
+		m.FileID, JobQueued); err != nil {
+		return fmt.Errorf("chunks: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE jobs SET src_disk = ?2, payload = "+partDropped+" WHERE file_id = ?1 AND state = ?3 AND "+ownJob,
+		m.FileID, m.Src, JobQueued); err != nil {
 		return fmt.Errorf("jobs: %w", err)
 	}
-	// A pending copy whose job is running stays: a modification waits for such a job (specs.md §14.1, §15.4).
-	if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+runningThere, m.FileID); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ?1 AND state = ?2 AND NOT ("+ownJob+")", m.FileID, JobQueued); err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	// A pending copy whose job is running stays too: a modification waits for such a job (specs.md §14.1, §15.4). One
+	// with no job goes, as the next plan decides again.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+jobThere, m.FileID); err != nil {
 		return fmt.Errorf("pending copies: %w", err)
 	}
 	return markStale(ctx, tx, m)
 }
+
+// ownJob is the condition of a job of the jobs table that makes a pending copy of its file, ?1.
+const ownJob = "kind = 'replicate' AND EXISTS(SELECT 1 FROM copies p WHERE p.file_id = ?1 AND p.disk_id = jobs.dst_disk AND p.state = 'pending')"
+
+// partDropped is a replicate job's payload without its part: the keys of jobPayload that ReplicateJob.dropPart clears.
+const partDropped = "CASE WHEN json_valid(payload) THEN json_remove(payload, '$.part', '$.blake3', '$.part_look', '$.placed') ELSE payload END"
+
+// jobThere is the condition of a copy c whose replicate job is queued or running.
+const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.state IN ('queued', 'running'))"
 
 // markStale makes copies stale, each that holds a file with a trash job, refreshed from Src once in the trash
 // (specs.md §15.4).
@@ -135,16 +163,28 @@ type StaleCopy struct {
 	Src    string
 }
 
+// notAsideSQL says that a copy o of the file f is not set aside (solver.SetAside; specs.md §7): it is not a user copy
+// first seen after its file and never verified, holding the file as its row says, or no other copy of the file that is
+// not one holds it, ok, surplus or unavailable, on a disk that is not failed or retired (adopted-pending, the
+// maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md).
+const notAsideSQL = `NOT (o.created_by = 'user' AND o.first_seen_ns > f.first_seen_ns AND o.verified_ns IS NULL
+		AND o.state IN ('ok', 'surplus', 'unavailable')
+		AND EXISTS(SELECT 1 FROM copies a JOIN disks ad ON ad.id = a.disk_id
+			WHERE a.file_id = o.file_id AND a.disk_id <> o.disk_id AND a.state IN ('ok', 'surplus', 'unavailable')
+				AND ad.state NOT IN ('failed', 'retired')
+				AND NOT (a.created_by = 'user' AND a.first_seen_ns > f.first_seen_ns AND a.verified_ns IS NULL)))`
+
 // staleNoJobSQL finds, through the index of the stale copies, those that hold a file and that no queued trash job
 // covers, of a file that is neither in conflict nor corrupt and has a copy to make them again from: the first ok or
-// surplus one by disk position. Those are the copies whose overwrite would stand (specs.md §15.4, §15.12).
+// surplus one by disk position, never one set aside, which may hold an older version a disk added brought (notAsideSQL;
+// specs.md §13.4). Those are the copies whose overwrite would stand (specs.md §15.4, §15.12).
 const staleNoJobSQL = `
 	SELECT c.file_id, f.lpath, f.size, c.disk_id,
 		(SELECT o.disk_id FROM copies o JOIN disks d ON d.id = o.disk_id
-			WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') ORDER BY d.position LIMIT 1)
+			WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') AND ` + notAsideSQL + ` ORDER BY d.position LIMIT 1)
 	FROM copies c JOIN files f ON f.id = c.file_id
 	WHERE c.state = 'stale' AND (?1 = '' OR c.disk_id = ?1) AND c.file_key IS NOT NULL AND f.state NOT IN ('conflict', 'corrupt')
-		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus'))
+		AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.state IN ('ok', 'surplus') AND ` + notAsideSQL + `)
 		AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'trash' AND j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.state = 'queued')
 	ORDER BY c.disk_id, c.file_id`
 
@@ -190,8 +230,22 @@ func QueueOverwrite(ctx context.Context, db *sql.DB, fileID int64, src, disk str
 // applyMetadata records a metadata-only change, once its time has reached each copy it could (specs.md §15.4).
 func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification) error {
 	for i := range m.Changed {
+		if m.Unread {
+			if err := takeLookUnread(ctx, tx, m.FileID, &m.Changed[i]); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], false, true); err != nil {
 			return err
+		}
+	}
+	// A copy replaced, even by the same content, is a change, never a deletion: a deletion decided before its read no
+	// longer stands, and its trash job would send the file found there to the trash (specs.md §15.4; flaw 59 of
+	// conformance/models/README.md, metadata-drops). A stale copy's own job comes back in the pass (StaleWithoutJob).
+	if slices.ContainsFunc(m.Changed, func(c ChangedCopy) bool { return c.Replaced }) {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND state = ?", m.FileID, JobQueued); err != nil {
+			return fmt.Errorf("jobs: %w", err)
 		}
 	}
 	if err := markStale(ctx, tx, m); err != nil {
@@ -250,6 +304,20 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 			mode = ?13, uid = ?14, gid = ?15
 		WHERE file_id = ?1 AND disk_id = ?2`,
 		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verifiedNS, makeUser, c.Replaced, nowNS, c.Mode, c.UID, c.GID)
+	if err != nil {
+		return fmt.Errorf("copy on %q: %w", c.Disk, err)
+	}
+	return nil
+}
+
+// takeLookUnread gives a copy the view only touched what a look found of it, unread, its verification kept: what the
+// view did changed nothing of its content, and the read that verified it began before the change time it holds now,
+// so that a mismatch a later scrub finds in it is a conflict, never rot (racy-conflict, specs.md §15.4, §16).
+func takeLookUnread(ctx context.Context, tx *sql.Tx, fileID int64, c *ChangedCopy) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, mode = ?9, uid = ?10, gid = ?11
+		WHERE file_id = ?1 AND disk_id = ?2`,
+		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, c.Mode, c.UID, c.GID)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
 	}

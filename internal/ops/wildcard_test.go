@@ -90,8 +90,8 @@ func TestAWildcardNameIsLeftOnTheTypeNTFS(t *testing.T) {
 					_, err := d.LinkToTrash(&Op{ID: 10, Disk: "t1", Kind: catalog.OpTrash, Path: "Who?/q?.mkv", Path2: "2026-01-01/10/Who?/q?.mkv", Link: 9})
 					return err
 				}},
-				{"the view's rename", func() error { return d.RenameUser("Who?/q?.mkv", "q.mkv", false, key, like) }},
-				{"the view's removal", func() error { return d.RemoveUser("Who?/q?.mkv", false) }},
+				{"the view's rename", func() error { return d.RenameUser("Who?/q?.mkv", "q.mkv", false, key, like, nil) }},
+				{"the view's removal", func() error { return d.RemoveUser("Who?/q?.mkv", false, nil) }},
 				{"the view's removal of what it left", func() error {
 					return d.RemoveLeft(&Op{ID: 11, Disk: "t1", Kind: catalog.OpUnlink, Path: "Who?/q?.mkv", FileKey: key}, row)
 				}},
@@ -114,7 +114,7 @@ func TestAWildcardNameIsLeftOnTheTypeNTFS(t *testing.T) {
 				return
 			}
 			// ntfs3 moves and removes such a name: the view's rename goes, as any.
-			if err := d.RenameUser("Who?/q?.mkv", "q.mkv", false, key, like); err != nil {
+			if err := d.RenameUser("Who?/q?.mkv", "q.mkv", false, key, like, nil); err != nil {
 				t.Errorf("the view's rename: %v", err)
 			}
 			if _, err := os.Lstat(filepath.Join(media, "q.mkv")); err != nil {

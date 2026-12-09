@@ -1,0 +1,179 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.4, \u00a715.12, \u00a718",
+ "clock": "2030-01-01T00:00:00Z",
+ "description": "A file on t1 and its replica on t2, in sync. The user writes a new version into t1's copy, as through mergerfs, whose first branch is t1's, and the maintainer marks t1 failed at once, before the daemon has decided that change, which waits for settle: disk fail refuses, as a change there waits for its decision (fail-settled, the maintainer's remedy of 2026-12-08 for flaw 66 of conformance/models/README.md, FlawMergerfsFailedUnsettled). The daemon takes the change in with t1 still in service, t2 refreshed from it, and disk fail then goes through, t2 holding the new version.",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 1",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state, c.size FROM copies c JOIN files f ON f.id = c.file_id ORDER BY c.disk_id",
+   "rows": [
+    [
+     "a",
+     "t1",
+     "ok",
+     9
+    ],
+    [
+     "a",
+     "t2",
+     "ok",
+     9
+    ]
+   ]
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "write",
+   "disk": "t1",
+   "path": "media/a",
+   "text": "version two",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "fail",
+    "t1",
+    "--yes",
+    "--json"
+   ],
+   "exit": 1
+  },
+  {
+   "do": "advance",
+   "by": "11m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state, c.size FROM copies c JOIN files f ON f.id = c.file_id ORDER BY c.disk_id",
+   "rows": [
+    [
+     "a",
+     "t1",
+     "ok",
+     11
+    ],
+    [
+     "a",
+     "t2",
+     "ok",
+     11
+    ]
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "fail",
+    "t1",
+    "--yes",
+    "--json"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state, c.size FROM copies c JOIN files f ON f.id = c.file_id ORDER BY c.disk_id",
+   "rows": [
+    [
+     "a",
+     "t1",
+     "ok",
+     11
+    ],
+    [
+     "a",
+     "t2",
+     "ok",
+     11
+    ]
+   ]
+  }
+ ]
+}

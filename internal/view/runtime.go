@@ -36,6 +36,23 @@ func (m *Mergerfs) Runtime(present func(disk string) bool) string {
 	return strings.Join(parts, ":")
 }
 
+// BranchPaths gives the paths of the branches a list of runtime branches holds, as ReadBranches gives it: each ends at
+// the last '=' before its options, as a branch path holds no ':' or ',' (NewMergerfs) and its mode always follows.
+func BranchPaths(branches string) map[string]bool {
+	paths := map[string]bool{}
+	if branches == "" {
+		return paths
+	}
+	for _, part := range strings.Split(branches, ":") {
+		part, _, _ = strings.Cut(part, ",")
+		if i := strings.LastIndexByte(part, '='); i >= 0 {
+			part = part[:i]
+		}
+		paths[part] = true
+	}
+	return paths
+}
+
 // mergerfsType is the type the mount table gives a mount of mergerfs.
 const mergerfsType = "fuse.mergerfs"
 

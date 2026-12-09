@@ -31,7 +31,10 @@
    - the reprise of what is planned on a disk that answers (§17.2).
    A user edits a copy in place, deletes it or renames it, directly or through the view, which writes to a disk as a
    user does; the world loses a disk and brings it back, mounts one read-only, drains one (disk remove --evacuate), or
-   fills one past its room with other files; Atoll's process may be killed between any two steps.
+   fills one past its room with other files; Atoll's process may be killed between any two steps. Since 2026-12-08, a
+   file of the user's that a pass records where the catalog had no copy, never verified, is set aside while another copy
+   holds the file (adopted-pending, the maintainer's remedy for flaw 65 and observation 15 of README.md): here it holds
+   another version, and the file is a conflict, whose marks leave it as it is.
 
    What it leaves out: a second file, so that room is copies, and colocate and the equalizing of the free space;
    domains and spread_mode (the plan.json vectors' and the property tests'); --move-originals' hand-over of a user copy
@@ -109,16 +112,23 @@ Init ==
 First(S) == CHOOSE x \in S : \A y \in S : x <= y
 Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 
+(* §7, §13.4: a copy adopted, a user copy a pass recorded (PassFound) that no read verified, as the copies the pool
+   starts with and those Atoll makes are; set aside while another copy of the file that is not one is ok or surplus, the
+   model having no disk failed or retired (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 and
+   observation 15 of README.md; solver.SetAside). It counts toward no level, gets no mark, is no source and is never
+   misplaced; its disk still holds a copy. *)
+AdoptedIn(c, d) == c.by[d] = "user" /\ ~c.vfd[d] /\ c.cs[d] \in {"ok", "surplus"}
+AsideIn(c, d) == AdoptedIn(c, d) /\ \E e \in Disks \ {d} : c.cs[e] \in {"ok", "surplus"} /\ ~AdoptedIn(c, e)
 (* The plan (§13.4), of a catalog c: a copy counts when it is ok or surplus, on a disk not draining, one missing
-   within its grace included; the copies kept, the level's number of them, a copy not on a missing disk first, then a
-   user copy, then one on a listed disk, then by position. *)
-CountsIn(c, d) == c.cs[d] \in {"ok", "surplus"} /\ ~c.drain[d]
+   within its grace included, but one set aside; the copies kept, the level's number of them, a copy not on a missing
+   disk first, then a user copy, then one on a listed disk, then by position. *)
+CountsIn(c, d) == c.cs[d] \in {"ok", "surplus"} /\ ~c.drain[d] /\ ~AsideIn(c, d)
 RankIn(c, d) == (IF c.seen[d] THEN 0 ELSE 8) + (IF c.by[d] = "user" THEN 0 ELSE 4) + (IF d \in Listed THEN 0 ELSE 2)
 BeforeIn(c, d, e) == RankIn(c, d) < RankIn(c, e) \/ (RankIn(c, d) = RankIn(c, e) /\ d < e)
 KeptIn(c) == {d \in Disks : CountsIn(c, d) /\ Cardinality({e \in Disks : CountsIn(c, e) /\ BeforeIn(c, e, d)}) < Level}
-(* the marks: a copy kept ok, one that counts and is not kept surplus; a pending copy beyond the level canceled, but
-   one whose job is running, its operation planned: only the reprise of its disk can say what is at its target (§13.4,
-   flaw 2) *)
+(* the marks: a copy kept ok, one that counts and is not kept surplus, one set aside as it is; a pending copy beyond
+   the level canceled, but one whose job is running, its operation planned: only the reprise of its disk can say what is
+   at its target (§13.4, flaw 2) *)
 Marked(c) == [d \in Disks |-> CASE CountsIn(c, d) -> IF d \in KeptIn(c) THEN "ok" ELSE "surplus"
                                 [] c.cs[d] = "pending" /\ c.op[d].k = "none" /\ Cardinality(KeptIn(c)) >= Level -> "none"
                                 [] OTHER -> c.cs[d]]
@@ -129,9 +139,9 @@ Pendings == {d \in Disks : cat.cs[d] = "pending" /\ Writable(d)}
    physical disk in any state, room past min_free, nothing planned there *)
 Candidate(t) == /\ t \in Listed /\ Writable(t) /\ cat.cs[t] = "none" /\ cat.free[t] >= 1 /\ cat.op[t].k = "none"
                 /\ \A e \in Disks \ {t} : cat.cs[e] # "none" => Phys(e) # Phys(t)
-(* a source: ok or surplus, on a disk the last check found, recording the file's version *)
-Source(s) == cat.cs[s] \in {"ok", "surplus"} /\ cat.seen[s] /\ cat.ver[s] = cat.want
-Misplaced(d, orig) == cat.cs[d] \in {"ok", "surplus"} /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
+(* a source: ok or surplus, not set aside, on a disk the last check found, recording the file's version *)
+Source(s) == cat.cs[s] \in {"ok", "surplus"} /\ ~AsideIn(cat, s) /\ cat.seen[s] /\ cat.ver[s] = cat.want
+Misplaced(d, orig) == cat.cs[d] \in {"ok", "surplus"} /\ ~AsideIn(cat, d) /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
 
 (* what a look finds, by the world: the copy at the file's name, as its row says *)
 AtName(d) == w.at[d] # 0 /\ w.nm[d] = cat.nm
@@ -258,6 +268,10 @@ BalMove ==
 -----------------------------------------------------------------------------
 (* The passes, each part a step of its own between the balance's runs, once the reprise ran on the disks that answer. *)
 PassReady == "pass" \in AtollActs /\ pc.ph = "idle" /\ NoOps
+(* §15.4, §15.12: the file is decided only once no operation of it is left planned, on a disk away too, as only the
+   reprise of that disk can say what is at its target: a copy's job running, or a move at the name of a copy of it
+   (flaw 2). *)
+NonePlanned == \A e \in Disks : cat.op[e].k = "none"
 
 (* The check of each disk, recorded: found, read-only, its room; a pass's, and the one each balance run's session
    makes as it opens (trash.Open, watch.CheckDisks), so that a run plans with what it found. *)
@@ -270,23 +284,23 @@ PassCheck ==
     /\ UNCHANGED <<w, pc, ghost>>
 
 (* A copy in sync changed against its row, at its name: a modification, its version the file's, the other copies
-   stale, a pending one canceled. Two changed: a conflict, every version kept (§15.7). *)
+   stale, a pending one kept, made later from a copy of that version (owed-kept, the maintainer's remedy of 2026-12-08
+   for flaw 64 of README.md). Two changed: a conflict, every version kept (§15.7). *)
 Changed(d) == w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ AtName(d) /\ w.at[d] # cat.ver[d]
 PassModify(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok" /\ Changed(d)
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok" /\ Changed(d)
     /\ IF \E e \in Disks \ {d} : Changed(e) \/ cat.cs[d] = "stale"
        THEN cat' = [cat EXCEPT !.fst = "conflict"]
        ELSE cat' = [cat EXCEPT !.want = w.at[d], !.ver[d] = w.at[d], !.vfd[d] = TRUE,
                     !.cs = [e \in Disks |-> CASE e = d -> "ok"
                                               [] cat.cs[e] \in {"ok", "surplus"} -> "stale"
-                                              [] cat.cs[e] = "pending" -> "none"
                                               [] OTHER -> cat.cs[e]]]
     /\ UNCHANGED <<w, pc, ghost>>
 
 (* A copy gone from its name, found nowhere on its disk: a deletion, sent to the trash from every other copy, each
    unchanged since in sync, once every one can be looked at; one changed since, a modification, waits for its step. *)
 PassDelete(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok"
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok"
     /\ w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ w.at[d] = 0
     /\ \A e \in Disks \ {d} : cat.cs[e] \in {"ok", "surplus", "stale"} => Unchanged(e)
     /\ w' = [w EXCEPT !.tr = [e \in Disks |-> IF e # d /\ cat.cs[e] \in {"ok", "surplus", "stale"} THEN w.tr[e] \cup {w.at[e]}
@@ -299,7 +313,7 @@ PassDelete(d) ==
 (* A copy in sync found at another name: a rename, the file's name from then on, followed on every other disk that
    answers; one away follows it once back (§15.12). *)
 PassRename(d) ==
-    /\ PassReady /\ cat.want # 0 /\ cat.fst = "ok"
+    /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok"
     /\ w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ w.at[d] = cat.ver[d] /\ w.nm[d] # cat.nm
     /\ cat' = [cat EXCEPT !.nm = w.nm[d]]
     /\ w' = [w EXCEPT !.nm = [e \in Disks |-> IF w.up[e] /\ w.at[e] # 0 THEN w.nm[d] ELSE w.nm[e]]]

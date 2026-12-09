@@ -1,7 +1,8 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "Imported again on another disk while a job waits: the deletion no longer stands, and nothing goes.",
+  "description": "Imported again on another disk, with the content the user deleted, while the deletion's job waits for the disk away: the copy, where t3 has no row, at the path of a file whose deletion is decided and waits, is the file made again, a change of it (made-again-replaces, flaw 68 of conformance/models/README.md; specs.md \u00a715.10), which the pass decides once due, here at once, the clock long past its change time: of the same content, a change of metadata, whose decision drops the deletion's job (metadata-drops, \u00a715.4). The deletion no longer stands, and nothing goes: t3's copy, read, holds the file with t2's, and no copy is made. Until flaw 68, t3's copy was a copy of the file first seen after it and never read, set aside while t2's held the file (adopted-pending), which scan-disk-added-older-same-size.json and scan-disk-added-older-conflict-away.json still cover.",
+  "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
       "id": "t1",
@@ -91,6 +92,18 @@
       "exit": 4
     },
     {
+      "do": "expect_catalog",
+      "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+      "rows": [
+        [
+          "trash",
+          "t2",
+          "deleted",
+          "queued"
+        ]
+      ]
+    },
+    {
       "do": "write",
       "disk": "t3",
       "path": "media/a",
@@ -132,16 +145,13 @@
             "walked": true
           }
         ],
-        "decisions": [],
-        "operations": [
+        "decisions": [
           {
-            "disk": "t2",
-            "kind": "trash",
             "path": "a",
-            "reason": "deleted",
-            "outcome": "canceled"
+            "decision": "metadata"
           }
         ],
+        "operations": [],
         "guards": [],
         "waiting": 0,
         "next_due": null
@@ -182,6 +192,92 @@
       "rows": [
         [
           0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t2",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t3",
+          "user",
+          "ok",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "10m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t2",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t3",
+          "user",
+          "ok",
+          1
         ]
       ]
     }

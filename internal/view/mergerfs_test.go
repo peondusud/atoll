@@ -2,6 +2,8 @@ package view
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,6 +143,26 @@ func TestMergerfsRuntime(t *testing.T) {
 	}
 	if _, err := ReadBranches(t.TempDir()); !errors.Is(err, ErrNoMergerfs) {
 		t.Errorf("no mergerfs: %v", err)
+	}
+}
+
+// The paths of the runtime branches, as Runtime writes them or mergerfs gives them back: a path ends at the last '='
+// before its options, so one holding '=' keeps it, and a branch with no mode is its path whole (branch-settled,
+// specs.md §21.1).
+func TestBranchPaths(t *testing.T) {
+	for _, tc := range []struct {
+		branches string
+		want     []string
+	}{
+		{branches: ""},
+		{branches: "/mnt/my disks/a/media=RW,1G:/mnt/b/media=RW,1G:/mnt/c/media=RW,1536K", want: []string{"/mnt/b/media", "/mnt/c/media", "/mnt/my disks/a/media"}},
+		{branches: "/mnt/a=b/media=NC:/mnt/c/media=RO,1G", want: []string{"/mnt/a=b/media", "/mnt/c/media"}},
+		{branches: "/mnt/a/media", want: []string{"/mnt/a/media"}},
+	} {
+		got := slices.Sorted(maps.Keys(BranchPaths(tc.branches)))
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.branches, got, tc.want)
+		}
 	}
 }
 

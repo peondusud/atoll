@@ -1,11 +1,13 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +19,15 @@ import (
 // catalog gave: moved there, a table's counter would reach SQLite's largest id, past which it gives no other, and the
 // catalog could record no other row (specs.md §9; scrutineer F020, 2026-11-22).
 const MaxID = 1<<53 - 1
+
+// MaxNamedID is the highest id a name on a disk moves a catalog's counter to, MaxID less 2^32: a name of the trash, of
+// tmp/ or of links/ past it moves none, so that a catalog whose counter such a name moved still gives 2^32 ids, more
+// than a pool ever needs, before MaxID, up to which a rebuild lists the entries of the trash again. One at MaxID moved
+// the counter there, and the operations after it got ids past MaxID, whose entries a rebuild left out (specs.md §9;
+// scrutineer's finding 13, 2026-12-09). A rebuild still lists every entry up to MaxID, as one past MaxNamedID is
+// Atoll's own once a name moved the counter there: under an id the catalog gives (ListTrashRenumbered), as listed under
+// its own it moved the counter too (the review of 2026-12-09 of scrutineer's fixes, its finding 1).
+const MaxNamedID = MaxID - 1<<32
 
 // ReasonUnknown is the reason of an entry of the trash a catalog rebuild listed again: nothing on its disk says why it
 // went there (specs.md §9, §17).
@@ -40,39 +51,134 @@ type FoundTrash struct {
 
 // ListTrashAgain records each entry a rebuild found on a disk's trash, in one transaction: its operation, done, with
 // the id its folder has, which no new operation is given (StartOpsAfter), and its entry, of the reason repaired for the
-// chunks of a repair and unknown otherwise, with no hash.
-func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTrash) error {
+// chunks of a repair and unknown otherwise, with no hash. An entry of an id an operation has already, another disk's or
+// one listed before it, is given back, for the rebuild to list under an id the catalog gives (ListTrashRenumbered), as
+// a rebuild run while a disk was missing leaves such an id once the disk is back (specs.md §9). Before, the whole
+// listing was refused, and with it every rebuild (the review of 2026-12-09 of scrutineer's fixes); then such an entry
+// was left out, which no restore or purge reached, until the maintainer's remedy (c) of 2026-12-09. An entry whose
+// folder gives an id past MaxNamedID is refused, as it would move the operations' counter there: ListTrashRenumbered
+// lists it too.
+func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTrash) ([]FoundTrash, error) {
 	if len(list) == 0 {
-		return nil
+		return nil, nil
 	}
 	for i := range list {
-		if id := list[i].OpID; id <= 0 || id > MaxID {
-			return fmt.Errorf("journal: operation %d: an id past those a catalog gives", id)
+		if id := list[i].OpID; id <= 0 || id > MaxNamedID {
+			return nil, fmt.Errorf("journal: operation %d: an id past those a name moves the counter to", id)
 		}
 	}
-	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+	var left []FoundTrash
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		left = nil
 		for i := range list {
 			e := &list[i]
-			kind, reason, key := OpTrash, ReasonUnknown, sql.NullString{String: e.FileKey, Valid: e.FileKey != ""}
-			if e.Chunks {
-				kind, reason, key = OpRepair, ReasonRepaired, sql.NullString{}
-			}
-			_, err := tx.ExecContext(ctx, "INSERT INTO ops(id, disk_id, kind, path, path2, file_key, started_ns, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'done')",
-				e.OpID, disk, kind, []byte(e.Path), []byte(e.TrashPath), key, e.DeletedNS)
-			if err != nil {
+			var taken bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?)", e.OpID).Scan(&taken); err != nil {
 				return fmt.Errorf("journal: operation %d: %w", e.OpID, err)
 			}
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns, mtime_ns)
-				VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-				[]byte(e.Path), disk, []byte(e.TrashPath), e.OpID, e.Size, reason, e.DeletedNS, e.ExpiresNS, e.MtimeNS)
-			if err != nil {
-				return fmt.Errorf("trash: operation %d: %w", e.OpID, err)
+			if taken {
+				left = append(left, *e)
+				continue
+			}
+			if _, err := relist(ctx, tx, disk, e, e.OpID); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return left, nil
 }
+
+// RenumberedTrash is an entry of a disk's trash a rebuild lists under an id the catalog gives, not the one its folder
+// gives (FoundTrash.OpID): one past MaxNamedID, or one an entry listed before it has already. Given is the id it took.
+type RenumberedTrash struct {
+	Disk string
+	FoundTrash
+	Given int64
+}
+
+// ListTrashRenumbered records, in one transaction, the entries of the trash a rebuild lists under ids the catalog
+// gives, those of every disk together: an entry whose folder gives an id past MaxNamedID, which under its own would move
+// the operations' counter there, and one whose folder's id an entry ListTrashAgain listed has already. Each operation,
+// done, under the next id the catalog gives but the one its folder gives, which it skips, and each entry as
+// ListTrashAgain records one, its place in the trash and its operation's second path still naming its folder: such an
+// entry is renumbered, its operation's id never its folder's (TrashEntry.Renumbered), and a restore never takes it for
+// the newest of its path while an entry of that path that is not renumbered is there (specs.md §9, §17.4; the
+// maintainer's remedy (c) of 2026-12-09). They go in the order of the ids their folders give, those of one id in the
+// order given, the rebuild's: by disk as configured, then by date and by name; so they come after every entry
+// ListTrashAgain listed, and the last renumbered entry of a path by operation is the one whose folder gives the highest
+// id. Listed under its own id, an entry past MaxNamedID moved the operations' counter there, and one at MaxID gave every
+// operation after it an id past those a catalog gives, whose entries a second rebuild left out (the review of
+// 2026-12-09 of scrutineer's fixes, its finding 1). It gives them back in the order listed, each with the id it took.
+func ListTrashRenumbered(ctx context.Context, db *sql.DB, list []RenumberedTrash) ([]RenumberedTrash, error) {
+	if len(list) == 0 {
+		return nil, nil
+	}
+	sorted := slices.Clone(list)
+	slices.SortStableFunc(sorted, func(a, b RenumberedTrash) int { return cmp.Compare(a.OpID, b.OpID) })
+	for i := range sorted {
+		if id := sorted[i].OpID; id <= 0 || id > MaxID {
+			return nil, fmt.Errorf("journal: operation %d: not an id a catalog gives", id)
+		}
+	}
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for i := range sorted {
+			e := &sorted[i]
+			id, err := relist(ctx, tx, e.Disk, &e.FoundTrash, 0)
+			if err != nil {
+				return err
+			}
+			e.Given = id
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sorted, nil
+}
+
+// relist records an entry of the trash a rebuild found on a disk: its operation, done, under id, or under the next id
+// the catalog gives when id is 0, past the one its folder gives when that is the next, so that the entry reads as
+// renumbered (TrashEntry.Renumbered), and its entry, of the reason repaired for the chunks of a repair and unknown
+// otherwise, with no hash. It gives the operation's id, never one past MaxID.
+func relist(ctx context.Context, tx *sql.Tx, disk string, e *FoundTrash, id int64) (int64, error) {
+	kind, reason, key := OpTrash, ReasonUnknown, sql.NullString{String: e.FileKey, Valid: e.FileKey != ""}
+	if e.Chunks {
+		kind, reason, key = OpRepair, ReasonRepaired, sql.NullString{}
+	}
+	if id == 0 {
+		// The id SQLite would give, past every id the table held and past its counter (AUTOINCREMENT).
+		if err := tx.QueryRowContext(ctx, nextOpIDSQL).Scan(&id); err != nil {
+			return 0, fmt.Errorf("journal: operation %d: %w", e.OpID, err)
+		}
+		if id == e.OpID {
+			id++
+		}
+	}
+	if id > MaxID {
+		return 0, fmt.Errorf("journal: operation %d: the catalog gave %d, past the ids it gives", e.OpID, id)
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO ops(id, disk_id, kind, path, path2, file_key, started_ns, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'done')",
+		id, disk, kind, []byte(e.Path), []byte(e.TrashPath), key, e.DeletedNS)
+	if err != nil {
+		return 0, fmt.Errorf("journal: operation %d: %w", e.OpID, err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO trash(lpath, disk_id, trash_path, op_id, size, blake3, reason, deleted_ns, expires_ns, mtime_ns)
+		VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+		[]byte(e.Path), disk, []byte(e.TrashPath), id, e.Size, reason, e.DeletedNS, e.ExpiresNS, e.MtimeNS)
+	if err != nil {
+		return 0, fmt.Errorf("trash: operation %d: %w", e.OpID, err)
+	}
+	return id, nil
+}
+
+// nextOpIDSQL gives the id SQLite gives the next operation: past its counter and past every id the table holds.
+const nextOpIDSQL = `SELECT max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0), coalesce((SELECT max(id) FROM ops), 0)) + 1`
 
 // StartOpsAfter makes the next operation's id come after id, at the least: a rebuilt catalog's operations must not
 // meet the folders and parts the old ones left on the disks (specs.md §9, §17).
@@ -86,9 +192,10 @@ func StartFilesAfter(ctx context.Context, db *sql.DB, id int64) error {
 	return startAfter(ctx, db, "files", id)
 }
 
-// startAfter moves the counter of a table's ids past id, never back, and never past MaxID.
+// startAfter moves the counter of a table's ids past id, never back, and never past MaxNamedID, the highest id a name
+// on a disk moves it to.
 func startAfter(ctx context.Context, db *sql.DB, table string, id int64) error {
-	if id > MaxID {
+	if id > MaxNamedID {
 		return fmt.Errorf("%s: %d is an id past those a catalog gives", table, id)
 	}
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {

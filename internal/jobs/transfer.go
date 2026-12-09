@@ -144,8 +144,9 @@ func (p *pass) transfer(ctx context.Context, t *watch.Transfer, diskList []catal
 }
 
 // transferHeir gives the copy on a data disk a copy leaving the SSD cache hands its user part to: a copy ok, on a disk
-// that can be read, a user copy first, then the first seen, then by disk position. None when there is none, as the
-// copy on the cache is then needed.
+// that can be read, a user copy first, then the first seen, then by disk position. Never a copy set aside, which may
+// hold an older version a disk added brought (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 of
+// conformance/models/README.md; specs.md §7). None when there is none, as the copy on the cache is then needed.
 func transferHeir(f *catalog.FileRow, diskList []catalog.Disk) string {
 	type heir struct {
 		disk      string
@@ -153,11 +154,16 @@ func transferHeir(f *catalog.FileRow, diskList []catalog.Disk) string {
 		firstSeen int64
 		position  int
 	}
+	state := make(map[string]solver.DiskState, len(diskList))
+	for i := range diskList {
+		state[diskList[i].ID] = solver.DiskState(diskList[i].State)
+	}
+	aside := watch.AsideDisks(f, state)
 	var list []heir
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		at := slices.IndexFunc(diskList, func(d catalog.Disk) bool { return d.ID == c.Disk })
-		if at < 0 || c.State != string(solver.CopyOK) {
+		if at < 0 || c.State != string(solver.CopyOK) || slices.Contains(aside, c.Disk) {
 			continue
 		}
 		d := &diskList[at]

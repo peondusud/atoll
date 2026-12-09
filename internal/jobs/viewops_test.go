@@ -46,6 +46,10 @@ func (b *bench) viewOf() *writer.Writer {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	// The tests of this package test what follows the gate of a folder's rename (specs.md §21.2), which the writer's
+	// own tests test: what a holder lost during the rename, a user acting directly on a disk or atoll mount stopped
+	// short still reach.
+	w.Ungated()
 	return w
 }
 

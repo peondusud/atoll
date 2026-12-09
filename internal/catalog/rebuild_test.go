@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -37,8 +38,10 @@ func TestStartOpsAfter(t *testing.T) {
 }
 
 // A counter is never moved past the ids a catalog gives, MaxID, nor an entry of the trash listed at one: at the largest
-// id, SQLite gives no other, and the catalog could record no other operation or file (scrutineer F020, 2026-11-22).
-// MaxID itself leaves room for every id a pool will ever need.
+// id, SQLite gives no other, and the catalog could record no other operation or file (scrutineer F020, 2026-11-22). Nor
+// does a name move one past MaxNamedID, MaxID itself included, so that the catalog still gives 2^32 ids before MaxID,
+// up to which a rebuild lists the entries of the trash again: past MaxNamedID, one is Atoll's own once a name moved the
+// counter there (scrutineer's finding 13, 2026-12-09).
 func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 	db, _ := newPool(t)
 	ctx := t.Context()
@@ -60,17 +63,74 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 		t.Errorf("the counters moved: %d, %d", seq("ops"), seq("files"))
 	}
 	past := []FoundTrash{{OpID: MaxID + 1, Path: "a.mkv", TrashPath: "2026-01-02/9007199254740992/a.mkv", Size: 1}}
-	if err := ListTrashAgain(ctx, db, "t1", past); err == nil {
+	if _, err := ListTrashAgain(ctx, db, "t1", past); err == nil {
 		t.Error("an entry of the trash past MaxID")
 	}
 	if seq("ops") != 0 {
 		t.Errorf("the operations' counter moved: %d", seq("ops"))
 	}
-	if err := StartOpsAfter(ctx, db, MaxID); err != nil {
+	for _, id := range []int64{MaxID, MaxNamedID + 1} {
+		if err := StartOpsAfter(ctx, db, id); err == nil {
+			t.Errorf("the operations' counter moved to %d", id)
+		}
+		if err := StartFilesAfter(ctx, db, id); err == nil {
+			t.Errorf("the files' counter moved to %d", id)
+		}
+	}
+	if seq("ops") != 0 || seq("files") != 0 {
+		t.Errorf("the counters moved: %d, %d", seq("ops"), seq("files"))
+	}
+	if err := StartOpsAfter(ctx, db, MaxNamedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO ops(disk_id, kind, path, started_ns, state) VALUES ('d', 'trash', x'61', 0, 'done')"); err != nil {
-		t.Errorf("no operation after MaxID: %v", err)
+	result, err := db.ExecContext(ctx, "INSERT INTO ops(disk_id, kind, path, started_ns, state) VALUES ('d', 'trash', x'61', 0, 'done')")
+	if err != nil {
+		t.Fatalf("no operation after MaxNamedID: %v", err)
+	}
+	if id, err := result.LastInsertId(); err != nil || id != MaxNamedID+1 {
+		t.Errorf("the next operation: %d, %v", id, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state)
+		VALUES ('t1', 'a', 'ext4', '/a', 'media', 'Atoll', 'data', 0, '[]', 'online')`); err != nil {
+		t.Fatal(err)
+	}
+	own := []FoundTrash{
+		{OpID: MaxNamedID + 2, Path: "a.mkv", TrashPath: "2026-01-02/" + strconv.FormatInt(MaxNamedID+2, 10) + "/a.mkv", Size: 1},
+		{OpID: MaxID, Path: "b.mkv", TrashPath: "2026-01-02/9007199254740991/b.mkv", Size: 1},
+	}
+	// Up to MaxID, every entry is listed again, but under an id the catalog gives past MaxNamedID: under its own, one
+	// moved the counter there, and at MaxID gave every operation after it an id past MaxID (the review of 2026-12-09
+	// of scrutineer's fixes, its finding 1). The next id the catalog gives is a.mkv's folder's: it is skipped, so that
+	// a.mkv reads as renumbered, as every entry listed so does (the maintainer's remedy (c) of 2026-12-09).
+	for _, e := range own {
+		if _, err := ListTrashAgain(ctx, db, "t1", []FoundTrash{e}); err == nil {
+			t.Errorf("listed again under its own id: %d", e.OpID)
+		}
+	}
+	if seq("ops") != MaxNamedID+1 {
+		t.Errorf("the operations' counter moved: %d", seq("ops"))
+	}
+	given, err := ListTrashRenumbered(ctx, db, []RenumberedTrash{{Disk: "t1", FoundTrash: own[1]}, {Disk: "t1", FoundTrash: own[0]}})
+	if err != nil {
+		t.Fatalf("the entries of the trash up to MaxID: %v", err)
+	}
+	if len(given) != 2 || given[0].Path != "a.mkv" || given[0].Given != MaxNamedID+3 || given[1].Path != "b.mkv" || given[1].Given != MaxNamedID+4 {
+		t.Errorf("listed again: %+v", given)
+	}
+	if seq("ops") != MaxNamedID+4 {
+		t.Errorf("the operations' counter: %d", seq("ops"))
+	}
+	if err := EachTrashEntry(ctx, db, func(e *TrashEntry) error {
+		if !e.Renumbered() {
+			t.Errorf("%s, of operation %d at %s, does not read as renumbered", e.Path, e.OpID, e.TrashPath)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var listed int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM trash WHERE op_id > ?", MaxNamedID).Scan(&listed); err != nil || listed != 2 {
+		t.Errorf("listed again past MaxNamedID: %d, %v", listed, err)
 	}
 }
 

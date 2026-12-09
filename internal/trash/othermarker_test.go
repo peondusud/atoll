@@ -61,7 +61,7 @@ func TestNothingIsWrittenToADiskFoundOfAnotherPool(t *testing.T) {
 		if !s.Writable("t3") {
 			t.Fatal("t3 cannot be written to before it is opened")
 		}
-		if err := s.RemoveUserFolder(t.Context(), "t3", "d"); err != nil {
+		if err := s.RemoveUserFolder(t.Context(), "t3", "d", ""); err != nil {
 			t.Fatal(err)
 		}
 		if !b.there("t3", "d") || b.count("SELECT count(*) FROM ops WHERE kind = 'rmdir'") != 0 {

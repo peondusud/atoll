@@ -79,6 +79,9 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..3
 
 PathLess(p, q) == p[1] < q[1] \/ (p[1] = q[1] /\ p[2] < q[2])
 MinPath(S) == CHOOSE p \in S : \A q \in S : p = q \/ PathLess(p, q)
+(* The one element of a set that holds one: TLC stops where it holds more, as a CHOOSE would take one of them and
+   check that one alone. *)
+TheOne(S, why) == CHOOSE x \in S : Assert(S = {x}, why)
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 NextIn(d, S) == LET c == {e \in S : e > d} IN IF c = {} THEN NDisks + 1 ELSE Min(c)
 
@@ -139,8 +142,11 @@ DAt(d, p) == IF droot[d][p[1]] = 0 THEN 0 ELSE objs[droot[d][p[1]]].dkids[p[2]]
 (* A version is held durably at a path of a disk, or in a disk's <workdir>/tmp/, where a swap parks a copy. *)
 Held(v) == \/ \E d \in Disks, p \in Paths : DAt(d, p) # 0 /\ objs[DAt(d, p)].dver = v
            \/ \E x \in DOMAIN objs : objs[x].kind = "file" /\ objs[x].dpk # 0 /\ objs[x].dver = v
-(* What <workdir>/tmp/ of a disk holds under an operation's id, as the kernel shows it: 0 for nothing. *)
-ParkIn(os, d, o) == LET xs == {x \in DOMAIN os : os[x].d = d /\ os[x].pk = o} IN IF xs = {} THEN 0 ELSE CHOOSE x \in xs : TRUE
+(* What <workdir>/tmp/ of a disk holds under an operation's id, as the kernel shows it: 0 for nothing. A name holds
+   one entry: TPark alone parks a copy there, once, under the id XJournalB took just before it (TheOne checks it). *)
+ParkIn(os, d, o) ==
+    LET xs == {x \in DOMAIN os : os[x].d = d /\ os[x].pk = o}
+    IN IF xs = {} THEN 0 ELSE TheOne(xs, <<"two copies parked under one name of tmp/", d, o>>)
 
 Place(f, d) == IF cc[f][d].old # None THEN cc[f][d].old ELSE cf[f].path
 Ok2(f, d) == cc[f][d].st = "ok"
@@ -468,8 +474,9 @@ RepEnd ==
    found renamed and what is new, in one transaction. A folder row whose folder is not at its name, found at a name
    with no row, and whose old name holds no file at home, is a folder renamed (watch.moveFolders): its row stays, and
    its new name and all below it get none, until it is decided. A copy's verdict: unknown at a name of an operation
-   planned there; there; moved when its place does not hold it and another name does; gone when its place holds what
-   another row's copy moved there, or nothing; replaced when its place holds another file. *)
+   planned there; there; moved when its place does not hold it and another name does, one alone, as the code reads a
+   copy found at two names uncertain (solver.VerdictOf), which no walk here finds (TheOne checks it); gone when its
+   place holds what another row's copy moved there, or nothing; replaced when its place holds another file. *)
 
 WalkStart ==
     /\ pc.ph = "walk" /\ pc.d <= NDisks
@@ -503,7 +510,7 @@ WalkCommit(d, fs, ds) ==
         cc1 == [f \in FileIds |-> [e \in Disks |->
                   IF e # d \/ ~Ok2(f, e) THEN cc[f][e]
                   ELSE LET v == verdict(f) IN
-                       [cc[f][e] EXCEPT !.v = v, !.to = IF v = "moved" THEN CHOOSE q \in movedTo(f) : TRUE ELSE None,
+                       [cc[f][e] EXCEPT !.v = v, !.to = IF v = "moved" THEN TheOne(movedTo(f), <<"a copy found at two names", d, f>>) ELSE None,
                                         !.gk = clock(v, cc[f][e].gk)]]]
         newAt(p) == fs[p] # 0 /\ ~known(fs[p]) /\ ~PlannedAt(d, p) /\ p[1] \notin tops
         atPath(p) == {f \in FileIds : cf[f].on /\ cf[f].path = p}
@@ -831,24 +838,26 @@ Behind(d) == {f \in FileIds : cf[f].on /\ Ok2(f, d) /\ cc[f][d].old # None}
 BelowJob(d, f) == \E j \in fj[d] : cc[f][d].old[1] = j[1] \/ cf[f].path[1] = j[1]
 
 (* jobs.findSwap: of the copies left path-taken, by place, the first whose targets lead round a cycle back to it, and
-   the copy at its target. *)
-AtPlace(d, S, p) == {g \in S : Place(g, d) = p}
-RECURSIVE Leads(_, _, _, _, _)
-Leads(d, S, start, f, n) ==
-    IF n = 0 THEN FALSE
-    ELSE LET nx == AtPlace(d, S, cf[f].path) IN
-         nx # {} /\ LET g == CHOOSE g \in nx : TRUE IN g = start \/ Leads(d, S, start, g, n - 1)
-Cyclic(d, S) == {f \in S : Leads(d, S, f, f, Cardinality(S))}
+   the copy at its target. The code knows which copy sits at a place from a map of the copies left path-taken, one
+   for each place: were two to say they sit at one place, the map would keep one of them, the same for the whole
+   search. Each such map is checked (Residents, in RoundEnd), not one of them alone. *)
+Residents(d, S) == LET P == {Place(g, d) : g \in S} IN {r \in [P -> S] : \A p \in P : Place(r[p], d) = p}
+RECURSIVE Leads(_, _, _, _)
+Leads(res, start, f, n) ==
+    IF n = 0 \/ cf[f].path \notin DOMAIN res THEN FALSE
+    ELSE res[cf[f].path] = start \/ Leads(res, start, res[cf[f].path], n - 1)
+Cyclic(S, res) == {f \in S : Leads(res, f, f, Cardinality(S))}
 
 (* The end of a round: another when this one moved anything; otherwise the exchange of a cycle, in one step where the
    driver can, through tmp/ where it cannot, its first operation journaled; otherwise the next disk. *)
 RoundEnd ==
     /\ pc.ph = "round" /\ Ok(pc.d)
     /\ {f \in Behind(pc.d) \ pc.done : ~BelowJob(pc.d, f)} = {}
-    /\ LET d == pc.d
-           C == Cyclic(d, pc.stuck)
+    /\ \E res \in Residents(pc.d, pc.stuck) :
+       LET d == pc.d
+           C == Cyclic(pc.stuck, res)
            a == CHOOSE a \in C : \A b \in C : a = b \/ PathLess(Place(a, d), Place(b, d))
-           b == CHOOSE b \in AtPlace(d, pc.stuck, cf[a].path) : TRUE
+           b == res[cf[a].path]
        IN IF pc.moved
           THEN /\ pc' = [ph |-> "round", d |-> d, done |-> {}, moved |-> FALSE, stuck |-> {}]
                /\ UNCHANGED <<ops, nextOp>>

@@ -38,6 +38,27 @@ func TestSameExecutable(t *testing.T) {
 	}
 }
 
+// Only atoll daemon without --until-idle runs for good, whatever --config comes first: the process a disk command tells
+// (specs.md §15.13). This test went out with c3dd279, which rewrote the file for TestSameExecutable, and came back on
+// 2026-12-09, the function unchanged since it was written.
+func TestRunsForGood(t *testing.T) {
+	for cmdline, want := range map[string]bool{
+		"/usr/local/bin/atoll\x00daemon\x00":                                      true,
+		"/usr/local/bin/atoll\x00daemon\x00--foreground\x00":                      true,
+		"/usr/local/bin/atoll\x00--config\x00/etc/a.toml\x00daemon\x00":           true,
+		"/usr/local/bin/atoll\x00--config=/etc/a.toml\x00daemon\x00--dry-run\x00": true,
+		"/usr/local/bin/atoll\x00daemon\x00--until-idle\x00":                      false,
+		"/usr/local/bin/atoll\x00scan\x00":                                        false,
+		"/usr/local/bin/atoll\x00--config\x00daemon\x00scan\x00":                  false,
+		"/usr/local/bin/atoll\x00":                                                false,
+		"":                                                                        false,
+	} {
+		if got := runsForGood([]byte(cmdline)); got != want {
+			t.Errorf("%q: %v", cmdline, got)
+		}
+	}
+}
+
 // A hangup that comes while the daemon reads its configuration finds it listening: unheard, it ended a daemon that was
 // starting, as a disk command run then, or systemctl reload, sends one (specs.md §15.13). The daemon runs as a process
 // of its own here, since the signal that is not heard ends the process it reaches.

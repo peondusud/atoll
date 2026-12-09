@@ -137,6 +137,10 @@ type PropCopy struct {
 	// its file follows ahead of where the view presents it (specs.md §15.12, §21.2; conformance/models/README.md,
 	// observation 1 of 2026-12-05, the maintainer's remedy that day, "follow t1's direct rename").
 	PastView bool
+	// Stale says that the catalog calls the copy stale: it holds a version that came before the file's, and goes when
+	// its file is deleted, a peer of the copies gone when one of them held the current version (specs.md §15.4,
+	// §15.12; conformance/models/README.md, flaw 61, the maintainer's remedy of 2026-12-08, stale-goes).
+	Stale bool
 }
 
 // PropFile is one file to decide about. Follow is the new path it takes because a folder above it was
@@ -578,11 +582,15 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		earliest = min(earliest, c.FirstSeenNS)
 	}
 	allVerified := !slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Verified })
+	// What went held the current version when a copy gone was not stale: a stale copy left, there as its row says, or
+	// on a disk away, whose job moves only what its row records, goes with the file, as it would have gone to the trash
+	// to be made again from what went (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes).
+	current := slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Stale })
 	for _, c := range left {
 		if c.Verdict != VerdictThere && c.Verdict != VerdictUnknown {
 			return false
 		}
-		peer := c.CreatedBy == CreatedByAtoll || (c.Verified && allVerified && c.FirstSeenNS <= earliest)
+		peer := c.CreatedBy == CreatedByAtoll || (c.Verified && allVerified && c.FirstSeenNS <= earliest) || (c.Stale && current)
 		if !peer {
 			return false
 		}

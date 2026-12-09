@@ -47,7 +47,9 @@
    RENAME_NOREPLACE, the power cut and Atoll's own view (Replication.tla's), the SSD cache's own rules and the view's
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
    and the order of a purge for room (conformance/vectors/trash_purge.json), restore --to, the chunks of a repair, an
-   entry from before migration 0031, known by its inode alone as a link's is: see README.md.
+   entry a catalog rebuild renumbered, which a restore never takes for the newest of its path while one of that path is
+   not (§9, §17.4: no rebuild runs here, Rebuild.tla's), an entry from before migration 0031, known by its inode alone
+   as a link's is: see README.md.
 
    Flaw 28, fixed (README.md): with the link guard off, a surplus copy that prune, or the SSD cache's transfer, sent
    to the trash while a user deleted, directly on their disks, the copies that stay, after the look at them and before
@@ -400,8 +402,11 @@ Decide ==
            Changed == {d \in Rows(f) : fs.root[d][f] # 0 /\ ~SameAsRow(d, f)}
            Gone == {d \in Rows(f) : fs.root[d][f] = 0}
            New == {d \in Disks \ Rows(f) : fs.root[d][f] # 0}
-           \* a new decision of the file: every queued job of it goes first, as what they were for no longer holds
+           \* a new decision of the file: every queued job of it goes first, as what they were for no longer holds, but
+           \* a modification keeps the copy of a disk queued, owed to it, from the copy that changed (owed-kept, the
+           \* maintainer's remedy of 2026-12-08 for flaw 64 of README.md)
            rest == SelectSeq(cat.jobs, LAMBDA j : j.f # f)
+           queuedTo(e) == \E i \in 1..Len(cat.jobs) : cat.jobs[i].f = f /\ cat.jobs[i].k = "copy" /\ cat.jobs[i].d = e
            copyTo(e, d) == <<[k |-> "copy", d |-> e, f |-> f, rsn |-> "", from |-> d]>>
        IN /\ pc' = [pc EXCEPT !.todo = @ \ {f}]
           /\ IF ~(Writable(1) /\ Writable(2)) \/ cat.cf[f].cfl THEN UNCHANGED cat
@@ -418,7 +423,7 @@ Decide ==
                                  !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
                                  !.jobs = IF e \in Rows(f) /\ fs.root[e][f] # 0
                                           THEN rest \o <<[k |-> "trash", d |-> e, f |-> f, rsn |-> "overwritten", from |-> 0]>> \o copyTo(e, d)
-                                          ELSE IF e \in Rows(f) THEN rest \o copyTo(e, d)
+                                          ELSE IF e \in Rows(f) \/ queuedTo(e) THEN rest \o copyTo(e, d)
                                           ELSE rest]
                   [] Gone \ Stale # {} ->
                        IF Gone = Rows(f)
@@ -434,8 +439,27 @@ Decide ==
                        IN cat' = [cat EXCEPT !.cr[d][f] = NoRow, !.jobs = rest \o copyTo(d, Other(d))]
                   [] New # {} ->
                        LET d == CHOOSE x \in New : TRUE
+                           e == Other(d)
                            o == fs.root[d][f]
-                       IN IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE]
+                           \* the file made again: a copy where its disk has no row, of a file whose deletion is decided
+                           \* and waits for a trash job, is a change of that file, never a conflict with the version the
+                           \* user deleted (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68 of
+                           \* README.md): another version makes the copy left stale, sent to the trash, overwritten, then
+                           \* refreshed, as a copy changed does; the same drops the deletion's jobs (metadata-drops)
+                           again == cat.cf[f].on /\ \E i \in 1..Len(cat.jobs) :
+                                        cat.jobs[i].f = f /\ cat.jobs[i].k = "trash" /\ cat.jobs[i].rsn = "deleted"
+                       IN IF again /\ cat.cf[f].v # fs.obj[o].v
+                          THEN cat' = [cat EXCEPT
+                                 !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
+                                 !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v],
+                                 !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
+                                 !.jobs = IF e \in Rows(f) /\ fs.root[e][f] # 0
+                                          THEN rest \o <<[k |-> "trash", d |-> e, f |-> f, rsn |-> "overwritten", from |-> 0]>> \o copyTo(e, d)
+                                          ELSE IF e \in Rows(f) \/ queuedTo(e) THEN rest \o copyTo(e, d)
+                                          ELSE rest]
+                          ELSE IF again
+                          THEN cat' = [cat EXCEPT !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v], !.jobs = rest]
+                          ELSE IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE]
                           ELSE cat' = [cat EXCEPT !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
                                                   !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v]]
                   [] OTHER -> UNCHANGED cat

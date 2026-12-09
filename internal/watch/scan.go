@@ -65,6 +65,11 @@ type Report struct {
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
 	FolderMoves []FolderMove
+	// PutOff holds the folders found renamed from a name that waits, an operation planned at or above it, whose move
+	// waits with it (waited-move), from that name to the one the walk found them at, in byte order: a folder's rename
+	// of the view between those names waits for them (conformance/models/README.md, flaw 54, the maintainer's remedy of
+	// 2026-12-07, "put-off-waits"). Their clocks are left as they are: the walk that finds the move counts the debounce.
+	PutOff []FolderMove
 	// UnfoundFolders holds the folders found at neither name whose rows stay for the copies below them. What their
 	// rows say of a name is on its way out.
 	UnfoundFolders []string
@@ -333,7 +338,12 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
 	} else {
 		var walked *Walked
-		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads); err == nil {
+		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
+		var known int64
+		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
 			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
 		}
 	}
@@ -368,8 +378,15 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		}
 	}
 	if look.Write {
-		if err := catalog.WriteWalk(ctx, db, d.ID, now, found); err != nil {
+		again, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
+		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		// The file made again at the path of one whose deletion waits is a change of that file, which the pass decides
+		// once due, as it does an atomic save's: what it looks at is a copy replaced by a regular file, at the change
+		// time the walk found (made-again-replaces; specs.md §15.10).
+		for _, a := range again {
+			r.Seen = append(r.Seen, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
 		}
 	}
 	r.Walked = true
@@ -382,7 +399,7 @@ func needsConfirming(r *Report) bool {
 	})
 }
 
-func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits, reads *xattrReader) (*Walked, error) {
+func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limits, reads *xattrReader, files int) (*Walked, error) {
 	root, err := m.OpenRoot(d.Mount, d.Root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
@@ -392,7 +409,7 @@ func walkRoot(ctx context.Context, m disks.Machine, d *config.Disk, limits Limit
 		_ = root.Close()
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
 	}
-	walked, err := Walk(ctx, root, limits)
+	walked, err := walkWithRoom(ctx, root, limits, files)
 	if err == nil {
 		err = reads.readAll(ctx, root, walked)
 	}
@@ -1107,6 +1124,8 @@ type planKit struct {
 	released   func(string) bool
 	// running gives, by file, the disks of its pending copies whose job is running (specs.md §14.1).
 	running map[int64][]string
+	// refresh gives, by file, the disks of its pending copies whose job is a stale copy's refresh (specs.md §15.4).
+	refresh map[int64][]string
 }
 
 func newPlanKit(ctx context.Context, db *sql.DB, c *config.Config, diskList []catalog.Disk, released func(string) bool) (*planKit, error) {
@@ -1114,8 +1133,12 @@ func newPlanKit(ctx context.Context, db *sql.DB, c *config.Config, diskList []ca
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	refresh, err := catalog.RefreshCopies(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	k := &planKit{c: c, position: make(map[string]int, len(diskList)), state: make(map[string]solver.DiskState, len(diskList)),
-		placements: map[placementKey]*solver.Placement{}, released: released, running: running}
+		placements: map[placementKey]*solver.Placement{}, released: released, running: running, refresh: refresh}
 	for i := range diskList {
 		k.position[diskList[i].ID] = diskList[i].Position
 		k.state[diskList[i].ID] = solver.DiskState(diskList[i].State)
@@ -1140,13 +1163,17 @@ func (k *planKit) planFile(f *catalog.FileRow, leaving bool, residency solver.Re
 			colocate: policy.Colocate}
 	}
 	copies := make([]solver.Copy, 0, len(f.Copies))
+	aside := AsideDisks(f, k.state)
 	for j := range f.Copies {
 		cp := &f.Copies[j]
 		// A copy whose clock runs is no source: nothing is at its name until its file is decided (specs.md §13.4).
 		plan := solver.Copy{Disk: cp.Disk, State: solver.CopyState(cp.State), CreatedBy: cp.CreatedBy, FirstSeenNS: cp.FirstSeenNS, Away: cp.GoneNS.Valid,
-			Unverified: !cp.VerifiedNS.Valid}
+			Unverified: !cp.VerifiedNS.Valid, Aside: slices.Contains(aside, cp.Disk)}
 		// A pending copy whose job is running is kept and counted, never canceled (specs.md §13.4, §14.1).
 		plan.Running = plan.State == solver.CopyPending && slices.Contains(k.running[f.ID], cp.Disk)
+		// A stale copy's refresh, or a copy of a file in manual mode, which atoll replicate asked for, is owed to its
+		// disk, whatever atoll replicate's own plan releases (owed-kept; specs.md §12.3, §13.4, §15.4).
+		plan.Owed = plan.State == solver.CopyPending && (update.Mode == "manual" || slices.Contains(k.refresh[f.ID], cp.Disk))
 		if cp.OldPath != nil {
 			plan.OldPath = *cp.OldPath
 		}
@@ -1223,10 +1250,12 @@ func placementFor(known map[placementKey]*solver.Placement, key placementKey) *s
 
 func originalOf(f *catalog.FileRow, position map[string]int, state map[string]solver.DiskState) (string, error) {
 	candidates := make([]solver.Candidate, 0, len(f.Copies))
+	aside := AsideDisks(f, state)
 	for i := range f.Copies {
 		cp := &f.Copies[i]
 		candidate := solver.Candidate{
 			Disk: cp.Disk, Position: position[cp.Disk], State: solver.CopyState(cp.State), DiskState: state[cp.Disk], FirstSeenNS: cp.FirstSeenNS,
+			Aside: slices.Contains(aside, cp.Disk),
 		}
 		if cp.BtimeNS.Valid {
 			candidate.CreationNS = &cp.BtimeNS.Int64
@@ -1243,6 +1272,38 @@ func originalOf(f *catalog.FileRow, position map[string]int, state map[string]so
 		return "", fmt.Errorf("original: %w", err)
 	}
 	return original, nil
+}
+
+// AsideDisks gives the disks of a file's copies set aside, nil for most files: a user copy first seen after its file
+// and never verified, as one a disk added brings, while another copy holds the file (adopted-pending, the maintainer's
+// remedy of 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4, §15.10). The
+// state of each disk is the catalog's.
+func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	at := func(i int) solver.AsideCopy {
+		c := &f.Copies[i]
+		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
+			Verified: c.VerifiedNS.Valid}
+	}
+	// Most files have no copy a disk added may have brought: they are told so with nothing made.
+	some := false
+	for i := range f.Copies {
+		c := at(i)
+		some = some || solver.Adopted(&c, f.FirstSeenNS)
+	}
+	if !some {
+		return nil
+	}
+	copies := make([]solver.AsideCopy, len(f.Copies))
+	for i := range copies {
+		copies[i] = at(i)
+	}
+	var out []string
+	for i, aside := range solver.SetAside(f.FirstSeenNS, copies) {
+		if aside {
+			out = append(out, f.Copies[i].Disk)
+		}
+	}
+	return out
 }
 
 // applyResults gives each file the state the plan says, with conflict and corrupt kept, as they
@@ -1311,9 +1372,24 @@ type hashWriter struct {
 	db      *sql.DB
 	machine disks.Machine
 	// stamp is the time the catalog records: when the run began.
-	stamp   int64
+	stamp int64
+	// states are the disks' states the catalog holds, which say whether a copy is set aside (AsideDisks).
+	states  map[string]solver.DiskState
 	pending []catalog.HashWrite
 	since   int64
+}
+
+// newHashWriter gives a run of reads its writer, with the disks' states the catalog holds.
+func newHashWriter(ctx context.Context, db *sql.DB, m disks.Machine, stamp int64) (*hashWriter, error) {
+	list, err := catalog.Disks(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	states := make(map[string]solver.DiskState, len(list))
+	for i := range list {
+		states[list[i].ID] = solver.DiskState(list[i].State)
+	}
+	return &hashWriter{db: db, machine: m, stamp: stamp, states: states}, nil
 }
 
 // add takes what reading one file gave, and commits what waits when a second has gone by, or at once for a file
@@ -1349,7 +1425,10 @@ func (w *hashWriter) kept(ctx context.Context, err error) error {
 
 // hashCopies reads the copies on the disks that were walked, file after file (specs.md §15.10).
 func hashCopies(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, out *Outcome, now int64) error {
-	w := &hashWriter{db: db, machine: m, stamp: now}
+	w, err := newHashWriter(ctx, db, m, now)
+	if err != nil {
+		return err
+	}
 	return w.kept(ctx, hashWalked(ctx, db, c, m, out, w))
 }
 
@@ -1422,7 +1501,10 @@ type HashSlice struct {
 // §15.13). It walks nothing: a copy that is no longer what its row says is left as it is, for the next pass to look
 // at, and so is one on a disk that fails.
 func HashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64) (*HashSlice, error) {
-	w := &hashWriter{db: db, machine: m, stamp: m.Now()}
+	w, err := newHashWriter(ctx, db, m, m.Now())
+	if err != nil {
+		return nil, err
+	}
 	out, err := hashNew(ctx, db, c, m, until, w)
 	if err = w.kept(ctx, err); err != nil {
 		return nil, err
@@ -1615,8 +1697,22 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 	}
 	slices.SortFunc(copies, func(a, b *catalog.CopyRow) int { return cmp.Compare(order[a.Disk], order[b.Disk]) })
+	// A file with no hash takes it from a copy that stands for it, never from one set aside, which may hold an older
+	// version a disk added brought (adopted-pending, specs.md §15.10): those come after the others, each by position.
+	var aside []string
+	if f.Hash == nil {
+		aside = AsideDisks(f, w.states)
+	}
+	slices.SortStableFunc(copies, func(a, b *catalog.CopyRow) int {
+		return cmp.Compare(asideRank(aside, a), asideRank(aside, b))
+	})
 	var read []copyHash
 	for _, cp := range copies {
+		// Read alone, a copy set aside would give its file no hash, and be read whole again at each pass for nothing
+		// while the copies that stand for the file cannot be: it is read only beside one of them.
+		if len(read) == 0 && slices.Contains(aside, cp.Disk) {
+			return nil
+		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
 		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
@@ -1636,9 +1732,11 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	write := catalog.HashWrite{FileID: f.ID}
 	reference := f.Hash
 	if reference == nil {
+		// The reference is the original's copy, when it was read, or the first read, which stands for the file; never a
+		// copy set aside, which the catalog's original may be, chosen while no other copy was eligible.
 		pick := &read[0]
 		for i := range read {
-			if read[i].cp.Disk == f.Original.String {
+			if read[i].cp.Disk == f.Original.String && !slices.Contains(aside, read[i].cp.Disk) {
 				pick = &read[i]
 			}
 		}
@@ -1659,6 +1757,14 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 	}
 	return w.add(ctx, &write, alone)
+}
+
+// asideRank sorts a copy set aside after the others.
+func asideRank(aside []string, c *catalog.CopyRow) int {
+	if slices.Contains(aside, c.Disk) {
+		return 1
+	}
+	return 0
 }
 
 // readCopy reads one copy to its end. It says false when that gives no hash to use: the name can

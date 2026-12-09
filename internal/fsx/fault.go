@@ -73,6 +73,13 @@ func (d *faultDir) Symlink(target, name string) error {
 	return d.Dir.Symlink(target, name)
 }
 
+func (d *faultDir) LchownIf(name string, uid, gid uint32, is func(*Stat) bool) (bool, error) {
+	if err := d.fail("lchown", name); err != nil {
+		return false, err
+	}
+	return d.Dir.LchownIf(name, uid, gid, is)
+}
+
 func (d *faultDir) Adopt(name string, like *Stat) error {
 	if err := d.fail("adopt", name); err != nil {
 		return err

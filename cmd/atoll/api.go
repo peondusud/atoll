@@ -258,14 +258,11 @@ func (a *apiServer) withToken(next http.Handler) http.Handler {
 						"refused", refused)
 				}
 			}
-			// The refusal waits before it is sent, so that the client knows nothing sooner; its connection is held that
-			// long, and no longer once the client is gone.
-			wait := time.NewTimer(a.refusedWait)
-			select {
-			case <-wait.C:
-			case <-r.Context().Done():
-			}
-			wait.Stop()
+			// The refusal waits before it is sent, so that the client knows nothing sooner, and its connection keeps
+			// its place of api.listen that long even once the client is gone: one that hangs up on the silence frees
+			// its place no sooner, and the 32 places give 128 tries a second at most (scrutineer's finding 11,
+			// 2026-12-09). A quarter of a second is far less than a connection that sends nothing holds one already.
+			time.Sleep(a.refusedWait)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="atoll"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			return

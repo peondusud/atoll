@@ -69,11 +69,16 @@ type ViewOp struct {
 	// and for one from before migration 0025 (specs.md §9, §21.2).
 	Asker *ViewAsker
 	// Holders are, for a folder's rename, the disks that held the folder when it was journaled, in byte order
-	// (view_holders): nil for one from before migration 0028, and for any other operation (specs.md §9, §21.2).
+	// (view_holders): nil for one from before migration 0028; for a folder made, its disk, and for a folder's removal,
+	// the disks that held the folder, nil for one from before migration 0034; nil for any other operation (specs.md §9,
+	// §21.2).
 	Holders []string
 	// HolderKeys gives, of those holders, the inode of the folder each held at the old name, in decimal, written before
 	// the view renamed it there (view_holders.folder_key): none for a holder the view did not look at yet, and for one
-	// from before migration 0029 (specs.md §9, §21.2; the maintainer's remedy of 2026-12-05, "holder-keys").
+	// from before migration 0029 (specs.md §9, §21.2; the maintainer's remedy of 2026-12-05, "holder-keys"). For a
+	// folder made, the folder it made; for a folder's removal, the folder each holder held at the name, looked at
+	// before the view removed it there, or, on a disk it held no handle on, the one its last make there made, else the
+	// one the disk's entry records there (the maintainer's remedy of 2026-12-08, "keyed-left").
 	HolderKeys map[string]string
 }
 
@@ -130,7 +135,9 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	if err := dropXattrReads(ctx, tx, v.Path, v.Path2); err != nil {
 		return err
 	}
-	if v.Kind != ViewRename || !v.Folder {
+	// A folder's rename, a folder made and a folder's removal name the disks they touch, each keyed with its folder
+	// before the view writes there (migrations 0028, 0029 and 0034).
+	if !v.Folder || v.Kind != ViewRename && v.Kind != ViewMkdir && v.Kind != ViewRmdir {
 		return nil
 	}
 	v.Holders = slices.Compact(slices.Sorted(slices.Values(v.Holders)))
@@ -593,7 +600,9 @@ func NameViewFolder(ctx context.Context, db *sql.DB, id int64, disk, fileKey str
 // KeyViewHolder says, of a folder's rename through the view still planned, the inode of the folder a holder holds at
 // the old name, committed before the view renames it there: a holder that holds that folder at the new name made the
 // rename, and what it holds below the old name since is a user's (specs.md §9, §21.2; conformance/models/README.md,
-// flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys").
+// flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys"). Of a folder made, the folder it made, before it is
+// done; of a folder's removal, the folder a holder holds at the name, before the view removes it there: a pass takes
+// away from a disk the removal skipped only that folder (the maintainer's remedy of 2026-12-08, "keyed-left").
 func KeyViewHolder(ctx context.Context, db *sql.DB, id int64, disk, folderKey string) error {
 	const keySQL = `UPDATE view_holders SET folder_key = ?
 		WHERE view_op_id = ? AND disk_id = ? AND EXISTS (SELECT 1 FROM view_ops WHERE id = ? AND state = 'planned')`
@@ -601,6 +610,70 @@ func KeyViewHolder(ctx context.Context, db *sql.DB, id int64, disk, folderKey st
 		return fmt.Errorf("view journal: %w", err)
 	}
 	return nil
+}
+
+// ViewLeftKey gives the inode, in decimal, of the folder a disk holds at a name as the view's journal and the catalog
+// know it, for a removal of that name, journaled as operation before, that holds no handle on that disk: the folder a
+// pass takes away there once it is empty (specs.md §21.2; conformance/models/README.md, flaw 54, the maintainer's
+// remedy of 2026-12-08, "keyed-left"). It is the folder the last operation of the view before it, not undone, put
+// there, as it keyed it on that disk: a make there, or a folder's rename onto that name; unless a later one took a
+// folder away from that name there, a removal or a folder's rename from it. Else it is the one the disk's entry there
+// records, but for a folder an operation of the view took away from that name and never put back: a rename of the view
+// whose disk's walk waited there leaves the entry recording it. The entry wins too where it records another folder,
+// born after the operation that put the view's there was journaled: a user's, made there since. "" when none is known,
+// as before migration 0034: the folder stays, as a pass takes away none it cannot know.
+func ViewLeftKey(ctx context.Context, db *sql.DB, before int64, disk, path string) (string, error) {
+	// The operations onto the name, then those at it, each by its index (view_ops_folders_to, view_ops_folders).
+	const opsSQL = `SELECT o.id, 1, h.folder_key, o.at_ns FROM view_ops o JOIN view_holders h ON h.view_op_id = o.id
+			WHERE o.folder = 1 AND o.lpath2 = ?1 AND o.kind = 'rename' AND o.id < ?2 AND h.disk_id = ?3
+				AND o.state <> 'undone' AND COALESCE(h.folder_key, '') <> ''
+		UNION ALL
+		SELECT o.id, o.kind = 'mkdir', h.folder_key, o.at_ns FROM view_ops o JOIN view_holders h ON h.view_op_id = o.id
+			WHERE o.folder = 1 AND o.lpath = ?1 AND o.kind IN ('mkdir', 'rmdir', 'rename') AND o.id < ?2 AND h.disk_id = ?3
+				AND o.state <> 'undone' AND COALESCE(h.folder_key, '') <> ''
+		ORDER BY 1`
+	at := []byte(path)
+	rows, err := db.QueryContext(ctx, opsSQL, at, before, disk)
+	if err != nil {
+		return "", fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var cur string
+	var curAt int64
+	gone := map[string]bool{}
+	for rows.Next() {
+		var id int64
+		var put bool
+		var key string
+		var atNS int64
+		if err := rows.Scan(&id, &put, &key, &atNS); err != nil {
+			return "", fmt.Errorf("view journal: %w", err)
+		}
+		if put {
+			cur, curAt = key, atNS
+			delete(gone, key)
+		} else {
+			cur = ""
+			gone[key] = true
+		}
+	}
+	// Closed before the entry is read, so that the two never hold two connections at once.
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return "", fmt.Errorf("view journal: %w", err)
+	}
+	var entry sql.NullString
+	var born sql.NullInt64
+	err = db.QueryRowContext(ctx, "SELECT file_key, btime_ns FROM entries WHERE disk_id = ? AND lpath = ? AND kind = 'dir'", disk, at).Scan(&entry, &born)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("entries: %w", err)
+	}
+	switch e := entry.String; {
+	case e == "" || gone[e]:
+		return cur, nil
+	case cur == "" || born.Valid && born.Int64 > curAt:
+		return e, nil
+	}
+	return cur, nil
 }
 
 // HoldViewOp says that the view holds open again a write or a new file it journaled, done and not taken in yet. It
@@ -656,6 +729,10 @@ const openViewOpsSQL = `
 		COALESCE(disk2_id, ''), COALESCE((SELECT o.kind FROM ops o WHERE o.id = view_ops.op_id), ''),
 		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid
 	FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id`
+
+// viewOpsOnSinceSQL is openViewOpsSQL for every operation on a disk journaled at or after a time, taken in or not,
+// undone or not.
+var viewOpsOnSinceSQL = strings.Replace(openViewOpsSQL, "taken_ns IS NULL AND state <> 'undone'", "disk_id = ? AND at_ns >= ?", 1)
 
 // ViewFolderKey gives the inode, in decimal, of the folder the last folder's rename of the view from one name to
 // another, done, taken in or not, keyed on a disk before it renamed it there (view_holders.folder_key): "" when no such
@@ -717,7 +794,17 @@ func ViewFolderUnkeyedSince(ctx context.Context, db *sql.DB, disk, from, to stri
 // OpenViewOps gives the operations of the view that no pass has taken in, planned or done, by id: what the view
 // presents over the catalog's rows (specs.md §21.2).
 func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
-	rows, err := db.QueryContext(ctx, openViewOpsSQL)
+	return readViewOps(ctx, db, openViewOpsSQL)
+}
+
+// ViewOpsOnSince gives every operation of the view on a disk journaled at or after a time in Unix nanoseconds UTC, in
+// the order of their ids, taken in or not, undone or not (jobs.viewTouchedOnly).
+func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) ([]ViewOp, error) {
+	return readViewOps(ctx, db, viewOpsOnSinceSQL, disk, since)
+}
+
+func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]ViewOp, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("view journal: %w", err)
 	}

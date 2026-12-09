@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 )
 
 // ReadFile reads a whole file that is not on a pool disk, such as the configuration.
@@ -29,7 +30,8 @@ func Readlink(path string) (string, error) {
 // ReadAt reads n bytes of a file or a block device from off, such as a few sectors of a device that holds no mounted
 // filesystem; fewer when it ends first. An error wraps fs.ErrNotExist when there is nothing at path.
 func ReadAt(path string, off int64, n int) ([]byte, error) {
-	f, err := os.Open(path)
+	// O_NOCTTY: a name of a device that leads to a terminal does not become the terminal of a process that has none.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOCTTY, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
 	}

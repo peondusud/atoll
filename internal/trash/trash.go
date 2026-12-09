@@ -509,12 +509,12 @@ func (s *Session) cleanTmp(ctx context.Context, id string, handle *ops.Disk) err
 	return nil
 }
 
-// highestPart gives the highest operation id the names of a tmp/ give, those past the ids a catalog gives left out, as
-// none of Atoll's, and 0 when none gives one.
+// highestPart gives the highest operation id the names of a tmp/ give, those past catalog.MaxNamedID left out, as a
+// name moves no counter past it, and 0 when none gives one.
 func highestPart(names []string) int64 {
 	highest := int64(0)
 	for _, name := range names {
-		if id, _, _, ok := layout.PartOp(name); ok && id <= catalog.MaxID {
+		if id, _, _, ok := layout.PartOp(name); ok && id <= catalog.MaxNamedID {
 			highest = max(highest, id)
 		}
 	}
@@ -845,7 +845,11 @@ func (s *Session) Transfer(ctx context.Context, f *catalog.FileRow, c *catalog.C
 }
 
 // dataCopiesHold says whether every copy of a file on a data disk the catalog calls ok is what its row says, as a look
-// finds it now, and whether there is one: what a transfer leans on before its purge. A disk that fails the look is lost
+// finds it now, and whether there is one that stands for the file: what a transfer leans on before its purge. A copy a
+// disk added may have brought, a user copy first seen after its file and never verified, may hold an older version
+// (adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md; specs.md §7): it
+// is looked at, and never holds the file alone. It is set aside while the copy on the cache holds the file, and the
+// copy's row is gone by now, so that whether it is set aside can no longer tell. A disk that fails the look is lost
 // (invariant 4), and says the copy does not hold.
 func (s *Session) dataCopiesHold(ctx context.Context, fileID int64, cacheDisk string) (bool, error) {
 	f, err := catalog.FileByID(ctx, s.db, fileID)
@@ -866,7 +870,10 @@ func (s *Session) dataCopiesHold(ctx context.Context, fileID int64, cacheDisk st
 		if err != nil || !same {
 			return false, err
 		}
-		held++
+		adopted := solver.AsideCopy{State: solver.CopyState(c.State), CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid}
+		if !solver.Adopted(&adopted, f.FirstSeenNS) {
+			held++
+		}
 	}
 	return held > 0, nil
 }
@@ -902,9 +909,10 @@ func (s *Session) sendFor(ctx context.Context, f *catalog.FileRow, c *catalog.Co
 	if handle.Leaves(place) {
 		return OutcomeNameRefused, nil, nil
 	}
-	// A stale copy holds a version that came before the file's hash, and a corrupt one holds none.
+	// A stale copy holds a version that came before the file's hash, whatever sends it, a deletion of its file included
+	// (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes), and a corrupt one holds none.
 	hash := f.Hash
-	if reason == catalog.ReasonOverwritten || reason == catalog.ReasonQuarantined || reason == catalog.ReasonRepaired {
+	if reason == catalog.ReasonOverwritten || reason == catalog.ReasonQuarantined || reason == catalog.ReasonRepaired || c.State == string(solver.CopyStale) {
 		hash = nil
 	}
 	op, err := catalog.BeginTrash(ctx, s.db, &catalog.TrashStart{
@@ -1007,9 +1015,10 @@ type EntryItem struct {
 	Why string
 }
 
-// Restore puts back, for each path at or below under, its newest entry (specs.md §17.4). An entry from
-// before a restore of its path that a reprise finished in this run is left alone: that restore was what
-// this asks for.
+// Restore puts back, for each path at or below under, its newest entry (specs.md §17.4): its last by operation of
+// those a rebuild did not renumber, and the last of them all when it renumbered each (catalog.TrashEntry.Renumbered;
+// the maintainer's remedy (c) of 2026-12-09). An entry from before a restore of its path that a reprise finished in
+// this run is left alone: that restore was what this asks for.
 func (s *Session) Restore(ctx context.Context, under string, each func(*EntryItem) error) (*Summary, error) {
 	return s.restore(ctx, under, s.restoreEntry, each)
 }
@@ -1038,17 +1047,30 @@ func (s *Session) restore(ctx context.Context, under string, one func(context.Co
 		return nil
 	}
 	// The entries of that path and below it, read through their index, and nothing of the rest of the trash. By
-	// path, then by operation, so the last of a path is its newest: each waits for the next to say so.
-	var held *catalog.TrashEntry
+	// path, then by operation, so the last of a path is its newest, but for one a rebuild renumbered, which nothing
+	// places among the others: each waits for the next to say so. held is the last of its path a rebuild did not
+	// renumber, and renumbered the last it did, taken only when the path has no other.
+	var held, renumbered *catalog.TrashEntry
+	newest := func() *catalog.TrashEntry {
+		if held != nil {
+			return held
+		}
+		return renumbered
+	}
 	var failed error
 	err := catalog.EachTrashEntryBelow(ctx, s.db, under, func(e *catalog.TrashEntry) error {
-		if held != nil && held.Path != e.Path {
-			if failed = settle(held); failed != nil {
+		if last := newest(); last != nil && last.Path != e.Path {
+			if failed = settle(last); failed != nil {
 				return failed
 			}
+			held, renumbered = nil, nil
 		}
 		entry := *e
-		held = &entry
+		if entry.Renumbered() {
+			renumbered = &entry
+		} else {
+			held = &entry
+		}
 		return nil
 	})
 	switch {
@@ -1057,8 +1079,8 @@ func (s *Session) restore(ctx context.Context, under string, one func(context.Co
 	case err != nil:
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	if held != nil {
-		if err := settle(held); err != nil {
+	if last := newest(); last != nil {
+		if err := settle(last); err != nil {
 			return nil, err
 		}
 	}

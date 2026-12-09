@@ -31,7 +31,8 @@ type UserAttrs struct {
 // userParent reaches the folder a logical path lands in, making each folder missing on the way below the root with the
 // mode and owner like gives of it. It gives that folder, with the path's last name. On an NTFS disk, a folder on the way
 // that has the key of another of its folder, whoever made it, or is the short name of another entry, is refused before
-// anything is made, and so is a folder to make that collides there (specs.md §15.7, §15.8).
+// anything is made, and so is a folder to make that collides there (specs.md §15.7, §15.8). The folder says whether
+// the walk made it.
 func (d *Disk) userParent(logical string, like Like) (*folder, string, error) {
 	parts := strings.Split(logical, "/")
 	f, err := d.open(components(d.config.Root))
@@ -44,7 +45,8 @@ func (d *Disk) userParent(logical string, like Like) (*folder, string, error) {
 			return nil, "", err
 		}
 		next, err := f.OpenDir(name)
-		if fsx.IsAbsent(err) {
+		f.made = fsx.IsAbsent(err)
+		if f.made {
 			st, likeErr := like(strings.Join(parts[:i+1], "/"))
 			if likeErr != nil {
 				f.close()
@@ -122,8 +124,8 @@ func owned(err error, name string) error {
 // CreateUserFile makes a regular file at a logical path with a mode and an owner, after the folders missing on the way,
 // and gives it open for writing. It is made 0600, then given its owner, then its mode, as a copy's part is (specs.md
 // §14.2, §21.2): made with the mode asked, it would be for that moment a file of this process's account, setuid or
-// setgid as asked, that another account could open.
-func (d *Disk) CreateUserFile(logical string, mode, uid, gid uint32, like Like) (fsx.WritableFile, fsx.Stat, error) {
+// setgid as asked, that another account could open. It is made in the folder c found, or in one the walk made.
+func (d *Disk) CreateUserFile(logical string, mode, uid, gid uint32, like Like, c Checked) (fsx.WritableFile, fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return nil, fsx.Stat{}, err
 	}
@@ -132,6 +134,9 @@ func (d *Disk) CreateUserFile(logical string, mode, uid, gid uint32, like Like) 
 		return nil, fsx.Stat{}, err
 	}
 	defer parent.close()
+	if err := c.madeIn(logical, parent); err != nil {
+		return nil, fsx.Stat{}, err
+	}
 	if err := d.refuseColliding(parent.Dir, name, ""); err != nil {
 		return nil, fsx.Stat{}, err
 	}
@@ -176,8 +181,9 @@ func (d *Disk) madeFile(parent *folder, name string, w fsx.WritableFile, mode, u
 	return st, nil
 }
 
-// MakeUserFolder makes a folder at a logical path with a mode and an owner, after the folders missing on the way.
-func (d *Disk) MakeUserFolder(logical string, mode, uid, gid uint32, like Like) (fsx.Stat, error) {
+// MakeUserFolder makes a folder at a logical path with a mode and an owner, after the folders missing on the way, in
+// the folder c found, or in one the walk made.
+func (d *Disk) MakeUserFolder(logical string, mode, uid, gid uint32, like Like, c Checked) (fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -186,6 +192,9 @@ func (d *Disk) MakeUserFolder(logical string, mode, uid, gid uint32, like Like) 
 		return fsx.Stat{}, err
 	}
 	defer parent.close()
+	if err := c.madeIn(logical, parent); err != nil {
+		return fsx.Stat{}, err
+	}
 	if err := d.makeUserFolder(parent.Dir, name, &fsx.Stat{Mode: mode, Uid: uid, Gid: gid}); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -197,8 +206,8 @@ func (d *Disk) MakeUserFolder(logical string, mode, uid, gid uint32, like Like) 
 }
 
 // MakeUserSymlink makes a symbolic link at a logical path with a target and an owner, after the folders missing on
-// the way.
-func (d *Disk) MakeUserSymlink(logical, target string, uid, gid uint32, like Like) (fsx.Stat, error) {
+// the way, in the folder c found, or in one the walk made.
+func (d *Disk) MakeUserSymlink(logical, target string, uid, gid uint32, like Like, c Checked) (fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -207,6 +216,9 @@ func (d *Disk) MakeUserSymlink(logical, target string, uid, gid uint32, like Lik
 		return fsx.Stat{}, err
 	}
 	defer parent.close()
+	if err := c.madeIn(logical, parent); err != nil {
+		return fsx.Stat{}, err
+	}
 	if err := d.refuseColliding(parent.Dir, name, ""); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -232,8 +244,8 @@ func (d *Disk) MakeUserSymlink(logical, target string, uid, gid uint32, like Lik
 	return st, nil
 }
 
-// OpenUserFile opens the regular file at a logical path for writing.
-func (d *Disk) OpenUserFile(logical string) (fsx.WritableFile, fsx.Stat, error) {
+// OpenUserFile opens the regular file at a logical path for writing: the file c found there, as its handle finds it.
+func (d *Disk) OpenUserFile(logical string, c Checked) (fsx.WritableFile, fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return nil, fsx.Stat{}, err
 	}
@@ -254,6 +266,9 @@ func (d *Disk) OpenUserFile(logical string) (fsx.WritableFile, fsx.Stat, error) 
 		return nil, fsx.Stat{}, classify(err)
 	}
 	st, err := w.Info()
+	if err == nil {
+		err = c.changed(logical, &st)
+	}
 	if err != nil {
 		_ = w.Close()
 		return nil, fsx.Stat{}, classify(err)
@@ -262,8 +277,9 @@ func (d *Disk) OpenUserFile(logical string) (fsx.WritableFile, fsx.Stat, error) 
 }
 
 // RenameUser moves a file or a folder from one logical path to another on this disk, after the folders missing on the
-// way to the new one, and never onto anything. fileKey is the inode of what moves, as a look right before found it.
-func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like Like) error {
+// way to the new one, and never onto anything. fileKey is the inode of what moves, as a look right before found it. What
+// moves, the folder it leaves and the one it goes in are those c found, or one the walk made.
+func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like Like, c Checked) error {
 	if err := d.refuseLeft(from, to); err != nil {
 		return err
 	}
@@ -279,24 +295,36 @@ func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like L
 		return classify(err)
 	}
 	defer source.close()
+	if err := c.changedFolder(parentOf(from), source.Dir); err != nil {
+		return err
+	}
 	target, newName, err := d.userParent(to, like)
 	if err != nil {
 		return err
 	}
 	defer target.close()
+	if err := c.madeIn(to, target); err != nil {
+		return err
+	}
 	name := src[len(src)-1]
 	if err := d.refuseColliding(target.Dir, newName, leftBy(from, to, name)); err != nil {
 		return err
 	}
+	var st fsx.Stat
 	if isFolder {
-		if _, err := holdsFolder(source.Dir, name, fileKey); err != nil {
-			return err
-		}
+		st, err = holdsFolder(source.Dir, name, fileKey)
+	} else {
+		st, err = holds(source.Dir, name, byKey(fileKey))
+	}
+	if err == nil {
+		err = c.changed(from, &st)
+	}
+	if err != nil {
+		return err
+	}
+	if isFolder {
 		err = d.moveFolderNoReplace(source.Dir, name, target.Dir, newName)
 	} else {
-		if _, err := holds(source.Dir, name, byKey(fileKey)); err != nil {
-			return err
-		}
 		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey))
 	}
 	if err != nil {
@@ -315,8 +343,9 @@ func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like L
 // each made with the mode and owner like gives of it, and never onto anything: a new file the view moves to this disk
 // once a write ran out of space on another (specs.md §21.2). Its name, then its folder, are synced, then the folder of
 // the part. As what the view does for a user, the folder it lands in keeps the time the new name gives it. It says what
-// is at the path then. ErrPathTaken with IsExisting means that something took the name.
-func (d *Disk) PlaceUserPart(op *Op, logical string, like Like) (fsx.Stat, error) {
+// is at the path then. ErrPathTaken with IsExisting means that something took the name. The folder it lands in is the
+// one c found, or one the walk made.
+func (d *Disk) PlaceUserPart(op *Op, logical string, like Like, c Checked) (fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -338,6 +367,9 @@ func (d *Disk) PlaceUserPart(op *Op, logical string, like Like) (fsx.Stat, error
 		return fsx.Stat{}, err
 	}
 	defer target.close()
+	if err := c.madeIn(logical, target); err != nil {
+		return fsx.Stat{}, err
+	}
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -433,8 +465,9 @@ var ErrNoLink = errors.New("the driver makes no other name for this file")
 
 // LinkUser gives the regular file at a logical path a second name at another, on this disk, after the folders missing
 // on the way to the new one, and never over anything: a hard link a user asked for (specs.md §21.2). fileKey is the
-// inode of the file, as a look right before found it. It says what is at the new name then.
-func (d *Disk) LinkUser(from, to string, fileKey string, like Like) (fsx.Stat, error) {
+// inode of the file, as a look right before found it. The file, and the folder of the new name, are those c found, or
+// one the walk made. It says what is at the new name then.
+func (d *Disk) LinkUser(from, to string, fileKey string, like Like, c Checked) (fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -448,7 +481,21 @@ func (d *Disk) LinkUser(from, to string, fileKey string, like Like) (fsx.Stat, e
 	}
 	defer source.close()
 	name := src[len(src)-1]
-	if _, err := holds(source.Dir, name, byKey(fileKey)); err != nil {
+	// The file that look found, and the check: what the old name leads to, before the link and after it.
+	linked := func(st *fsx.Stat) error {
+		if st.Kind != fsx.KindFile || keyOf(st) != fileKey {
+			return fmt.Errorf("%w: %q leads to inode %d", ErrChanged, from, st.Ino)
+		}
+		return c.changed(from, st)
+	}
+	st, err := source.Stat(name)
+	switch {
+	case fsx.IsAbsent(err):
+		return fsx.Stat{}, fmt.Errorf("%w: %w", ErrGone, err)
+	case err != nil:
+		return fsx.Stat{}, classify(err)
+	}
+	if err := linked(&st); err != nil {
 		return fsx.Stat{}, err
 	}
 	target, newName, err := d.userParent(to, like)
@@ -456,6 +503,9 @@ func (d *Disk) LinkUser(from, to string, fileKey string, like Like) (fsx.Stat, e
 		return fsx.Stat{}, err
 	}
 	defer target.close()
+	if err := c.madeIn(to, target); err != nil {
+		return fsx.Stat{}, err
+	}
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -474,9 +524,20 @@ func (d *Disk) LinkUser(from, to string, fileKey string, like Like) (fsx.Stat, e
 		return fsx.Stat{}, fmt.Errorf("%w: %w", ErrNoLink, err)
 	}
 	// What a name made leads to first, then its folder: on NTFS a file keeps its names in its own record too (§17.1).
-	// A name that no longer leads to that file was taken since by someone else's, and stays theirs.
-	st, err := holds(target.Dir, newName, byKey(fileKey))
-	if err != nil {
+	st, err = target.Stat(newName)
+	switch {
+	case fsx.IsAbsent(err):
+		return fsx.Stat{}, fmt.Errorf("%w: %w", ErrGone, err)
+	case err != nil:
+		return fsx.Stat{}, classify(err)
+	}
+	if err := linked(&st); err != nil {
+		// The old name took another file between the look and the link, which the name made leads to: that name goes
+		// again, the file keeping its old one (scrutineer's finding 9, 2026-12-09). A name that leads to another file
+		// than the old name was taken since by someone else's, and stays theirs.
+		if uerr := unlinkStray(source.Dir, name, target.Dir, newName, &st); uerr != nil {
+			return fsx.Stat{}, errors.Join(err, uerr)
+		}
 		return fsx.Stat{}, err
 	}
 	if err := d.durable(target.Dir, newName); err != nil {
@@ -485,9 +546,30 @@ func (d *Disk) LinkUser(from, to string, fileKey string, like Like) (fsx.Stat, e
 	return st, nil
 }
 
+// unlinkStray removes a name a link just made, which leads to made, as long as the old name still leads to that file,
+// which then keeps that one and every other it had: a name made for another file than the one asked for.
+func unlinkStray(source fsx.Dir, name string, target fsx.Dir, newName string, made *fsx.Stat) error {
+	old, err := source.Stat(name)
+	switch {
+	case fsx.IsAbsent(err):
+		return nil
+	case err != nil:
+		return classify(err)
+	case old.Ino != made.Ino || made.Nlink < 2:
+		return nil
+	}
+	if err := target.Unlink(newName); err != nil && !fsx.IsAbsent(err) {
+		return classify(err)
+	}
+	if err := target.Sync(); err != nil {
+		return lost(err)
+	}
+	return nil
+}
+
 // RemoveUser removes a folder that holds nothing, or a symbolic link, at a logical path: a regular file goes to the
-// trash, never this way (specs.md §21.2).
-func (d *Disk) RemoveUser(logical string, isFolder bool) error {
+// trash, never this way (specs.md §21.2). What it removes, and its folder, are those c found.
+func (d *Disk) RemoveUser(logical string, isFolder bool, c Checked) error {
 	if err := d.refuseLeft(logical); err != nil {
 		return err
 	}
@@ -503,6 +585,9 @@ func (d *Disk) RemoveUser(logical string, isFolder bool) error {
 		return classify(err)
 	}
 	defer parent.close()
+	if err := c.changedFolder(parentOf(logical), parent.Dir); err != nil {
+		return err
+	}
 	name := path[len(path)-1]
 	st, err := parent.Stat(name)
 	switch {
@@ -512,6 +597,11 @@ func (d *Disk) RemoveUser(logical string, isFolder bool) error {
 		return classify(err)
 	case isFolder && st.Kind != fsx.KindDir, !isFolder && st.Kind != fsx.KindSymlink:
 		return ErrGone
+	}
+	// A name goes by its name, as POSIX removes one no other way: what another account puts there in the moment between
+	// this look and the removal goes instead, which it could remove itself, having put it there.
+	if err := c.changed(logical, &st); err != nil {
+		return err
 	}
 	if isFolder {
 		err = parent.Rmdir(name)
@@ -545,9 +635,9 @@ func (d *Disk) TouchParent(logical string, now fsx.Time) error {
 }
 
 // SetUserAttrs changes the owner, the mode, the size and the times of what is at a logical path, as a user asked:
-// the owner first, which clears setuid and setgid; a symbolic link takes only an owner, and a folder no size. It says
-// what is there then.
-func (d *Disk) SetUserAttrs(logical string, a *UserAttrs) (fsx.Stat, error) {
+// the owner first, which clears setuid and setgid; a symbolic link takes only an owner, and a folder no size. It
+// changes what c found there, through a handle on it that finds it so. It says what is there then.
+func (d *Disk) SetUserAttrs(logical string, a *UserAttrs, c Checked) (fsx.Stat, error) {
 	if err := d.Verify(); err != nil {
 		return fsx.Stat{}, err
 	}
@@ -568,6 +658,9 @@ func (d *Disk) SetUserAttrs(logical string, a *UserAttrs) (fsx.Stat, error) {
 	case err != nil:
 		return fsx.Stat{}, classify(err)
 	}
+	if err := c.changed(logical, &st); err != nil {
+		return fsx.Stat{}, err
+	}
 	uid, gid := st.Uid, st.Gid
 	if a.UID != nil {
 		uid = *a.UID
@@ -575,17 +668,30 @@ func (d *Disk) SetUserAttrs(logical string, a *UserAttrs) (fsx.Stat, error) {
 	if a.GID != nil {
 		gid = *a.GID
 	}
+	check := func(at *fsx.Stat) error {
+		if at.Kind != st.Kind {
+			return fmt.Errorf("%w: %q holds another kind of entry", ErrChanged, logical)
+		}
+		return c.changed(logical, at)
+	}
 	switch st.Kind {
 	case fsx.KindSymlink:
 		if a.UID != nil || a.GID != nil {
-			if err := owned(parent.Lchown(name, uid, gid), name); err != nil {
+			given, err := parent.LchownIf(name, uid, gid, func(at *fsx.Stat) bool { return check(at) == nil })
+			switch {
+			case fsx.IsAbsent(err):
+				return fsx.Stat{}, fmt.Errorf("%w: %w", ErrGone, err)
+			case err == nil && !given:
+				return fsx.Stat{}, fmt.Errorf("%w: %q holds another entry", ErrChanged, logical)
+			}
+			if err := owned(err, name); err != nil {
 				return fsx.Stat{}, err
 			}
 		}
 	case fsx.KindDir:
-		err = d.setFolderAttrs(parent.Dir, name, a, uid, gid)
+		err = d.setFolderAttrs(parent.Dir, name, a, uid, gid, check)
 	case fsx.KindFile, fsx.KindOther:
-		err = d.setFileAttrs(parent.Dir, name, a, uid, gid)
+		err = d.setFileAttrs(parent.Dir, name, a, uid, gid, check)
 	}
 	if err != nil {
 		return fsx.Stat{}, err
@@ -597,12 +703,20 @@ func (d *Disk) SetUserAttrs(logical string, a *UserAttrs) (fsx.Stat, error) {
 	return after, nil
 }
 
-func (d *Disk) setFileAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid uint32) error {
+// setFileAttrs changes a file through a handle on it, once check takes what that handle finds.
+func (d *Disk) setFileAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid uint32, check func(*fsx.Stat) error) error {
 	w, err := parent.OpenWritable(name)
 	if err != nil {
 		return classify(err)
 	}
 	defer func() { _ = w.Close() }()
+	st, err := w.Info()
+	if err != nil {
+		return classify(err)
+	}
+	if err := check(&st); err != nil {
+		return err
+	}
 	if a.UID != nil || a.GID != nil {
 		if err := owned(w.SetOwner(uid, gid), name); err != nil {
 			return err
@@ -633,13 +747,21 @@ func (d *Disk) setFileAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid 
 	return nil
 }
 
-func (d *Disk) setFolderAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid uint32) error {
+// setFolderAttrs changes a folder through a handle on it, once check takes what that handle finds.
+func (d *Disk) setFolderAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid uint32, check func(*fsx.Stat) error) error {
 	dir, err := parent.OpenDir(name)
 	if err != nil {
 		return classify(err)
 	}
 	defer func() { _ = dir.Close() }()
 	if err := d.sameMount(dir); err != nil {
+		return err
+	}
+	st, err := dir.Info()
+	if err != nil {
+		return classify(err)
+	}
+	if err := check(&st); err != nil {
 		return err
 	}
 	if a.UID != nil || a.GID != nil {

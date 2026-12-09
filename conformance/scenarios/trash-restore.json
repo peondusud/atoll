@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a717.4",
-  "description": "An entry goes back to its path, its dates kept, as a user copy not yet verified, and the plan marks it surplus again. The folders of the trash it empties go, down to the date.",
+  "description": "An entry goes back to its path, its dates kept, as a user copy not yet verified: first seen after its file, it is set aside while the file's other copies hold it (specs.md \u00a77, adopted-pending), and gets no mark, so atoll prune passes it by, until a full scan reads it and the plan marks it surplus again, which atoll prune then sends to the trash. The folders of the trash it empties go, down to the date.",
   "disks": [
     {
       "id": "t1",
@@ -263,7 +263,7 @@
         [
           "t3",
           "user",
-          "surplus",
+          "ok",
           null,
           1767226200000000000,
           1024,
@@ -316,18 +316,10 @@
         "--yes",
         "--json"
       ],
-      "exit": 4,
       "stdout_json": {
         "applied": true,
         "bytes": 0,
-        "copies": [
-          {
-            "path": "a",
-            "disk": "t3",
-            "size": 1024,
-            "outcome": "unverified"
-          }
-        ]
+        "copies": []
       }
     },
     {
@@ -404,6 +396,156 @@
         ],
         "conflicts": []
       }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full",
+        "--json"
+      ],
+      "stdout_json": {
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true,
+            "files": 1,
+            "bytes": 1024,
+            "folders": 0,
+            "symlinks": 0,
+            "ignored": 0,
+            "new": 0,
+            "known": 1,
+            "hashed": 1,
+            "changed": [],
+            "absent": [],
+            "moved": [],
+            "path_taken": [],
+            "unreadable": [],
+            "other_mounts": []
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true,
+            "files": 1,
+            "bytes": 1024,
+            "folders": 0,
+            "symlinks": 0,
+            "ignored": 0,
+            "new": 0,
+            "known": 1,
+            "hashed": 1,
+            "changed": [],
+            "absent": [],
+            "moved": [],
+            "path_taken": [],
+            "unreadable": [],
+            "other_mounts": []
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true,
+            "files": 1,
+            "bytes": 1024,
+            "folders": 0,
+            "symlinks": 0,
+            "ignored": 0,
+            "new": 0,
+            "known": 1,
+            "hashed": 1,
+            "changed": [],
+            "absent": [],
+            "moved": [],
+            "path_taken": [],
+            "unreadable": [],
+            "other_mounts": []
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns, first_seen_ns, size, mtime_ns FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "user",
+          "ok",
+          1767226200000000000,
+          1767225600000000000,
+          1024,
+          1600000000000000000
+        ],
+        [
+          "t2",
+          "user",
+          "ok",
+          1767226200000000000,
+          1767225600000000000,
+          1024,
+          1600000000000000000
+        ],
+        [
+          "t3",
+          "user",
+          "surplus",
+          1767226200000000000,
+          1767226200000000000,
+          1024,
+          1600000000000000000
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "prune",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "bytes": 1024,
+        "copies": [
+          {
+            "path": "a",
+            "disk": "t3",
+            "size": 1024,
+            "outcome": "trashed"
+          }
+        ]
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, kind, state FROM ops ORDER BY id",
+      "rows": [
+        [
+          1,
+          "trash",
+          "done"
+        ],
+        [
+          2,
+          "restore",
+          "done"
+        ],
+        [
+          3,
+          "trash",
+          "done"
+        ]
+      ]
     }
   ]
 }

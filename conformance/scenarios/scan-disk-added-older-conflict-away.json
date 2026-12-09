@@ -1,0 +1,109 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a77, \u00a715.10, \u00a718",
+ "clock": "2030-01-01T00:00:00Z",
+ "description": "A disk added holds an older version of a file the pool holds, of another size: the walk makes the file a conflict, which keeps its original, the pool's copy (\u00a77). The pool's disk is then away for a scan, and back: the file's original is to be the pool's copy again, as \u00a77 says adding a disk with an older version of different content does not change what is presented (conformance/models/README.md, flaw 65, FlawAdoptionAway). The clock moves on before the disk is added, as no disk is added at the instant of the pool's scan. Failed while the flaw was open: with the pool's disk away, the original became the added disk's copy, which the conflict then kept; with the maintainer's remedy, adopted-pending (2026-12-08), that copy is set aside, and the conflict keeps its previous original only among the copies not set aside once one is eligible again.",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version two",
+     "mtime_ns": 1700000000000000000
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 1",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "add",
+    "${SANDBOX}/disks/t2"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT state, original_disk FROM files",
+   "rows": [
+    [
+     "conflict",
+     "t1"
+    ]
+   ]
+  },
+  {
+   "do": "unmount",
+   "disk": "t1"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "mount",
+   "disk": "t1"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT state, original_disk FROM files",
+   "rows": [
+    [
+     "conflict",
+     "t1"
+    ]
+   ]
+  }
+ ]
+}

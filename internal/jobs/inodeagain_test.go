@@ -43,7 +43,7 @@ func (d *reinodedDir) OpenDir(name string) (fsx.Dir, error) {
 // inode of the one removed. That folder, born after the rename was journaled, is a user's, and stays at Shows/D with
 // what the user put in it, whatever its inode. Before, it read as the folder the view keyed there, the rename missed
 // on that disk, and a job took it to Shows/E with the user's file. Nothing was lost. The same on the rename's own disk
-// is flaw 56, whatever the inode (flaws_test.go).
+// is flaw 56, whatever the inode (viewkeyeddecided_test.go).
 func TestAFolderMadeAgainWithTheInodeOfTheOneRemovedStays(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
 	b.write("t1", "Shows/D/e1.mkv", "the episode")

@@ -223,6 +223,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			return one(PlanSet(ctx, db, map[string][]string{"u1": {"A", "B/c"}, "u2": {"A/a"}}, []string{"c1"}))
 		}},
 		{"RunningCopies", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RunningCopies(ctx, db)) }},
+		{"RefreshCopies", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RefreshCopies(ctx, db)) }},
 		{"RunningFiles", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RunningFiles(ctx, db)) }},
 		{"FileIDsAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FileIDsAt(ctx, db, []string{"A/a", "B/c"}))
@@ -255,6 +256,10 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			n, next, err := Waiting(ctx, db, 10, 100)
 			return pair(n, next), err
 		}},
+		{"Unsettled", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(Unsettled(ctx, db, 1000, 100)) }},
+		{"FailedNeeded", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(FailedNeeded(ctx, db, "d1", []string{"d2"}))
+		}},
 		{"FilesBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FilesBelow(ctx, NewFileReader(db), "A"))
 		}},
@@ -273,6 +278,10 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"AtOwnPathBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(AtOwnPathBelow(ctx, db, "u2", "A")) }},
 		{"PathHeld", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(PathHeld(ctx, db, "Z/b")) }},
 		{"DisksBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(DisksBelow(ctx, db, "A", "u1")) }},
+		{"FolderWaits", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FolderWaits(ctx, db, "A", "Q")) }},
+		{"FolderWaits of names where nothing waits", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(FolderWaits(ctx, db, "C", "D"))
+		}},
 		{"JobDisks", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(JobDisks(ctx, db, 3)) }},
 		{"FolderJobs", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FolderJobs(ctx, db, "u2")) }},
 		{"PendingRenames", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(PendingRenames(ctx, db, "u2", "", 10)) }},

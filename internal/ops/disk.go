@@ -35,6 +35,9 @@ var (
 	ErrGone = errors.New("the name no longer holds that file")
 	// ErrOtherMount says that a folder on the way is another mount, which no check confirmed.
 	ErrOtherMount = errors.New("another mount on the way")
+	// ErrNotItsPart says that the file at the name of a part a copy would resume cannot be told from one another account
+	// put there, and that nothing was written to it (specs.md §14).
+	ErrNotItsPart = errors.New("the file at the part's name may not be the part")
 	// ErrNamesDisagree says that a name leads to a file whose record no longer holds it, so that unlink
 	// cannot remove it: only a repair of the volume can say which name is the file's (specs.md §17.2).
 	ErrNamesDisagree = errors.New("a name and its file's record disagree: the volume needs a repair")
@@ -192,6 +195,8 @@ func (d *Disk) trashPlace(trashPath string) []string {
 type folder struct {
 	fsx.Dir
 	opened []fsx.Dir
+	// made says that the walk to it made it, where the disk lacked it: a user's walk alone says so (userParent).
+	made bool
 }
 
 func (f *folder) close() {
@@ -1380,11 +1385,7 @@ func (d *Disk) OwnFiles(ctx context.Context, db *sql.DB, inodes map[string]bool,
 
 // trashOpOf gives the operation whose folder of the trash holds a place, <date>/<op-id>/...
 func trashOpOf(place string) (int64, bool) {
-	parts := strings.SplitN(place, "/", 3)
-	if len(parts) < 3 {
-		return 0, false
-	}
-	id, chunks, ok := layout.TrashOp(parts[1])
+	id, chunks, ok := layout.TrashPathOp(place)
 	return id, ok && !chunks
 }
 
@@ -1427,7 +1428,10 @@ func (d *Disk) walkOwn(ctx context.Context, folder string, inodes map[string]boo
 // journalKnowsTrash says whether everything the trash holds at its top is an operation of this disk's in the journal:
 // the dates, and below each the folder of an operation, each read as Atoll writes it (specs.md §17). Only names are
 // listed, and nothing below an operation's folder is looked at. Anything else there, or an operation the journal does
-// not hold for this disk, is something the journal cannot answer for.
+// not hold for this disk, is something the journal cannot answer for; but a folder whose id no operation of this disk
+// has and below which an entry of its trash lies, one a rebuild listed again under an id the catalog gave, as the one
+// its folder gives was past those a name moves the counter to, or one another entry had already
+// (catalog.ListTrashRenumbered; specs.md §9).
 func (d *Disk) journalKnowsTrash(ctx context.Context, db *sql.DB) (bool, error) {
 	trash, err := d.open(components(d.config.Workdir, layout.TrashFolder))
 	switch {
@@ -1463,6 +1467,11 @@ func (d *Disk) journalKnowsTrash(ctx context.Context, db *sql.DB) (bool, error) 
 			held, err := catalog.OpOnDisk(ctx, db, d.config.ID, id)
 			if err != nil {
 				return false, fmt.Errorf("catalog: %w", err)
+			}
+			if !held {
+				if held, err = catalog.TrashFolderListed(ctx, db, d.config.ID, day+"/"+name); err != nil {
+					return false, fmt.Errorf("catalog: %w", err)
+				}
 			}
 			if !held {
 				return false, nil

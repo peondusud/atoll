@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -101,8 +102,16 @@ func (d *Disk) PartSize(name string) (int64, error) {
 	return st.Size, nil
 }
 
-// OpenPart opens the part an operation resumes, and gives ErrGone when it is not there.
-func (d *Disk) OpenPart(op *Op) (*Part, error) {
+// OpenPart opens the part an operation resumes, and gives ErrGone when it is not there. It opens only the part itself
+// (specs.md §14.2): in a <workdir>/tmp/ that no account but those trusted (TrustedOwners) can write in, and the file
+// whose inode is key, what Atoll last recorded of the part (catalog.PartKey), a regular file of one name, of an account
+// trusted and that no group or other may write to, as Atoll makes it and keeps it until the copy gives it its source's
+// owner and mode, before its verification: one resumed after that is made again. Another account that can write in tmp/
+// may put a file of its own at the part's name, of the part's own inode once the part is gone, and keep it open; one
+// that could write to the part, as tmp/ and it were opened to everyone, may have kept it open: written to, it would
+// read the copy, and write into the replica once verified. So anything else gives ErrNotItsPart, opened for nothing but
+// that look, or not opened at all.
+func (d *Disk) OpenPart(op *Op, key string, trusted []uint32) (*Part, error) {
 	if err := d.Verify(); err != nil {
 		return nil, err
 	}
@@ -115,14 +124,44 @@ func (d *Disk) OpenPart(op *Op) (*Part, error) {
 		return nil, classify(err)
 	}
 	defer dir.close()
+	folder, err := dir.Info()
+	if err != nil {
+		return nil, classify(err)
+	}
+	if openToOthers(&folder, trusted) {
+		return nil, fmt.Errorf("%w: %s: its folder is open to account %d or mode %04o", ErrNotItsPart, op.Path2, folder.Uid, folder.Mode)
+	}
 	f, err := dir.OpenWritable(path[len(path)-1])
 	switch {
+	case fsx.IsNoFile(err):
+		return nil, fmt.Errorf("%w: %w", ErrNotItsPart, err)
 	case fsx.IsUnreadableName(err):
 		return nil, fmt.Errorf("%w: %w", ErrGone, err)
 	case err != nil:
 		return nil, classify(err)
 	}
-	return partOf(f)
+	part, err := partOf(f)
+	if err != nil {
+		return nil, err
+	}
+	if key == "" || keyOf(&part.Stat) != key || part.Stat.Nlink != 1 {
+		_ = part.Close()
+		return nil, fmt.Errorf("%w: %s: inode %d of %d names, its operation recorded %q", ErrNotItsPart, op.Path2, part.Stat.Ino, part.Stat.Nlink, key)
+	}
+	if openToOthers(&part.Stat, trusted) {
+		// The review of 2026-12-09 of scrutineer's fixes: before, a part another account could write to was resumed.
+		_ = part.Close()
+		return nil, fmt.Errorf("%w: %s: of account %d and mode %04o, which another account may write to", ErrNotItsPart, op.Path2, part.Stat.Uid, part.Stat.Mode&0o7777)
+	}
+	return part, nil
+}
+
+// openToOthers says whether an account none of those trusted may make or remove names in a folder, or write to a file,
+// as its owner and mode say: one that owns it, or any that a group or the others' bits let write there. On NTFS the
+// owner and mode are the mount's: one owner for every folder and file of the disk, one mode for its folders and one for
+// its files.
+func openToOthers(folder *fsx.Stat, trusted []uint32) bool {
+	return !slices.Contains(trusted, folder.Uid) || folder.Mode&0o022 != 0
 }
 
 func partOf(f fsx.WritableFile) (*Part, error) {

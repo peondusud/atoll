@@ -14,7 +14,11 @@
     "Disks.tla",
     "Scrub.tla",
     "Balance.tla",
-    "Rebuild.tla"
+    "Rebuild.tla",
+    "Attribution.tla",
+    "Mergerfs.tla",
+    "Modes.tla",
+    "Adoption.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -24,14 +28,24 @@
       "sha256": "c6ea0a4de076715a0b643c31be30f181b931e2eb10511830c3f156d17608ac7a"
     },
     {
+      "section": "7",
+      "title": "## 7. Choosing the original",
+      "sha256": "ff8b33faae715581b33a3e009b0fe9fd9fac0989f8fb7e0a126eae3bbe971e16"
+    },
+    {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "d71143af62be816515679e0de67c8b8c3df0e0eeea053c8bc78a0cd7663a045f"
+      "sha256": "a3c23749370da4b6869e558ead622fa7151d9c82f7fbaa8921cda4ae1fd637c1"
     },
     {
       "section": "10",
       "title": "## 10. Disk identity and mounts",
       "sha256": "3d87d19c6a5d20935a5c5ad31b4123a659f77d00c820ae1605de19b8a61d179d"
+    },
+    {
+      "section": "12.3",
+      "title": "### 12.3 Replication modes",
+      "sha256": "58f8c4f09d7b8dfe891780f94caaf5a04684139d6e5145a7a19b0f74065962fd"
     },
     {
       "section": "12.4",
@@ -46,22 +60,37 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "fdd62666c01f1690ddcc2d71d30973431010ccc751e1056c370a1fd486928ea9"
+      "sha256": "2c25e09aeeeb40829a77a7f3fa8bfd060dfdbf8540a75eb3bd9d6d1e09da11f9"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "82302109c871d8713d1ce79006150bf1d38d383d1942780f025e6c4f708349a0"
+      "sha256": "f6c706ee8204bd85602af61bf824bf30747a7676bd49b135dbe138da3e8cc4bb"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "2b4d60cc14b7bd1abb20cdc8854a040826d9e9594344dc88508367cb9e6d5ee1"
+      "sha256": "ce2466ebca2481ac9c0311b05a788e0df3e6b6ad8b40f6f33865dd6bfea3b702"
     },
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "a3fc78640d58dafc2e9b7ea1584370da5047f51d7f9d6c1c535ad75b2961f8f1"
+      "sha256": "66549cae232c42a694760adca7508cf099c5ccfebba03362e895938fedb9e32f"
+    },
+    {
+      "section": "14.3",
+      "title": "### 14.3 `atoll replicate`",
+      "sha256": "d761d77fbcef4da81d37c2008b0ab91dc2e52ff648f022ceefff5c07235696b7"
+    },
+    {
+      "section": "15.1",
+      "title": "### 15.1 Detection",
+      "sha256": "045e137febc5b72bde12ed7a1861a0a48949a7b0774237e8e5f1ec9038477b0a"
+    },
+    {
+      "section": "15.2",
+      "title": "### 15.2 Through the merged view (mergerfs)",
+      "sha256": "db34a0849cac76d26531494d9620bda0d337c6b8ff91501a220e7b2dc7880f74"
     },
     {
       "section": "15.3",
@@ -71,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "8d3cad6719fb9ca2eb8fbc574f1d9149714761299c8076ffe7044828c7e8077e"
+      "sha256": "c67ffb0b1b8f10ee611e392163d2a798f0fa47da8aadbf0510677aba6abb418b"
     },
     {
       "section": "15.5",
@@ -96,17 +125,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "58d984706d420a7eedc9577ad3026963a953d382353709f5d68116df9d448a69"
+      "sha256": "d790c1d0a4694fce40020bb0a9e50ceb0a13791e4f7c25d002baf5e8927a0508"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "6ea96562a612875bab3a34cdd4c2d597e7beb8b4fa53cf3fee191db5c49e600c"
+      "sha256": "f6e7b77256db320631a0d2ae52fd8697fa2b926aadd9ad574bd8f6779cdaa209"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "60799756efb66e2f3b191c00f3fb875e3e31a752f55c2f1baa3b0a84ec6ab8c0"
+      "sha256": "7995410f36290f3767bbcae326a3747dba1337f4a1121d050c20e85f778c1e04"
     },
     {
       "section": "16",
@@ -121,7 +150,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "dee25dab5aea429bffb09a4b1f8aacb73a2169474604419540ea73f5f97ede3b"
+      "sha256": "dbdbd2834f8cf5e2d89a55b82e306e12bd52287aede723f521c53938d96ddd37"
     },
     {
       "section": "17.1",
@@ -131,7 +160,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "fc7a67554b3813a611ebe784dd8b5d70984fcf4e3484786a8253b8a6436d5d6c"
+      "sha256": "34cd33a55e5220f1990651fb3b537149e97ebc6ab1dc40ec3cf9808b849f6cb7"
     },
     {
       "section": "17.3",
@@ -141,7 +170,7 @@
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "64681f3ae6cbba609a9b631b505cda3d8db96267f129582548e47dbf235ac9c6"
+      "sha256": "709319226fd596494c0a40461dc8043e208e10b6239043da3fc2f4e4fcfd15fc"
     },
     {
       "section": "17.5",
@@ -151,12 +180,12 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "c363b20ed64c3209270411726b21b61cdfcd860f075c176fa90ca08551d13369"
+      "sha256": "4e592bf513f70b19df2955a5adbbcb1a981f3b66edc2cb9b06368144e2a47c80"
     },
     {
       "section": "19",
       "title": "## 19. SSD cache (phase 2b)",
-      "sha256": "dd9f56e77f04360f9b1f24e5e673996f45683125f8b143fd09034ac76c3857ed"
+      "sha256": "7d1d9440235afa420d6656f477ac1cda50aed641946747ac21c259e3272d8d7a"
     },
     {
       "section": "20",
@@ -164,9 +193,14 @@
       "sha256": "6692b88fbd1ee76edabf8080f5dd21732fa73dda4888bf3263052be3744e9326"
     },
     {
+      "section": "21.1",
+      "title": "### 21.1 Phase 1: mergerfs",
+      "sha256": "6abf42b8021e38f313955d0252df91280c0eac925301840254c861b4b4a1cd0d"
+    },
+    {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "3c2e8964235f94ad2e69047d56b8219e725018bc8d3b081913bb28f20aff924f"
+      "sha256": "fb47fb56696e445e14a015b3c9e673ff800ffa29d55ac983fb44f5ed2c7d5a76"
     },
     {
       "section": "22",

@@ -68,6 +68,16 @@ type Copy struct {
 	// say what is at its target, maybe the copy itself. It counts as a copy ok on its disk would, holds no room, as what
 	// it wrote is on its disk, and is never canceled, whatever its disk, the level or the file (specs.md §13.4, §14.1).
 	Running bool
+	// Owed says, of a pending copy, that it is owed to its disk whatever the mode: a stale copy's refresh, or a copy of a
+	// file in manual mode, which atoll replicate asked for. On a disk away within health.missing_grace, it waits for that
+	// disk, as nothing else would make it again (owed-kept, the maintainer's remedy of 2026-12-08 for flaw 64 of
+	// conformance/models/README.md; specs.md §12.3, §13.4, §15.4).
+	Owed bool
+	// Aside says that it is set aside (SetAside): a user copy first seen after its file and never verified, which may hold
+	// an older version a disk added brought, while another copy holds the file. It holds its disk and its name, counts
+	// for nothing, gets no mark, and is no source, until a read verifies it (adopted-pending, the maintainer's remedy of
+	// 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4).
+	Aside bool
 }
 
 // Residency is what the SSD cache says of a file with a copy on a cache disk (specs.md §19).
@@ -364,6 +374,9 @@ type fileRare struct {
 	cached       []*planDisk
 	cacheReached int
 	cacheJobs    int
+	// waiting holds the disks of its pending copies owed to their disk that wait for it while it is away, uncounted
+	// (waitsForItsDisk).
+	waiting []*planDisk
 }
 
 // more gives what few files need, made at its first need.
@@ -388,6 +401,14 @@ func (f *planFile) cachedDisks() []*planDisk {
 		return nil
 	}
 	return f.rare.cached
+}
+
+// waitingDisks gives the disks of its pending copies that wait for their disk away, nil for most files.
+func (f *planFile) waitingDisks() []*planDisk {
+	if f.rare == nil {
+		return nil
+	}
+	return f.rare.waiting
 }
 
 // cacheCounts gives its copies on cache disks that can be read, or kept pending, and those placed there.
@@ -618,6 +639,11 @@ func (p *planner) addCopies(f *planFile) error {
 			d.old[c.OldPath] = true
 		}
 		left := leftAsItIs(f, c, d)
+		if c.Aside {
+			// It holds its disk and its name, counts for nothing and gets no mark: nothing is made from it, written over or
+			// sent to the trash, and its file is made at its level from the others (adopted-pending; specs.md §13.4).
+			continue
+		}
 		if left {
 			// It holds its disk and its name, counts for nothing and gets no mark: no job moves it, writes to it or
 			// sends it to the trash, and its file is reported. It may be read, the source of a copy to a disk that
@@ -632,7 +658,11 @@ func (p *planner) addCopies(f *planFile) error {
 			counted = append(counted, countedCopy{c, d})
 		} else {
 			f.lost = true
-			if cancelable(c) {
+			switch {
+			case !cancelable(c):
+			case waitsForItsDisk(f, c, d):
+				f.more().waiting = append(f.more().waiting, d)
+			default:
 				f.mark().cancel = append(f.mark().cancel, d)
 			}
 		}
@@ -688,6 +718,13 @@ func leftAsItIs(f *planFile, c *Copy, d *planDisk) bool {
 	return names.HoldsWildcard(place)
 }
 
+// waitsForItsDisk says whether a pending copy owed to its disk waits for it, uncounted: the disk away within its grace,
+// and the file not leaving, whose deletion such a copy would end (owed-kept; specs.md §13.4). It holds its room there
+// as any pending copy kept (holdRoom).
+func waitsForItsDisk(f *planFile, c *Copy, d *planDisk) bool {
+	return c.Owed && !f.Leaving && d.State == DiskMissing && !d.PastGrace
+}
+
 // cancelable says whether a plan may cancel a copy: a pending one whose job is not running (specs.md §14.1).
 func cancelable(c *Copy) bool {
 	return c.State == CopyPending && !c.Running
@@ -725,6 +762,11 @@ func checkCopy(c *Copy) error {
 	}
 	if c.Running && c.State != CopyPending {
 		return fmt.Errorf("a job running for a copy %s, not pending", c.State)
+	}
+	// Only a copy that holds its file as its row says is set aside (SetAside): one pending, stale or corrupt is out of
+	// the level, the sources and the original already, and a pending one is its job's to make.
+	if c.Aside && !rowHolds(c.State) {
+		return fmt.Errorf("a copy %s set aside", c.State)
 	}
 	return nil
 }
@@ -846,16 +888,18 @@ func (f *planFile) keep(counted []countedCopy) {
 // disk has left after min_free. One that does not fit is canceled, and counts no more: its file is then below its
 // level, and is placed again as any other, on a disk with room, or waits there (specs.md §12.4, §13.4). Kept whatever
 // room was left, a copy queued while there was room was written later into the reserve of min_free. One whose job is
-// running holds none, and stays: what it wrote is on its disk, and only its reprise may end it (specs.md §14.1).
+// running holds none, and stays: what it wrote is on its disk, and only its reprise may end it (specs.md §14.1). One
+// owed to its disk away, which waits for it, holds its room there too, as last known, or is canceled.
 func (p *planner) holdRoom(f *planFile) {
-	if f.pending == 0 {
+	waiting := f.waitingDisks()
+	if f.pending == 0 && waiting == nil {
 		return
 	}
 	var kept []*planDisk
 	for i := range f.Copies {
 		d := p.byID[f.Copies[i].Disk]
 		// A resident file's second copy on the SSD cache holds its room as any (specs.md §19).
-		if cancelable(&f.Copies[i]) && (slices.Contains(f.counted, d) || slices.Contains(f.cachedDisks(), d)) {
+		if cancelable(&f.Copies[i]) && (slices.Contains(f.counted, d) || slices.Contains(f.cachedDisks(), d) || slices.Contains(waiting, d)) {
 			kept = append(kept, d)
 		}
 	}
@@ -866,8 +910,12 @@ func (p *planner) holdRoom(f *planFile) {
 			d.room = subtract(d.room, f.Size)
 			continue
 		}
-		f.pending--
 		f.mark().cancel = append(f.mark().cancel, d)
+		if slices.Contains(waiting, d) {
+			// It counted for nothing, and waits no more.
+			continue
+		}
+		f.pending--
 		if slices.Contains(f.cachedDisks(), d) {
 			f.rare.cached = slices.DeleteFunc(f.rare.cached, func(o *planDisk) bool { return o == d })
 			f.rare.cacheReached--
@@ -1184,7 +1232,8 @@ func (p *planner) transfers(f *planFile, jobs []Job) []Job {
 		if slices.Contains(f.counted, d) && (c.State != CopyOK || c.Unverified || c.Away || c.OldPath != "" || !up && d.State != DiskReadOnly) {
 			return jobs
 		}
-		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
+		// A copy set aside never goes: it may hold another version than those its file's level leans on (adopted-pending).
+		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Aside && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
 			from = append(from, d)
 		}
 	}
@@ -1239,7 +1288,7 @@ func (p *planner) misplaced(f *planFile) []*planDisk {
 		c := &f.Copies[i]
 		d := p.byID[c.Disk]
 		// A copy on the SSD cache of a file there is where the cache wants it: it leaves by its transfer (specs.md §19).
-		if !counts(c, d) || c.State == CopyPending || f.Cache != CacheNone && d.Role == RoleCache || leftAsItIs(f, c, d) {
+		if c.Aside || !counts(c, d) || c.State == CopyPending || f.Cache != CacheNone && d.Role == RoleCache || leftAsItIs(f, c, d) {
 			continue
 		}
 		if p.movable(c) && onlyListed(f.Placement) && !listed(d, f.Placement) {

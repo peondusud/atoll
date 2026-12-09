@@ -574,12 +574,15 @@ func TestAWriteReplacesWhatACrashLeft(t *testing.T) {
 	}
 }
 
-// The highest operation a part names counts the largest id a catalog gives, and nothing past it.
+// The highest operation a part names counts the largest id a name gives that a catalog takes, catalog.MaxNamedID, and
+// nothing past it, catalog.MaxID itself included (scrutineer's finding 13, 2026-12-09).
 func TestTheHighestPartIsOneACatalogGives(t *testing.T) {
 	mount := newMount(t)
+	put(t, mount, fmt.Sprintf("Atoll/tmp/%d.part", catalog.MaxNamedID), "c")
+	put(t, mount, fmt.Sprintf("Atoll/tmp/%d.part", int64(catalog.MaxNamedID)+1), "c")
 	put(t, mount, fmt.Sprintf("Atoll/tmp/%d.part", catalog.MaxID), "c")
 	put(t, mount, fmt.Sprintf("Atoll/tmp/%d.part", int64(catalog.MaxID)+1), "c")
-	if got, err := openAt(t, mount, nil).HighestOpID(); err != nil || got != catalog.MaxID {
+	if got, err := openAt(t, mount, nil).HighestOpID(); err != nil || got != catalog.MaxNamedID {
 		t.Errorf("%d, %v", got, err)
 	}
 }

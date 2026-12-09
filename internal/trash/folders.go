@@ -98,20 +98,26 @@ func (s *Session) RemoveEmptied(ctx context.Context) error {
 
 // RemoveUserFolder removes from a disk an empty folder that a user removed through Atoll's own view where it was empty
 // then, once the catalog holds nothing of that disk below it (specs.md §21.2). One that still holds something stays, for
-// a later pass.
-func (s *Session) RemoveUserFolder(ctx context.Context, id, folder string) error {
+// a later pass. With a key, the folder the view's removal keyed on that disk, by its inode, goes alone once it is empty,
+// whatever the catalog holds of that disk below its name, as a rename of the view that disk missed leaves there, and
+// the disk's entry with it only where it records that folder: another folder at that name, a user's or the view's own
+// made since, stays (the maintainer's remedy of 2026-12-08, "keyed-left"). Without, as for a removal from before
+// migration 0034, the folder the disk's entry records there.
+func (s *Session) RemoveUserFolder(ctx context.Context, id, folder, key string) error {
 	if !s.apply || !s.writable(id) {
 		return nil
 	}
-	key, err := catalog.FolderKey(ctx, s.db, id, folder)
-	if err != nil || key == "" {
-		return wrapCatalog(err)
+	if key == "" {
+		var err error
+		if key, err = catalog.FolderKey(ctx, s.db, id, folder); err != nil || key == "" {
+			return wrapCatalog(err)
+		}
+		empty, err := catalog.NothingBelow(ctx, s.db, id, folder)
+		if err != nil || !empty {
+			return wrapCatalog(err)
+		}
 	}
-	empty, err := catalog.NothingBelow(ctx, s.db, id, folder)
-	if err != nil || !empty {
-		return wrapCatalog(err)
-	}
-	_, _, err = s.removeKnownFolder(ctx, id, folder, key)
+	_, _, err := s.removeKnownFolder(ctx, id, folder, key)
 	return err
 }
 

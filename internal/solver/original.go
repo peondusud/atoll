@@ -41,18 +41,24 @@ type Candidate struct {
 	DiskState   DiskState
 	CreationNS  *int64 // nil when the creation time is absent (see CreationTimeNS)
 	FirstSeenNS int64
+	// Aside says that the copy is set aside (SetAside): the original is chosen among the eligible copies that are not,
+	// when there are some (adopted-pending, specs.md §7).
+	Aside bool
 }
 
 // SelectOriginal returns the disk of the original of a file (specs.md §7), or ""
-// when no copy is eligible. previous is the previous original of a file in
-// conflict, which stays while its copy is eligible; it is "" for any other file.
-// An error means that a state is unknown, that a disk has no name, or that a disk
-// or a position appears twice.
+// when no copy is eligible. It is chosen among the eligible copies not set aside
+// when there are some, and among those set aside otherwise (adopted-pending).
+// previous is the previous original of a file in conflict, which stays while its
+// copy is among those the choice is made among; it is "" for any other file. An
+// error means that a state is unknown, that a disk has no name, or that a disk or
+// a position appears twice.
 func SelectOriginal(copies []Candidate, previous string) (string, error) {
 	disks := map[string]bool{}
 	positions := map[int]bool{}
-	var best *Candidate
-	kept := false
+	// The oldest eligible copy, and whether previous is eligible: of the copies not set aside, and of those set aside.
+	var best, bestAside *Candidate
+	kept, keptAside := false, false
 	for i := range copies {
 		c := &copies[i]
 		if c.Disk == "" {
@@ -66,15 +72,22 @@ func SelectOriginal(copies []Candidate, previous string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !eligible {
-			continue
+		switch {
+		case !eligible:
+		case c.Aside:
+			keptAside = keptAside || c.Disk == previous
+			if bestAside == nil || older(c, bestAside) {
+				bestAside = c
+			}
+		default:
+			kept = kept || c.Disk == previous
+			if best == nil || older(c, best) {
+				best = c
+			}
 		}
-		if c.Disk == previous {
-			kept = true
-		}
-		if best == nil || older(c, best) {
-			best = c
-		}
+	}
+	if best == nil {
+		best, kept = bestAside, keptAside
 	}
 	switch {
 	case kept:

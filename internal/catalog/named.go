@@ -191,6 +191,42 @@ func appendIdentities(rows *sql.Rows, list []EntryIdentity) ([]EntryIdentity, er
 	return list, nil
 }
 
+// LeftCopy is a copy of a file another copy of which a deletion may go with: its disk and the name it sits at.
+type LeftCopy struct {
+	Disk string
+	Path string
+}
+
+// LeftOfDueDeletions gives the copies left of each file a copy of which went, its clock run out by dueNS: those that
+// neither went nor wait to be made, on another disk than one that went, by disk then by name, each once. Before a
+// deletion is decided, a pass looks at each, as a disk it spares reads its copies as their rows say (specs.md §15.13;
+// flaw 60 of conformance/models/README.md, deletion-looks).
+func LeftOfDueDeletions(ctx context.Context, db *sql.DB, dueNS int64) ([]LeftCopy, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT DISTINCT c.disk_id, COALESCE(c.old_lpath, f.lpath) FROM copies g
+			JOIN copies c ON c.file_id = g.file_id AND c.disk_id != g.disk_id JOIN files f ON f.id = g.file_id
+		WHERE g.gone_ns IS NOT NULL AND g.gone_ns <= ? AND g.gone_kind = 'gone' AND c.gone_ns IS NULL AND c.state != 'pending'`, dueNS)
+	if err != nil {
+		return nil, fmt.Errorf("copies left: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []LeftCopy
+	for rows.Next() {
+		var p []byte
+		var l LeftCopy
+		if err := rows.Scan(&l.Disk, &p); err != nil {
+			return nil, fmt.Errorf("copies left: %w", err)
+		}
+		l.Path = string(p)
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("copies left: %w", err)
+	}
+	slices.SortFunc(out, func(a, b LeftCopy) int { return cmp.Or(cmp.Compare(a.Disk, b.Disk), cmp.Compare(a.Path, b.Path)) })
+	return out, nil
+}
+
 // Clocked is a copy of a disk whose clock runs: the name it sits at, and what its row says became of it.
 type Clocked struct {
 	Path string

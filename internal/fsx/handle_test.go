@@ -297,6 +297,56 @@ func TestAFolderTakesItsOwnerThroughItsHandle(t *testing.T) {
 	}
 }
 
+// A symbolic link takes its owner through a handle on it alone, once what that handle finds is taken: the link itself,
+// never what it leads to; nothing when what the handle finds is refused; and a name that holds nothing says so
+// (specs.md §21.2; scrutineer's finding 9, 2026-12-09). Another group needs root.
+func TestASymbolicLinkTakesItsOwnerOnlyOnceTaken(t *testing.T) {
+	top := t.TempDir()
+	if err := os.WriteFile(filepath.Join(top, "target"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target", filepath.Join(top, "link")); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := OpenDir(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	uid, gid := uint32(os.Getuid()), uint32(os.Getgid()) //nolint:gosec // an account's number
+	to := gid
+	if uid == 0 {
+		to = 4242
+	}
+	link, err := dir.Stat("link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found Stat
+	given, err := dir.LchownIf("link", uid, to, func(st *Stat) bool {
+		found = *st
+		return false
+	})
+	if err != nil || given || found.Ino != link.Ino || found.Kind != KindSymlink {
+		t.Errorf("refused: %v, %v, what it found %+v", given, err, found)
+	}
+	if st, err := dir.Stat("link"); err != nil || st.Gid != gid {
+		t.Errorf("refused, the link: %+v, %v", st, err)
+	}
+	if given, err := dir.LchownIf("link", uid, to, func(*Stat) bool { return true }); err != nil || !given {
+		t.Errorf("taken: %v, %v", given, err)
+	}
+	if st, err := dir.Stat("link"); err != nil || st.Gid != to || st.Kind != KindSymlink {
+		t.Errorf("taken, the link: %+v, %v", st, err)
+	}
+	if st, err := dir.Stat("target"); err != nil || st.Gid != gid {
+		t.Errorf("what the link leads to: %+v, %v", st, err)
+	}
+	if given, err := dir.LchownIf("none", uid, gid, func(*Stat) bool { return true }); given || !IsAbsent(err) {
+		t.Errorf("nothing there: %v, %v", given, err)
+	}
+}
+
 // A filesystem that keeps no creation time, and no attribute that holds one, gives none: neither a look by name nor
 // one through a handle invents it, and neither fails (specs.md §7). /proc keeps none on any kernel; /proc/self is a
 // link, which a folder is never opened through.

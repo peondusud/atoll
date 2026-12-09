@@ -4,6 +4,7 @@ package loopdev
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/jobs"
@@ -138,6 +140,100 @@ func TestBreakGlassWithADiskAway(t *testing.T) {
 				t.Errorf("with a disk away: %v %v, want %v %v", got, again, want, folders)
 			}
 			must(t, "umount", pool)
+		})
+	}
+}
+
+// TestBreakGlassOnThreeDisks: TestBreakGlass on a pool of three disks, each file on two of them, as one replica
+// places it: Atoll stopped and removed, plain mergerfs mounted again from the line atoll mergerfs-config printed, at
+// the same mount point, lists and holds the same as before, each disk a normal tree of the library, and no disk holds a
+// hidden file (CLAUDE.md, break glass; specs.md §21.1, §27). Before, the break-glass tests ran on two disks alone,
+// where every file is on every disk.
+func TestBreakGlassOnThreeDisks(t *testing.T) {
+	needRoot(t)
+	needMergerfs(t)
+	for _, tc := range trashDrivers {
+		t.Run(tc.name, func(t *testing.T) {
+			options := driverOptions(t, tc.driver)
+			v := newVolume(t, tc.fs)
+			at := mountPoint(t)
+			mountVolume(t, v, tc.driver, at, options...)
+			// mkntfs seeds its serial number from the current second: two volumes made within one second share it,
+			// which the configuration refuses, as it must. Made again until it differs.
+			w := newVolume(t, tc.fs)
+			for tries := 0; w.uuid == v.uuid; tries++ {
+				if tries == 5 {
+					t.Fatalf("five volumes with the serial %s", v.uuid)
+				}
+				time.Sleep(time.Second)
+				w = newVolume(t, tc.fs)
+			}
+			third := mountPoint(t)
+			mountVolume(t, w, tc.driver, third, options...)
+			mustDo(t, os.MkdirAll(filepath.Join(third, "media"), 0o755))
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n"+
+				fmt.Sprintf("[[disk]]\nid = \"w\"\nuuid = %q\nmount = %q\nfs = %q\n", w.uuid, third, w.fs))
+
+			// The library as it was before Atoll, each file on one of the three disks.
+			write(t, b.keep, "Films/A.mkv", "a")
+			write(t, b.at, "Films/B.mkv", "b")
+			write(t, third, "Series/S01/e01.mkv", "e01")
+			write(t, third, "Music/x.flac", "x")
+			b.scan(false)
+			catchUp(b)
+
+			line, pool := fstabLine(b)
+			mountView(t, line, pool)
+			mustDo(t, os.Rename(filepath.Join(pool, "Films/A.mkv"), filepath.Join(pool, "Films/A (2001).mkv")))
+			mustDo(t, os.Remove(filepath.Join(pool, "Films/B.mkv")))
+			saved := filepath.Join(pool, "Series/S01/e01.mkv")
+			mustDo(t, os.WriteFile(saved+".part", []byte("e01, cut"), 0o644))
+			mustDo(t, os.Rename(saved+".part", saved)) // an atomic save
+			mustDo(t, os.MkdirAll(filepath.Join(pool, "Music/New"), 0o755))
+			mustDo(t, os.WriteFile(filepath.Join(pool, "Music/New/y.flac"), []byte("y"), 0o644))
+			catchUp(b)
+
+			want := map[string]string{"Films/A (2001).mkv": "a", "Series/S01/e01.mkv": "e01, cut", "Music/x.flac": "x", "Music/New/y.flac": "y"}
+			before, folders := snapshot(t, pool)
+			if !maps.Equal(before, want) {
+				t.Fatalf("through the view: %v, want %v", before, want)
+			}
+			// Each disk is a normal tree of the library: what it holds is as the view has it, and each file is on two.
+			on := map[string]int{}
+			for _, top := range []string{b.keep, b.at, third} {
+				got, _ := snapshot(t, filepath.Join(top, "media"))
+				for name, text := range got {
+					if want[name] != text {
+						t.Errorf("%s holds %s as %q", top, name, text)
+					}
+					on[name]++
+				}
+			}
+			for name := range want {
+				if on[name] != 2 {
+					t.Errorf("%s is on %d disks", name, on[name])
+				}
+			}
+
+			must(t, "umount", pool)
+			mustDo(t, b.db.Close())
+			file, _ := b.config.Effective()["catalog"].(string)
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				if err := os.Remove(file + suffix); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			mountView(t, line, pool)
+			after, again := snapshot(t, pool)
+			if !maps.Equal(after, before) || !slices.Equal(again, folders) {
+				t.Errorf("after: %v %v, before: %v %v", after, again, before, folders)
+			}
+			must(t, "umount", pool)
+			for _, top := range []string{b.keep, b.at, third} {
+				if hidden := hiddenNames(t, top); len(hidden) > 0 {
+					t.Errorf("%s holds hidden names: %v", top, hidden)
+				}
+			}
 		})
 	}
 }

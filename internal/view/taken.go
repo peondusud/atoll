@@ -107,19 +107,36 @@ func carriedOn(later []catalog.ViewOp, paths []string) []string {
 	return places
 }
 
-// unheld is a folder's rename of the view that journaled the disks that held the folder: its old name, and those disks.
+// unheld is a folder's rename or removal of the view that journaled the disks that held the folder: its old name, or
+// the name it removed, and those disks.
 type unheld struct {
 	from    string
 	holders []string
 }
 
-// unheldOf gives the folders' renames among the view's operations that journaled their holders (specs.md §21.2).
+// unheldOf gives the folders' renames and removals among the view's operations that journaled their holders (specs.md
+// §21.2): a removal since migration 0034 ("keyed-left", the maintainer's remedy of 2026-12-08), which takes away from a
+// disk only the folder it keyed there, as a rename takes only the folder it held. A removal's name, and a rename's old
+// name, keep too the disks a later operation of the view named at or below them, the open operations given in the order
+// of their ids: what the view put there since is its own, which it presents from that disk and the catalog alone must
+// present too. Before, a folder the view made again at that name on a disk the removal never held was left out there,
+// and neither the make nor any operation before it at that name was taken in, for good (TLC, ViewNamesRmdirLive,
+// 2026-12-08); at a rename's old name, the same (conformance/models/README.md, flaw 57, the maintainer's remedy of
+// 2026-12-08, "later-own").
 func unheldOf(open []catalog.ViewOp) []unheld {
 	var list []unheld
 	for i := range open {
-		if v := &open[i]; v.Kind == catalog.ViewRename && v.Folder && v.Holders != nil {
-			list = append(list, unheld{from: v.Path, holders: v.Holders})
+		v := &open[i]
+		if (v.Kind != catalog.ViewRename && v.Kind != catalog.ViewRmdir) || !v.Folder || v.Holders == nil {
+			continue
 		}
+		holders := slices.Clone(v.Holders)
+		for j := i + 1; j < len(open); j++ {
+			if w := &open[j]; at(w.Path, v.Path) || w.Path2 != "" && at(w.Path2, v.Path) {
+				holders = append(append(holders, w.Disk, w.Disk2), w.Holders...)
+			}
+		}
+		list = append(list, unheld{from: v.Path, holders: holders})
 	}
 	return list
 }
@@ -127,7 +144,10 @@ func unheldOf(open []catalog.ViewOp) []unheld {
 // dropUnheld leaves out of the catalog's rows at or below the old name of a folder's rename of the view what a disk
 // that held none of that folder then holds: a folder or a file made there since, a user's, which the rename never
 // takes, and which the catalog alone presents once the rename is taken in, as the view does not before (specs.md §21.2;
-// the maintainer's remedy, 2026-12-04).
+// the maintainer's remedy, 2026-12-04). So at the name of a folder's removal of the view, which takes away nothing a
+// disk that held none of that folder holds there, a folder a walk that waited there recorded only since, or one a user
+// made there after: before, the removal never agreed, and the view hid that folder for good (keyed-left, the
+// maintainer's remedy of 2026-12-08; conformance/models/README.md, observation 13).
 func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
 	for path, row := range rows {
 		for _, u := range t.unheld {

@@ -27,7 +27,7 @@ type Tree struct {
 	// cacheInView says that it presents the cache disks, as Atoll's own view does with view.engine = "atoll"
 	// (specs.md §19).
 	cacheInView bool
-	// unheld are, for a take-in, the folders' renames of the view that journaled their holders (TakenIn).
+	// unheld are, for a take-in, the folders' renames and removals of the view that journaled their holders (TakenIn).
 	unheld []unheld
 	// xattrsFromCatalog says that it gives the user. attributes of a file or a folder from a look's read the catalog
 	// vouches for, view.xattrs_from_catalog (specs.md §21.2).
@@ -253,13 +253,13 @@ func fileOf(f *catalog.ViewFile) *File {
 	if f == nil {
 		return nil
 	}
-	out := &File{State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS}
+	out := &File{State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS, FirstSeenNS: f.FirstSeenNS}
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		out.Copies = append(out.Copies, Copy{
 			Disk: c.Disk, State: solver.CopyState(c.State), Size: int64Of(c.Size), MtimeNS: int64Of(c.MtimeNS), Nlink: int64Of(c.Nlink),
 			Mode: uint32Of(c.Mode), UID: uint32Of(c.UID), GID: uint32Of(c.GID), CreationNS: int64Of(c.BtimeNS), FirstSeenNS: c.FirstSeenNS,
-			GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey,
+			GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey, CreatedBy: c.CreatedBy, Unverified: !c.Verified, Deleted: c.Deleted,
 		})
 	}
 	return out

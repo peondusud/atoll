@@ -545,6 +545,47 @@ func TestAPlanHoldsWhatIsManualAndKnowsWhatRuns(t *testing.T) {
 	}
 }
 
+// A pending copy is owed to its disk when its file is in manual mode, as atoll replicate asked for it, or when its job
+// is a stale copy's refresh; a copy there is never owed (owed-kept, specs.md §12.3, §13.4, §15.4).
+func TestAPlanKnowsWhatIsOwed(t *testing.T) {
+	b := newBenchWith(t, "[[rule]]\nlabel = \"keep\"\npath = \"keep/**\"\nmode = \"manual\"\n", "t1", "t2")
+	valid := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
+	row := func(path, state string) *catalog.FileRow {
+		second := catalog.CopyRow{Disk: "t2", State: state, FirstSeenNS: 2}
+		if state == "ok" {
+			second.Size, second.MtimeNS = valid(4), valid(1)
+		}
+		return &catalog.FileRow{ID: 4, Path: path, Size: 4, MtimeNS: 1, ReplicasTarget: 1, Mode: "immediate", State: "ok", Copies: []catalog.CopyRow{
+			{Disk: "t1", State: "ok", Size: valid(4), MtimeNS: valid(1), FirstSeenNS: 1},
+			second,
+		}}
+	}
+	var none solver.Residency
+	for _, tc := range []struct {
+		name    string
+		path    string
+		state   string
+		refresh map[int64][]string
+		owed    bool
+	}{
+		{"immediate", "a", "pending", nil, false},
+		{"manual", "keep/a", "pending", nil, true},
+		{"its refresh", "a", "pending", map[int64][]string{4: {"t2"}}, true},
+		{"a refresh on the disk of its copy there", "a", "pending", map[int64][]string{4: {"t1"}}, false},
+		{"another file's refresh", "a", "pending", map[int64][]string{5: {"t2"}}, false},
+		{"a copy there, manual", "keep/a", "ok", nil, false},
+		{"a copy there, refreshed", "a", "ok", map[int64][]string{4: {"t2"}}, false},
+	} {
+		kit := &planKit{c: b.config, position: map[string]int{"t1": 0, "t2": 1},
+			state:      map[string]solver.DiskState{"t1": solver.DiskOnline, "t2": solver.DiskOnline},
+			placements: map[placementKey]*solver.Placement{}, refresh: tc.refresh}
+		file, _, err := kit.planFile(row(tc.path, tc.state), false, none)
+		if err != nil || len(file.Copies) != 2 || file.Copies[0].Owed || file.Copies[1].Owed != tc.owed {
+			t.Errorf("%s: %+v, %v", tc.name, file.Copies, err)
+		}
+	}
+}
+
 // A file corrupt keeps that state while a copy of it is corrupt; once none is, it takes the state its copies give it,
 // and the conflict it held, found while it was corrupt, comes first; a conflict holds whatever the plan says (specs.md
 // §4, §16).

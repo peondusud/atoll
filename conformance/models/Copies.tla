@@ -12,7 +12,8 @@
    each owns), the journal ops (create), each disk's state from the last mount check. Atoll runs passes: the mount check
    and the reprise of each disk's planned operations (§14.2, Reprise), the tidy of tmp/, the plan (§13.4: pending copies
    kept in the order of the files while they fit past min_free, each holding its room, one whose job is running holding
-   none, the others canceled; then the copies a file below its level gets, on the disk with the most room past min_free
+   none, a refresh's on a disk missing kept uncounted, as it waits for its disk (owed-kept), the others canceled; then
+   the copies a file below its level gets, on the disk with the most room past min_free
    and the pending copies kept), then the run (§14, internal/jobs/parallel.go): a queued job starts as soon as the disk
    it reads and the disk it writes each run fewer copies than their limit, fewer than Total run in all, and no copy of
    its file runs (the per-path lock); then each copy under way takes its steps, journaled, its part made, copied (ENOSPC,
@@ -23,7 +24,8 @@
    Since 2026-11-23, with MaxEdit, one file copied to several targets at once, with refreshes (§14, §14.1, §15.4): a
    user writes into a copy in place, a new content of the same size, at any moment; a pass then decides the
    modification from what its look finds (the changed copy current, its hash read, every other copy stale with a trash
-   job, every queued job of the file gone with its pending copy; several contents a conflict, never queued), sends each
+   job, each pending copy keeping its job, from the changed copy and without its part, as owed-kept has it since
+   2026-12-08, flaw 64 of README.md; several contents a conflict, never queued), sends each
    stale copy to the trash as §17.1 does, step by step, and its row becomes a pending copy whose replicate job reads the
    copy that changed: several copies of one file to several disks, which the per-path lock runs one at a time. A copy
    starts only from a source that is what its row says, looks at it again once it has read it, and is dropped as
@@ -80,8 +82,9 @@ SumFiles(S) == IF S = {} THEN 0 ELSE LET x == CHOOSE x \in S : TRUE IN Size[x] +
 (* A copy's row: ok, pending or stale, its inode, verified, and the content it describes (rver). *)
 NoRow == [st |-> "none", obj |-> 0, verified |-> FALSE, rver |-> 0]
 (* A replicate job; wait says that its source was found changed in this run, as settle has it wait (§14.1); with MaxEdit,
-   hv is the content its part had when verified, which the job records with its hash (§14.2). *)
-NoJob == [on |-> FALSE, src |-> 0, part |-> 0, running |-> FALSE, wait |-> FALSE, hv |-> 0]
+   hv is the content its part had when verified, which the job records with its hash (§14.2); ref says that it is a
+   stale copy's refresh, whose copy is owed to its disk (§12.3). *)
+NoJob == [on |-> FALSE, src |-> 0, part |-> 0, running |-> FALSE, wait |-> FALSE, hv |-> 0, ref |-> FALSE]
 NoTJob == [on |-> FALSE, src |-> 0]
 NoOp == [k |-> "none", d |-> 0, f |-> 0, key |-> 0, st |-> "none", part |-> 0]
 (* A copy under way: its step, its operation, its part, the content of its source when it began, and the content of its
@@ -277,11 +280,13 @@ RepOp ==
           /\ pc' = [ph |-> "repcommit", d |-> d, p |-> p, out |-> IF tg = "same" THEN "done" ELSE "undone", keep |-> pt = "same"]
     /\ UNCHANGED <<dstat, mgen, ufill, vfill, cat, sess, run, cnt, ghost>>
 
-(* A stale copy's move finished: its row becomes a pending copy whose replicate job reads the copy that changed, when its
-   trash job stands; without it, the row goes, and the next plan places the copy (§15.12, Trash jobs, Finishing). *)
+(* A stale copy's move finished: its row becomes a pending copy whose replicate job, a refresh, reads the copy that
+   changed, when its trash job stands; without it, the row goes, and the next plan places the copy (§15.12, Trash jobs,
+   Finishing). *)
 TrashDone(f, d) ==
     /\ crow' = [crow EXCEPT ![f][d] = IF tjob[f][d].on THEN [NoRow EXCEPT !.st = "pending"] ELSE NoRow]
-    /\ rjob' = [rjob EXCEPT ![f][d] = IF tjob[f][d].on THEN [NoJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src] ELSE NoJob]
+    /\ rjob' = [rjob EXCEPT ![f][d] = IF tjob[f][d].on THEN [NoJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src, !.ref = TRUE]
+                                       ELSE NoJob]
     /\ tjob' = [tjob EXCEPT ![f][d] = NoTJob]
 
 RepCommit ==
@@ -334,7 +339,9 @@ RepEnd ==
    changed when its name holds its inode with another content than its row describes. A file with a job running, or in
    conflict, waits. One content among its changed copies: modified, read (the same size), the changed copies current
    and verified, every other copy stale, unverified, with a trash job from the first changed copy by position, and
-   every queued job of the file gone with its pending copy. Several contents, or a stale copy changed: conflict. *)
+   each pending copy keeping its job, from that copy, without its part and the content it verified (owed-kept, the
+   maintainer's remedy of 2026-12-08 for flaw 64 of README.md; the part goes at the next tidy of tmp/). Several
+   contents, or a stale copy changed: conflict. *)
 Modify ==
     /\ pc.ph = "modify"
     /\ LET changed(f) == {d \in Disks : InSess(d) /\ Ok(d) /\ crow[f][d].st \in {"ok", "stale"} /\ crow[f][d].obj # 0
@@ -349,11 +356,13 @@ Modify ==
                         IF ~mod(f) THEN IF cfl(f) /\ d \in changed(f) THEN [r EXCEPT !.verified = FALSE] ELSE r
                         ELSE IF d \in changed(f) THEN [r EXCEPT !.rver = v(f), !.verified = TRUE]
                         ELSE IF r.st = "ok" THEN [r EXCEPT !.st = "stale", !.verified = FALSE]
-                        ELSE IF r.st = "pending" /\ ~rjob[f][d].running THEN NoRow
+                        ELSE IF r.st = "pending" /\ ~rjob[f][d].on THEN NoRow
                         ELSE r
        IN /\ crow' = [f \in Files |-> [d \in Disks |-> row(f, d)]]
           /\ rjob' = [f \in Files |-> [d \in Disks |->
-                         IF mod(f) /\ crow[f][d].st = "pending" /\ ~rjob[f][d].running THEN NoJob ELSE rjob[f][d]]]
+                         IF mod(f) /\ crow[f][d].st = "pending" /\ rjob[f][d].on
+                         THEN [NoJob EXCEPT !.on = TRUE, !.src = src(f), !.wait = rjob[f][d].wait, !.ref = rjob[f][d].ref]
+                         ELSE rjob[f][d]]]
           /\ tjob' = [f \in Files |-> [d \in Disks |->
                          IF mod(f) /\ crow[f][d].st = "ok" /\ d \notin changed(f) THEN [on |-> TRUE, src |-> src(f)] ELSE tjob[f][d]]]
           /\ fver' = [f \in Files |-> IF mod(f) THEN [fver[f] EXCEPT !.cur = v(f), !.hash = v(f)]
@@ -416,16 +425,20 @@ TrashLost ==
 
 -----------------------------------------------------------------------------
 (* §13.4 The placement plan, from each disk's free space as its filesystem says it now: the pending copies kept, file
-   by file, while each fits past min_free and those kept before it, one whose job is running holding no room; those
-   that do not fit canceled; then each file below its level gets its copies, one at a time, on the disk online with the
+   by file, while each fits past min_free and those kept before it, one whose job is running holding no room, a
+   refresh's on a disk missing kept too, uncounted, as it waits for its disk (owed-kept; the grace left out, and its room
+   there what the disk's free space says, which stands for what that disk last said); those that do not fit canceled;
+   then each file below its level gets its copies, one at a time, on the disk online with the
    most room past min_free and what the plan holds there, that holds no copy of it, then by position, its source the
    first copy ok on a disk online. *)
 
 (* The copies of one file placed one at a time until its level, each on the candidate with the most room left. *)
 RECURSIVE PlaceFile(_, _, _, _)
 PlaceFile(f, room, rows, jobs) ==
-    \* a stale copy counts, as it is refreshed in its place; a file in conflict is never queued (§14.1)
-    LET count == Cardinality({d \in Disks : rows[f][d].st \in {"ok", "pending", "stale"}})
+    \* a stale copy counts, as it is refreshed in its place; a file in conflict is never queued (§14.1); a pending copy
+    \* that waits for its disk missing counts for nothing (owed-kept)
+    LET count == Cardinality({d \in Disks : \/ rows[f][d].st \in {"ok", "stale"}
+                                            \/ rows[f][d].st = "pending" /\ (cdisk[d] = "online" \/ jobs[f][d].running)})
         sources == {d \in Disks : rows[f][d].st = "ok" /\ cdisk[d] = "online"}
         cands == {d \in Disks : rows[f][d].st = "none" /\ cdisk[d] = "online" /\ room[d] >= Size[f]}
         best == CHOOSE d \in cands : \A e \in cands : room[d] > room[e] \/ (room[d] = room[e] /\ d <= e)
@@ -440,7 +453,9 @@ PlanFiles(i, room, rows, jobs) ==
     IF i > NFiles THEN [rows |-> rows, jobs |-> jobs]
     ELSE LET f == i
              keep(d) == rows[f][d].st = "pending" /\ jobs[f][d].running
-             fits(d) == rows[f][d].st = "pending" /\ ~jobs[f][d].running /\ cdisk[d] = "online" /\ room[d] >= Size[f]
+             \* a refresh's pending copy on a disk missing waits for it, holding its room there (owed-kept)
+             fits(d) == rows[f][d].st = "pending" /\ ~jobs[f][d].running /\ (cdisk[d] = "online" \/ jobs[f][d].ref)
+                        /\ room[d] >= Size[f]
              kept == {d \in Disks : keep(d) \/ fits(d)}
              room1 == [d \in Disks |-> IF fits(d) THEN room[d] - Size[f] ELSE room[d]]
              rows1 == [rows EXCEPT ![f] = [d \in Disks |-> IF rows[f][d].st = "pending" /\ d \notin kept THEN NoRow ELSE rows[f][d]]]

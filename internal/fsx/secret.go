@@ -44,7 +44,7 @@ func ReadSmallFile(path string, limit int64) (data []byte, err error) {
 // is, and its mode, as that file says them, with no second look at its path. A path that leads to what is no regular
 // file, a FIFO among them, is refused without waiting for a writer.
 func ReadSecretFile(path string, limit int64) (data []byte, owner Owner, err error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
 	if err != nil {
 		return nil, Owner{}, fmt.Errorf("read: %w", err)
 	}

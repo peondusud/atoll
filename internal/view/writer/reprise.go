@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -22,7 +23,8 @@ func (w *Writer) Reprise(ctx context.Context) error {
 
 // Recheck resolves, while the view runs, what it left planned, as its start does, under the writer's lock, so that no
 // operation of the view is under way meanwhile: what a disk that could not be relied on left planned, once the view's
-// check every 30 s finds that disk there again (specs.md §21.2). A row that work under way still answers for, a part
+// check every 30 s finds that disk there again, and a folder's removal that stopped at such a disk, a holder other than
+// its first, once that holder is (holderBack; specs.md §21.2). A row that work under way still answers for, a part
 // being written or closed or a move during its copy, is that work's, and stays as it is.
 func (w *Writer) Recheck(ctx context.Context, ready Ready) error {
 	w.mu.Lock()
@@ -43,7 +45,8 @@ type Ready func(disk string) (before int64, ok bool)
 
 // reprise resolves what the view left planned: at its start, ready nil, every row of a disk it has a handle on; while it
 // runs, only the rows ready allows, of a disk back on a mount of its own and confirmed, journaled before that mount
-// (the maintainer, 2026-11-23).
+// (the maintainer, 2026-11-23), and a folder's removal one of whose holders, other than its first, ready allows so
+// (holderBack).
 func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 	if ready == nil {
 		// At its start the view holds nothing open: what a stopped view held is let go of (specs.md §21.2, flaw 10).
@@ -73,7 +76,7 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 		if v.State != catalog.OpPlanned || running && w.isHeld(v.ID) {
 			continue
 		}
-		if !allows(v.Disk, v.AtNS) || !allows(v.Disk2, v.AtNS) {
+		if !allows(v.Disk, v.AtNS) && !holderBack(v, allows) || !allows(v.Disk2, v.AtNS) {
 			continue
 		}
 		if v.Kind == catalog.ViewMove {
@@ -100,6 +103,9 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 			w.log.Warn("an operation of the view stays planned", append([]any{"disk", v.Disk, "path", v.Path, "error", err}, askedBy(v)...)...)
 			continue
 		}
+		if v.Kind == catalog.ViewRmdir && state == catalog.OpDone {
+			w.keyUnreached(ctx, v)
+		}
 		if err := catalog.FinishViewOp(ctx, w.db, v, state, warn, w.now()); err != nil {
 			return fmt.Errorf("%w", err)
 		}
@@ -107,6 +113,17 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 			append([]any{"kind", v.Kind, "disk", v.Disk, "path", v.Path, "state", state}, askedBy(v)...)...)
 	}
 	return nil
+}
+
+// holderBack says that a folder's removal left planned has a holder other than its first that allows says is back on a
+// mount of its own, confirmed, since the removal was journaled: the holder it stopped at, one that could not be relied
+// on, as its first holder, whose folder it went to first, never left. The view's check resolves the removal then, as
+// it resolves what was journaled on that holder: done once its folder is gone from its first holder, keying the
+// holders its run never keyed (keyUnreached). Before, it stayed planned until the view's next start, and no pass took
+// in what the view did since (specs.md §21.2; conformance/models/README.md, flaw 58, the maintainer's remedy of
+// 2026-12-08, "holder-back").
+func holderBack(v *catalog.ViewOp, allows func(disk string, at int64) bool) bool {
+	return v.Kind == catalog.ViewRmdir && slices.ContainsFunc(v.Holders, func(h string) bool { return h != v.Disk && allows(h, v.AtNS) })
 }
 
 // resolve says what became of an operation left planned on its disk, and whether what was found is what the view
@@ -164,6 +181,34 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, op
 	return catalog.OpDone, false, nil
 }
 
+// keyUnreached keys, of a folder's removal its reprise resolves done, each holder its run never keyed, as Rmdir keys one
+// it holds no handle on: through its handle, the folder there; with none, or one that cannot be relied on, the one
+// keyLeft gives. A pass takes that folder away alone, once it is empty (specs.md §21.2; conformance/models/README.md,
+// flaw 54, the maintainer's remedy of 2026-12-08, "keyed-left"). Before, a removal stopped at its first holder, which
+// held no folder at the name, left every other holder's folder unkeyed, which no pass took away, and the removal was
+// never taken in (TLC, ViewNamesRmdirLive, 2026-12-08).
+func (w *Writer) keyUnreached(ctx context.Context, v *catalog.ViewOp) {
+	for _, id := range v.Holders {
+		if v.HolderKeys[id] != "" {
+			continue
+		}
+		err := w.handles.Use(id, func(d *ops.Disk) error {
+			st, found, err := d.StatRoot(v.Path)
+			if err != nil || !found || st.Kind != fsx.KindDir {
+				return err //nolint:wrapcheck // ops says what failed
+			}
+			return catalog.KeyViewHolder(ctx, w.db, v.ID, id, strconv.FormatUint(st.Ino, 10)) //nolint:wrapcheck // the catalog says what failed
+		})
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrNoHandle), errors.Is(err, ops.ErrDiskLost):
+			w.keyLeft(ctx, v, id)
+		default:
+			w.log.Warn("a folder removed through the view stays unkeyed on a disk its removal never reached", "disk", id, "path", v.Path, "error", err)
+		}
+	}
+}
+
 // reachedLater says that a later folder's rename of the view, done, took a folder from the new name of a folder's
 // rename on a disk that one journaled as a holder. Every such rename is in open while that one is planned, as an
 // operation not taken in holds back the later ones at its names.
@@ -202,7 +247,8 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 		// What was to move is gone: what was replaced is in the trash, which is all there is to finish.
 		return catalog.OpDone, true, err
 	}
-	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx)); err != nil {
+	// The reprise finishes what the operation's own checks let start, by the file's inode: nothing it checks again.
+	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx), nil); err != nil {
 		return "", false, fmt.Errorf("%w", err)
 	}
 	return catalog.OpDone, false, nil

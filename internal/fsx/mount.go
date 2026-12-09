@@ -118,7 +118,7 @@ const directHeadSize = 68 << 10
 // device, wakes the disk, and gives EIO on one that fails while a cached read still answers
 // (specs.md §10, measured).
 func ReadBlockHeadDirect(path string) (head BlockHead, err error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECT, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_DIRECT, 0)
 	if err != nil {
 		return BlockHead{}, fmt.Errorf("device: %w", err)
 	}
@@ -153,8 +153,9 @@ func ReadBlockHeadDirect(path string) (head BlockHead, err error) {
 // ReadBlockHead reads up to size bytes from the start of a block device, through the page cache:
 // once they are there, this reads nothing from the device and wakes no disk (measured).
 func ReadBlockHead(path string, size int) (BlockHead, error) {
-	// O_NONBLOCK: what a stale name leads to now may not be a device, and must not hang this.
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	// O_NONBLOCK and O_NOCTTY: what a stale name leads to now may not be a device, and must neither hang this nor
+	// become the terminal of a process that has none.
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
 	if err != nil {
 		return BlockHead{}, fmt.Errorf("device: %w", err)
 	}

@@ -25,11 +25,17 @@ type viewReadCopy struct {
 	State    solver.CopyState `json:"state"`
 	GoneKind string           `json:"gone_kind"`
 	OldPath  string           `json:"old_path"`
+	// FirstSeenNS, CreatedBy ("user" when left out) and Unverified say whether the copy is set aside (specs.md §7).
+	FirstSeenNS int64   `json:"first_seen_ns"`
+	CreatedBy   *string `json:"created_by"`
+	Unverified  bool    `json:"unverified"`
 }
 
 type viewReadVector struct {
 	CacheInView bool           `json:"cache_in_view"`
 	Disks       []viewReadDisk `json:"disks"`
+	// FirstSeenNS is the file's, the earliest of its copies' when left out.
+	FirstSeenNS *int64         `json:"first_seen_ns"`
 	Copies      []viewReadCopy `json:"copies"`
 	Presented   string         `json:"presented"`
 	Policy      string         `json:"policy"`
@@ -47,13 +53,19 @@ func TestReadOrderVectors(t *testing.T) {
 		}
 		var copies []Copy
 		for _, c := range v.Copies {
-			copies = append(copies, Copy{Disk: c.Disk, State: c.State, GoneKind: c.GoneKind, OldPath: c.OldPath})
+			createdBy := solver.CreatedByUser
+			if c.CreatedBy != nil {
+				createdBy = *c.CreatedBy
+			}
+			copies = append(copies, Copy{Disk: c.Disk, State: c.State, GoneKind: c.GoneKind, OldPath: c.OldPath, FirstSeenNS: c.FirstSeenNS, CreatedBy: createdBy,
+				Unverified: c.Unverified})
 		}
+		file := &File{FirstSeenNS: fileFirstSeen(v.FirstSeenNS, copies), Copies: copies}
 		policy := ReadPolicy{PreferSpinning: v.Policy == "prefer-spinning", Classes: v.Classes}
 		if v.Policy != "oldest" && v.Policy != "prefer-spinning" {
 			t.Fatalf("vector %d: policy %q", i, v.Policy)
 		}
-		if got := ReadOrder(list, copies, v.Presented, policy); !slices.Equal(got, v.Read) {
+		if got := ReadOrder(list, file, v.Presented, policy); !slices.Equal(got, v.Read) {
 			t.Errorf("vector %d (%s): %q, want %q", i, v.Note, got, v.Read)
 		}
 	}

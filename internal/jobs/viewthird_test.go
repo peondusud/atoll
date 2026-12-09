@@ -259,5 +259,7 @@ func (b *bench) viewAndHandles() (*writer.Writer, *writer.Handles) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	// As viewOf's.
+	w.Ungated()
 	return w, handles
 }

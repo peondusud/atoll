@@ -89,6 +89,23 @@ NoLossButKeyed == \A d \in Disks : dstat[d] = "up" /\ dstat'[d] = "gone" => vpc'
    folder the rename moved, found at its new name, an entry of its own there (README.md). *)
 NoWalkWhilePlanned == (pc.ph = "walk" \/ pc'.ph = "walk") /\ pc' # pc => \A v \in VIds : vops[v].st # "planned"
 
+(* An action constraint, ViewNamesRmdirLive's: no removal of the view meets a holder other than its first that cannot
+   be relied on, lost or back since the view's last check, so that the instance checks "keyed-left" without flaw 58's
+   paths, such a removal left planned until the view started again (README.md), which FlawViewRmdirStoppedLive checks
+   since its remedy, "holder-back": the view journals a removal only while every
+   holder but its first is as the view's check last found it, and no holder but its first that the view holds a handle
+   on is lost while the removal has yet to reach it. Return, fair, is never held back: a holder with a handle that is
+   up has nothing to return from. *)
+RemovalHoldersChecked ==
+    /\ nextV' # nextV /\ vops'[nextV].k = "rmdir" =>
+           \A h \in vops'[nextV].h \ {vops'[nextV].d} : vsess[h] = 0 \/ VUp(h)
+    /\ vpc.ph = "op" /\ vpc.s = "rm" =>
+           \A h \in vpc.left \ {vops[vpc.v].d} : vsess[h] # 0 => dstat'[h] = dstat[h] /\ mgen'[h] = mgen[h]
+
+(* A state constraint, FlawViewMakeSkippedLive's: the view's operations come as a make, a removal, then two folders'
+   renames, the shape of observation 11's trace (README.md), so that the instance reaches observation 14 in minutes. *)
+ViewOrderMakeMoot == \A v \in VIds : vops[v].k # "none" => vops[v].k = <<"mkdir", "rmdir", "mvdir", "mvdir">>[v]
+
 (* FlawViewFolderLaterInsideLive's property: each folder's rename of the view, eventually done or undone, and taken in
    once done, whatever becomes of a file's; flaw 37, open, keeps a file's rename of the view from being taken in
    (README.md). *)

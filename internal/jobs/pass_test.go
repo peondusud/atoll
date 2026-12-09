@@ -2502,7 +2502,9 @@ func TestADryRunOfTwoRenamedJobsThatGo(t *testing.T) {
 }
 
 // A deletion no longer stands, and its first disk can only be read: nothing is dropped there, so a dry run says
-// of the next disk what a real pass does.
+// of the next disk what a real pass does. deletes.direct no longer propagate says so, as a change would not: the file
+// made again at its path is a change of it since flaw 68 (made-again-replaces), which a dry run takes as due, and
+// whose decision drops the jobs, where a real pass that finds it not due yet leaves them to this rule.
 func TestADryRunOfAJobThatGoesOnALaterDisk(t *testing.T) {
 	b := newBench(t, "t1", "t2", "t3")
 	for _, id := range []string{"t1", "t2", "t3"} {
@@ -2513,8 +2515,10 @@ func TestADryRunOfAJobThatGoesOnALaterDisk(t *testing.T) {
 	b.gone[b.dirs["t3"]] = true
 	b.remove("t1", "a")
 	b.settle()
-	b.write("t1", "a", "x")
-	b.pass()
+	if got := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash' AND reason = 'deleted' AND state = 'queued'"); got != 2 {
+		t.Fatalf("%d deletion jobs queued, want t2's and t3's", got)
+	}
+	b.config = reconfigured(t, b, "percent = \"100%\"\n[deletes]\ndirect = \"restore\"\n")
 	b.gone[b.dirs["t2"]] = false
 	b.gone[b.dirs["t3"]] = false
 	b.ro[b.dirs["t2"]] = true

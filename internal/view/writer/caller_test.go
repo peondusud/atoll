@@ -55,6 +55,9 @@ func askers(t *testing.T, b *bench) []string {
 func TestTheJournalNamesWhoAsked(t *testing.T) {
 	b := newBench(t, "ext4")
 	ctx := t.Context()
+	// What follows the gate (gate_test.go tests the gate): a folder renamed while the view's own operations below it
+	// wait for a pass.
+	b.w.Ungated()
 	who := Caller{Owner: Owner{UID: 0, GID: 0}, PID: 4242, Creds: root.Creds, InRequest: true}
 	f, _, err := b.w.Create(ctx, "Films/new.mkv", 0o644, who)
 	if err != nil {

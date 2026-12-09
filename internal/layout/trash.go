@@ -64,6 +64,17 @@ func ChunksPath(startedNS, opID int64, logical string) (string, error) {
 	return time.Unix(0, startedNS).UTC().Format("2006-01-02") + "/" + strconv.FormatInt(opID, 10) + chunksSuffix + "/" + logical, nil
 }
 
+// TrashPathOp reads the operation's folder of a location of the trash, <date>/<op id>/... or <date>/<op id>.chunks/...:
+// the id it gives, whether it holds the chunks a repair overwrote, and whether it is one, as TrashPath and ChunksPath
+// write it.
+func TrashPathOp(trashPath string) (opID int64, chunks, ok bool) {
+	parts := strings.SplitN(trashPath, "/", 3)
+	if len(parts) < 3 {
+		return 0, false, false
+	}
+	return TrashOp(parts[1])
+}
+
 // IsChunks says whether a location of the trash holds the chunks a repair overwrote: its operation's folder has the
 // suffix .chunks (specs.md §17). Such an entry is never restored.
 func IsChunks(trashPath string) bool {

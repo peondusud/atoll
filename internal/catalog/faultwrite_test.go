@@ -264,10 +264,11 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"Requeue keeping its part", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(Requeue(ctx, db, job(), true)) }},
 		{"EndJob", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(EndJob(ctx, db, job())) }},
 		{"ListTrashAgain", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(ListTrashAgain(ctx, db, "u2", []FoundTrash{
+			_, err := ListTrashAgain(ctx, db, "u2", []FoundTrash{
 				{OpID: 50, Path: "S/s", TrashPath: "20260102/50/S/s", Size: 4, FileKey: "77", DeletedNS: 3, ExpiresNS: 9},
 				{OpID: 51, Chunks: true, Path: "S/t", TrashPath: "51.chunks", Size: 8, DeletedNS: 3, ExpiresNS: 9},
-			}))
+			})
+			return none(err)
 		}},
 		{"StartOpsAfter", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(StartOpsAfter(ctx, db, 90)) }},
 		{"StartFilesAfter", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(StartFilesAfter(ctx, db, 90)) }},
@@ -363,13 +364,13 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		}},
 		{"SetLinksUnnamed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(SetLinksUnnamed(ctx, db, "u2", 2)) }},
 		{"WriteWalk", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(WriteWalk(ctx, db, "c1", 100, &Walk{
+			return WriteWalk(ctx, db, "c1", 100, &Walk{
 				Copies:  []NewCopy{{Path: "N/n", Size: 1, MtimeNS: 5, CtimeNS: 6, FileKey: "61", Nlink: 1, Mode: 420}, {Path: "E/e", Size: 9, MtimeNS: 5, CtimeNS: 7, FileKey: "65", Nlink: 1, Mode: 420}},
 				Entries: []EntryRow{{Path: "N", Kind: "dir", Mode: 493, MtimeNS: 5, FileKey: &key}},
 				Clocks:  []CopyClock{{FileID: 1, Kind: "gone"}, {FileID: 2}},
 				Modes:   []CopyMode{{FileID: 1, Mode: 384, UID: 1, GID: 1}},
 				Kept:    map[string]bool{"A": true},
-			}))
+			})
 		}},
 		{"ApplyPlan", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(ApplyPlan(ctx, db, 100,

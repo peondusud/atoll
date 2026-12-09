@@ -158,6 +158,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// What waits, or has nothing to decide, needs no look.
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
+		if kind == solver.ModWait {
+			p.unsettle(in)
+		}
 		return err
 	}
 	// Held by the mass-modification guard of its disk: nothing is read until someone answers (specs.md §15.6).
@@ -174,10 +177,14 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		look, ok, err := p.lookAgain(ctx, f, copyOn(f, mc.Disk), ctimes[mc.Disk])
 		if err != nil || !ok {
+			p.unsettle(in)
 			return err
 		}
 		mc.Size = look.Size
 		looks[mc.Disk] = look
+	}
+	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
+		return err
 	}
 	chunks := map[string][]byte{}
 	var d solver.ModDecision
@@ -195,6 +202,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 				pending.AnswerID = p.answerOver(first.Disk, ctimes[first.Disk])
 			}
 			p.out.ToRead = append(p.out.ToRead, pending)
+			p.unsettle(in)
 			return nil
 		}
 		for _, disk := range d.Read {
@@ -205,6 +213,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			}
 			in.Copies[at].Hash, chunks[disk] = sum, list
 		}
+	}
+	if d.Kind == solver.ModWait {
+		p.unsettle(in)
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
@@ -217,6 +228,25 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 	}
 	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+}
+
+// unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
+// the daemon keeps such a disk, found again, out of mergerfs's branches until it is (branch-settled, the maintainer's
+// remedy of 2026-12-08 for flaw 62 of conformance/models/README.md; specs.md §18, §21.1). A change the guard holds
+// counts for none, as only an answer ends that wait, which may take days: the disk's branch comes back meanwhile.
+func (p *pass) unsettle(in *solver.ModInput) {
+	for i := range in.Copies {
+		if c := &in.Copies[i]; c.Verdict == solver.VerdictThere {
+			p.markUnsettled(c.Disk)
+		}
+	}
+}
+
+func (p *pass) markUnsettled(id string) {
+	if p.unsettled == nil {
+		p.unsettled = map[string]bool{}
+	}
+	p.unsettled[id] = true
 }
 
 // lookAgain looks at a changed copy before anything is read or decided of it: it must still be the file its walk
@@ -242,6 +272,90 @@ func (p *pass) lookAgain(ctx context.Context, f *catalog.FileRow, c *catalog.Cop
 		return nil, false, nil //nolint:nilerr // a time no row can hold is a look that says nothing yet
 	}
 	return &found, true, nil
+}
+
+// recordViewTouched records, unread, the changed copies of a file that the view only touched (viewTouchedOnly): what
+// a look found of each, its change time and link count, each keeping its verification, which began before that change
+// time, so that a mismatch a scrub finds in one later is a conflict, never rot (racy-conflict, specs.md §15.4, §16). It
+// says false, recording nothing, unless every changed copy is such.
+func (p *pass) recordViewTouched(ctx context.Context, f *catalog.FileRow, in *solver.ModInput, looks map[string]*watch.FoundFile) (bool, error) {
+	m := &catalog.Modification{FileID: f.ID, Path: f.Path, Kind: string(solver.ModMetadata), Unread: true}
+	for i := range in.Copies {
+		mc := &in.Copies[i]
+		if !isChanged(mc) {
+			continue
+		}
+		look := looks[mc.Disk]
+		only, err := p.viewTouchedOnly(ctx, f, copyOn(f, mc.Disk), mc, look)
+		if err != nil || !only {
+			return false, err
+		}
+		m.Changed = append(m.Changed, changedCopy(mc.Disk, look, false))
+	}
+	if len(m.Changed) == 0 {
+		return false, nil
+	}
+	if p.apply {
+		if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		p.session.MarkChanged()
+	}
+	p.decided(Decision{Path: f.Path, Kind: string(solver.ModMetadata)})
+	return true, nil
+}
+
+// viewTouchedOnly says that what a look found changed of a copy is only what operations of the view made that touch
+// nothing of its content: a hard link to it, or an extended attribute set on it or removed, done, keyed by its inode
+// and journaled since the change time its row holds, with nothing else of the view on its disk at its path, above it,
+// or at a name such a link gave it since, a write included; its size, modification time, mode and owner as its row
+// says (the maintainer's list of 2026-12-07, item 13: before, such a copy was read whole, twice, as a touch is).
+func (p *pass) viewTouchedOnly(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow, mc *solver.ModCopy, look *watch.FoundFile) (bool, error) {
+	if mc.Verdict != solver.VerdictEdited || !changedAlone(c, look) {
+		return false, nil
+	}
+	journal, err := catalog.ViewOpsOnSince(ctx, p.db, c.Disk, c.CtimeNS.Int64)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return touchedAlone(journal, c.Place(f), c.FileKey.String), nil
+}
+
+// changedAlone says that a look found of a copy what its row says, but a later change time, and what moves with it
+// alone: its link count, its inode's attributes. A row that does not say one of those, as one recorded before modes
+// were, gives no mode or owner to compare, and no change time or size or modification time to bound it by: such a copy
+// is read.
+func changedAlone(c *catalog.CopyRow, look *watch.FoundFile) bool {
+	return c.CtimeNS.Valid && look.CtimeNS > c.CtimeNS.Int64 && c.Size.Valid && look.Size == c.Size.Int64 &&
+		c.MtimeNS.Valid && look.MtimeNS == c.MtimeNS.Int64 && (!c.Mode.Valid || look.Mode == c.Mode.Int64) &&
+		(!c.UID.Valid || int64(look.UID) == c.UID.Int64) && (!c.GID.Valid || int64(look.GID) == c.GID.Int64)
+}
+
+// touchedAlone says that a journal of the view's operations on a disk since a copy's row holds an operation at its
+// place, and that each of them at that place, above it, or at a name a link gave it since, is a hard link from one of
+// those names or an extended attribute's change at one, done and keyed by the copy's inode.
+func touchedAlone(journal []catalog.ViewOp, place, key string) bool {
+	names := []string{place}
+	touched := false
+	for i := range journal {
+		w := &journal[i]
+		touches := slices.ContainsFunc([]string{w.Path, w.Path2}, func(path string) bool {
+			return path != "" && slices.ContainsFunc(names, func(name string) bool { return isAtOrBelow(name, path) })
+		})
+		if !touches {
+			continue
+		}
+		keyed := w.State == catalog.OpDone && !w.Folder && key != "" && w.FileKey == key && slices.Contains(names, w.Path)
+		switch {
+		case keyed && w.Kind == catalog.ViewLink:
+			names = append(names, w.Path2)
+		case keyed && w.Kind == catalog.ViewXattr:
+		default:
+			return false
+		}
+		touched = true
+	}
+	return touched
 }
 
 // readForModify reads a copy to its end, as one read gives both hashes (specs.md §15.4, §16): a changed copy as its
@@ -325,6 +439,13 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 			p.jobsDropped[f.ID] = true
 			p.planOverwrites(f, stale, src)
 		case solver.ModMetadata:
+			// A copy replaced, even by the same content, drops every queued trash job of the file in a real pass, as
+			// catalog.applyMetadata does (metadata-drops): a deletion's goes unreported, and a stale copy's own comes
+			// back in that pass (catalog.StaleWithoutJob), as a decision that drops them all has it.
+			if replacedIn(in, d.Changed) {
+				p.jobsDropped[f.ID] = true
+				p.requeued[f.ID] = true
+			}
 			p.planOverwrites(f, stale, src)
 		case solver.ModConflict, solver.ModNone, solver.ModWait, solver.ModRead:
 		}
@@ -340,16 +461,7 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 		m.Chunks = chunks[d.Changed[0]]
 	}
 	for _, disk := range d.Changed {
-		at := slices.IndexFunc(in.Copies, func(c solver.ModCopy) bool { return c.Disk == disk })
-		look := looks[disk]
-		changed := catalog.ChangedCopy{
-			Disk: disk, FileKey: look.FileKey, Nlink: look.Nlink, Size: look.Size, MtimeNS: look.MtimeNS, CtimeNS: look.CtimeNS,
-			Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: in.Copies[at].Verdict == solver.VerdictReplaced,
-		}
-		if look.BtimeNS != nil {
-			changed.BtimeNS = sql.NullInt64{Int64: *look.BtimeNS, Valid: true}
-		}
-		m.Changed = append(m.Changed, changed)
+		m.Changed = append(m.Changed, changedCopy(disk, looks[disk], replacedOn(in, disk)))
 	}
 	if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -358,6 +470,30 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 	p.machine.Checkpoint("modified")
 	p.decided(Decision{Path: f.Path, Kind: string(d.Kind)})
 	return nil
+}
+
+// replacedOn says that the changed copy a decision takes in on a disk was replaced, another file at its name.
+func replacedOn(in *solver.ModInput, disk string) bool {
+	at := slices.IndexFunc(in.Copies, func(c solver.ModCopy) bool { return c.Disk == disk })
+	return in.Copies[at].Verdict == solver.VerdictReplaced
+}
+
+// replacedIn says that a changed copy a decision takes in was replaced: a metadata decision then drops every queued
+// trash job of the file (catalog.applyMetadata).
+func replacedIn(in *solver.ModInput, changed []string) bool {
+	return slices.ContainsFunc(changed, func(disk string) bool { return replacedOn(in, disk) })
+}
+
+// changedCopy is what a look before its read found of a changed copy, as a modification records it.
+func changedCopy(disk string, look *watch.FoundFile, replaced bool) catalog.ChangedCopy {
+	changed := catalog.ChangedCopy{
+		Disk: disk, FileKey: look.FileKey, Nlink: look.Nlink, Size: look.Size, MtimeNS: look.MtimeNS, CtimeNS: look.CtimeNS,
+		Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: replaced,
+	}
+	if look.BtimeNS != nil {
+		changed.BtimeNS = sql.NullInt64{Int64: *look.BtimeNS, Valid: true}
+	}
+	return changed
 }
 
 // planOverwrites says what a modification would send to the trash, as a dry run records nothing: each stale copy that

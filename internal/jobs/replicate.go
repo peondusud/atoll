@@ -631,8 +631,9 @@ func (r *replicator) failed(ctx context.Context, job *catalog.ReplicateJob, op *
 		r.on.MarkChanged()
 		return OutcomeReplicated, nil
 	}
-	// The reprise put the job back in the queue: this one counts as an attempt.
-	if err := catalog.RetryJob(ctx, r.db, job, sql.NullInt64{}, true); err != nil {
+	// The reprise put the job back in the queue: this one counts as an attempt, and the job keeps what the reprise left
+	// of its part, never the part this run read before it: one the reprise dropped as not the operation's stays dropped.
+	if err := catalog.RetryJobAsLeft(ctx, r.db, job); err != nil {
 		return "", fmt.Errorf("catalog: %w", err)
 	}
 	return trash.OutcomeIOError, nil
@@ -719,8 +720,22 @@ func (c *copier) copy(ctx context.Context, resume bool) (*ops.Moved, error) {
 // parallel has no hash recorded, and goes on from its start, each chunk compared with the source's (specs.md §12.3).
 func (c *copier) openPart(ctx context.Context, resume bool) (*ops.Part, int, error) {
 	if resume {
-		part, err := c.openOrMake(c.dst.OpenPart)
+		// The part is the file whose inode Atoll last recorded at its name, as made, as Atoll's own view made it in
+		// parallel, or as resumed since.
+		key, err := catalog.PartKey(ctx, c.r.db, c.op.Disk, c.op.Path2)
+		if err != nil {
+			return nil, 0, fmt.Errorf("%w: %w", errCatalog, err)
+		}
+		trusted := trustedOwners(c.r.config)
+		part, err := c.openOrMake(func(op *ops.Op) (*ops.Part, error) { return c.dst.OpenPart(op, key, trusted) })
 		switch {
+		case errors.Is(err, ops.ErrNotItsPart):
+			// What may not be the part is never written to: its name is freed, as the cleaning of tmp/ frees a name no
+			// job owns, and the part made again there from nothing.
+			slog.Warn("a copy does not resume its part, which may not be the part, and makes it again", "disk", c.op.Disk, "path", c.job.Path, "error", err)
+			if _, err := c.openOrMake(func(op *ops.Op) (*ops.Part, error) { return nil, c.dst.DropPart(op.Path2) }); err != nil {
+				return nil, 0, err
+			}
 		case err == nil:
 			if err := catalog.SetCreateKey(ctx, c.r.db, c.op, strconv.FormatUint(part.Stat.Ino, 10)); err != nil {
 				_ = part.Close()
@@ -735,7 +750,7 @@ func (c *copier) openPart(ctx context.Context, resume bool) (*ops.Part, int, err
 		case !errors.Is(err, ops.ErrGone):
 			return nil, 0, err
 		}
-		// Gone since: it is made again, from nothing.
+		// Gone since, or not the part: it is made again, from nothing.
 		if err := catalog.DropChunksFrom(ctx, c.r.db, c.job.ID, 0); err != nil {
 			return nil, 0, fmt.Errorf("%w: %w", errCatalog, err)
 		}
@@ -753,6 +768,13 @@ func (c *copier) openPart(ctx context.Context, resume bool) (*ops.Part, int, err
 		return nil, 0, fmt.Errorf("%w: %w", errCatalog, err)
 	}
 	return part, 0, nil
+}
+
+// trustedOwners gives the accounts whose folders of a disk Atoll takes as its own (specs.md §10): root's, the one this
+// process runs as, and the catalog's owner.
+func trustedOwners(c *config.Config) []uint32 {
+	file, _ := c.Effective()["catalog"].(string)
+	return ops.TrustedOwners(file)
 }
 
 // openOrMake opens or makes the part with the target's lock of names held: tmp/ may be made then.

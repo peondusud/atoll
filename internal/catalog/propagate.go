@@ -43,7 +43,7 @@ func FileAt(ctx context.Context, db *sql.DB, path string) (*FileRow, error) {
 		return nil, fmt.Errorf("files: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	list, err := r.readFiles(rows)
+	list, err := r.readFiles(rows, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ const fileByIDQuery = "SELECT " + fileColumns + " FROM (SELECT * FROM files WHER
 
 // firstFile gives the file the rows hold, or nil when they hold none.
 func firstFile(r *FileReader, rows *sql.Rows) (*FileRow, error) {
-	list, err := r.readFiles(rows)
+	list, err := r.readFiles(rows, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +154,65 @@ func Waiting(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) (count in
 		nextDue.Int64 += debounceNS
 	}
 	return count, nextDue, nil
+}
+
+// Unsettled gives, by id in byte order, the disks holding a copy, at its name and not pending, of a file in no conflict
+// and not corrupt, another copy of which a look found moved, gone or uncertain, its clock not run out yet: what becomes
+// of that file is not decided yet, and through mergerfs the user may have renamed or deleted it there (branch-settled,
+// specs.md §18, §21.1). A copy that went through Atoll's own operation, own, counts for none.
+func Unsettled(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT o.disk_id FROM copies g
+		JOIN files f ON f.id = g.file_id
+		JOIN copies o ON o.file_id = g.file_id AND o.disk_id <> g.disk_id
+		WHERE g.gone_ns IS NOT NULL AND g.gone_ns > ? AND g.gone_kind IS NOT 'own'
+			AND f.state NOT IN ('conflict', 'corrupt') AND o.gone_ns IS NULL AND o.state <> 'pending'
+		ORDER BY o.disk_id`, nowNS-debounceNS)
+	if err != nil {
+		return nil, fmt.Errorf("unsettled: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("unsettled: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("unsettled: %w", err)
+	}
+	return ids, nil
+}
+
+// failedNeededSQL is the condition of a failed disk ?1 that holds a copy, at its name and not pending, of a file with
+// no other copy to read, ok or surplus with no clock on a disk of the JSON list ?2, none moved, gone or uncertain, and
+// no deletion decided, whose trash job on that disk never runs.
+const failedNeededSQL = `SELECT EXISTS(SELECT 1 FROM copies c
+	WHERE c.disk_id = ?1 AND c.state <> 'pending' AND c.gone_ns IS NULL
+	AND NOT EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.disk_id <> ?1 AND (
+		o.gone_ns IS NULL AND o.state IN ('ok', 'surplus') AND o.disk_id IN (SELECT value FROM json_each(?2))
+		OR o.gone_ns IS NOT NULL AND o.gone_kind IS NOT 'own'))
+	AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.file_id = c.file_id AND j.kind = 'trash' AND j.dst_disk = ?1
+		AND j.reason = 'deleted' AND j.state IN ('queued', 'running')))`
+
+// FailedNeeded says whether a failed disk's mergerfs branch is needed, readable the other disks whose branch the
+// runtime branches hold: whether it holds a copy, at its name and not pending, of a file that has no other copy to read
+// there, ok or surplus with no clock; none that a look found moved, gone or uncertain, as a deletion through mergerfs,
+// which passes its RO branch over, may wait for deletes.debounce; and no deletion decided, whose trash job never runs
+// on a failed disk (failed-branch-alone, the maintainer's remedy of 2026-12-08 for flaw 63 of
+// conformance/models/README.md; specs.md §15.13, §18, §21.1). A copy that went through Atoll's own operation, own,
+// counts for none.
+func FailedNeeded(ctx context.Context, db *sql.DB, failed string, readable []string) (bool, error) {
+	list, err := json.Marshal(append([]string{}, readable...))
+	if err != nil {
+		return false, fmt.Errorf("failed disk %q: %w", failed, err)
+	}
+	var needed bool
+	if err := db.QueryRowContext(ctx, failedNeededSQL, failed, string(list)).Scan(&needed); err != nil {
+		return false, fmt.Errorf("failed disk %q: %w", failed, err)
+	}
+	return needed, nil
 }
 
 // eventRow is the data of an event about a copy (specs.md §9).

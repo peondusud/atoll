@@ -47,6 +47,11 @@ var (
 	ErrNoSpace   = errors.New("no disk the view may write to has room")
 	// ErrInvalid says that a rename would move a folder into itself.
 	ErrInvalid = errors.New("a folder cannot move into itself")
+	// ErrWaits says that a folder's rename waits for something at or below its old name or its new one, as the
+	// catalog and the view's journal say, and ErrHolderAway that a disk that holds the folder has no handle of the
+	// view now: nothing changes, and as across two filesystems a program copies instead (specs.md §21.2, the gate).
+	ErrWaits      = errors.New("something waits at or below that folder's names")
+	ErrHolderAway = errors.New("a disk that holds that folder is not in service")
 )
 
 // Owner is who asks: the owner of what is made.
@@ -70,6 +75,8 @@ type Writer struct {
 	// §21.2). writing holds, by path, each file Create made that is still open through the handle it gave, under mu.
 	moveOnENOSPC bool
 	writing      map[string]*File
+	// ungated lets a folder's rename go without its gate (Ungated).
+	ungated bool
 	// held holds the rows of view_ops that work under way still answers for, though the writer's lock does not cover
 	// it: a part being written or closed, a move during its copy. A check while the view runs resolves none of them
 	// (Recheck).
@@ -319,7 +326,8 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 				return nil, nil, err
 			}
 		}
-		if err := w.mayCreate(ctx, asking(who), disk, path); err != nil {
+		a := asking(who)
+		if err := w.mayCreate(ctx, a, disk, path); err != nil {
 			return nil, nil, err
 		}
 		v = &catalog.ViewOp{Kind: catalog.ViewCreate, Disk: disk, Path: path}
@@ -328,7 +336,7 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 		}
 		err = w.handles.Use(disk, func(d *ops.Disk) error {
 			var err error
-			f, st, err = d.CreateUserFile(path, mode, who.UID, who.GID, w.like(ctx))
+			f, st, err = d.CreateUserFile(path, mode, who.UID, who.GID, w.like(ctx), a.checked(disk))
 			return err //nolint:wrapcheck // ops says what failed
 		})
 		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
@@ -370,17 +378,18 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 		if err != nil {
 			return nil, err
 		}
-		if err := w.mayCreate(ctx, asking(who), disk, path); err != nil {
+		a := asking(who)
+		if err := w.mayCreate(ctx, a, disk, path); err != nil {
 			return nil, err
 		}
-		v := &catalog.ViewOp{Kind: catalog.ViewMkdir, Disk: disk, Path: path, Folder: true}
+		v := &catalog.ViewOp{Kind: catalog.ViewMkdir, Disk: disk, Path: path, Folder: true, Holders: []string{disk}}
 		if err := w.journal(ctx, v, who); err != nil {
 			return nil, err
 		}
 		var st fsx.Stat
 		err = w.handles.Use(disk, func(d *ops.Disk) error {
 			var err error
-			st, err = d.MakeUserFolder(path, mode, who.UID, who.GID, w.like(ctx))
+			st, err = d.MakeUserFolder(path, mode, who.UID, who.GID, w.like(ctx), a.checked(disk))
 			return err //nolint:wrapcheck // ops says what failed
 		})
 		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
@@ -388,6 +397,15 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 			return nil, ferr
 		case again:
 			continue
+		}
+		// The journal keys the folder made, on its disk, before it is done: a removal of the view that cannot reach that
+		// disk keys that folder there, the view's own, which a pass then takes away alone (specs.md §21.2;
+		// conformance/models/README.md, flaw 54, the maintainer's remedy of 2026-12-08, "keyed-left"). The journal
+		// failing, the operation stays planned, for the reprise to find the folder made.
+		if err == nil {
+			if kerr := catalog.KeyViewHolder(ctx, w.db, v.ID, disk, fmt.Sprintf("%d", st.Ino)); kerr != nil {
+				return nil, fmt.Errorf("%w", kerr)
+			}
 		}
 		if err := w.finish(ctx, v, err); err != nil {
 			return nil, err
@@ -409,7 +427,8 @@ func (w *Writer) Symlink(ctx context.Context, path, target string, who Caller) (
 		if err != nil {
 			return nil, err
 		}
-		if err := w.mayCreate(ctx, asking(who), disk, path); err != nil {
+		a := asking(who)
+		if err := w.mayCreate(ctx, a, disk, path); err != nil {
 			return nil, err
 		}
 		v := &catalog.ViewOp{Kind: catalog.ViewSymlink, Disk: disk, Path: path}
@@ -419,7 +438,7 @@ func (w *Writer) Symlink(ctx context.Context, path, target string, who Caller) (
 		var st fsx.Stat
 		err = w.handles.Use(disk, func(d *ops.Disk) error {
 			var err error
-			st, err = d.MakeUserSymlink(path, target, who.UID, who.GID, w.like(ctx))
+			st, err = d.MakeUserSymlink(path, target, who.UID, who.GID, w.like(ctx), a.checked(disk))
 			return err //nolint:wrapcheck // ops says what failed
 		})
 		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
@@ -721,7 +740,8 @@ func (w *Writer) open(ctx context.Context, path string, n *view.Node, who Caller
 			n = moved
 		}
 	}
-	if err := w.mayOn(asking(who), n.Disk, path, n, view.AccessWrite); err != nil {
+	a := asking(who)
+	if err := w.mayOn(a, n.Disk, path, n, view.AccessWrite); err != nil {
 		return nil, err
 	}
 	// Opened again to be written, a file is no new file written once: its copies in parallel go.
@@ -733,7 +753,7 @@ func (w *Writer) open(ctx context.Context, path string, n *view.Node, who Caller
 	var f fsx.WritableFile
 	err = w.handles.Use(n.Disk, func(d *ops.Disk) error {
 		var err error
-		f, _, err = d.OpenUserFile(path)
+		f, _, err = d.OpenUserFile(path, a.checked(n.Disk))
 		return err //nolint:wrapcheck // ops says what failed
 	})
 	file := &File{WritableFile: f, Disk: n.Disk, Path: path}
@@ -837,11 +857,18 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 		change, err := w.mayChange(asker, id, path, n, a, &how)
 		switch {
 		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
 		case err != nil:
 			return nil, err
 		default:
 			changes[id] = change
 		}
+	}
+	if len(changes) == 0 {
+		// No disk it is on has the view's handle, as its checks found: nothing is journaled or changed, and the caller is
+		// told so, as by a disk the view may not write to (the second review of 2026-12-09 of the day's fixes, its item
+		// 4). Before, a write was journaled, and the caller told that it was not found.
+		return nil, ErrNoHandle
 	}
 	if _, _, err := w.journalWrite(ctx, path, &view.Node{Kind: n.Kind, Disk: targets[0]}, how.Caller, false); err != nil {
 		return nil, err
@@ -852,14 +879,18 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 		if change == nil {
 			change = a
 		}
-		err := w.handles.Use(id, func(d *ops.Disk) error {
-			st, err := d.SetUserAttrs(path, change)
+		err := asker.use(w.handles, id, func(d *ops.Disk) error {
+			st, err := d.SetUserAttrs(path, change, asker.checked(id))
 			if err == nil && first == nil {
 				first = &st
 			}
 			return err //nolint:wrapcheck // ops says what failed
 		})
 		switch {
+		case errors.Is(err, ops.ErrChanged):
+			// What the disk holds there is not what the check found: the caller is checked again on it, as the kernel
+			// asks again on ESTALE.
+			return nil, err
 		case errors.Is(err, ops.ErrGone), errors.Is(err, ErrNoHandle):
 		case err != nil:
 			return nil, err
@@ -911,6 +942,7 @@ func (w *Writer) Link(ctx context.Context, from, to string, who Caller) (*view.N
 		return nil, ErrCrossDisk
 	}
 	var made fsx.Stat
+	a := asking(who)
 	err = w.handles.Use(n.Disk, func(h *ops.Disk) error {
 		st, found, err := h.StatRoot(from)
 		switch {
@@ -921,14 +953,14 @@ func (w *Writer) Link(ctx context.Context, from, to string, who Caller) (*view.N
 		case st.Kind != fsx.KindFile:
 			return ErrCrossDisk
 		}
-		if err := w.mayLink(ctx, asking(who), h, from, n, &st, to); err != nil {
+		if err := w.mayLink(ctx, a, h, from, n, &st, to); err != nil {
 			return err
 		}
 		v := &catalog.ViewOp{Kind: catalog.ViewLink, Disk: n.Disk, Path: from, Path2: to, FileKey: fmt.Sprintf("%d", st.Ino)}
 		if err := w.journal(ctx, v, who); err != nil {
 			return err
 		}
-		made, err = h.LinkUser(from, to, v.FileKey, w.like(ctx))
+		made, err = h.LinkUser(from, to, v.FileKey, w.like(ctx), a.checked(n.Disk))
 		return w.finish(ctx, v, err)
 	})
 	switch {
@@ -952,15 +984,20 @@ var ErrXattrOfRoot = errors.New("the view keeps no attribute of its root")
 // disk that holds it. The pass that takes it in gives the file's other copies the same set. What the disk answers of
 // the attribute, as EEXIST, ENODATA, ENOTSUP or E2BIG, passes as it is.
 func (w *Writer) SetXattr(ctx context.Context, path string, n *view.Node, attr string, value []byte, flags int, who Caller) error {
-	return w.changeXattr(ctx, path, n, who, func(d *ops.Disk) error { return d.SetUserXattr(path, attr, value, flags) })
+	return w.changeXattr(ctx, path, n, who, func(d *ops.Disk, c ops.Checked) error {
+		return d.SetUserXattr(path, attr, value, flags, c) //nolint:wrapcheck // ops says what failed
+	})
 }
 
 // RemoveXattr removes an extended attribute of the user. namespace from what a path presents, as SetXattr sets one.
 func (w *Writer) RemoveXattr(ctx context.Context, path string, n *view.Node, attr string, who Caller) error {
-	return w.changeXattr(ctx, path, n, who, func(d *ops.Disk) error { return d.RemoveUserXattr(path, attr) })
+	return w.changeXattr(ctx, path, n, who, func(d *ops.Disk, c ops.Checked) error {
+		return d.RemoveUserXattr(path, attr, c) //nolint:wrapcheck // ops says what failed
+	})
 }
 
-func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who Caller, change func(*ops.Disk) error) error {
+// changeXattr changes an attribute on each disk the operation reaches, of what its check found there alone.
+func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who Caller, change func(*ops.Disk, ops.Checked) error) error {
 	switch {
 	case path == "":
 		return ErrXattrOfRoot
@@ -982,21 +1019,32 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 	}
 	asker := asking(who)
 	for _, id := range targets {
-		if err := w.mayOn(asker, id, path, n, view.AccessXattr); err != nil && !errors.Is(err, ErrNoHandle) {
+		switch err := w.mayOn(asker, id, path, n, view.AccessXattr); {
+		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
+		case err != nil:
 			return err
 		}
+	}
+	if asker.blind[targets[0]] {
+		// The disk whose answer is the caller's has no handle, as its check found: nothing is journaled or changed on
+		// any disk (the second review of 2026-12-09 of the day's fixes, its item 4). Before, a folder's other holders
+		// took the attribute, and the operation was undone.
+		return ErrNoHandle
 	}
 	v := &catalog.ViewOp{Kind: catalog.ViewXattr, Disk: targets[0], Path: path, Folder: n.Kind == view.NodeDir}
 	if n.Kind != view.NodeDir {
 		// The file is found by its inode on that disk when a pass gives its other copies its attributes, wherever a
 		// rename took it since.
-		err := w.handles.Use(n.Disk, func(d *ops.Disk) error {
+		err := asker.use(w.handles, n.Disk, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(path)
 			switch {
 			case err != nil:
 				return err //nolint:wrapcheck // ops says what failed
 			case !found:
 				return ErrNotFound
+			case !asker.checked(n.Disk).Holds(path, &st):
+				return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, path, st.Ino)
 			}
 			v.FileKey = fmt.Sprintf("%d", st.Ino)
 			return nil
@@ -1010,7 +1058,7 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 	}
 	var first error
 	for i, id := range targets {
-		err := w.handles.Use(id, change)
+		err := asker.use(w.handles, id, func(d *ops.Disk) error { return change(d, asker.checked(id)) })
 		switch {
 		case i == 0:
 			first = err
@@ -1061,7 +1109,8 @@ func (w *Writer) Unlink(ctx context.Context, path string, who Caller) error {
 	case n.Kind == view.NodeDir:
 		return ErrIsFolder
 	}
-	if err := w.mayDelete(ctx, asking(who), n.Disk, path, n); err != nil {
+	a := asking(who)
+	if err := w.mayDelete(ctx, a, n.Disk, path, n); err != nil {
 		return err
 	}
 	if w.leftOn(w.disk(n.Disk), path) {
@@ -1072,16 +1121,35 @@ func (w *Writer) Unlink(ctx context.Context, path string, who Caller) error {
 		if err := w.journal(ctx, v, who); err != nil {
 			return err
 		}
-		err := w.handles.Use(n.Disk, func(d *ops.Disk) error { return d.RemoveUser(path, false) }) //nolint:wrapcheck // ops says what failed
+		err := w.handles.Use(n.Disk, func(d *ops.Disk) error { return d.RemoveUser(path, false, a.checked(n.Disk)) }) //nolint:wrapcheck // ops says what failed
 		return w.finish(ctx, v, err)
 	}
 	v := &catalog.ViewOp{Kind: catalog.ViewUnlink, Disk: n.Disk, Path: path, Asker: who.asker()}
-	return w.toTrash(ctx, v, path, "deleted")
+	return w.toTrash(ctx, v, path, "deleted", a.checked(n.Disk))
+}
+
+// folderHolds says that the folder of a path on a disk is the one c found there, when c looked at it: a name removed
+// from it, to the trash, is removed from the folder the check let it be removed from, and from no other that holds a
+// name of the same file (scrutineer's finding 9, 2026-12-09).
+func folderHolds(d *ops.Disk, c ops.Checked, path string) error {
+	dir, _ := split(path)
+	if _, looked := c[dir]; !looked {
+		return nil
+	}
+	st, found, err := d.StatUser(dir)
+	switch {
+	case err != nil:
+		return err //nolint:wrapcheck // ops says what failed
+	case !found || !c.Holds(dir, &st):
+		return fmt.Errorf("%w: the folder of %s holds inode %d", ops.ErrChanged, path, st.Ino)
+	}
+	return nil
 }
 
 // toTrash journals an operation of the view that sends the copy a path presents to the trash, then sends it, and gives
-// its folder the time now, as a deletion on that disk would (specs.md §17.1, §21.2).
-func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason string) error {
+// its folder the time now, as a deletion on that disk would (specs.md §17.1, §21.2): the copy c found there, in the
+// folder it found, which the move to the trash knows by its inode, its size and its modification time from then on.
+func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason string, c ops.Checked) error {
 	return w.handles.Use(v.Disk, func(d *ops.Disk) error {
 		st, found, err := d.StatRoot(path)
 		switch {
@@ -1091,6 +1159,11 @@ func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason st
 			return ErrNotFound
 		case st.Kind != fsx.KindFile:
 			return ErrIsFolder
+		case !c.Holds(path, &st):
+			return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, path, st.Ino)
+		}
+		if err := folderHolds(d, c, path); err != nil {
+			return err
 		}
 		row, err := knownOf(path, &st)
 		if err != nil {
@@ -1203,28 +1276,91 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 	}
 	asker := asking(who)
 	for _, id := range holders {
-		if err := w.mayDelete(ctx, asker, id, path, n); err != nil && !errors.Is(err, ErrNoHandle) {
+		switch err := w.mayDelete(ctx, asker, id, path, n); {
+		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
+		case err != nil:
 			return err
 		}
 		if w.leftOn(w.disk(id), path) {
 			return ErrRefused
 		}
 	}
-	v := &catalog.ViewOp{Kind: catalog.ViewRmdir, Disk: holders[0], Path: path, Folder: true}
+	v := &catalog.ViewOp{Kind: catalog.ViewRmdir, Disk: holders[0], Path: path, Folder: true, Holders: slices.Clone(holders)}
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}
+	// went counts the holders the removal went on to, now or by a pass; changed, those that held at the name another
+	// folder than the check found.
+	went := 0
+	var changed error
 	for _, id := range holders {
-		err := w.handles.Use(id, func(d *ops.Disk) error { return d.RemoveUser(path, true) }) //nolint:wrapcheck // ops says what failed
+		// The journal keys each holder's folder before the view removes it there: a pass takes away from a disk the
+		// removal skipped only that folder, and a folder made at that name since, a user's or the view's, stays (specs.md
+		// §21.2; conformance/models/README.md, flaw 54 and observation 13, the maintainer's remedy of 2026-12-08,
+		// "keyed-left").
+		err := asker.use(w.handles, id, func(d *ops.Disk) error {
+			st, found, err := d.StatRoot(path)
+			switch {
+			case err != nil:
+				return err //nolint:wrapcheck // ops says what failed
+			case !found:
+				return ops.ErrGone
+			case !asker.checked(id).Holds(path, &st):
+				// Another account's folder, put at the name since the check, stays, as one made there since does, and so
+				// does a file, a symbolic link or a FIFO, which read as the folder gone before (the second review of
+				// 2026-12-09 of the day's fixes, its item 6).
+				return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, path, st.Ino)
+			case st.Kind != fsx.KindDir:
+				return ops.ErrGone
+			}
+			if err := catalog.KeyViewHolder(ctx, w.db, v.ID, id, fmt.Sprintf("%d", st.Ino)); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			return d.RemoveUser(path, true, asker.checked(id)) //nolint:wrapcheck // ops says what failed
+		})
 		switch {
-		case err == nil, errors.Is(err, ops.ErrGone), errors.Is(err, ops.ErrNotEmpty):
+		case err == nil, errors.Is(err, ops.ErrNotEmpty):
+			went++
+		case errors.Is(err, ops.ErrChanged):
+			// Another account's folder, put at the name since the check, stays there (scrutineer's finding 9 and its
+			// review, 2026-12-09).
+			w.log.Warn("a folder removed through the view stays on a disk that holds there what its check did not find", "disk", id, "path", path, "error", err)
+			changed = errors.Join(changed, err)
+		case errors.Is(err, ops.ErrGone):
 		case errors.Is(err, ops.ErrDiskLost):
 			return w.finish(ctx, v, err)
+		case errors.Is(err, ErrNoHandle):
+			w.keyLeft(ctx, v, id)
+			w.log.Warn("a folder removed through the view stays on a disk it holds no handle on, for a pass", "disk", id, "path", path)
+			went++
 		default:
 			w.log.Warn("a folder removed through the view stays on a disk, for a pass", "disk", id, "path", path, "error", err)
+			went++
 		}
 	}
+	if went == 0 && changed != nil {
+		// Removed nowhere, and another folder at the name since the check: the caller is told so, ESTALE, and the kernel
+		// looks the path up again and asks once more. Before, it was told the folder was removed, though it stayed.
+		return w.finish(ctx, v, changed)
+	}
 	return w.finish(ctx, v, nil)
+}
+
+// keyLeft keys, of a folder's removal, the folder a disk the view holds no handle on keeps at the name, the one a pass
+// takes away there once it is empty: the folder the view's own last operation there put, as its journal keyed it, else
+// the one the disk's entry records there (catalog.ViewLeftKey; the maintainer's remedy of 2026-12-08, "keyed-left").
+// The entry may record a folder a rename of the view took away from that name while the disk's walk waited there, and
+// the view's own folder made there since is the one it removes. Unkeyed, the folder stays: a pass takes none away it
+// cannot know.
+func (w *Writer) keyLeft(ctx context.Context, v *catalog.ViewOp, disk string) {
+	key, err := catalog.ViewLeftKey(ctx, w.db, v.ID, disk, v.Path)
+	if err == nil && key != "" {
+		err = catalog.KeyViewHolder(ctx, w.db, v.ID, disk, key)
+	}
+	if err != nil {
+		w.log.Warn("a folder removed through the view stays unkeyed on a disk it holds no handle on", "disk", disk, "path", v.Path, "error", err)
+	}
 }
 
 // Rename moves what a path presents to another (specs.md §21.2): a file on the disk it is presented from, a folder on
@@ -1244,7 +1380,9 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	case n.Kind == view.NodeDir && strings.HasPrefix(to, from+"/"):
 		return ErrInvalid
 	}
-	w.abandonAt(from, "renamed")
+	if n.Kind != view.NodeDir {
+		w.abandonAt(from, "renamed")
+	}
 	if dir, _ := split(to); dir != "" {
 		if err := w.folder(ctx, dir); err != nil {
 			return err
@@ -1272,25 +1410,74 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	if err != nil {
 		return err
 	}
-	if err := w.refusedBy(ctx, holders, from, to, n.Kind == view.NodeDir); err != nil {
+	a := asking(who)
+	if err := w.refusedBy(ctx, a, holders, from, to, n.Kind == view.NodeDir); err != nil {
 		return err
 	}
 	acting := []string{n.Disk}
 	if n.Kind == view.NodeDir {
 		acting = holders
 	}
-	if err := w.mayRename(ctx, asking(who), acting, from, to, n, t); err != nil {
+	if err := w.mayRename(ctx, a, acting, from, to, n, t); err != nil {
 		return err
 	}
 	if n.Kind == view.NodeDir {
-		return w.renameFolder(ctx, holders, from, to, who)
+		if err := w.gate(ctx, a, holders, from, to); err != nil {
+			return err
+		}
+		w.abandonAt(from, "renamed")
+		return w.renameFolder(ctx, holders, from, to, who, a)
 	}
-	return w.renameFile(ctx, n.Disk, from, to, replace, who)
+	if a.blind[n.Disk] {
+		// Its check found no handle on the file's disk: as with none, though the view took one since.
+		return ErrNoHandle
+	}
+	return w.renameFile(ctx, n.Disk, from, to, replace, who, a.checked(n.Disk))
+}
+
+// gate holds a folder's rename back (specs.md §21.2, the gate; the maintainer, 2026-12-09, "garder l'actuelle et
+// simplifier"): ErrWaits while anything waits at or below either name, as the catalog and the view's journal say, and
+// ErrHolderAway while a disk that holds the folder, as they say, the catalog's copies below it included, has no handle
+// of the view, or had none when the rename's checks looked there, though the view took one since: they looked at
+// nothing there (the second review of 2026-12-09 of the day's fixes, its items 1 and 2). What follows the gate stays
+// for what it cannot know: a holder lost during the rename, a user acting directly on a disk, atoll mount stopped
+// short. It runs under mu, so that what it read still holds at the rename.
+func (w *Writer) gate(ctx context.Context, a *asker, holders []string, from, to string) error {
+	if w.ungated {
+		return nil
+	}
+	waits, err := catalog.FolderWaits(ctx, w.db, from, to)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w", err)
+	case waits:
+		return ErrWaits
+	}
+	below, err := catalog.DisksBelow(ctx, w.db, from, "")
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	for _, id := range append(slices.Clone(holders), below...) {
+		if a.blind[id] || !w.handles.Has(id) {
+			return ErrHolderAway
+		}
+	}
+	return nil
+}
+
+// Ungated lets the writer rename a folder without its gate, as before it, for the tests of what follows the gate:
+// what a holder lost during the rename, a user acting directly on a disk or atoll mount stopped short still reach.
+// Nothing else calls it.
+func (w *Writer) Ungated() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ungated = true
 }
 
 // refusedBy refuses a rename that a disk holding a copy at or below the old name would refuse: the new name, and below
-// a folder the longest path it holds there, which must still reach its branch.
-func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to string, isFolder bool) error {
+// a folder the longest path it holds there, which must still reach its branch. It is the first of the rename's checks,
+// whose disks with no handle a records.
+func (w *Writer) refusedBy(ctx context.Context, a *asker, holders []string, from, to string, isFolder bool) error {
 	for _, id := range holders {
 		d := w.disk(id)
 		if d == nil {
@@ -1313,7 +1500,7 @@ func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to strin
 		if refused {
 			return ErrRefused
 		}
-		if err := w.collidesOn(id, d, from, to); err != nil {
+		if err := w.collidesOn(a, id, d, from, to); err != nil {
 			return err
 		}
 	}
@@ -1324,8 +1511,11 @@ func (w *Writer) refusedBy(ctx context.Context, holders []string, from, to strin
 // to it, a name of its key no row says yet, a user's made there directly or one the view made that no pass took in: the
 // catalog's keys cannot answer for it, and the disk can, before any disk is asked to rename, so that the rename goes on
 // every disk or on none (specs.md §15.7; conformance/models/README.md, flaw 24, the maintainer's remedy disk-key-look,
-// 2026-11-25). Each rename checks it again right before it runs. A disk not open now has nothing to rename.
-func (w *Writer) collidesOn(id string, d *config.Disk, from, to string) error {
+// 2026-11-25). Each rename checks it again right before it runs. A disk not open now has nothing to rename: a records
+// it as one this check found no handle on, though the view takes one there before the rename, which then acts there on
+// nothing, and the gate holds a folder's rename back for it (the second review of 2026-12-09 of the day's fixes, its
+// item 2). Before, the rename went on there unlooked at, or on the other disks alone once that one refused the name.
+func (w *Writer) collidesOn(a *asker, id string, d *config.Disk, from, to string) error {
 	if d.FS != names.NTFS {
 		return nil
 	}
@@ -1337,12 +1527,14 @@ func (w *Writer) collidesOn(id string, d *config.Disk, from, to string) error {
 	case errors.Is(err, ops.ErrNameRefused):
 		return ErrRefused
 	case errors.Is(err, ErrNoHandle):
+		a.noHandle(id)
 		return nil
 	}
 	return err
 }
 
-func (w *Writer) renameFile(ctx context.Context, disk, from, to string, replace bool, who Caller) error {
+// renameFile renames the file c found at from, onto the file it found at to when replace says so.
+func (w *Writer) renameFile(ctx context.Context, disk, from, to string, replace bool, who Caller, c ops.Checked) error {
 	return w.handles.Use(disk, func(d *ops.Disk) error {
 		st, found, err := d.StatRoot(from)
 		switch {
@@ -1350,6 +1542,8 @@ func (w *Writer) renameFile(ctx context.Context, disk, from, to string, replace 
 			return err //nolint:wrapcheck // ops says what failed
 		case !found:
 			return ErrNotFound
+		case !c.Holds(from, &st):
+			return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, from, st.Ino)
 		}
 		key := fmt.Sprintf("%d", st.Ino)
 		if !replace {
@@ -1357,15 +1551,15 @@ func (w *Writer) renameFile(ctx context.Context, disk, from, to string, replace 
 			if err := w.journal(ctx, v, who); err != nil {
 				return err
 			}
-			return w.finish(ctx, v, d.RenameUser(from, to, false, key, w.like(ctx)))
+			return w.finish(ctx, v, d.RenameUser(from, to, false, key, w.like(ctx), c))
 		}
-		return w.replace(ctx, d, from, to, key, who)
+		return w.replace(ctx, d, from, to, key, who, c)
 	})
 }
 
 // replace sends the copy presented at to to the trash, `overwritten`, then renames from onto its name, as one
 // operation of the view: a rename that fails once the copy is in the trash leaves it planned, for the view's reprise.
-func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string, who Caller) error {
+func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string, who Caller, c ops.Checked) error {
 	st, found, err := d.StatRoot(to)
 	switch {
 	case err != nil:
@@ -1374,6 +1568,11 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 		return ErrNotFound
 	case st.Kind != fsx.KindFile:
 		return ErrIsFolder
+	case !c.Holds(to, &st):
+		return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, to, st.Ino)
+	}
+	if err := folderHolds(d, c, to); err != nil {
+		return err
 	}
 	row, err := knownOf(to, &st)
 	if err != nil {
@@ -1393,7 +1592,7 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 			return err
 		}
 	}
-	err = d.RenameUser(from, to, false, key, w.like(ctx))
+	err = d.RenameUser(from, to, false, key, w.like(ctx), c)
 	if err != nil {
 		w.log.Warn("a rename onto a name stays planned: what was there is in the trash", "from", from, "to", to, "error", err)
 		return fmt.Errorf("%w: %w", ops.ErrDiskLost, err)
@@ -1401,7 +1600,9 @@ func (w *Writer) replace(ctx context.Context, d *ops.Disk, from, to, key string,
 	return w.finish(ctx, v, nil)
 }
 
-func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to string, who Caller) error {
+// renameFolder renames the folder at from on each holder, the one a's checks found there: another, put at the name
+// since, stays, as a folder made there since does.
+func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to string, who Caller, a *asker) error {
 	// Its journal names the disks that hold the folder now: one that holds none of it never follows it, and a folder a
 	// user makes at the old name there since stays theirs (specs.md §21.2; the maintainer's remedy, 2026-12-04).
 	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true, Holders: slices.Clone(holders)}
@@ -1414,14 +1615,20 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 	var lost, lostKey string
 	for _, id := range holders {
 		var key string
-		err := w.handles.Use(id, func(d *ops.Disk) error {
+		err := a.use(w.handles, id, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(from)
 			switch {
 			case errors.Is(err, ops.ErrDiskLost):
 				return fmt.Errorf("%w: %w", errUnreached, err)
 			case err != nil:
 				return err //nolint:wrapcheck // ops says what failed
-			case !found || st.Kind != fsx.KindDir:
+			case !found:
+				return ops.ErrGone
+			case !a.checked(id).Holds(from, &st):
+				// A file, a symbolic link or a FIFO put at the name since the check too, which read as the folder gone
+				// before (the second review of 2026-12-09 of the day's fixes, its item 6).
+				return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, from, st.Ino)
+			case st.Kind != fsx.KindDir:
 				return ops.ErrGone
 			}
 			key = fmt.Sprintf("%d", st.Ino)
@@ -1443,12 +1650,28 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 				v.Disk, v.FileKey = id, key
 				w.machine.Checkpoint("folder-named")
 			}
-			return d.RenameUser(from, to, true, key, w.like(ctx)) //nolint:wrapcheck // ops says what failed
+			return d.RenameUser(from, to, true, key, w.like(ctx), a.checked(id)) //nolint:wrapcheck // ops says what failed
 		})
 		switch {
 		case err == nil:
 			moved++
-		case errors.Is(err, ops.ErrGone), errors.Is(err, ErrNoHandle):
+		case errors.Is(err, ops.ErrChanged):
+			// Another account's folder, put at the old name since the check, stays there: moved nowhere else, the caller
+			// is told so, ESTALE, and the kernel asks again (scrutineer's finding 9 and its review, 2026-12-09). Before,
+			// it was told the folder was not found.
+			w.log.Warn("a folder renamed through the view stays at its old name on a disk that holds there what its check did not find",
+				"disk", id, "from", from, "to", to, "error", err)
+			if key == "" {
+				w.keyMissed(ctx, v, id, a.checked(id))
+			}
+			failed = errors.Join(failed, err)
+		case errors.Is(err, ErrNoHandle):
+		case errors.Is(err, ops.ErrGone):
+			// No folder at the old name there, or none its check found: keyed all the same, so that what a user puts
+			// there since follows nothing of the rename (keyMissed).
+			if key == "" {
+				w.keyMissed(ctx, v, id, a.checked(id))
+			}
 		case errors.Is(err, errUnreached):
 			// Lost before the view named it, the disk is skipped as one it holds no handle on: no rename was tried there,
 			// and the folder follows there once a pass finds the disk back, as on one the view could not reach
@@ -1485,6 +1708,32 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		return w.finish(ctx, v, cmp.Or(failed, ErrNotFound))
 	}
 	return w.finish(ctx, v, nil)
+}
+
+// keyMissed keys, of a folder's rename, a holder the view looked at that holds no folder at the old name, or another
+// than its check found there, put at that name since: with the folder its check found there, else with the one the
+// view's journal last put there or the disk's entry records there, as keyLeft gives it (catalog.ViewLeftKey). Whatever
+// else stands at the old name there is then a user's, which follows nothing of the rename, and only that folder
+// follows it there, as on a holder the view renamed (specs.md §21.2; the review of 2026-12-09 of scrutineer's fixes,
+// its finding 2, the maintainer's remedy that day). Before, such a holder stayed unkeyed, as one the view held no
+// handle on, and a pass took a folder born before the rename, put at the old name there, for the one the rename
+// missed, and carried the rename to it: an account could have the view move another account's folder, which it could
+// not move itself. A holder neither gives a folder for stays unkeyed, as before.
+func (w *Writer) keyMissed(ctx context.Context, v *catalog.ViewOp, disk string, seen ops.Checked) {
+	var key string
+	var err error
+	if pin, looked := seen[v.Path]; looked && pin.Found && pin.Kind == fsx.KindDir {
+		key = fmt.Sprintf("%d", pin.Ino)
+	} else {
+		key, err = catalog.ViewLeftKey(ctx, w.db, v.ID, disk, v.Path)
+	}
+	if err == nil && key != "" {
+		err = catalog.KeyViewHolder(ctx, w.db, v.ID, disk, key)
+	}
+	if err != nil {
+		w.log.Warn("a folder renamed through the view stays unkeyed on a disk that held at its old name no folder, or another than its check found",
+			"disk", disk, "path", v.Path, "error", err)
+	}
 }
 
 // errUnreached says that a holder of a folder the view renames was lost before the view looked at its folder there.

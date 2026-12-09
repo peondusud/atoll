@@ -9,7 +9,9 @@
    names of each disk as the kernel shows them and as they would survive a power cut, the catalog's rows (files,
    copies, jobs, the ops journal), the parts in <workdir>/tmp/, the entries of <workdir>/trash/ and the links of
    <workdir>/links/, and the mount check; and since 2026-11-22 Atoll's own view (§21.2), the SSD cache's transfer (§19)
-   and the link guard (§17), each with constants that leave every action as it was without them. What it leaves out:
+   and the link guard (§17), each with constants that leave every action as it was without them. Since 2026-12-08, a
+   user copy first seen after its file and never verified, as a walk records one a disk added brings, is set aside
+   while another copy holds the file (adopted-pending, the maintainer's remedy for flaw 65 and observation 15). What it leaves out:
    names and paths (one logical path a file), renames and folders (Rename.tla's), NTFS, the bytes of the hashes, the
    guards (a decision may always wait), copies at once (Copies.tla's), repair and scrub, the CLI:
    conformance/models/README.md says more.
@@ -89,9 +91,10 @@ NoRow == [st |-> "none", obj |-> 0, gen |-> 0, cg |-> 0, gver |-> 0, verified |-
 NoOp == [k |-> "none", d |-> 0, f |-> 0, key |-> 0, st |-> "none", part |-> 0, reason |-> "none", link |-> FALSE]
 (* A replicate job (specs.md §14.1): src_disk, the part it owns, the chunk hashes recorded (hver: the version they
    describe), the whole-file hash once verified (whash) with the part's change time then (vcg, of part_look), the
-   change time its copy had right after the rename of operation pop (pcg, placed; pop 0 for none), and running once its
-   operation is journaled. *)
-NoRJob == [on |-> FALSE, src |-> 0, part |-> 0, hver |-> 0, whash |-> 0, vcg |-> 0, pop |-> 0, pcg |-> 0, running |-> FALSE]
+   change time its copy had right after the rename of operation pop (pcg, placed; pop 0 for none), running once its
+   operation is journaled, and ref for a stale copy's refresh (refresh), whose copy is owed to its disk (§12.3, §15.4). *)
+NoRJob == [on |-> FALSE, src |-> 0, part |-> 0, hver |-> 0, whash |-> 0, vcg |-> 0, pop |-> 0, pcg |-> 0, running |-> FALSE,
+           ref |-> FALSE]
 (* A trash job (specs.md §15.12): src_disk and reason. *)
 NoTJob == [on |-> FALSE, src |-> 0, reason |-> "none"]
 (* What this pass's look found of a copy edited or replaced: the changed copies of §15.4. *)
@@ -121,7 +124,8 @@ VARIABLES
     dur,     \* [Disks -> [Names -> object or 0]]: the names as they would survive a power cut
     dstat,   \* [Disks -> {"up", "gone"}]: gone answers EIO, or is an empty mount point
     mgen,    \* [Disks -> Nat]: the mount id, new at each mount
-    cfile,   \* the catalog's files: [on (a row), ver (blake3: the version it describes, 0 for none), size, conflict]
+    cfile,   \* the catalog's files: [on (a row), ver (blake3: the version it describes, 0 for none), size, conflict, seen
+             \* (first_seen_ns, on the clock of the copies')]
     crow,    \* the catalog's copies: [Files -> [Disks -> row]]
     cdisk,   \* the catalog's disk states, from the last mount check: "online" or "missing"
     ops,     \* the journal: [OpIds -> operation]
@@ -206,7 +210,8 @@ NextIn(d, S) == LET c == {e \in S : e > d} IN IF c = {} THEN NDisks + 1 ELSE Min
 Max(S) == CHOOSE x \in S : \A y \in S : x >= y
 
 (* §21.2 What a path presents. The catalog alone: the original (§7), the copy ok on a disk that presents, its clock not
-   running, with the oldest creation time, which the order the model makes its objects in stands for. With the view's
+   running, with the oldest creation time, which the order the model makes its objects in stands for, of those not set
+   aside when there are some (Aside). With the view's
    operations no pass has taken in, planned or done: the latest at the path says, a file made or written presenting its
    disk, a deletion nothing (view.Resolve). 0 is nothing. *)
 VOk(d) == Up(d) /\ vsess[d] = mgen[d] + 1
@@ -214,19 +219,31 @@ ViewCheck == [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
 OpenAt(f) == {v \in VIds : vops[v].k \in {"create", "write", "unlink"} /\ vops[v].f = f /\ vops[v].st \in {"planned", "done"}
                            /\ ~vops[v].taken}
 Presenting(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"}
+(* §7 A copy adopted: a user copy first seen after its file and never verified, ok, as a walk records one a disk added
+   brings, whatever version it holds (§15.10). It is set aside while another copy of its file that is not one is ok, on
+   a disk missing or not, the model having no disk failed or retired (adopted-pending, the maintainer's remedy of
+   2026-12-08 for flaw 65 and observation 15 of README.md; solver.SetAside). A copy set aside is out of the original's
+   choice while another copy is eligible, out of the level and the plan's sources (§13.4), never the source of a stale
+   copy's trash job queued again (ModifyDone) nor a transfer's heir (XHeirs); and a copy adopted holds the file alone
+   for no transfer's purge (XHeld). *)
+Adopted(f, d) == crow[f][d].st = "ok" /\ crow[f][d].by = "user" /\ crow[f][d].seen > cfile[f].seen /\ ~crow[f][d].verified
+Aside(f, d) == Adopted(f, d) /\ \E e \in Disks \ {d} : crow[f][e].st = "ok" /\ ~Adopted(f, e)
+(* The copies of S the original is chosen among: those not set aside when there are some (solver.SelectOriginal). *)
+NotAside(f, S) == IF \E d \in S : ~Aside(f, d) THEN {d \in S : ~Aside(f, d)} ELSE S
 CatDisk(f) == IF cfile[f].on /\ Presenting(f) # {}
-              THEN CHOOSE d \in Presenting(f) : \A e \in Presenting(f) : crow[f][d].obj <= crow[f][e].obj
+              THEN LET P == NotAside(f, Presenting(f)) IN CHOOSE d \in P : \A e \in P : crow[f][d].obj <= crow[f][e].obj
               ELSE 0
 ViewDisk(f) == IF OpenAt(f) = {} THEN CatDisk(f)
                ELSE LET v == Max(OpenAt(f)) IN IF vops[v].k = "unlink" THEN 0 ELSE vops[v].d
 AllOnline == \A e \in Disks : Up(e) /\ cdisk[e] = "online"
 (* What the view reads a file from (view.Tree.Open, read.policy = "oldest"): the disk it presents, or the next copy that
-   holds the file at its path, in the order of §7, when the one it presents from the catalog is no longer at its name,
-   as a move of Atoll's own leaves it until its commit (README.md, flaw 9, fixed: the view once read nothing then). *)
+   holds the file at its path, in the order of §7, a copy set aside after those that are not, when the one it presents
+   from the catalog is no longer at its name, as a move of Atoll's own leaves it until its commit (README.md, flaw 9,
+   fixed: the view once read nothing then). *)
 HereAt(f, e) == crow[f][e].obj # 0 /\ vol[e][M(f)] = crow[f][e].obj
 ReadDisk(f) ==
     LET d == ViewDisk(f)
-        next == {e \in Presenting(f) : HereAt(f, e)}
+        next == NotAside(f, {e \in Presenting(f) : HereAt(f, e)})
     IN IF d # 0 /\ OpenAt(f) = {} /\ cfile[f].on /\ ~HereAt(f, d) /\ next # {}
        THEN CHOOSE e \in next : \A x \in next : crow[f][e].obj <= crow[f][x].obj
        ELSE d
@@ -241,7 +258,8 @@ Init ==
     /\ dstat = [d \in Disks |-> "up"]
     /\ mgen = [d \in Disks |-> 0]
     \* A file with no copy at the start is none yet: a path the view makes a file at.
-    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE]]
+    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE,
+                                  seen |-> 0]]
     /\ crow = [f \in Files |-> [d \in Disks |->
             IF d \in Start[f]
             THEN [st |-> "ok", obj |-> ObjOf(f, d), gen |-> 0, cg |-> 0, gver |-> f, verified |-> TRUE, by |-> "user", gone |-> "no",
@@ -498,7 +516,8 @@ Emptied(f, crow1, rjob1) ==
     /\ cfile' = IF keep THEN cfile ELSE [cfile EXCEPT ![f].on = FALSE]
 
 (* §17.1 step 6, §15.12 Trash jobs, Finishing: the operation done, the copy's row gone, or for an overwritten copy
-   kept as a pending copy with its replicate job (§15.4), the job gone, and the file gone if that was its last copy. *)
+   kept as a pending copy with its replicate job, a refresh (§15.4), the job gone, and the file gone if that was its
+   last copy. *)
 TrashFinish(d, p) ==
     LET f == ops[p].f
         key == ops[p].key
@@ -507,7 +526,8 @@ TrashFinish(d, p) ==
         row2 == IF toPending THEN [NoRow EXCEPT !.st = "pending", !.by = "atoll", !.seen = tick]
                 ELSE IF hasRow THEN NoRow ELSE crow[f][d]
         crow1 == [crow EXCEPT ![f][d] = row2]
-        rjob1 == IF toPending THEN [rjob EXCEPT ![f][d] = [NoRJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src]] ELSE rjob
+        rjob1 == IF toPending THEN [rjob EXCEPT ![f][d] = [NoRJob EXCEPT !.on = TRUE, !.src = tjob[f][d].src, !.ref = TRUE]]
+                 ELSE rjob
         last == ~\E e \in Disks : crow1[f][e].st \in {"ok", "stale"}
     IN /\ ops' = [ops EXCEPT ![p].st = "done"]
        /\ IF last THEN Emptied(f, crow1, rjob1)
@@ -645,21 +665,28 @@ WalkStart ==
 Verdict(f, d, s, own) ==
     LET r == crow[f][d] IN
     IF PlannedAt(d, f) THEN "unknown"
-    ELSE IF s.obj = r.obj /\ s.gen = r.gen /\ s.cg = r.cg THEN "there"
-    ELSE IF s.obj = r.obj THEN "edited"
+    ELSE IF s.obj # 0 /\ s.obj = r.obj /\ s.gen = r.gen /\ s.cg = r.cg THEN "there"
+    ELSE IF s.obj # 0 /\ s.obj = r.obj THEN "edited"
     ELSE IF s.obj # 0 THEN "replaced"
     ELSE IF r.obj \in own THEN "own"
     ELSE "gone"
 
 (* §15.10: what the walk found, written in one transaction: verdicts into gone_kind, new copies as user copies,
-   never verified, a file new to the catalog with no hash, another size a conflict. *)
+   never verified, a file new to the catalog with no hash, another size a conflict. But a copy found where its disk has
+   no row, at the path of a file in no conflict whose deletion is decided and waits for a trash job, is the file made
+   again: a change of that file, as an atomic save is, never a conflict by its size. Its row is the version deleted,
+   which no object holds, so that a look finds it replaced, and its look is recorded, for ModifyFile to decide
+   (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68, README.md; catalog.writeCopies). *)
 WalkCommit(d) ==
     LET s == pc.snap
         own == pc.own
         isNew(f) == crow[f][d].st = "none" /\ s[f].obj # 0 /\ ~PlannedAt(d, f)
+        again(f) == /\ isNew(f) /\ cfile[f].on /\ ~cfile[f].conflict
+                    /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
         anyNew == \E f \in Files : isNew(f)
         newRow(f) == [st |-> "ok", obj |-> s[f].obj, gen |-> s[f].gen, cg |-> s[f].cg, gver |-> objs[s[f].obj].ver,
                       verified |-> FALSE, by |-> "user", gone |-> "no", seen |-> tick + 1, doubt |-> FALSE]
+        againRow(f) == [newRow(f) EXCEPT !.obj = 0, !.gen = 0, !.cg = 0, !.gver = cfile[f].ver]
         v(f) == Verdict(f, d, s[f], own)
     IN /\ crow' = [f \in Files |-> [e \in Disks |->
               IF e # d THEN crow[f][e]
@@ -668,22 +695,33 @@ WalkCommit(d) ==
                           [] v(f) = "gone" -> [crow[f][d] EXCEPT !.gone = "gone"]
                           [] v(f) = "own" -> [crow[f][d] EXCEPT !.gone = "own"]
                           [] OTHER -> crow[f][d]
+              ELSE IF again(f) THEN againRow(f)
               ELSE IF isNew(f) THEN newRow(f)
               ELSE crow[f][d]]]
        /\ cfile' = [f \in Files |->
-              IF ~isNew(f) THEN cfile[f]
-              ELSE IF ~cfile[f].on THEN [on |-> TRUE, ver |-> 0, size |-> Size(objs[s[f].obj].ver), conflict |-> FALSE]
+              IF ~isNew(f) \/ again(f) THEN cfile[f]
+              ELSE IF ~cfile[f].on THEN [on |-> TRUE, ver |-> 0, size |-> Size(objs[s[f].obj].ver), conflict |-> FALSE,
+                                         seen |-> tick + 1]
               ELSE [cfile[f] EXCEPT !.conflict = @ \/ Size(objs[s[f].obj].ver) # cfile[f].size]]
        /\ look' = [f \in Files |-> [e \in Disks |->
-              IF e = d /\ HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"} THEN s[f] ELSE look[f][e]]]
+              IF e = d /\ ((HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"}) \/ again(f)) THEN s[f] ELSE look[f][e]]]
        /\ tick' = IF anyNew THEN tick + 1 ELSE tick
+
+(* A conflict the walk of disk d records that no user made: the file's deletion is decided, each of its other copies
+   at its path waiting for its trash job, deleted, so that the copy found on d, the one that makes the conflict, is
+   the file the user made again, no second version of it (flaw 68 of README.md). *)
+FalseConflict(d) ==
+    \E f \in Files :
+        /\ ~cfile[f].conflict /\ cfile'[f].conflict
+        /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+        /\ \A e \in Disks \ {d} : vol[e][M(f)] # 0 => tjob[f][e].on /\ tjob[f][e].reason = "deleted"
 
 WalkEnd ==
     /\ pc.ph = "walkend"
     /\ LET d == pc.d IN
        IF Up(d) /\ mgen[d] = pc.mg /\ InSess(d)
        THEN /\ WalkCommit(d)
-            /\ ghost' = Flag(ghost, "inv4", ~pc.real)
+            /\ ghost' = Flag(Flag(ghost, "inv4", ~pc.real), "false-conflict", FalseConflict(d))
             /\ UNCHANGED <<sess, cdisk>>
        ELSE /\ Lose(d)
             /\ UNCHANGED <<crow, cfile, look, tick, ghost>>
@@ -697,12 +735,15 @@ WalkDone ==
     /\ UNCHANGED ghost
 
 -----------------------------------------------------------------------------
-(* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone. *)
+(* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone; a stale
+   one when one of them was not, as a stale copy goes when its file is deleted (§15.4; flaw 61 of README.md, fixed with
+   the maintainer's remedy of 2026-12-08, stale-goes). *)
 
 Peer(f, e, G) ==
     \/ crow[f][e].by = "atoll"
     \/ /\ crow[f][e].verified
        /\ \A g \in G : crow[f][g].verified /\ crow[f][e].seen <= crow[f][g].seen
+    \/ crow[f][e].st = "stale" /\ \E g \in G : crow[f][g].st # "stale"
 
 DecideFile ==
     /\ pc.ph = "decide" /\ pc.f <= NFiles
@@ -792,19 +833,31 @@ ModifyFile ==
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |-> IF d \in C /\ crow[f][d].st = "stale" THEN NoTJob ELSE tjob[f][d]]]
                   /\ UNCHANGED <<rjob, tick>>
              ELSE IF vs = {cfile[f].ver}
-             THEN \* metadata: the same content; the rows take what the look found.
+             THEN \* metadata: the same content; the rows take what the look found. A copy replaced, a change and
+                  \* never a deletion, drops the file's queued trash jobs, as a deletion decided before no longer
+                  \* stands; a stale copy's comes back once the decisions are made (flaw 59 of README.md, the
+                  \* maintainer's remedy of 2026-12-08, metadata-drops).
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by] ELSE crow[f][d]]]
+                  /\ tjob' = IF \E d \in C : look[f][d].obj # crow[f][d].obj
+                             THEN [tjob EXCEPT ![f] = [d \in Disks |-> NoTJob]] ELSE tjob
                   /\ tick' = tick + 1
-                  /\ UNCHANGED <<cfile, rjob, tjob>>
+                  /\ UNCHANGED <<cfile, rjob>>
              ELSE \* modified: the changed copies are the current version, a user's; every other is stale with a
-                  \* trash job, overwritten; every queued job of the file goes, with its pending copies.
+                  \* trash job, overwritten. A pending copy keeps its job, none running, from the first copy that
+                  \* changed, without the part an earlier try of it made, nor its chunk hashes and what its verification
+                  \* and its rename recorded: they are of the version before, and a resume trusts them (owed-kept, the
+                  \* maintainer's remedy of 2026-12-08 for flaw 64 of README.md; the part goes from tmp/ at the next
+                  \* start, RepriseTidy). A pending copy without a job goes.
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
                          IF d \in C THEN [taken(d) EXCEPT !.by = "user"]
                          ELSE IF HoldsFile(f, d) THEN [crow[f][d] EXCEPT !.st = "stale", !.verified = FALSE]
-                         ELSE IF crow[f][d].st = "pending" THEN NoRow
+                         ELSE IF crow[f][d].st = "pending" /\ ~rjob[f][d].on THEN NoRow
                          ELSE crow[f][d]]]
-                  /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |-> NoRJob]]
+                  /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |->
+                         IF crow[f][d].st = "pending" /\ rjob[f][d].on
+                         THEN [NoRJob EXCEPT !.on = TRUE, !.src = Min(C), !.ref = rjob[f][d].ref]
+                         ELSE NoRJob]]
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |->
                          IF HoldsFile(f, d) /\ d \notin C THEN [on |-> TRUE, src |-> Min(C), reason |-> "overwritten"]
                          ELSE NoTJob]]
@@ -818,14 +871,15 @@ ModifySkip ==
     /\ pc' = [ph |-> "modify", f |-> pc.f + 1]
     /\ UNCHANGED <<phys, cat, sess, look, cnt, nver, ghost>>
 
-(* §15.4 A stale copy: one that lost its trash job gets it again, once the decisions are made. *)
+(* §15.4 A stale copy: one that lost its trash job gets it again, once the decisions are made, to be made again from
+   the first copy ok by position that is not set aside (catalog.StaleWithoutJob); with none, it waits. *)
 ModifyDone ==
     /\ pc.ph = "modify" /\ pc.f > NFiles
     /\ tjob' = [f \in Files |-> [d \in Disks |->
            IF /\ crow[f][d].st = "stale" /\ ~tjob[f][d].on /\ cfile[f].on /\ ~cfile[f].conflict
               /\ crow[f][d].gone = "no" /\ look[f][d] = NoLook
-              /\ \E e \in Disks : crow[f][e].st = "ok"
-           THEN [on |-> TRUE, src |-> Min({e \in Disks : crow[f][e].st = "ok"}), reason |-> "overwritten"]
+              /\ \E e \in Disks : crow[f][e].st = "ok" /\ ~Aside(f, e)
+           THEN [on |-> TRUE, src |-> Min({e \in Disks : crow[f][e].st = "ok" /\ ~Aside(f, e)}), reason |-> "overwritten"]
            ELSE tjob[f][d]]]
     /\ pc' = [ph |-> "trash", i |-> 1]
     /\ UNCHANGED <<phys, cfile, crow, cdisk, ops, nextOp, rjob, tick, sess, look, cnt, nver, ghost>>
@@ -997,8 +1051,9 @@ TrashLost ==
 (* §13.4 The placement plan, §14.1: pending copies kept or canceled, then a replicate job and its pending copy for
    each file below its level, with a source, not leaving and not in conflict. A pending copy counts only on a disk the
    plan can write to: one on a missing disk is canceled, its row with its job, but for one whose job is running, which
-   counts as an ok copy there would and is never canceled. The plan canceled those too until the remedy of flaw 2 of
-   README.md. *)
+   counts as an ok copy there would and is never canceled (the plan canceled those too until the remedy of flaw 2 of
+   README.md), and one owed to its disk, a refresh's, which waits for it uncounted while that disk is within grace and
+   its file is not leaving (flaw 64 of README.md, owed-kept). The room it holds there is left out. *)
 
 Leaving(f) == \E d \in Disks : tjob[f][d].on /\ tjob[f][d].reason = "deleted"
 
@@ -1014,17 +1069,20 @@ PlanStep ==
          /\ (Grace \/ past = {})
          \* §13.4, §19: a copy on a cache disk counts toward no level, its file resident or leaving: a resident file
          \* gets no job (cache.mirror and cache.replicate_early left out), one that leaves its copies on data disks; and
-         \* a cache disk is never a candidate.
+         \* a cache disk is never a candidate. A copy set aside counts toward no level and is no source, its disk still
+         \* held (adopted-pending).
          /\ LET counts(f, d) ==
                     /\ d \notin CacheDisks
-                    /\ \/ crow[f][d].st = "ok" /\ (cdisk[d] = "online" \/ d \notin past)
+                    /\ \/ crow[f][d].st = "ok" /\ ~Aside(f, d) /\ (cdisk[d] = "online" \/ d \notin past)
                        \/ crow[f][d].st = "pending" /\ cdisk[d] = "online" /\ ~Leaving(f)
                        \* A pending copy whose operation only a reprise can conclude counts as an ok copy there would.
                        \/ crow[f][d].st = "pending" /\ rjob[f][d].running /\ (cdisk[d] = "online" \/ d \notin past)
-                \* ... and is never canceled (flaw 2 of README.md, fixed).
-                cancel(f, d) == crow[f][d].st = "pending" /\ ~counts(f, d) /\ ~rjob[f][d].running
+                \* ... and is never canceled (flaw 2 of README.md, fixed). A refresh's pending copy, owed to its disk,
+                \* waits for it uncounted, missing within grace, its file not leaving (flaw 64, owed-kept: Copy.Owed).
+                waits(f, d) == rjob[f][d].ref /\ ~Leaving(f) /\ cdisk[d] = "missing" /\ d \notin past
+                cancel(f, d) == crow[f][d].st = "pending" /\ ~counts(f, d) /\ ~rjob[f][d].running /\ ~waits(f, d)
                 count(f) == Cardinality({d \in Disks : counts(f, d)})
-                sources(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"}
+                sources(f) == {d \in Disks : crow[f][d].st = "ok" /\ crow[f][d].gone = "no" /\ cdisk[d] = "online" /\ ~Aside(f, d)}
                 held(f) == {Phys[e] : e \in {x \in Disks : crow[f][x].st # "none"}}
                 cands(f) == {d \in Disks \ CacheDisks : cdisk[d] = "online" /\ crow[f][d].st = "none" /\ Phys[d] \notin held(f)}
                 queue(f) == /\ cfile[f].on /\ ~cfile[f].conflict /\ ~Leaving(f) /\ f \notin res
@@ -1285,8 +1343,10 @@ CopyLost ==
    moves (README.md). *)
 
 Data == Disks \ CacheDisks
-(* The copies on data disks that count toward the file's level (§13.4), and its copies on a cache disk that may go. *)
-XCounted(f) == {d \in Data : crow[f][d].st = "ok"}
+(* The copies on data disks that count toward the file's level (§13.4), not set aside, and its copies on a cache disk
+   that may go. *)
+XOk(f) == {d \in Data : crow[f][d].st = "ok"}
+XCounted(f) == {d \in XOk(f) : ~Aside(f, d)}
 XCached(f) == {c \in CacheDisks : crow[f][c].st = "ok" /\ crow[f][c].gone = "no" /\ cdisk[c] = "online"}
 XDue(f) ==
     /\ cfile[f].on /\ ~cfile[f].conflict /\ ~Leaving(f)
@@ -1294,8 +1354,9 @@ XDue(f) ==
     /\ Cardinality(XCounted(f)) >= Level
     /\ \A d \in XCounted(f) : crow[f][d].verified /\ crow[f][d].gone = "no" /\ cdisk[d] = "online"
     /\ XCached(f) # {}
-(* transferHeir: a copy ok on a data disk that can be read, a user copy first, then the first seen, then by position. *)
-XHeirs(f) == {d \in Data : crow[f][d].st = "ok" /\ cdisk[d] = "online"}
+(* transferHeir: a copy ok on a data disk that can be read, not set aside, a user copy first, then the first seen, then
+   by position. *)
+XHeirs(f) == {d \in Data : crow[f][d].st = "ok" /\ cdisk[d] = "online" /\ ~Aside(f, d)}
 XHeir(f) ==
     LET H == XHeirs(f)
         U == {d \in H : crow[f][d].by = "user"}
@@ -1304,10 +1365,10 @@ XHeir(f) ==
     IN Min({d \in S : crow[f][d].seen = m})
 (* What the transfer looks at right before its purge (trash.Session.dataCopiesHold; README.md, flaw 8, fixed): each copy
    on a data disk that the catalog calls ok, as its row says, by its inode, size and times, on a disk the session can
-   read, and one at least. *)
+   read, and one at least that is not adopted, which may hold an older version (adopted-pending). *)
 XHeld(f) ==
-    /\ XCounted(f) # {}
-    /\ \A d \in XCounted(f) : Ok(d) /\ vol[d][M(f)] = crow[f][d].obj /\ crow[f][d].obj # 0
+    /\ \E d \in XOk(f) : ~Adopted(f, d)
+    /\ \A d \in XOk(f) : Ok(d) /\ vol[d][M(f)] = crow[f][d].obj /\ crow[f][d].obj # 0
                            /\ objs[crow[f][d].obj].gen = crow[f][d].gen /\ objs[crow[f][d].obj].cg = crow[f][d].cg
 
 XferPick ==
@@ -2325,6 +2386,11 @@ Inv12_JournalFirst ==
 (* 13. Never two copies of a file on one physical disk: no plan queues one where a disk on the same physical disk
    holds a copy of it. *)
 Inv13_OnePhysicalDisk == "inv13" \notin ghost.flags
+
+(* §15.7: a conflict is two versions a user made, every one kept until the user chooses: never one the user made
+   against versions the user deleted, which leaves the new file without its replicas until the user resolves a
+   conflict with what they deleted (flaw 68 of README.md). *)
+NoFalseConflict == "false-conflict" \notin ghost.flags
 
 (* A replica is a replica: a copy Atoll made, that the catalog calls ok and that nobody touched since its row was
    written, holds the version the catalog says is current (G2: a file with N replicas survives N disks). But for one a

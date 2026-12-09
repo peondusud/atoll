@@ -111,8 +111,11 @@ func drawInput(t *rapid.T) Input {
 				FirstSeenNS: rapid.Int64Range(0, 3).Draw(t, "first seen"), Unverified: oneIn(t, 6, "unverified"),
 			})
 			// A pending copy whose job is running, its operation left planned (specs.md §14.1).
+			// One owed to its disk, a stale copy's refresh or a copy of a file in manual mode, waits for it while it is away
+			// (owed-kept).
 			if c := &f.Copies[len(f.Copies)-1]; c.State == CopyPending {
 				c.Running = oneIn(t, 3, "running")
+				c.Owed = oneIn(t, 3, "owed")
 			}
 		}
 		// A file with a copy on a cache disk may be on the SSD cache, resident or leaving it (specs.md §19).

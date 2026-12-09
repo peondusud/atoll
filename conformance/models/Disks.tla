@@ -26,8 +26,9 @@
      missing grace (§18);
    - the commands (§18, §25): atoll disk remove --evacuate (draining), disk fail, disk remove, disk replace and disk
      add, each one step under the pool's lock, disk remove refusing a disk with an operation planned on it, or one not
-     failed that the file depends on, as catalog.ReadDiskHolds counts it; disk add and replace refusing a disk whose
-     identifier is a pool disk's, or one on the physical disk of a pool disk.
+     failed that the file depends on, as catalog.ReadDiskHolds counts it; disk fail refusing a disk not missing whose
+     copy is not what its row says, or that cannot be looked at (fail-settled, README.md, flaw 66); disk add and
+     replace refusing a disk whose identifier is a pool disk's, or one on the physical disk of a pool disk.
    The world acts at any moment: a device unplugged, then plugged again, failing every read, or dead for good; an
    idle mount whose device left unmounted by systemd; a mount path left empty, given another filesystem or a clone;
    a disk mounted read-only, or given another pool's marker; a file held open on a mount, by Atoll's own view or a
@@ -395,9 +396,17 @@ Drain(d) ==
     /\ Counted
     /\ UNCHANGED <<pc, ses, ghost>>
 
-(* §18, §25: disk fail, whatever depends on the disk. What only it holds, the user gives up. *)
+(* The look of disk remove and disk fail at a disk: the copy at the path is what its row says, or none is there. *)
+NothingNew(d) == IF cat.cp[d] \in Kept \cup {"stale"} THEN Seen(d) = cat.cv[d] ELSE Seen(d) = 0
+
+(* §18, §25: disk fail, whatever depends on the disk. What only it holds, the user gives up. With fail-settled, the
+   maintainer's remedy of 2026-12-08 for flaw 66 (README.md), it looks at a disk not missing as disk remove does, once
+   its confirmation passes, and refuses it while the copy at the path is not what its row says, or when it cannot be
+   looked at; a disk missing gives up what waits there. *)
 Fail(d) ==
     /\ Cmd("fail") /\ d \in CmdDisks /\ InUse(d)
+    /\ \/ Verdict(d) = "missing"
+       \/ Confirm(d) /\ Answers(d) /\ NothingNew(d)
     /\ cat' = [cat EXCEPT !.cfg[d] = "failed"]
     /\ ghost' = [ghost EXCEPT !.gave = IF ~KeptOn(ghost.uv, All \ {d}) THEN @ \cup {ghost.uv} ELSE @]
     /\ Counted
@@ -412,7 +421,6 @@ Fail(d) ==
    refuses a disk not failed with an operation planned on it. Of a failed disk, with failed-remove-drops, the
    maintainer's remedy of flaw 30, it drops what is planned there, in the catalog alone (remove-dropped), a step of its
    own; then it edits the configuration, a step of its own. *)
-NothingNew(d) == IF cat.cp[d] \in Kept \cup {"stale"} THEN Seen(d) = cat.cv[d] ELSE Seen(d) = 0
 RmLook(d) ==
     /\ Cmd("remove") /\ d \in CmdDisks /\ cat.cfg[d] \in {"in", "draining", "failed"}
     /\ cat.op[d].k = "" \/ cat.cfg[d] = "failed"

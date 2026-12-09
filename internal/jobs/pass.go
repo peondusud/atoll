@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -142,6 +143,12 @@ type Outcome struct {
 	// Neither is part of the pass's output.
 	Again map[string][]watch.Named
 	Whole []string
+	// Unsettled holds, by id in byte order, the disks holding a copy of a file in no conflict and not corrupt, that
+	// copy as its row says, while another copy of that file waits for a change or a deletion not decided yet: through
+	// mergerfs, the user changed or deleted the file there. The daemon keeps such a disk, when it is found again, out of
+	// mergerfs's branches until then, as mergerfs would present its copy, the version the user replaced or the file the
+	// user deleted, first (branch-settled, specs.md §18, §21.1). Set by a pass that writes; no part of the pass's output.
+	Unsettled []string
 }
 
 // Scope holds the disks a pass of the daemon is asked to look at, by id (specs.md §15.13). The pass looks at those, and
@@ -262,6 +269,10 @@ type pass struct {
 	// undue holds, by disk, the folders found renamed that wait for their files, a copy still below the old name or one
 	// whose clock runs, not decided yet: a folder's rename of the view waits for them (foundWaits, flaw 54).
 	undue map[string][]string
+	// putOff holds, by disk, the folders a walk found renamed from a name that waits, their moves put off with it
+	// (watch.Report.PutOff): a folder's rename of the view between those names waits for them too (foundWaits, flaw 54's
+	// "put-off-waits").
+	putOff map[string][]watch.FolderMove
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
 	// are decided: what lands at or below the old name of one of them waits for it
 	held map[string][]watch.FolderMove
@@ -294,6 +305,8 @@ type pass struct {
 	// the files whose copy waits for settle, and the changed copies not yet due, and when the first of them is due
 	copiesWaiting int64
 	copiesDue     sql.NullInt64
+	// the disks of the copies, as their rows say, of a changed file not decided yet (Outcome.Unsettled)
+	unsettled map[string]bool
 	// closed is what the watcher saw closed and quiet since: a file in immediate mode there waits for no settle.
 	closed Closed
 	// linkGuardOn is trash.link_guard (specs.md §17).
@@ -369,7 +382,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, putOff: map[string][]watch.FolderMove{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -530,6 +543,7 @@ func (p *pass) look(ctx context.Context) error {
 			p.seen[d.ID] = report.Seen
 			p.moves[d.ID] = topMoves(report.FolderMoves)
 			p.unfound[d.ID] = report.UnfoundFolders
+			p.putOff[d.ID] = report.PutOff
 		}
 		line := DiskLine{ID: d.ID, Verdict: report.Verdict, Walked: report.Walked, Partial: report.Walked && p.partial[d.ID]}
 		if report.Walked {
@@ -591,6 +605,9 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 		}
 		walk.Add(id, names)
 	}
+	if err := p.addLeftOfDeletions(ctx, walk); err != nil {
+		return nil, err
+	}
 	for i := range planned {
 		walk[planned[i].Disk] = Whole
 	}
@@ -606,6 +623,35 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 		}
 	}
 	return walk, nil
+}
+
+// addLeftOfDeletions looks, before a deletion is decided, at the name of each copy left of a file a copy of which went,
+// its clock run out, on a disk this pass would spare or look at other names of: such a disk reads its copies as their
+// rows say, and a copy there replaced or edited since makes the file a change, never a deletion, as through mergerfs
+// whose save removes the other copies, each disk's group ripening on its own (specs.md §15.2, §15.13; flaw 60 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-08, deletion-looks). A dry run, whose clocks all
+// count as due, looks at those of every clock. Past watch.MaxNames names, the disk is walked whole.
+func (p *pass) addLeftOfDeletions(ctx context.Context, walk Scope) error {
+	due := int64(math.MaxInt64)
+	if p.apply {
+		due = p.now - p.debounce.Nanoseconds()
+	}
+	left, err := catalog.LeftOfDueDeletions(ctx, p.db, due)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	byDisk := map[string][]watch.Named{}
+	for i := range left {
+		byDisk[left[i].Disk] = append(byDisk[left[i].Disk], watch.Named{Path: left[i].Path})
+	}
+	for _, id := range slices.Sorted(maps.Keys(byDisk)) {
+		if names := byDisk[id]; len(names) > watch.MaxNames {
+			walk[id] = Whole
+		} else {
+			walk.Add(id, names)
+		}
+	}
+	return nil
 }
 
 // viewNames gives, by disk, what this pass looks at for the operations of Atoll's own view no pass has taken in: the
@@ -987,7 +1033,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
 			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
-			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target),
+			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 		})
 	}
 	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
@@ -1869,6 +1915,14 @@ func (p *pass) finish(ctx context.Context) error {
 	}
 	// The copies that wait for settle count too, so that a timer knows when to run the next pass (§15.12).
 	p.out.Waiting, p.out.NextDue = count+p.copiesWaiting, earliest(next, p.copiesDue)
+	gone, err := catalog.Unsettled(ctx, p.db, p.debounce.Nanoseconds(), p.now)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	for _, id := range gone {
+		p.markUnsettled(id)
+	}
+	p.out.Unsettled = slices.Sorted(maps.Keys(p.unsettled))
 	p.out.Partial = p.out.Partial || p.session.Lost()
 	return nil
 }

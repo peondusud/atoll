@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "The gate of a folder's rename through Atoll's own view (the maintainer, 2026-12-09). Each case starts from a pool of two disks, t1 and t2, each holding Films/a.mkv, the catalog's file 1, with a copy ok on each and the folder Films on each, and the view holding a handle on each; it changes that pool as the case says, then asks the view to rename the folder Films to Movies. The view renames it only when nothing waits at or below either name, and every disk that holds the folder has its handle: an operation of the view no pass has taken in, at, below or above either name, not undone; a copy there, by its file's path or where it sits, whose clock runs, that sits behind a rename, or that is stale; a job queued or running of a file there that renames or removes a copy, `rename` or `trash`; a folder's job queued or running from or to a name at, below or above either. A copy yet to make, and its job, holds nothing back. The disks that hold the folder are those whose catalog holds the folder or something below it: an entry, or a copy, by its file's path or where it sits, a copy yet to make included. Otherwise nothing changes, and the view answers EXDEV, as across two filesystems: `waits` while something waits, then `holder-away` while a disk that holds the folder has no handle. Each case may change the copies of file 1 (`copies`: `disk`, and `state`, `gone_kind`, which starts its clock, `old_path`, where it sits behind a rename), give file 1 another path (`file_path`), add files with their copies (`files`), remove a disk's entries or copies (`entries_gone`, `copies_gone`), add jobs (`jobs`: `kind`, `state`, and `file`, a file's path, or `from` and `to`, a folder's job) and operations of the view (`view_ops`: `kind`, `disk`, `path`, `folder`, `state`, and `taken` when a pass took it in), and drop the view's handle on disks (`away`).",
+  "cases": [
+    {"note": "nothing waits, both disks in service", "want": "renamed"},
+    {"note": "t2 has no handle", "away": ["t2"], "want": "holder-away"},
+    {"note": "t2 has no handle and no entry of the folder: its copy below holds it", "entries_gone": ["t2"], "away": ["t2"], "want": "holder-away"},
+    {"note": "a disk whose catalog holds nothing of the folder has no handle", "entries_gone": ["t2"], "copies_gone": ["t2"], "away": ["t2"], "want": "renamed"},
+    {"note": "the clock of a copy below runs", "copies": [{"disk": "t2", "gone_kind": "moved"}], "want": "waits"},
+    {"note": "a copy below sits behind a rename of its file", "copies": [{"disk": "t2", "old_path": "Films/b.mkv"}], "want": "waits"},
+    {"note": "a copy below is stale", "copies": [{"disk": "t2", "state": "stale"}], "want": "waits"},
+    {"note": "a copy sits below behind a rename of its file to another folder", "file_path": "Other/a.mkv", "copies": [{"disk": "t1", "old_path": "Films/a.mkv"}, {"disk": "t2", "old_path": "Films/a.mkv"}], "want": "waits"},
+    {"note": "a copy sits at the new name behind a rename of its file", "files": [{"path": "Other/x.mkv", "copies": [{"disk": "t2", "old_path": "Movies/x.mkv"}]}], "want": "waits"},
+    {"note": "a job queued removes a copy below", "jobs": [{"kind": "trash", "file": "Films/a.mkv", "state": "queued"}], "want": "waits"},
+    {"note": "a job running removes a copy below", "jobs": [{"kind": "trash", "file": "Films/a.mkv", "state": "running"}], "want": "waits"},
+    {"note": "a job queued renames a copy below", "jobs": [{"kind": "rename", "file": "Films/a.mkv", "state": "queued"}], "want": "waits"},
+    {"note": "a job done holds nothing back", "jobs": [{"kind": "trash", "file": "Films/a.mkv", "state": "done"}], "want": "renamed"},
+    {"note": "a copy yet to make, and its job, hold nothing back", "copies": [{"disk": "t2", "state": "pending"}], "jobs": [{"kind": "replicate", "file": "Films/a.mkv", "state": "queued"}], "want": "renamed"},
+    {"note": "a folder's job from the folder", "jobs": [{"kind": "rename", "from": "Films", "to": "Old", "state": "queued"}], "want": "waits"},
+    {"note": "a folder's job to the folder", "jobs": [{"kind": "rename", "from": "Old", "to": "Films", "state": "queued"}], "want": "waits"},
+    {"note": "a folder's job below the folder", "jobs": [{"kind": "rename", "from": "Films/Sub", "to": "Films/Other", "state": "running"}], "want": "waits"},
+    {"note": "a folder's job to the new name", "jobs": [{"kind": "rename", "from": "Old", "to": "Movies", "state": "queued"}], "want": "waits"},
+    {"note": "a folder's job from below the new name", "jobs": [{"kind": "rename", "from": "Movies/Sub", "to": "Old", "state": "queued"}], "want": "waits"},
+    {"note": "a folder's job of names that only begin as the rename's", "jobs": [{"kind": "rename", "from": "Filmsx", "to": "Moviesx", "state": "queued"}], "want": "renamed"},
+    {"note": "an operation of the view at the folder no pass has taken in", "view_ops": [{"kind": "xattr", "disk": "t1", "path": "Films", "folder": true, "state": "done"}], "want": "waits"},
+    {"note": "an operation of the view at the new name no pass has taken in", "view_ops": [{"kind": "rmdir", "disk": "t2", "path": "Movies", "folder": true, "state": "done"}], "want": "waits"},
+    {"note": "an operation of the view taken in holds nothing back", "view_ops": [{"kind": "xattr", "disk": "t1", "path": "Films", "folder": true, "state": "done", "taken": true}], "want": "renamed"},
+    {"note": "an operation of the view undone holds nothing back", "view_ops": [{"kind": "xattr", "disk": "t1", "path": "Films", "folder": true, "state": "undone"}], "want": "renamed"},
+    {"note": "an operation of the view at a name that only begins as the folder's holds nothing back", "view_ops": [{"kind": "rmdir", "disk": "t1", "path": "Filmsx", "folder": true, "state": "done"}], "want": "renamed"},
+    {"note": "something waits and a disk has no handle: waits first", "copies": [{"disk": "t2", "state": "stale"}], "away": ["t2"], "want": "waits"}
+  ]
+}

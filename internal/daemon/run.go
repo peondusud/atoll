@@ -206,6 +206,12 @@ type diskState struct {
 	// found; counts are its whole disks' completed I/O at that check (specs.md §10).
 	standby, spinWritten bool
 	counts               map[string]int64
+	// withheld says that the last pass kept its branch out of mergerfs's, though it was found again and walked, as it
+	// holds a copy of a file whose change through another copy meanwhile is not decided yet (branch-settled).
+	withheld bool
+	// unneeded says that the last pass kept a failed disk's branch out of mergerfs's, as no file it holds needed it
+	// (failed-branch-alone).
+	unneeded bool
 }
 
 type loop struct {
@@ -934,7 +940,7 @@ func (l *loop) pass(ctx context.Context, because []string) {
 				l.log.Warn("a disk went missing", "disk", line.ID, "reason", line.Verdict.Reason, "message", line.Verdict.Message)
 			}
 		}
-		l.branches(ctx, db)
+		l.branches(ctx, db, outcome.Unsettled)
 		l.purge(ctx, db)
 		due = l.prepareAlerts(ctx, db, l.withLastLines(outcome), &sink.refused)
 		count = l.countForMetrics(ctx, db)
@@ -1526,8 +1532,9 @@ func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, e
 }
 
 // branches writes mergerfs's runtime branches when they should change: every branch of the configuration but
-// those of the disks missing, or not walked since they came back (specs.md §15.13).
-func (l *loop) branches(ctx context.Context, db *sql.DB) {
+// those of the disks missing, not walked since they came back, or found again while what changed meanwhile through
+// another copy waits (withhold), and a failed disk's that no file needs (keepNeededFailed; specs.md §15.13).
+func (l *loop) branches(ctx context.Context, db *sql.DB, unsettled []string) {
 	if !l.opt.Apply || l.set.viewMount == "" || l.set.ownView {
 		return
 	}
@@ -1562,6 +1569,10 @@ func (l *loop) branches(ctx context.Context, db *sql.DB) {
 	if !ok {
 		return
 	}
+	l.withhold(present, current, m, unsettled)
+	if !l.keepNeededFailed(ctx, db, present) {
+		return
+	}
 	want := m.Runtime(func(disk string) bool { return present[disk] })
 	if want == "" || want == current {
 		return
@@ -1571,6 +1582,75 @@ func (l *loop) branches(ctx context.Context, db *sql.DB) {
 		return
 	}
 	l.log.Info("mergerfs's branches changed", "from", current, "to", want)
+}
+
+// withhold keeps out of the runtime branches a disk found again, its branch not among those mergerfs holds, while it
+// holds a copy of a file whose change or deletion through another copy meanwhile is not decided yet, unsettled as the
+// pass says: mergerfs would present that copy, the version the user replaced or the file the user deleted, first, and
+// a write through mergerfs would go into it (branch-settled, the maintainer's remedy of 2026-12-08 for flaw 62 of
+// conformance/models/README.md; specs.md §18, §21.1). The pass that finds nothing of the kind, the change decided and
+// taken in, gives it its branch back. A disk whose branch mergerfs holds keeps it, as its copies are those mergerfs
+// presented all along; a failed disk, never walked, is keepNeededFailed's.
+func (l *loop) withhold(present map[string]bool, current string, m *view.Mergerfs, unsettled []string) {
+	held := view.BranchPaths(current)
+	for _, b := range m.Branches {
+		d := l.set.disksByID[b.Disk]
+		out := present[b.Disk] && !held[b.Path] && slices.Contains(unsettled, b.Disk) && d != nil && d.State != config.DiskFailed
+		if out {
+			present[b.Disk] = false
+		}
+		st := l.disks[b.Disk]
+		if st == nil || st.withheld == out {
+			continue
+		}
+		st.withheld = out
+		if out {
+			l.log.Info("a disk found again stays out of mergerfs's branches until what changed meanwhile through another copy is decided",
+				"disk", b.Disk)
+		}
+	}
+}
+
+// keepNeededFailed keeps a failed disk's branch, present, in the runtime branches only while a file there needs it: a
+// copy there, at its name and not pending, of a file with no other copy to read on a disk whose branch they hold, none
+// that a look found moved, gone or uncertain, and no deletion decided (catalog.FailedNeeded). mergerfs's deletion
+// passes its RO branch over, so that the branch would present a file the user deleted through mergerfs, for good, as
+// Atoll never writes a failed disk (failed-branch-alone, the maintainer's remedy of 2026-12-08 for flaw 63 of
+// conformance/models/README.md; specs.md §15.13, §18, §21.1). The branch is the disk's: kept for one file, it presents
+// every file there, one deleted through mergerfs included, the limit the remedy leaves. ok is false when the catalog
+// cannot say: the branches then stay as they are.
+func (l *loop) keepNeededFailed(ctx context.Context, db *sql.DB, present map[string]bool) (ok bool) {
+	var readable []string
+	for id, in := range present {
+		if d := l.set.disksByID[id]; in && d != nil && d.State != config.DiskFailed {
+			readable = append(readable, id)
+		}
+	}
+	slices.Sort(readable)
+	for _, id := range slices.Sorted(maps.Keys(present)) {
+		d := l.set.disksByID[id]
+		if !present[id] || d == nil || d.State != config.DiskFailed {
+			continue
+		}
+		needed, err := catalog.FailedNeeded(ctx, db, id, readable)
+		if err != nil {
+			l.log.Warn("cannot tell whether a file needs a failed disk's branch: mergerfs's branches stay as they are", "disk", id, "error", err)
+			return false
+		}
+		present[id] = needed
+		st := l.disks[id]
+		if st == nil || st.unneeded == !needed {
+			continue
+		}
+		st.unneeded = !needed
+		if needed {
+			l.log.Info("a failed disk's branch comes back into mergerfs's branches: a file it holds has no other copy to read", "disk", id)
+		} else {
+			l.log.Info("a failed disk's branch leaves mergerfs's branches: every file it holds has another copy to read, or was deleted meanwhile",
+				"disk", id)
+		}
+	}
+	return true
 }
 
 // present gives the disks whose branch the runtime branches hold after a pass: those not missing that a pass walked
@@ -1586,7 +1666,8 @@ func (l *loop) present(ctx context.Context) (present map[string]bool, ok bool) {
 		switch {
 		case st == nil:
 		case st.state != disks.Missing:
-			// A failed disk is read-only and never walked: present is enough.
+			// A failed disk is read-only and never walked: present is enough, its branch then kept while a file needs it
+			// (keepNeededFailed).
 			present[id] = st.walked || d != nil && d.State == config.DiskFailed
 		case st.walked && d != nil && d.State != config.DiskFailed:
 			if ctx.Err() != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/peondusud/atoll/internal/layout"
@@ -749,6 +750,52 @@ func RetryJob(ctx context.Context, db *sql.DB, job *ReplicateJob, notBefore sql.
 	}
 	job.State, job.Attempts, job.NotBefore = JobQueued, job.Attempts+1, notBefore
 	return nil
+}
+
+// RetryJobAsLeft puts back in the queue, one attempt more, a job whose failed operation a reprise just resolved, its
+// payload as the reprise left it: the part it kept, or none when the file at the part's name was not the operation's,
+// another account's file put there included (specs.md §14.2). The job read before the reprise takes that payload back.
+func RetryJobAsLeft(ctx context.Context, db *sql.DB, job *ReplicateJob) error {
+	var payload sql.NullString
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'queued', attempts = attempts + 1, not_before_ns = NULL WHERE id = ?", job.ID); err != nil {
+			return fmt.Errorf("job: %w", err)
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT payload FROM jobs WHERE id = ?", job.ID).Scan(&payload); err != nil {
+			return fmt.Errorf("job: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("job %d: %w", job.ID, err)
+	}
+	job.dropPart()
+	if err := job.readPayload(payload); err != nil {
+		return err
+	}
+	job.State, job.Attempts, job.NotBefore = JobQueued, job.Attempts+1, sql.NullInt64{}
+	return nil
+}
+
+// PartKey gives the inode of a part of tmp/ as Atoll last recorded it, "" when none did (specs.md §14.2): the key of
+// the last operation create on that disk that names that part and recorded one, the one that made it, Atoll's own
+// view's for a part it wrote in parallel, or one that resumed it or made it again since. None of them is older than
+// the one whose id the name carries.
+func PartKey(ctx context.Context, db *sql.DB, disk, part string) (string, error) {
+	id, _, chunk, ok := layout.PartOp(part)
+	if !ok || chunk {
+		return "", nil
+	}
+	var key sql.NullString
+	err := db.QueryRowContext(ctx, "SELECT file_key FROM ops WHERE id >= ? AND disk_id = ? AND kind = 'create' AND path2 = ? AND file_key IS NOT NULL ORDER BY id DESC LIMIT 1",
+		id, disk, []byte(part)).Scan(&key)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("journal: %w", err)
+	}
+	return key.String, nil
 }
 
 // Requeue puts back in the queue a job whose operation a reprise undid: a crash is no failed attempt. It

@@ -20,8 +20,10 @@
    deletion, sent to the trash from every other copy unchanged since in sync (invariant 10). The operations: a copy made
    through a part of tmp/ on a data disk (§14.2), a stale copy or a deleted file's copy moved to the trash (§17.1), the
    transfer of the cache's copy once every data disk holds the file, a move to the trash then a purge at once, which
-   waits while the view holds the copy open (§19, §21.2), the purge of an entry its retention passed, the cleaning of the
-   parts of tmp/ that operations over name (§14.2).
+   waits while the view holds the copy open (§19, §21.2), and leaves the copy in the trash when a look finds a data
+   disk's copy no longer as its row says, or none but adopted ones, the purge of an entry its retention passed, the
+   cleaning of the parts of tmp/ that operations over name (§14.2); the scrub, which verifies a copy never verified
+   (§16).
 
    atoll catalog rebuild --yes (§9, §25) holds the catalog's lock from its start to its end, so that the daemon,
    running or not, waits for it: its new catalog started past the highest id the trash and tmp/ of each disk its check
@@ -44,14 +46,27 @@
    through the view. rebuild-view, the maintainer's remedy of 2026-11-27, is what every instance does: a rebuild and
    the view exclude each other, a lock on the catalog's folder, the view's shared, the rebuild's exclusive.
 
+   Adopted-pending, the maintainer's remedy of 2026-12-08 for flaw 65 and observation 15 (README.md, Scan and
+   adoption; §7, §13.4, §15.10, §19), is what every instance does: a copy a pass takes in where its disk had no row, of
+   a file the catalog held, as a disk missing while a rebuild made the catalog brings once back, is a user copy first
+   seen after its file that no read verified, adopted. While another copy that is not one holds the file, a disk
+   missing included, it is set aside: no source, never a copy the transfer moves nor one beside which it does, and the
+   view presents it only when no other copy is in sync; the transfer's purge never leans on an adopted copy alone. The
+   scrub verifies it, a copy never verified read first (§16).
+
    What it leaves out: other files, folders, renames and names (Nested.tla's, ViewNames.tla's, Collisions.tla's); the
    link guard's links/, whose ids a new catalog starts past as it starts its operations (§9); a trash entry that is no
-   operation's folder of one file; the purge for room, which never takes an entry a rebuild listed again (Trash.tla's);
+   operation's folder of one file; one whose folder gives an id past those a name moves the counter to, or one an entry
+   listed before it has already, listed again under an id the catalog gives, renumbered, which a restore never takes
+   for the newest of its path while one of that path is not (§9, §17.4), the ids here never reaching the first, nor two
+   folders giving one id; the purge for room, which never takes an entry a rebuild listed again (Trash.tla's);
    the guards but as a modification held or rejected (Guards.tla's); the steps of the pipeline (Replication.tla's);
-   first_seen and the original's choice; the rebuild's own renames, a crash between them leaving the old catalog or the
-   new one at its path and the other kept beside it (the tests of catalog.SetAside and catalog.KeepLeftover); the view's
-   other operations, renames, deletions, parts and moves, whose rows a rebuild loses too; a program writing through the
-   view while a user writes another copy directly: see README.md. *)
+   first_seen but as a copy a pass adopted, and the original's choice; a copy of another version of the file's size,
+   which a walk takes in as the file's, set aside until a read finds the conflict (Adoption.tla's); the rebuild's own
+   renames, a crash between them leaving the old catalog or the new one at its path and the other kept beside it (the
+   tests of catalog.SetAside and catalog.KeepLeftover); the view's other operations, renames, deletions, parts and
+   moves, whose rows a rebuild loses too; a program writing through the view while a user writes another copy
+   directly: see README.md. *)
 EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS
@@ -95,14 +110,16 @@ VARIABLES
 
 vars == <<w, cats, gen, kept, rb, pc, vw, ghost>>
 
-NoRow == [on |-> FALSE, v |-> 0, ct |-> 0]
+\* ad: a copy a pass adopted, a user copy first seen after its file that no read verified (adopted-pending, §7)
+NoRow == [on |-> FALSE, v |-> 0, ct |-> 0, ad |-> FALSE]
 NoOp == [k |-> "none", d |-> 0, id |-> 0, v |-> 0, why |-> "none"]
 \* What an operation over names in tmp/, as its cleaning reads it: a create's part, on its own disk alone
 \* (catalog.PartStates); the catalog's over holds these.
 Named(o) == IF o.k = "create" THEN {[d |-> o.d, id |-> o.id]} ELSE {}
 Empty(next) == [row |-> [d \in Disks |-> NoRow], fv |-> 0, st |-> "none", del |-> 0, op |-> NoOp, over |-> {},
                 trash |-> {}, holds |-> {}, next |-> next, held |-> 0, rej |-> FALSE, counted |-> {}]
-Cat0 == [Empty(2) EXCEPT !.row = [d \in Disks |-> IF d \in AtStart THEN [on |-> TRUE, v |-> 1, ct |-> 1] ELSE NoRow],
+Cat0 == [Empty(2) EXCEPT !.row = [d \in Disks |-> IF d \in AtStart THEN [on |-> TRUE, v |-> 1, ct |-> 1, ad |-> FALSE]
+                                                                    ELSE NoRow],
                          !.fv = 1, !.st = "ok", !.counted = Disks,
                          !.trash = {[d |-> d, id |-> 1, why |-> "surplus"] : d \in TrashAt}]
 
@@ -129,9 +146,15 @@ Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 HeadsAfter(old, new) == (ghost.heads \ {old}) \cup (IF new > 0 THEN {new} ELSE {})
 \* the catalog the view journals in: the one it opened at its start
 VCat == vw.cat
-\* the copy the view presents (§7, §21.2): of the copies its catalog records in sync, the cache's first, then by position
+\* A copy a pass adopted (adopted-pending, §7): holding the file as its row says, and verified by no read since.
+Adopted(c, d) == c.row[d].on /\ c.row[d].ad /\ c.row[d].v = c.fv
+\* Set aside while another copy that is not one holds the file as its row says, on any disk, a disk missing included.
+Aside(c, d) == Adopted(c, d) /\ \E e \in Disks \ {d} : c.row[e].on /\ c.row[e].v = c.fv /\ ~Adopted(c, e)
+\* the copy the view presents (§7, §21.2): of the copies its catalog records in sync, the cache's first, then by
+\* position, one set aside only when no other is
 Presented(c) == LET in == {d \in Disks : c.row[d].on /\ c.row[d].v = c.fv /\ c.st = "ok" /\ w.up[d]}
-                IN IF in = {} THEN 0 ELSE CHOOSE d \in in : \A e \in in : d <= e
+                    from == IF \E d \in in : ~Aside(c, d) THEN {d \in in : ~Aside(c, d)} ELSE in
+                IN IF from = {} THEN 0 ELSE CHOOSE d \in from : \A e \in from : d <= e
 \* the view's handle follows the file it holds wherever Atoll moves it
 FdMoved(d, id) == IF vw.open = d /\ vw.fd = "path" THEN [vw EXCEPT !.fd = "trash", !.tid = id] ELSE vw
 FdPurged(d, id) == IF vw.open = d /\ vw.fd = "trash" /\ vw.tid = id THEN [vw EXCEPT !.fd = "gone"] ELSE vw
@@ -241,7 +264,7 @@ Changed == {d \in Disks : w.up[d] /\ Cat.row[d].on /\ w.at[d] > 0 /\ w.ct[d] # C
 Gone == {d \in Disks : w.up[d] /\ Cat.row[d].on /\ w.at[d] = 0}
 Found == {d \in Disks : w.up[d] /\ ~Cat.row[d].on /\ w.at[d] > 0}
 Touched == {d \in Disks : w.up[d] /\ Cat.row[d].on /\ w.at[d] > 0 /\ w.ct[d] # Cat.row[d].ct /\ w.at[d] = Cat.row[d].v}
-Seen(d) == [on |-> TRUE, v |-> w.at[d], ct |-> w.ct[d]]
+Seen(d) == [on |-> TRUE, v |-> w.at[d], ct |-> w.ct[d], ad |-> FALSE]
 
 Pass ==
     /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none"
@@ -261,7 +284,11 @@ Pass ==
                   ELSE IF st1 = "ok" /\ Changed # {} /\ ~guarded THEN CHOOSE x \in news : TRUE
                   ELSE c.fv
            take == IF guarded THEN Disks \ Changed ELSE Disks
-           row1 == [d \in Disks |-> IF d \in (Changed \cup Found \cup Touched) \cap take THEN Seen(d)
+           \* a copy found where its disk had no row, of a file the catalog held, adopted (adopted-pending, §7, §15.10);
+           \* one touched keeps what it was; one changed is the modification's reference, verified, or its conflict's
+           row1 == [d \in Disks |-> IF d \in Found THEN [Seen(d) EXCEPT !.ad = c.st # "none"]
+                                    ELSE IF d \in Touched THEN [Seen(d) EXCEPT !.ad = c.row[d].ad]
+                                    ELSE IF d \in Changed \cap take THEN Seen(d)
                                     ELSE IF d \in Gone THEN NoRow ELSE c.row[d]]
            \* a deletion of a copy that held the file's version, sent on while the file is ok and no copy changed, to
            \* the copies known to have held what went (§15.5, invariant 10); a stale copy gone only loses its row
@@ -292,7 +319,8 @@ Journal(k, d, v, why) ==
 JCreate(d) ==
     /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Cat.st = "ok" /\ Cat.del = 0 /\ Cat.held = 0
     /\ d \in Data /\ Writable(d) /\ d \in Cat.counted /\ ~Cat.row[d].on /\ w.at[d] = 0
-    /\ \E s \in Disks : w.up[s] /\ InSync(Cat, s)
+    \* from a copy in sync that is not set aside (§13.4)
+    /\ \E s \in Disks : w.up[s] /\ InSync(Cat, s) /\ ~Aside(Cat, s)
     /\ IF \E p \in w.tmp[d] : p.id = Cat.next
        THEN /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.next = @ + 1, !.over = @ \cup {[d |-> d, id |-> Cat.next]}]]
             /\ UNCHANGED <<w, pc>>
@@ -305,15 +333,17 @@ JTrash(d) ==
     /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Writable(d) /\ Unchanged(Cat, d) /\ d \in Data
     \* a deleted file's copies known to have held what went, and its stale ones (§15.5)
     /\ \/ Cat.st = "ok" /\ Cat.del # 0 /\ (Cat.row[d].v = Cat.del \/ Cat.row[d].v # Cat.fv)
-       \/ Cat.st = "ok" /\ Cat.del = 0 /\ Cat.held = 0 /\ Cat.row[d].v # Cat.fv /\ \E s \in Disks : w.up[s] /\ InSync(Cat, s)
+       \/ /\ Cat.st = "ok" /\ Cat.del = 0 /\ Cat.held = 0 /\ Cat.row[d].v # Cat.fv
+          /\ \E s \in Disks : w.up[s] /\ InSync(Cat, s) /\ ~Aside(Cat, s)
     /\ Journal("trash", d, w.at[d], IF Cat.del # 0 THEN "deleted" ELSE "overwritten")
     /\ pc' = "act"
     /\ UNCHANGED <<w, gen, kept, rb, vw, ghost>>
 \* The transfer of the cache's copy (§19): once every data disk holds the file, while the view holds it not open, read
-\* in the transaction that journals it (TrashStart.ViewFree).
+\* in the transaction that journals it (TrashStart.ViewFree); never of a copy set aside, nor beside one, which counts
+\* toward no level (adopted-pending, §13.4).
 JXfer ==
     /\ Cache /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Cat.st = "ok" /\ Cat.del = 0 /\ Cat.held = 0
-    /\ Writable(1) /\ InSync(Cat, 1) /\ \A d \in Data : w.up[d] /\ InSync(Cat, d)
+    /\ Writable(1) /\ InSync(Cat, 1) /\ ~Aside(Cat, 1) /\ \A d \in Data : w.up[d] /\ InSync(Cat, d) /\ ~Aside(Cat, d)
     /\ 1 \notin Cat.holds
     /\ Journal("xfer", 1, w.at[1], "surplus")
     /\ pc' = "act"
@@ -339,17 +369,31 @@ Act ==
             ELSE /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.op = NoOp, !.over = @ \cup Named(o)]]
                  /\ pc' = "idle" /\ UNCHANGED <<w, vw>>
     /\ UNCHANGED <<gen, kept, rb, ghost>>
-\* The transfer's purge at once of the copy it moved (§19).
-XPurge ==
-    /\ Daemon /\ pc = "purge" /\ w.up[1]
-    /\ w' = [w EXCEPT !.tr[1] = {e \in @ : e.id # Cat.op.id}]
-    /\ vw' = FdPurged(1, Cat.op.id)
-    /\ pc' = "commit"
-    /\ UNCHANGED <<cats, gen, kept, rb, ghost>>
+\* An operation over: its row as it left it, a trash entry the catalog knows.
 Done(c, o) ==
     [c EXCEPT !.op = NoOp, !.over = @ \cup Named(o),
-              !.row[o.d] = IF o.k = "create" THEN [on |-> TRUE, v |-> o.v, ct |-> w.ct[o.d]] ELSE NoRow,
+              !.row[o.d] = IF o.k = "create" THEN [on |-> TRUE, v |-> o.v, ct |-> w.ct[o.d], ad |-> FALSE] ELSE NoRow,
               !.trash = IF o.k = "trash" THEN @ \cup {[d |-> o.d, id |-> o.id, why |-> o.why]} ELSE @]
+\* What the transfer's purge leans on (§19, trash.Session.dataCopiesHold): every copy on a data disk the catalog records
+\* in sync, as a look finds it now on a disk its check confirms, and one of them that is not adopted, which may hold
+\* an older version: the cache's copy's row is gone by then, so that whether one is set aside can no longer tell.
+XHeld == /\ \A d \in Data : (Cat.row[d].on /\ Cat.row[d].v = Cat.fv) => (w.up[d] /\ Unchanged(Cat, d))
+         /\ \E d \in Data : Cat.row[d].on /\ Cat.row[d].v = Cat.fv /\ ~Adopted(Cat, d)
+\* The transfer's purge at once of the copy it moved (§19), once the look holds; otherwise nothing is purged, the copy
+\* stays in the cache's trash, an entry the catalog knows, and the next pass decides from what the data disks hold
+\* (outcome changed).
+XPurge ==
+    /\ Daemon /\ pc = "purge" /\ w.up[1]
+    /\ IF XHeld
+       THEN /\ w' = [w EXCEPT !.tr[1] = {e \in @ : e.id # Cat.op.id}]
+            /\ vw' = FdPurged(1, Cat.op.id)
+            /\ pc' = "commit"
+            /\ UNCHANGED cats
+       ELSE /\ cats' = [cats EXCEPT ![gen] = [Done(Cat, Cat.op) EXCEPT
+                                                  !.trash = @ \cup {[d |-> 1, id |-> Cat.op.id, why |-> "surplus"]}]]
+            /\ pc' = "idle"
+            /\ UNCHANGED <<w, vw>>
+    /\ UNCHANGED <<gen, kept, rb, ghost>>
 Commit ==
     /\ Daemon /\ pc = "commit"
     /\ cats' = [cats EXCEPT ![gen] = Done(Cat, Cat.op)]
@@ -408,6 +452,14 @@ Count(d) ==
                                                !.counted = @ \cup {d}]]
     /\ UNCHANGED <<w, gen, kept, rb, pc, vw, ghost>>
 
+\* The scrub (§16) reads a copy whole against the file's hashes, one never verified first: a copy a pass adopted that
+\* holds the file's version, as its row says and as its disk holds it, is verified, and counts again (adopted-pending);
+\* one changed since its row is the next pass's to decide.
+Scrub(d) ==
+    /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ w.up[d] /\ Adopted(Cat, d) /\ Unchanged(Cat, d)
+    /\ cats' = [cats EXCEPT ![gen].row[d].ad = FALSE]
+    /\ UNCHANGED <<w, gen, kept, rb, pc, vw, ghost>>
+
 -----------------------------------------------------------------------------
 (* atoll catalog rebuild --yes (§9, §25): under the catalog's lock, which the daemon's step under way, if any, lets go
    of first, so that none runs while it does. *)
@@ -451,7 +503,7 @@ UserNext == \/ \E d \in Disks : Edit(d) \/ Delete(d)
             \/ VOpen \/ VWrite \/ VClose \/ VStop \/ VStart \/ Reject
 WorldNext == \E d \in Disks : Lose(d) \/ Back(d) \/ ReadOnly(d) \/ Tick(d)
 AtollNext == \/ Pass \/ FileGone \/ Act \/ XPurge \/ Commit \/ Reprise \/ JXfer
-             \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d) \/ Count(d)
+             \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d) \/ Count(d) \/ Scrub(d)
 RebuildNext == RbStart \/ RbSwap \/ \E d \in Disks : RbList(d) \/ RbScan(d)
 Next == UserNext \/ WorldNext \/ AtollNext \/ RebuildNext \/ Kill
 
@@ -482,13 +534,13 @@ PartsKept == "part-of-another" \notin ghost.flags
 OldKept == kept = 1..(gen - 1)
 
 \* Liveness: once the user and the world are done, every disk back, the pool settles: nothing planned or under way,
-\* the file in conflict, gone, or in sync at its path on every data disk, the cache's copy transferred.
+\* the file in conflict, gone, or in sync at its path on every data disk, none set aside, the cache's copy transferred.
 Settled ==
     /\ pc = "idle" /\ rb.ph = "idle" /\ Cat.op.k = "none" /\ vw.open = 0
     /\ \/ Cat.st = "conflict" \/ Cat.held # 0
        \/ Cat.st = "none" /\ \A d \in Disks : w.at[d] = 0
        \/ /\ Cat.st = "ok"
-          /\ \A d \in Data : ~Writable(d) \/ InSync(Cat, d)
+          /\ \A d \in Data : ~Writable(d) \/ (InSync(Cat, d) /\ ~Aside(Cat, d))
           /\ Cache /\ Writable(1) => ~Cat.row[1].on
 EventuallySettled == <>[]Settled
 =============================================================================

@@ -1,7 +1,8 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "A job whose deletion no longer stands: a dry run says canceled, as a real pass does, once a look has recorded what changed that.",
+  "description": "A job whose deletion no longer stands: the user imports the file again, with the content deleted, on t3, a disk with no row, while the deletion's job waits for t2, the file made again, a change of it (made-again-replaces, flaw 68), which atoll scan records. A dry run, which takes every change as due (specs.md \u00a715.12), says what a real pass does once the change is: a change of metadata, whose decision drops every queued trash job of the file, the deletion's with it (metadata-drops, \u00a715.4), so that neither lists it canceled; the dry run records nothing. Until the fix of 2026-12-09, the dry run listed the job canceled, which the real pass never did: its decision of metadata, unlike one of modification, did not drop the file's jobs.",
+  "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
       "id": "t1",
@@ -139,20 +140,100 @@
             "walked": true
           }
         ],
-        "decisions": [],
-        "operations": [
+        "decisions": [
           {
-            "disk": "t2",
-            "kind": "trash",
             "path": "a",
-            "reason": "deleted",
-            "outcome": "canceled"
+            "decision": "metadata"
           }
         ],
+        "operations": [],
         "guards": [],
         "waiting": 0,
         "next_due": null
       }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+      "rows": [
+        [
+          "trash",
+          "t2",
+          "deleted",
+          "queued"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "a",
+            "decision": "metadata"
+          }
+        ],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM jobs",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t2",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t3",
+          "user",
+          "ok",
+          1
+        ]
+      ]
     },
     {
       "do": "expect_tree",

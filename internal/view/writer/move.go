@@ -334,8 +334,16 @@ func partErr(what string, err error) error {
 // happened is looked at: what did not happen drops the move; what cannot be told, on a disk that cannot be relied on,
 // leaves it planned for the view's reprise.
 func (w *Writer) placeMove(ctx context.Context, f *File, m *moving) error {
-	err := w.handles.Use(m.v.Disk, func(d *ops.Disk) error {
-		placed, err := d.PlaceUserPart(m.op, f.Path, w.like(ctx))
+	// The folder the file goes to is checked again now that the copy is done, and the part goes to the folder that check
+	// found, or one the walk makes: never to one put at its name since (scrutineer's finding 9, 2026-12-09).
+	a := asking(f.who)
+	err := w.mayCreate(ctx, a, m.v.Disk, f.Path)
+	if err != nil {
+		w.dropMove(ctx, f, m, err)
+		return err
+	}
+	err = w.handles.Use(m.v.Disk, func(d *ops.Disk) error {
+		placed, err := d.PlaceUserPart(m.op, f.Path, w.like(ctx), a.checked(m.v.Disk))
 		if err == nil {
 			m.placed = placed
 			return nil

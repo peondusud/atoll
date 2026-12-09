@@ -15,12 +15,12 @@ A milestone is reached when its phase and every phase before it are done.
 | **alpha** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | about 100 %: the memory over days measured on 2026-11-21 |
 | **beta** | 1b — Complete Linux MVP | every replication mode, repair, SMART, notifications, `balance` and `capacity` | about 99 %: the tries on the maintainer's own hardware (TODO.md, item 16) |
 | **v0.1** | 2a — Own view | Atoll's FUSE view in place of mergerfs, and the contracts frozen at format version 1: the first stable version | released as `v0.1.0` on 2026-11-23; about 99 %: those tries |
-| — | 2b — Disk sleep | SSD cache, NUT, the `ordered` and `colocate` strategies, Prometheus | |
-| — | 3 — Rust rewrite | the same contracts and conformance suite, switched to without migrating data | |
+| — | 2b — Disk sleep | SSD cache, NUT, the `ordered` and `colocate` strategies, Prometheus | done in the code, experimental, off by default; its tries on the maintainer's hardware left (a real Plex, the SSD cache) |
+| — | 3 — Rust rewrite | the same contracts and conformance suite, switched to without migrating data | not started; what it must pass is ready: the contracts frozen at format version 1, 88 vector files, 705 scenarios and 19 TLA+ modules |
 | — | 4 — Windows | a Windows service and a WinFsp pool drive, in Rust | |
 | — | 5 | web interface, openmediavault plugin, duplicates by metadata | |
 
-Progress counts everything needed to reach the milestone, weighted by an estimate of the effort each part takes. It is an estimate, not a measurement, as of 2026-12-01.
+Progress counts everything needed to reach the milestone, weighted by an estimate of the effort each part takes. It is an estimate, not a measurement, as of 2026-12-09.
 
 ## Alpha: phase 1a, the safe core
 
@@ -44,8 +44,9 @@ Progress counts everything needed to reach the milestone, weighted by an estimat
 - **The scrub.** `atoll scrub`, and the daemon inside `integrity.window`, check each chunk of the copies due, quarantine a corrupt copy when a healthy one exists, and resume at the chunk the budget reached (§16).
 - **The disk commands.** `atoll disk add`, `show`, `remove` with `--evacuate`, `fail` and `replace`, which edit the configuration keeping every other byte, check the topology and the mount point, and drain a disk through the daemon's passes (§10, §18).
 - **Tests.** The break-glass test, and the failed-mount test (§27).
-- **Contracts and conformance.** 67 vector files and 617 black-box scenarios shared with the Rust version (§29).
-- **Formal verification.** TLA+ models of every stateful section with data at stake, by risk (2026-11-19 to 2026-11-28, DONE.md, `conformance/models/README.md`): 15 modules and 167 instances, checked by TLC in the CI in two halves at once, on Java 25. They found 35 flaws of specs.md and of the code, each fixed with the maintainer's remedy, the models passing with them; the replication modes are held by the tests of the code instead.
+- **Contracts and conformance.** 88 vector files and 705 black-box scenarios shared with the Rust version (§29).
+- **Formal verification.** TLA+ models of every stateful section with data at stake, by risk (2026-11-19 to 2026-12-09, DONE.md, `conformance/models/README.md`): 19 modules and 259 instances, checked by TLC 1.8.0 in the CI in six parts at once, on Java 25. They found 68 flaws of specs.md and of the code, each fixed with the maintainer's remedy, the models passing with them: none is open (2026-12-09). Atoll's own view's renames of folders, which 24 of the 68 came from, sit behind a gate since 2026-12-09, as the maintainer chose: the view renames a folder only when nothing waits at or below its old name or its new one, and every disk that holds the folder has the view's handle (§21.2).
+- **Security audits.** Scrutineer's scans of 2026-11-22 and of 2026-12-09, findings 1 to 14, and two independent reviews of the fixes of 2026-12-09: each real finding fixed after a test that failed first, but finding 14 (files with holes copied whole), weighed and left to the maintainer (TODO.md); `docs/threat-model.md` says what stays.
 - **CI.** Race detector, integration, conformance, lint, and `test/loopdev` in qemu on Linux 6.12 and 7.3, on the maintainer's machine (`test/ci/run.sh`) and on GitHub Actions on each push to `beta` and `main` and each pull request, with govulncheck and the unit tests on arm64 (`.github/workflows/ci.yml`).
 - **Releases.** GoReleaser on a tag the maintainer pushes, drafted for him to publish: a `.tar.gz` and a `.deb` for amd64 and arm64, `SHA256SUMS`, an SBOM per archive and provenance attestations (DONE.md, 2026-11-19). The first, `v0.1.0` (its `.deb` `0.1.0-1`), published by the maintainer on 2026-11-23 after a try with `v0.1.0-rc.1`: the series is `v0.Y.Z`, then `v1.0.0`.
 
@@ -92,3 +93,12 @@ Every item of phase 1b is done. What the beta still needs is the alpha's: the me
 - Done, copies at once by the kind of each disk (§14, DONE.md, 2026-11-19): one at a time on a spindle, four on flash by default.
 - Done, the view's operations taken in by their names (§15.13, §21.2, DONE.md, 2026-11-19): 25 ms where they walked their disks whole in 0.9 s.
 - Phase 2b is done, a write that runs out of space moved to another disk as it goes included since 2026-11-21 (`view.move_on_enospc`, off by default). What follows it: the try with a real Plex (TODO.md); the soak of 24 hours passed on 2026-11-21, at 8.9 s a pass and under the 200 MB at every tenth; the openmediavault plugin's form is given since 2026-11-19 (`atoll mergerfs-config --omv`). A soak of 12 hours on it passed on 2026-11-18: about 7 s a pass for 105 s, and a peak under the 200 MB at every tenth.
+
+## Left, as of 2026-12-09
+
+Every phase up to 2b is done in the code, and no flaw of the models is open. What is left before the core is called finished is what he decided on 2026-12-09, then his to try, each detailed in TODO.md:
+
+- **His decisions of 2026-12-09** (DONE.md, his answers of 13:10 UTC): remedy (c), built: the entries of the trash a rebuild lists under ids the catalog gives are renumbered, never taken for the newest of a path while another entry of it is not; `Folders.tla`'s four `CHOOSE`s check every element, built; a file's holes kept by the copy pipeline (scrutineer's finding 14), to build (TODO.md). Every choice made alone up to 2026-12-09 is confirmed.
+- **The tries on his own hardware** (TODO.md, item 16, and phase 1a's list): the notifications on his claimed Plex; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges, by a run every 30 minutes, then under Linux; the SSD cache on a real SSD, with Plex reading through Atoll's own view while files leave the cache, and copies at once on it and on his disks; the UPS through NUT on his own UPS, unplugged and plugged back; the remount through systemd 252.
+- **Pull request #36**, the work of 2026-12-07 to 2026-12-09 on `beta`: its CI, his review and merge into `main`, and, if he wants, scrutineer again on its head.
+- **Then phase 3**, the Rust rewrite, against the frozen contracts, the conformance suite and the models.

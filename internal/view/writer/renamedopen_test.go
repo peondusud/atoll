@@ -23,6 +23,9 @@ func missedRename(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	b.w.handles.Drop("t2")
+	// What follows the gate, which would refuse it, t2 holding the folder with no handle: a holder lost during the
+	// rename (gate_test.go tests the gate).
+	b.w.Ungated()
 	if err := b.w.Rename(t.Context(), "Films", "Movies", false, root); err != nil {
 		t.Fatal(err)
 	}

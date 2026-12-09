@@ -347,13 +347,16 @@ func TestTheGuardCountsWhatItLastRead(t *testing.T) {
 	}
 }
 
-// The highest file id the links folder names counts the largest a catalog gives, and nothing past it.
+// The highest file id the links folder names counts the largest a name gives that a catalog takes, catalog.MaxNamedID,
+// and nothing past it, catalog.MaxID itself included (scrutineer's finding 13, 2026-12-09).
 func TestTheHighestLinkIsOneACatalogGives(t *testing.T) {
 	mount := newMount(t)
 	put(t, mount, "media/a", "film")
+	link(t, mount, "media/a", fmt.Sprintf("Atoll/links/%d", catalog.MaxNamedID))
 	link(t, mount, "media/a", fmt.Sprintf("Atoll/links/%d", catalog.MaxID))
+	link(t, mount, "media/a", fmt.Sprintf("Atoll/links/%d", int64(catalog.MaxNamedID)+1))
 	link(t, mount, "media/a", fmt.Sprintf("Atoll/links/%d", int64(catalog.MaxID)+1))
-	if got, err := openAt(t, mount, nil).HighestLinkID(); err != nil || got != catalog.MaxID {
+	if got, err := openAt(t, mount, nil).HighestLinkID(); err != nil || got != catalog.MaxNamedID {
 		t.Errorf("%d, %v", got, err)
 	}
 }

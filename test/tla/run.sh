@@ -13,16 +13,18 @@
 # 3 GiB, so that it leaves the machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The
 # exit code is 0 when every instance gave what it expects, 1 otherwise, and 2 when nothing could run.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance: by name, one in N from the Kth, as the CI's four parts run
-# them at once. With instances named, it changes nothing.
+# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's six parts run them at once: the slowest first,
+# by the time test/tla/times.txt gives each on GitHub's runner, a minute for one it does not name, each instance goes
+# to the part that takes the least so far, so that the parts take about as long. With instances named, it changes
+# nothing.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.
 export MSYS_NO_PATHCONV=1
 
 # .github/workflows/ci.yml and test/ci/run.sh name the same image, by its digest, its tag after it.
-image=eclipse-temurin@sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a # 25.0.5.1_2-jre-noble
-version=1.7.4
-sum=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+image=eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
+version=1.8.0
+sum=28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b
 url=https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar
 
 inside=0
@@ -141,13 +143,31 @@ if [ $# -eq 0 ]; then
 			echo "TLA_PART=$TLA_PART: give K/N, 1 <= K <= N" >&2
 			exit 2
 		}
-		i=0 mine=()
-		for cfg in "$@"; do
-			[ $((i % parts + 1)) -eq "$part" ] && mine+=("$cfg")
-			i=$((i + 1))
+		# One instance in N by name put the slow ones together as instances came and went: a part passed the CI's 60
+		# minutes on 2026-12-08, another took 28 (run 48148791015). Ties go by name, in byte order, then to the first
+		# part, so that every part shares them alike.
+		declare -A weight=()
+		while read -r seconds name; do
+			case $seconds in '' | \#* | *[!0-9]*) continue ;; esac
+			weight[$name]=$seconds
+		done <"$top/test/tla/times.txt"
+		sums=() mine=()
+		for ((k = 1; k <= parts; k++)); do
+			sums[k]=0
 		done
-		set -- "${mine[@]}"
-		echo "part $part of $parts: $# instances"
+		while read -r seconds cfg; do
+			least=1
+			for ((k = 2; k <= parts; k++)); do
+				[ "${sums[k]}" -lt "${sums[least]}" ] && least=$k
+			done
+			sums[least]=$((sums[least] + seconds))
+			[ "$least" -eq "$part" ] && mine+=("$cfg")
+		done < <(for cfg in "$@"; do
+			name=${cfg%.cfg}
+			echo "${weight[$name]:-60} $cfg"
+		done | LC_ALL=C sort -k1,1nr -k2,2)
+		set -- ${mine[@]+"${mine[@]}"}
+		echo "part $part of $parts: $# instances, about $((sums[part] / 60)) min on GitHub's runner"
 	fi
 fi
 
@@ -166,12 +186,15 @@ for cfg in "$@"; do
 	# The module it checks: MC.tla, or the one a line "\* module: <name>.tla" of its comments names.
 	module=$(sed -n 's/^\\\* module: \([A-Za-z0-9]*\.tla\)$/\1/p' "$cfg" | head -n 1)
 	start=$(date +%s)
-	java -XX:+UseParallelGC -Xmx2g -cp "$jar" tlc2.TLC -workers 2 -metadir "$meta/$name" -config "$cfg" "${module:-MC.tla}" >"$log" 2>&1
+	# -noGenerateSpecTE: TLC would write a trace's spec, <module>_TTrace_<time>.tla and .bin, beside the model for each
+	# error; the log holds the trace already.
+	java -XX:+UseParallelGC -Xmx2g -cp "$jar" tlc2.TLC -workers 2 -noGenerateSpecTE -metadir "$meta/$name" -config "$cfg" \
+		"${module:-MC.tla}" >"$log" 2>&1
 	spent=$(($(date +%s) - start))
 	got=error
 	if grep -q '^Model checking completed. No error has been found.' "$log"; then
 		got=pass
-	elif grep -q '^Error: Temporal properties were violated' "$log"; then
+	elif grep -q '^Error: Temporal property .* was violated\.$' "$log"; then
 		got=liveness
 	else
 		violated=$(sed -n 's/^Error: Invariant \(.*\) is violated\.$/\1/p' "$log" | head -n 1)
