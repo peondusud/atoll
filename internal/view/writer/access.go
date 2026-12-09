@@ -57,6 +57,27 @@ type asker struct {
 	who   Caller
 	creds *view.Credentials
 	seen  map[string]ops.Checked
+	// blind names the disks a check found no handle on, and went on to the others: the operation acts on none of them.
+	blind map[string]bool
+}
+
+// noHandle records that a check found no handle on a disk, and went on to the others.
+func (a *asker) noHandle(disk string) {
+	if a.blind == nil {
+		a.blind = map[string]bool{}
+	}
+	a.blind[disk] = true
+}
+
+// use runs an act of the operation through a disk's handle: none, ErrNoHandle, on a disk its checks found no handle on,
+// though the view took one since, so that it acts there as with no handle, on nothing they did not look at (specs.md
+// §21.2; the review of 2026-12-09 of scrutineer's fixes). Before, it acted there on anything: its checks had found
+// nothing there to compare.
+func (a *asker) use(h *Handles, disk string, act func(*ops.Disk) error) error {
+	if a.blind[disk] {
+		return ErrNoHandle
+	}
+	return h.Use(disk, act)
 }
 
 // saw records what a look of a check found on a disk at a path.
@@ -249,7 +270,10 @@ func (w *Writer) mayRename(ctx context.Context, a *asker, acting []string, from,
 		if err == nil && n.Kind == view.NodeDir && fromDir != toDir {
 			err = w.mayOn(a, id, from, n, view.AccessWrite)
 		}
-		if err != nil && !errors.Is(err, ErrNoHandle) {
+		switch {
+		case errors.Is(err, ErrNoHandle):
+			a.noHandle(id)
+		case err != nil:
 			return err
 		}
 	}

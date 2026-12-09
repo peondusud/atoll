@@ -857,6 +857,7 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 		change, err := w.mayChange(asker, id, path, n, a, &how)
 		switch {
 		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
 		case err != nil:
 			return nil, err
 		default:
@@ -872,7 +873,7 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 		if change == nil {
 			change = a
 		}
-		err := w.handles.Use(id, func(d *ops.Disk) error {
+		err := asker.use(w.handles, id, func(d *ops.Disk) error {
 			st, err := d.SetUserAttrs(path, change, asker.checked(id))
 			if err == nil && first == nil {
 				first = &st
@@ -1012,7 +1013,10 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 	}
 	asker := asking(who)
 	for _, id := range targets {
-		if err := w.mayOn(asker, id, path, n, view.AccessXattr); err != nil && !errors.Is(err, ErrNoHandle) {
+		switch err := w.mayOn(asker, id, path, n, view.AccessXattr); {
+		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
+		case err != nil:
 			return err
 		}
 	}
@@ -1020,7 +1024,7 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 	if n.Kind != view.NodeDir {
 		// The file is found by its inode on that disk when a pass gives its other copies its attributes, wherever a
 		// rename took it since.
-		err := w.handles.Use(n.Disk, func(d *ops.Disk) error {
+		err := asker.use(w.handles, n.Disk, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(path)
 			switch {
 			case err != nil:
@@ -1042,7 +1046,7 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 	}
 	var first error
 	for i, id := range targets {
-		err := w.handles.Use(id, func(d *ops.Disk) error { return change(d, asker.checked(id)) })
+		err := asker.use(w.handles, id, func(d *ops.Disk) error { return change(d, asker.checked(id)) })
 		switch {
 		case i == 0:
 			first = err
@@ -1260,7 +1264,10 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 	}
 	asker := asking(who)
 	for _, id := range holders {
-		if err := w.mayDelete(ctx, asker, id, path, n); err != nil && !errors.Is(err, ErrNoHandle) {
+		switch err := w.mayDelete(ctx, asker, id, path, n); {
+		case errors.Is(err, ErrNoHandle):
+			asker.noHandle(id)
+		case err != nil:
 			return err
 		}
 		if w.leftOn(w.disk(id), path) {
@@ -1280,7 +1287,7 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 		// removal skipped only that folder, and a folder made at that name since, a user's or the view's, stays (specs.md
 		// §21.2; conformance/models/README.md, flaw 54 and observation 13, the maintainer's remedy of 2026-12-08,
 		// "keyed-left").
-		err := w.handles.Use(id, func(d *ops.Disk) error {
+		err := asker.use(w.handles, id, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(path)
 			switch {
 			case err != nil:
@@ -1404,6 +1411,10 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		}
 		w.abandonAt(from, "renamed")
 		return w.renameFolder(ctx, holders, from, to, who, a)
+	}
+	if a.blind[n.Disk] {
+		// Its check found no handle on the file's disk: as with none, though the view took one since.
+		return ErrNoHandle
 	}
 	return w.renameFile(ctx, n.Disk, from, to, replace, who, a.checked(n.Disk))
 }
@@ -1581,7 +1592,7 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 	var lost, lostKey string
 	for _, id := range holders {
 		var key string
-		err := w.handles.Use(id, func(d *ops.Disk) error {
+		err := a.use(w.handles, id, func(d *ops.Disk) error {
 			st, found, err := d.StatRoot(from)
 			switch {
 			case errors.Is(err, ops.ErrDiskLost):

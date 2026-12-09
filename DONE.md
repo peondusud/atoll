@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The review of the day: no disk acted on that its check found no handle on, 2026-12-09 (specs.md §21.2)
+
+- **What**: the review's finding 5. A check that found no handle on a disk went on to the others and recorded nothing there, and what it found on a disk with nothing recorded takes anything (a nil `ops.Checked`, which Atoll's own operations give). A handle the view took on that disk between the check and the act (a disk found back, `readonly.handleOf`) had the act change there whatever the disk held, unchecked: a folder's mode or attribute (`Setattr`, `changeXattr`), its removal or rename (`Rmdir`, `renameFolder`), a file's rename (`Rename`). The asker now records each disk a check found no handle on (`asker.noHandle`), and every act goes through `asker.use`, which gives `ErrNoHandle` there: the operation does what it does on a disk with no handle, a removal left to a pass, a rename followed by one, a change of attributes skipped, a file's rename `EROFS`.
+- **Tests first**: `TestWriterActsOnNoDiskItsCheckFoundNoHandleOn`, a mode and an extended attribute of a folder: another account's folder on t2, 0700, became 0777 and took `user.a`.
+- **Specs and models**: §21.2 says so, its fingerprint follows; its models model no check of a caller: unchanged. `docs/threat-model.md` too.
+
 ## The review of the day: a folder changed since its check is told again, 2026-12-09 (specs.md §21.2)
 
 - **What**: an independent review of the five fixes of scrutineer's scan (`077df35`, `832311e`, `12021f2`, `c9dab59`, `184ec2f`) found that the view's removal and rename of a folder took a holder whose folder at the name was another than its check found, `ops.ErrChanged`, for one with no folder there, `ops.ErrGone`, which it wraps: a removal answered success, though the folder stayed, and a rename that the folder was not found. Both now log that holder and answer `ESTALE` when they went on to no disk that holds the folder, so that the kernel looks the path up again and asks once more, checked again, as §21.2 says of every other operation. A removal left to a pass, on a disk the view holds no handle on, one that failed or one whose folder holds what the view does not present, is one it went on to, as before.
