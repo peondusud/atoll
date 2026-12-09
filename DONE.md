@@ -2,6 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Eleven mutants named equivalent that were not, out of the list, and every named equivalent of five packages read again, 2026-12-09 (`test/ci/mutation-equivalents.txt`; the review of 2026-12-09)
+
+- **What**: the gate of the mutation tests leaves out the mutants this file names, each on an argument that no test can tell it from the code. The review found one argument that covered one side of its mutant only, `internal/ops/repair.go:572:38`, and suspected a second, `internal/jobs/work.go:1329:26`. Both were wrong, and so were others: the 139 entries of `internal/ops`, `internal/trash`, `internal/jobs`, `internal/watch` and `internal/integrity` were then read again, each against both sides of its mutant, by three readers that ran nothing. Eleven entries are out, the file going from 213 to 202; 21 more are found wrong or unproven and wait in TODO.md, each with the state that tells its mutant from the code.
+- **Killed by a new test, each seen to pass on the code and to fail on its mutant in a copy of the tree**:
+  - `internal/ops/repair.go:572:38`: a saved chunk of the same length that holds other bytes read as saved. `TestARepairResolvedAtOnce`, "the run that wrote, its chunk written by someone else since".
+  - `internal/jobs/work.go:1329:26`: a refused copy given for a copy left behind too. `TestARefusedCopyIsNotGivenForACopyLeftBehindToo`.
+  - `internal/watch/inotify.go:177:12`: a file's record taken through what a folder's does: a file made and renamed away, then a folder made at its name before one read, and the folder is forgotten with its watch. `TestAFilesRecordsLeaveTheFolderThatTookItsNameWatched`.
+  - `internal/watch/cache.go:103:16`: a cache disk that holds nothing asked its schedule, an error for a time zone the machine does not know. `TestACacheThatHoldsNothingAsksNoSchedule`.
+  - `internal/watch/cache.go:199:16`: with nothing resident, the jobs read for a plan of no file. `TestNoTransferReadsNothingMoreOfTheCatalog`.
+  - `internal/watch/parallel.go:26:35`: the catalog read for a file that wants no replica. `TestAFileThatWantsNoReplicaAsksTheCatalogNothing`.
+  - `internal/watch/scan.go:487:39`: a count of 0 names made 1. `TestAFileWithNoLinkOfAtollsKeepsItsCount`.
+  - `internal/watch/watcher.go:305:31`, both mutators: a poll of 1 ms where the watch waits for good, argued as a cost of CPU alone; a source at rest is then read, and one whose read fails ends its watch. `TestAWatchAsksNothingOfASourceAtRest`.
+- **Killed by a test that was there**: `internal/watch/inotify.go:117:20`, by `TestAnInotifyReadOfNothingEndsTheDrain`, which the last run of the gate already said; `internal/jobs/modguard.go:96:27`, by `TestWhatAnAnswerALaterSliceTookAFileUnderDecides`, run against the mutant: a file taken under another answer read as taken under this one.
+- **What was read, and what the readers said**: `watch` 33 entries, 25 sound, 8 out; `integrity` 1, sound; `ops` 14, 10 sound, 3 wrong (TODO.md), `repair.go:572:16` read sound; `trash` 34, 29 sound, 5 wrong or unproven; `jobs` 57, 43 sound, 13 wrong or unproven left. Two arguments write another mutant than the one their column names, gremlins keeping the tree of the expression: `(a || b) && c` for the first `&&` of three, `(a && b) || c` for the second.
+- **Nothing of the code changes**: no fault of Atoll was found by this, only tests that were missing and arguments that did not hold. `go test -race` of `ops`, `jobs`, `trash`, `watch` and `cmd/atoll` passes, and `test/ci/mutation-equivalents.sh`.
+- **Lesson** (LESSONS.md, "An argument that a mutant is equivalent is a claim about both sides"): an argument that says "the same, at a cost" or "only sooner" names a difference, and a difference is a test to write; and the mutant is to be written out from its column before it is argued.
+
 ## The maintainer's answers to the review's decisions, 2026-12-09, about 18:30 UTC (TODO.md; specs.md §25)
 
 - **What**: the review of 2026-12-09 left sixteen decisions that are his, and the fixes made since two more, with one choice made alone. They had been listed in TODO.md and not put to him as questions, which he said ("tu ne m as pas présenté les decisions"). They were then put to him in five dialogs of four, each with its remedies and what each costs in data, function, work and contract, and he took the remedy put first every time. TODO.md lists those that are to build under "Decided by the maintainer on 2026-12-09", each with its remedy, in the order to build them.

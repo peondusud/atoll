@@ -242,6 +242,21 @@ func TestARepairResolvedAtOnce(t *testing.T) {
 				TimeOf(st.Ctime).Int64)
 		}
 	})
+	// A chunk the run saved that holds neither what its hash says nor what was saved of it, in as many bytes, is
+	// someone else's write, to the run that wrote too: its own doing is a chunk that holds what it found, and no other.
+	t.Run("the run that wrote, its chunk written by someone else since", func(t *testing.T) {
+		p, op, _, ctime := begun(t)
+		writeInPlace(t, filepath.Join(p.mount, "media", "Films", "a"), "f1lm")
+		before := statAt(t, p.mount, "media/Films/a")
+		finished, err := p.disk(nil).ResolveRepair(t.Context(), p.db, op, repriseNow, "", true)
+		if err != nil || finished || p.opState(op.ID) != "done" || p.stopped(op) != stoppedByChange {
+			t.Fatalf("%v, finished %v, the operation %s, stopped for %q", err, finished, p.opState(op.ID), p.stopped(op))
+		}
+		if st := statAt(t, p.mount, "media/Films/a"); st.Mtime != before.Mtime || p.recorded("Films/a", "ctime_ns") != ctime ||
+			!holding(p.mount, "media/Films/a", "f1lm") {
+			t.Error("the copy's time was set back, its row changed, or its bytes did")
+		}
+	})
 	t.Run("a reprise", func(t *testing.T) {
 		p, op, _, ctime := begun(t)
 		before := statAt(t, p.mount, "media/Films/a")
