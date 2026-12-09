@@ -185,7 +185,7 @@ jobs:
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    container: eclipse-temurin@sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a # 25.0.5.1_2-jre-noble
+    container: eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
     timeout-minutes: 60
     strategy:
       fail-fast: false
