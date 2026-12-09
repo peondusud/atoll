@@ -48,8 +48,10 @@ type controlDisk struct {
 	// under its mount point has the immutable flag (specs.md §10).
 	Device    string `json:"device"`
 	Immutable bool   `json:"immutable"`
-	// Full says that an atoll step of the scenario said the disk has no room left, for that run.
-	Full bool `json:"full"`
+	// Full says that an atoll step of the scenario said the disk has no room left, for that run; Unread that it said
+	// the disk's device fails every read, while its mount still answers the check (specs.md §10).
+	Full   bool `json:"full"`
+	Unread bool `json:"unread"`
 }
 
 // NewMachine gives what a conformance build sees: the folders listed in the control file as
@@ -160,8 +162,12 @@ func (f folders) MountPointImmutable(mount string) (bool, error) {
 	return d != nil && d.Immutable, nil
 }
 
-// ReadPastCache has no device to read: a folder answers as the control file says.
+// ReadPastCache has no device to read: a folder answers as the control file says, and one it says unread as a device
+// that fails every read does.
 func (f folders) ReadPastCache(fs names.Filesystem, entry *MountEntry) DeviceSeen {
+	if d := f.find(entry.MountPoint); d != nil && d.Unread {
+		return DeviceSeen{Device: DeviceUnreadable, Note: "the control file says its device fails every read"}
+	}
 	return f.Device(fs, entry)
 }
 

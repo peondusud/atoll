@@ -626,7 +626,7 @@ func (l *loop) check(ctx context.Context) {
 	// From its end: a check that took longer than the time between two, as one that waited for a remount, would
 	// otherwise be due again at once, and it comes before every pass.
 	defer func() { l.checkDue = l.opt.Machine.Now() + l.set.checkEvery.Nanoseconds() }()
-	verdicts, err := disks.CheckAllKnown(ctx, l.opt.Machine, l.opt.Config.Disks, l.opt.Config.PoolID, l.markersSeen(ctx))
+	verdicts, err := disks.CheckAllKnown(ctx, l.opt.Machine, l.opt.Config.Disks, l.opt.Config.PoolID, l.markersSeen(ctx), l.held())
 	if err != nil {
 		l.log.Warn("the mount check stopped", "error", err)
 		return
@@ -738,6 +738,20 @@ func (l *loop) noteDevice(st *diskState, source string) {
 	if node, err := ident.DeviceNode(source); err == nil {
 		st.source, st.device = source, node
 	}
+}
+
+// held gives the disks the loop holds missing. Its check finds one again only by a confirmation that passes, read at
+// once: a mount answers the check from the cache while its device fails every read, and a disk taken back on that
+// answer would have no remount tried, and a pass called for it at each check, which loses it again (specs.md §10,
+// §15.13; the maintainer, 2026-12-09).
+func (l *loop) held() disks.Held {
+	held := disks.Held{}
+	for id, st := range l.disks {
+		if st.state == disks.Missing {
+			held[id] = true
+		}
+	}
+	return held
 }
 
 // remountWanted says whether to try the remount of a disk: missing for a reason a USB reset gives, not failed, and

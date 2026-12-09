@@ -2,7 +2,7 @@
 # TLA_PART weighs to share the instances between the CI's parts, the slowest first, each to the part that takes the
 # least so far (.github/workflows/ci.yml, tla-part). Read from the logs of the CI's tla-part, each instance's line, of
 # runs 48139016549 (e78cbb3) and 48148791015 (6f80585), the later's time where both have one, and on 2026-12-08 for the
-# two instances neither ran and on 2026-12-09 for the four of the gate, by their time here. An instance this file
+# two instances neither ran and on 2026-12-09 for the four of the gate and the two of flaws 69 and 70, by their time here. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from a
 # run's log when one part grows past the others.
 1 AdoptionOne
@@ -70,8 +70,10 @@
 0 FlawConflictViewWrite
 7 FlawCopyCaughtUpSplit
 2 FlawDiskFailedPlanned
+1 FlawDiskReadsFail
 1 FlawDiskRemoveEdited
 1 FlawDiskRemoveGone
+1 FlawDiskRemoveReadsFail
 3 FlawExchangeSaved
 3 FlawFolderBack
 14 FlawFolderBackThenAgain

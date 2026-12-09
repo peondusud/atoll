@@ -498,12 +498,21 @@ func showDisk(ctx context.Context, c *config.Config, m disks.Machine, d *config.
 		return nil, fmt.Errorf("%w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	// The check asks the marker as a pass does: a disk whose own marker went is missing, no-marker (specs.md §10).
+	// The check asks the marker as a pass does: a disk whose own marker went is missing, no-marker; and one the catalog
+	// holds missing is found again only by a confirmation that passes (specs.md §10).
 	seen, err := catalog.MarkersSeen(ctx, db)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	verdict := disks.CheckKnown(m, d, c.PoolID, disks.Seen(seen).Of(d))
+	held, err := catalog.HeldMissing(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	check := disks.CheckKnown
+	if held[d.ID] {
+		check = disks.CheckHeld
+	}
+	verdict := check(m, d, c.PoolID, disks.Seen(seen).Of(d))
 	out.State = string(verdict.State)
 	switch {
 	case d.State == config.DiskFailed:

@@ -222,6 +222,9 @@ func TestRefusingAScenario(t *testing.T) {
 		{"full: a disk it does not have", "exit 0", steps(`{"do": "atoll", "full": ["x"]}`), "full"},
 		{"full: a disk twice", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": []}], "steps": [{"do": "atoll", "full": ["d", "d"]}]}`, "twice"},
 		{"full on the wrong step", "exit 0", steps(`{"do": "advance", "by": "1m", "full": ["d"]}`), "does not apply"},
+		{"unread: a disk it does not have", "exit 0", steps(`{"do": "atoll", "unread": ["x"]}`), "unread"},
+		{"unread: a disk twice", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": []}], "steps": [{"do": "atoll", "unread": ["d", "d"]}]}`, "twice"},
+		{"unread on the wrong step", "exit 0", steps(`{"do": "advance", "by": "1m", "unread": ["d"]}`), "does not apply"},
 		{"a driver it does not know", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ntfs", "capacity": 10, "tree": [], "driver": "ntfs-3g"}], "steps": [{"do": "atoll"}]}`, "ntfs3 or ntfs"},
 		{"a driver of NTFS on ext4", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": [], "driver": "ntfs"}], "steps": [{"do": "atoll"}]}`, "only on ntfs"},
 		{"driver ntfs without RENAME_NOREPLACE", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ntfs", "capacity": 10, "tree": [], "driver": "ntfs", "renameat2": false}], "steps": [{"do": "atoll"}]}`, "renameat2"},
@@ -387,7 +390,7 @@ func TestCrashAtAndDiskFields(t *testing.T) {
 		"disks": [{"id": "t1", "uuid": "u", "fs": "ext4", "capacity": 1, "tree": [], "renameat2": false, "refuses": ["a"]},
 		          {"id": "t2", "uuid": "v", "fs": "ext4", "capacity": 1, "tree": []},
 		          {"id": "t3", "uuid": "w", "fs": "ntfs", "capacity": 1, "tree": [], "driver": "ntfs"}],
-		"steps": [{"do": "atoll", "crash_at": "moved", "full": ["t2"]}, {"do": "atoll"}]}`), nil)
+		"steps": [{"do": "atoll", "crash_at": "moved", "full": ["t2"], "unread": ["t3"]}, {"do": "atoll"}]}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,10 +437,17 @@ func TestCrashAtAndDiskFields(t *testing.T) {
 	if _, there := first["full"]; there || second["full"] != true {
 		t.Errorf("full in the first run: %v, %v", first, second)
 	}
+	third, _ := disks[2].(map[string]any)
+	if _, there := second["unread"]; there || third["unread"] != true {
+		t.Errorf("unread in the first run: %v, %v", second, third)
+	}
 	disks, _ = runs[1]["disks"].([]any)
 	second, _ = disks[1].(map[string]any)
 	if _, there := second["full"]; there {
 		t.Errorf("full in the second run: %v", second)
+	}
+	if third, _ = disks[2].(map[string]any); third["unread"] != nil {
+		t.Errorf("unread in the second run: %v", third)
 	}
 }
 

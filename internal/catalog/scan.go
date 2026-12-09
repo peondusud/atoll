@@ -968,6 +968,28 @@ func SetMarkerSeen(ctx context.Context, db *sql.DB, disk, uuid string, nowNS int
 	return nil
 }
 
+// HeldMissing gives the disks the catalog holds missing, by id: those a check that knows the catalog finds again only
+// by a confirmation that passes (specs.md §10).
+func HeldMissing(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id FROM disks WHERE state = 'missing' ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("disks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	held := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("disks: %w", err)
+		}
+		held[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("disks: %w", err)
+	}
+	return held, nil
+}
+
 // MarkersSeen gives, by disk id, the identifier on which each disk's own marker was seen, for the disks whose own
 // marker was: what a mount check asks of the catalog (specs.md §9, §10).
 func MarkersSeen(ctx context.Context, db *sql.DB) (map[string]string, error) {

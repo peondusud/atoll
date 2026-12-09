@@ -164,28 +164,39 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 }
 
 // CheckOnly runs a mount check on every disk of the configuration, its marker's question included, and records
-// nothing: what a command that writes nothing finds (specs.md §10).
+// nothing: what a command that writes nothing finds (specs.md §10). A disk the catalog holds missing is confirmed
+// at once, as CheckDisks confirms it.
 func CheckOnly(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, error) {
-	seen, err := markersSeen(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
-	return verdicts, nil
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	return verdicts, err
 }
 
-// CheckDisks runs a mount check on every disk of the configuration, and records what it found.
-func CheckDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
+// checkAll runs the mount check of every disk as one that knows the catalog does: with the question of the marker,
+// and, of a disk the catalog holds missing, the confirmation at once, so that a mount that answers from the cache
+// while its device fails every read is not taken for the disk back (specs.md §10; the maintainer, 2026-12-09). It
+// gives the markers seen with the verdicts.
+func checkAll(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, disks.Seen, error) {
 	seen, err := markersSeen(ctx, db)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
+	held, err := catalog.HeldMissing(ctx, db)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("catalog: %w", err)
+	}
+	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen, held)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+	return verdicts, seen, nil
+}
+
+// CheckDisks runs a mount check on every disk of the configuration, and records what it found. A disk the catalog
+// holds missing stays so, its row keeping when it was last seen, until its confirmation passes (specs.md §10, §18).
+func CheckDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	if err != nil {
+		return nil, err
 	}
 	if err := catalog.SyncDisks(ctx, db, diskRows(c, verdicts, m, now)); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
@@ -261,13 +272,9 @@ type Look struct {
 // walk found is compared, as a scan's is.
 func Compare(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) (*Outcome, error) {
 	now := m.Now()
-	seen, err := markersSeen(ctx, db)
+	verdicts, seen, err := checkAll(ctx, db, c, m)
 	if err != nil {
 		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
@@ -1513,13 +1520,9 @@ func HashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 }
 
 func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64, w *hashWriter) (*HashSlice, error) {
-	seen, err := markersSeen(ctx, db)
+	verdicts, _, err := checkAll(ctx, db, c, m)
 	if err != nil {
 		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	readers := make(map[string]*diskReader, len(c.Disks))
 	defer func() {

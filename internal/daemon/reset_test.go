@@ -37,6 +37,11 @@ func (m *unpluggedBench) Device(names.Filesystem, *disks.MountEntry) disks.Devic
 	return disks.DeviceSeen{Device: disks.DeviceOK, Identity: &disks.Identity{ID: "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b"}}
 }
 
+// ReadPastCache answers as the device does: a disk the loop holds missing is confirmed at its check (specs.md §10).
+func (m *unpluggedBench) ReadPastCache(fs names.Filesystem, entry *disks.MountEntry) disks.DeviceSeen {
+	return m.Device(fs, entry)
+}
+
 func (m *unpluggedBench) Root(string, string) disks.RootSeen {
 	return disks.RootSeen{Folder: disks.FolderOK}
 }

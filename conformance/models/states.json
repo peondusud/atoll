@@ -13,13 +13,13 @@
         {"from": "standby", "to": "online", "label": "spinning", "when": "its counters moved, it has requests under way, or it answers spinning", "spec": "§10"},
         {"from": "online", "to": "missing", "label": "check fails, or EIO", "when": "a mount check fails, its own marker gone (no-marker) included, or an I/O error on a disk that then does not confirm (invariant 4)", "spec": "§10, §16, §17.1"},
         {"from": "standby", "to": "missing", "label": "check fails", "when": "a mount check fails", "spec": "§10"},
-        {"from": "missing", "to": "online", "label": "check passes", "when": "a mount check passes again; reconciliation first", "spec": "§10, §18"},
+        {"from": "missing", "to": "online", "label": "confirmation passes", "when": "a confirmation passes: the mount check, then the head read past the cache, at once (flaw 69); reconciliation first", "spec": "§10, §18"},
         {"from": "online", "to": "readonly", "label": "second table of §10", "when": "ro, ads, nocase, iocharset, errors-continue, hibernated, casefold, ascii-ci, no-journal, ignore-case or other-marker", "spec": "§10"},
         {"from": "readonly", "to": "online", "label": "remounted", "when": "mounted again without what made it readonly", "spec": "§10"},
         {"from": "readonly", "to": "missing", "label": "check fails", "when": "a mount check fails", "spec": "§10"},
         {"from": "online", "to": "draining", "label": "disk remove --evacuate", "when": "`disk remove --evacuate` or `disk replace` set its state to draining", "spec": "§18"},
         {"from": "draining", "to": "missing", "label": "check fails", "when": "a mount check fails; draining again once it passes", "spec": "§9, §18"},
-        {"from": "missing", "to": "draining", "label": "check passes", "when": "a mount check passes, its state still draining", "spec": "§9, §18"},
+        {"from": "missing", "to": "draining", "label": "confirmation passes", "when": "a confirmation passes (flaw 69), its state still draining", "spec": "§9, §18"},
         {"from": "draining", "to": "retired", "label": "disk remove --yes", "when": "out of the configuration once nothing depends on it, every disk's mount checked and the disk looked at first (flaw 29)", "spec": "§9, §18, §25"},
         {"from": "online", "to": "retired", "label": "disk remove --yes", "when": "a disk in service nothing depends on, out of the configuration once every disk's mount is checked and the disk looked at, holding nothing the catalog does not (flaw 29)", "spec": "§9, §18, §25"},
         {"from": "readonly", "to": "retired", "label": "disk remove --yes", "when": "the same of a disk in service mounted read-only, which can be looked at; a disk missing cannot, and goes failed first", "spec": "§9, §18, §25"},
@@ -32,7 +32,9 @@
       "bugs": [
         {"from": "online", "to": "missing", "label": "a sector the scrub could not read took its disk out at each slice, the copy never named", "entry": "The review's sixteen decisions, made by the maintainer on 2026-11-13"},
         {"from": "online", "to": "readonly", "label": "a disk another pool's marker named was written to", "entry": "The maintainer's answers on the alpha, 2026-11-14"},
-        {"from": "online", "to": "readonly", "label": "an ext4 without a journal was written to", "entry": "Two more decisions of the maintainer, made on 2026-11-14"}
+        {"from": "online", "to": "readonly", "label": "an ext4 without a journal was written to", "entry": "Two more decisions of the maintainer, made on 2026-11-14"},
+        {"from": "missing", "to": "online", "label": "flaw 69, fixed: a disk whose device fails every read found again at each check, its grace never running out", "flaw": "Flaw 69", "fixed": true},
+        {"from": "online", "to": "retired", "label": "flaw 70, open: a disk taken out while the copy counted elsewhere is on a device that fails every read", "flaw": "Flaw 70", "fixed": false}
       ]
     },
     {

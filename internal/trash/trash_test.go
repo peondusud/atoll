@@ -391,6 +391,25 @@ func (b *bench) moveAway() error {
 }
 
 // opened is a session that writes, closed with the test.
+// foundAgain runs the check that begins a session on a disk the catalog holds missing, which confirms it at once, and
+// asks that it left the disk in the state given (specs.md §10).
+func (b *bench) foundAgain(id, state string) {
+	b.t.Helper()
+	if got := b.text("SELECT state FROM disks WHERE id = '" + id + "'"); got != "missing" {
+		b.t.Fatalf("the catalog holds %s %s, not missing", id, got)
+	}
+	before := b.confirm[b.dirs[id]]
+	if _, err := watch.CheckDisks(b.t.Context(), b.db, b.config, b, b.Now()); err != nil {
+		b.t.Fatal(err)
+	}
+	if got := b.text("SELECT state FROM disks WHERE id = '" + id + "'"); got != state {
+		b.t.Fatalf("found again, %s is %s, want %s", id, got, state)
+	}
+	if got := b.confirm[b.dirs[id]] - before; got != 1 {
+		b.t.Fatalf("the check that found %s again read it past the cache %d times, want once", id, got)
+	}
+}
+
 func (b *bench) opened() *Session {
 	b.t.Helper()
 	s, err := Open(b.t.Context(), b.db, b.config, b, true)
@@ -3054,6 +3073,9 @@ func TestReadOnlyDisks(t *testing.T) {
 		b.prune()
 		delete(b.fail, b.dirs["t3"])
 		b.ro[b.dirs["t3"]] = true
+		// The failed sync lost the disk, which the catalog holds missing: the check that finds it again confirms it, once
+		// (specs.md §10).
+		b.foundAgain("t3", "readonly")
 		// What counts is what this session reads past the cache, not the scans before it.
 		b.confirm = map[string]int{}
 		s, err := Open(t.Context(), b.db, b.config, b, true)
@@ -3517,6 +3539,9 @@ func TestConfirmationIsOfTheHandle(t *testing.T) {
 		b.failNth("t3", "sync", syncsOfAFirstMove, syscall.EIO)
 		b.prune()
 		delete(b.fail, b.dirs["t3"])
+		// The failed sync lost the disk, which the catalog holds missing: a check finds it again first, so that the read
+		// the mount point empties at is the session's own confirmation, its handle open (specs.md §10).
+		b.foundAgain("t3", "online")
 		b.beforeRead[b.dirs["t3"]] = func() {
 			if err := b.moveAway(); err != nil {
 				t.Fatal(err)

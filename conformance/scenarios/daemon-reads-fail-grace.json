@@ -1,0 +1,520 @@
+{
+  "format_version": 1,
+  "spec": "specs.md \u00a710, \u00a713.4, \u00a715.13, \u00a718",
+  "description": "A disk whose device fails every read while its mount still answers the check is found missing by a pass's confirmation, and held missing from then on: the check that begins each session, a scan's too, finds it again only by a confirmation that passes, so its row keeps when it was last seen, its grace runs out, and the copy it held is made on another disk. disk list and disk show say it missing too, and online once its reads answer, recording nothing. Once its reads answer at a pass, it is back.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[health]\nmissing_grace = \"1h\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "degraded"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "30m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "list",
+        "--json"
+      ],
+      "stdout_json": {
+        "disks": [
+          {
+            "id": "t1",
+            "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t1",
+            "role": "data",
+            "state": "missing",
+            "reason": "device-unreadable",
+            "message": "${ANY}"
+          },
+          {
+            "id": "t2",
+            "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t2",
+            "role": "data",
+            "state": "online",
+            "reason": null,
+            "message": null
+          },
+          {
+            "id": "t3",
+            "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t3",
+            "role": "data",
+            "state": "online",
+            "reason": null,
+            "message": null
+          }
+        ]
+      },
+      "unread": [
+        "t1"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "show",
+        "t1"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "stdout_has": [
+        "missing",
+        "device-unreadable"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "list",
+        "--json"
+      ],
+      "stdout_json": {
+        "disks": [
+          {
+            "id": "t1",
+            "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t1",
+            "role": "data",
+            "state": "online",
+            "reason": null,
+            "message": null
+          },
+          {
+            "id": "t2",
+            "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t2",
+            "role": "data",
+            "state": "online",
+            "reason": null,
+            "message": null
+          },
+          {
+            "id": "t3",
+            "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+            "fs": "ext4",
+            "mount": "${SANDBOX}/disks/t3",
+            "role": "data",
+            "state": "online",
+            "reason": null,
+            "message": null
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "show",
+        "t1"
+      ],
+      "stdout_has": [
+        "online"
+      ],
+      "stdout_lacks": [
+        "device-unreadable"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "30m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "degraded"
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767225660000000000
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        },
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          "online"
+        ],
+        [
+          "t2",
+          "online"
+        ],
+        [
+          "t3",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT last_seen_ns FROM disks WHERE id = 't1'",
+      "rows": [
+        [
+          1767229321000000000
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        }
+      ]
+    }
+  ]
+}

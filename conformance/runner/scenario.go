@@ -101,6 +101,7 @@ type step struct {
 	StdoutJSON json.RawMessage   `json:"stdout_json"`
 	CrashAt    string            `json:"crash_at"`
 	Full       []string          `json:"full"`
+	Unread     []string          `json:"unread"`
 	Umask      *string           `json:"umask"` // the mask the binary runs with, as a unit's UMask= gives it
 	Disk       string            `json:"disk"`
 	Path       *string           `json:"path"`
@@ -138,7 +139,7 @@ type systemFile struct {
 func stepFields(do string) ([]string, bool) {
 	switch do {
 	case "atoll":
-		return []string{"args", "exit", "stdout_json", "stdout_has", "stdout_lacks", "crash_at", "full", "umask"}, true
+		return []string{"args", "exit", "stdout_json", "stdout_has", "stdout_lacks", "crash_at", "full", "unread", "umask"}, true
 	case "write":
 		return []string{"disk", "path", "path_b64", "text", "size", "mtime_ns"}, true
 	case "mkdir", "delete":
@@ -234,10 +235,10 @@ func parseScenario(data []byte) (*scenario, error) {
 			err = checkSystemFiles(st.Files, st.Absent)
 		case st.Do == "atoll" && st.Umask != nil:
 			if _, err = parseUmask(*st.Umask); err == nil {
-				err = checkFull(s.Disks, st.Full)
+				err = checkSaidOfDisks(s.Disks, st)
 			}
 		case st.Do == "atoll":
-			err = checkFull(s.Disks, st.Full)
+			err = checkSaidOfDisks(s.Disks, st)
 		}
 		if err == nil && st.Do == "atoll" {
 			err = errors.Join(checkTexts("stdout_has", st.StdoutHas), checkTexts("stdout_lacks", st.StdoutLacks))
@@ -292,7 +293,8 @@ func checkDriver(d *disk) error {
 	return nil
 }
 
-// checkFull refuses a disk said full that the scenario does not have, or one said twice: a typo would check nothing.
+// checkFull refuses a disk said full, or said unread, that the scenario does not have, or one said twice: a typo would
+// check nothing.
 // checkTexts refuses a list of texts to look for that would check nothing: an empty one, or an empty text, which every
 // output holds.
 func checkTexts(field string, texts []string) error {
@@ -305,14 +307,23 @@ func checkTexts(field string, texts []string) error {
 	return nil
 }
 
-func checkFull(disks []disk, full []string) error {
+// checkSaidOfDisks checks what an atoll step says of the disks for its run: those with no room left, and those whose
+// device fails every read.
+func checkSaidOfDisks(disks []disk, st *step) error {
+	if err := checkFull("full", disks, st.Full); err != nil {
+		return err
+	}
+	return checkFull("unread", disks, st.Unread)
+}
+
+func checkFull(field string, disks []disk, full []string) error {
 	ids := make([]string, len(disks))
 	for i := range disks {
 		ids[i] = disks[i].ID
 	}
 	for i, id := range full {
 		if !slices.Contains(ids, id) || slices.Contains(full[:i], id) {
-			return fmt.Errorf("full: %q is not a disk of the scenario, or is there twice", id)
+			return fmt.Errorf("%s: %q is not a disk of the scenario, or is there twice", field, id)
 		}
 	}
 	return nil
@@ -402,9 +413,11 @@ type sandbox struct {
 	tops   map[string]map[string]bool // by disk id: what the scenario put at the top of it
 	hidden map[string]bool            // the hidden names the scenario gave, on any disk
 	away   map[string]bool            // the disks an unmount step set aside
-	// crashAt is the point an atoll step named, and full the disks it said have no room left, for its run only.
+	// crashAt is the point an atoll step named, full the disks it said have no room left, and unread those it said fail
+	// every read of their device, for its run only.
 	crashAt string
 	full    []string
+	unread  []string
 }
 
 // errNeedsRoot says that a scenario gives files away, which only root may.
@@ -532,6 +545,7 @@ func (b *sandbox) writeControl() error {
 		Device    string   `json:"device,omitempty"`
 		Immutable bool     `json:"immutable,omitempty"`
 		Full      bool     `json:"full,omitempty"`
+		Unread    bool     `json:"unread,omitempty"`
 	}
 	control := struct {
 		Now     string        `json:"now"`
@@ -542,7 +556,7 @@ func (b *sandbox) writeControl() error {
 		d := &b.s.Disks[i]
 		if !b.away[d.ID] {
 			control.Disks = append(control.Disks, controlDisk{d.ID, d.UUID, d.FS, b.diskPath(d.ID), d.Capacity, d.Renameat2, d.Refuses, d.Driver, d.Device,
-				d.Immutable, slices.Contains(b.full, d.ID)})
+				d.Immutable, slices.Contains(b.full, d.ID), slices.Contains(b.unread, d.ID)})
 		}
 	}
 	data, err := json.MarshalIndent(control, "", "  ")
@@ -980,13 +994,13 @@ func modeBits(mode os.FileMode) uint32 {
 }
 
 func (b *sandbox) runAtoll(s *step) (err error) {
-	if s.CrashAt != "" || len(s.Full) > 0 {
-		b.crashAt, b.full = s.CrashAt, s.Full
+	if s.CrashAt != "" || len(s.Full) > 0 || len(s.Unread) > 0 {
+		b.crashAt, b.full, b.unread = s.CrashAt, s.Full, s.Unread
 		if err := b.writeControl(); err != nil {
 			return err
 		}
 		defer func() {
-			b.crashAt, b.full = "", nil
+			b.crashAt, b.full, b.unread = "", nil, nil
 			err = errors.Join(err, b.writeControl())
 		}()
 	}

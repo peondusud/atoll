@@ -40,7 +40,7 @@
     {
       "section": "10",
       "title": "## 10. Disk identity and mounts",
-      "sha256": "3d87d19c6a5d20935a5c5ad31b4123a659f77d00c820ae1605de19b8a61d179d"
+      "sha256": "e477fb1ca51449d61f25a24b28084587bfebb7143ac363b3d864cefe40c1b25e"
     },
     {
       "section": "12.3",
@@ -135,7 +135,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "7995410f36290f3767bbcae326a3747dba1337f4a1121d050c20e85f778c1e04"
+      "sha256": "7a5bd209dd5506b32bd48e25334696ee5c2a1ad3a419164d0d90c74c752b8afa"
     },
     {
       "section": "16",
@@ -180,7 +180,7 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "4e592bf513f70b19df2955a5adbbcb1a981f3b66edc2cb9b06368144e2a47c80"
+      "sha256": "b50b6467db489f0c58dc91c87f3889bad9521cd2927585720da19f25810bf6b6"
     },
     {
       "section": "19",
