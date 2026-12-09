@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The review of the day: no attribute of a symbolic link set by its name, 2026-12-09 (specs.md §21.2)
+
+- **What**: the review's finding 3. `ops.SetUserXattr` and `RemoveUserXattr` changed the attributes of anything but a file or a folder, a symbolic link, a FIFO or a socket that a disk held where the view presents a file, by its name (`lsetxattr`), after a look by that name: another account that put a file of its own at the name in between had it given or stripped of a `user.` attribute, as Samba keeps `user.DOSATTRIB` there. Linux keeps `user.` attributes on files and folders alone and refuses one of anything else, `EPERM`, so no call reached anything but such a swap: `throughHandle` now answers `EPERM` with no call, and `namedXattrs` is gone.
+- **Tests first**: `TestAnAttributeOfASymbolicLinkIsRefusedByNoName`, set and removed: the planted file took `user.a`, and lost `user.b`.
+- **Specs and models**: §21.2 says so, its fingerprint follows; its models model no attribute: unchanged. `docs/threat-model.md` too. The named equivalent `ops/xattr.go:177:4` followed to `167:4`.
+
 ## The review of the day: no disk acted on that its check found no handle on, 2026-12-09 (specs.md §21.2)
 
 - **What**: the review's finding 5. A check that found no handle on a disk went on to the others and recorded nothing there, and what it found on a disk with nothing recorded takes anything (a nil `ops.Checked`, which Atoll's own operations give). A handle the view took on that disk between the check and the act (a disk found back, `readonly.handleOf`) had the act change there whatever the disk held, unchecked: a folder's mode or attribute (`Setattr`, `changeXattr`), its removal or rename (`Rmdir`, `renameFolder`), a file's rename (`Rename`). The asker now records each disk a check found no handle on (`asker.noHandle`), and every act goes through `asker.use`, which gives `ErrNoHandle` there: the operation does what it does on a disk with no handle, a removal left to a pass, a rename followed by one, a change of attributes skipped, a file's rename `EROFS`.

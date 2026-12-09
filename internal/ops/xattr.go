@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"syscall"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -99,7 +100,10 @@ func (d *Disk) changeUserXattr(logical string, c Checked, change func(x xattrs) 
 }
 
 // throughHandle changes the attributes of a file or a folder through a handle on it, once check takes what that handle
-// finds; of anything else, by its name, which the view never asks of a symbolic link.
+// finds. Of anything else it changes none: Linux keeps user. attributes on files and folders alone, and refuses one of
+// anything else, EPERM, which it answers, with no call by the name, which would reach what another account put at that
+// name since the look (specs.md §21.2; the review of 2026-12-09 of scrutineer's fixes). Before, it set or removed the
+// attribute by that name.
 func throughHandle(parent fsx.Dir, name string, kind fsx.Kind, check func(*fsx.Stat) error, change func(x xattrs) error) error {
 	var x xattrs
 	var at fsx.Stat
@@ -122,7 +126,7 @@ func throughHandle(parent fsx.Dir, name string, kind fsx.Kind, check func(*fsx.S
 		at, err = f.Info()
 		x = f
 	case fsx.KindSymlink, fsx.KindOther:
-		return change(namedXattrs{parent, name})
+		return fmt.Errorf("%q: %w", name, syscall.EPERM)
 	}
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
@@ -131,20 +135,6 @@ func throughHandle(parent fsx.Dir, name string, kind fsx.Kind, check func(*fsx.S
 		return err
 	}
 	return change(x)
-}
-
-// namedXattrs sets and removes the attributes of a name of a folder.
-type namedXattrs struct {
-	dir  fsx.Dir
-	name string
-}
-
-func (n namedXattrs) SetXattr(attr string, value []byte, flags int) error {
-	return n.dir.SetXattr(n.name, attr, value, flags) //nolint:wrapcheck // the caller says what failed
-}
-
-func (n namedXattrs) RemoveXattr(attr string) error {
-	return n.dir.RemoveXattr(n.name, attr) //nolint:wrapcheck // the caller says what failed
 }
 
 // GiveXattrs gives a copy the user. attributes of another, after a look that its name still holds what its row says:
