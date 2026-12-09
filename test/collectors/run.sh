@@ -9,7 +9,7 @@
 # run has a network and volumes of its own, and publishes no port on the host. Each collector takes OTLP/HTTP at its
 # port 4318 and writes what it takes in to files on a volume of its own, as testdata/ configures it, which the test
 # reads. The OpenTelemetry Collector (contrib) and Vector run their vendors' latest images; Elastic publishes no
-# latest tag, so ELASTIC_AGENT names the Elastic Agent's version, 9.5.7 by default. The three images take about
+# latest tag, so ELASTIC_AGENT names the Elastic Agent's version, 9.6.0 by default. The three images take about
 # 0.8 GB. --keep leaves the collectors running, and prints how to remove them.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.
@@ -18,7 +18,7 @@ export MSYS_NO_PATHCONV=1
 # The image of .github/workflows/ci.yml, by its digest, its tag after it. The collectors' images stay unpinned: what
 # this test watches is the vendors' images changing.
 image=golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
-elastic=elastic/elastic-agent:${ELASTIC_AGENT:-9.5.7}
+elastic=elastic/elastic-agent:${ELASTIC_AGENT:-9.6.0}
 keep=0 collectors="" rev=HEAD
 for a in "$@"; do
 	case $a in

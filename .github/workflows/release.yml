@@ -94,7 +94,7 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: v2.20.3
+          version: v2.20.5
           args: release --clean --skip=publish
       # Each file under the name GitHub will serve it by: one it would rename on upload, SHA256SUMS would not check.
       - name: The names
