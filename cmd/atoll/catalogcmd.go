@@ -448,10 +448,15 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 			list = append(list, catalog.FoundTrash{OpID: e.OpID, Chunks: e.Chunks, Path: e.Path, TrashPath: e.TrashPath, Size: e.Size,
 				FileKey: e.FileKey, MtimeNS: e.MtimeNS, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)})
 		}
-		if err := catalog.ListTrashAgain(ctx, db, d.ID, list); err != nil {
+		left, err := catalog.ListTrashAgain(ctx, db, d.ID, list)
+		if err != nil {
 			return listed, fmt.Errorf("%w", err)
 		}
-		listed += len(list)
+		for j := range left {
+			report(stderr, fmt.Sprintf(T("warning: disk %s: %s in its trash is no entry (%s), and stays as it is"), d.ID, left[j].TrashPath,
+				"an id another entry has already"))
+		}
+		listed += len(list) - len(left)
 	}
 	return listed, nil
 }

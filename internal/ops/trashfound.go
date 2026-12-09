@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"slices"
@@ -97,7 +98,10 @@ func foundOn(dir fsx.Dir, day string, when time.Time, left func(place, why strin
 		}
 		list = append(list, op{id, chunks, name})
 	}
-	slices.SortFunc(list, func(a, b op) int { return int(a.id - b.id) })
+	// By id, then by name, so that of an operation's folder and a repair's chunks of one id, the folder comes first,
+	// whatever order the disk lists them in: a rebuild lists the first entry of an id, and leaves any other out
+	// (catalog.ListTrashAgain).
+	slices.SortFunc(list, func(a, b op) int { return cmp.Or(cmp.Compare(a.id, b.id), strings.Compare(a.name, b.name)) })
 	var out []FoundEntry
 	for _, o := range list {
 		place := day + "/" + o.name

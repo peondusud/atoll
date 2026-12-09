@@ -63,7 +63,7 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 		t.Errorf("the counters moved: %d, %d", seq("ops"), seq("files"))
 	}
 	past := []FoundTrash{{OpID: MaxID + 1, Path: "a.mkv", TrashPath: "2026-01-02/9007199254740992/a.mkv", Size: 1}}
-	if err := ListTrashAgain(ctx, db, "t1", past); err == nil {
+	if _, err := ListTrashAgain(ctx, db, "t1", past); err == nil {
 		t.Error("an entry of the trash past MaxID")
 	}
 	if seq("ops") != 0 {
@@ -98,7 +98,7 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 		{OpID: MaxNamedID + 2, Path: "a.mkv", TrashPath: "2026-01-02/" + strconv.FormatInt(MaxNamedID+2, 10) + "/a.mkv", Size: 1},
 		{OpID: MaxID, Path: "b.mkv", TrashPath: "2026-01-02/9007199254740991/b.mkv", Size: 1},
 	}
-	if err := ListTrashAgain(ctx, db, "t1", own); err != nil {
+	if _, err := ListTrashAgain(ctx, db, "t1", own); err != nil {
 		t.Errorf("the entries of the trash up to MaxID: %v", err)
 	}
 	var listed int

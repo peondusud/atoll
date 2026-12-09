@@ -14,18 +14,18 @@ import (
 func TestListTrashAgain(t *testing.T) {
 	b := openForOps(t)
 	ctx := t.Context()
-	if err := ListTrashAgain(ctx, b.sql(), "u1", nil); err != nil {
+	if left, err := ListTrashAgain(ctx, b.sql(), "u1", nil); err != nil || len(left) != 0 {
 		t.Fatal(err)
 	}
 	if n := b.count("SELECT count(*) FROM ops") + b.count("SELECT count(*) FROM trash"); n != 0 {
 		t.Fatalf("%d rows for nothing listed", n)
 	}
-	err := ListTrashAgain(ctx, b.sql(), "u1", []FoundTrash{
+	left, err := ListTrashAgain(ctx, b.sql(), "u1", []FoundTrash{
 		{OpID: 40, Path: "A/a", TrashPath: "20260101/40/A/a", Size: 5, FileKey: "77", DeletedNS: 3, ExpiresNS: 9},
 		{OpID: 41, Chunks: true, Path: "B/b", TrashPath: "41.chunks", Size: 8, FileKey: "78", DeletedNS: 4, ExpiresNS: 10},
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(left) != 0 {
+		t.Fatal(left, err)
 	}
 	if got := b.count(`SELECT count(*) FROM ops WHERE id = 40 AND disk_id = 'u1' AND kind = 'trash' AND path = ? AND path2 = ?
 		AND file_key = '77' AND started_ns = 3 AND state = 'done'`, []byte("A/a"), []byte("20260101/40/A/a")); got != 1 {
@@ -49,16 +49,28 @@ func TestListTrashAgain(t *testing.T) {
 	if len(entries) != 2 || entries[0].Path != "A/a" || entries[0].FileKey != "77" || entries[1].FileKey != "" {
 		t.Errorf("%+v", entries)
 	}
-	// An operation of that id already there is refused, whole: the second entry is not listed without the first.
-	err = ListTrashAgain(ctx, b.sql(), "u2", []FoundTrash{
+	// An entry of an id an operation has already, another disk's or one listed before it, is no entry, given back for
+	// the rebuild to tell of, and the rest is listed (the review of 2026-12-09 of scrutineer's fixes): before, the
+	// whole listing was refused, and with it every rebuild.
+	left, err = ListTrashAgain(ctx, b.sql(), "u2", []FoundTrash{
 		{OpID: 42, Path: "C/c", TrashPath: "20260101/42/C/c", DeletedNS: 1, ExpiresNS: 2},
 		{OpID: 40, Path: "D/d", TrashPath: "20260101/40/D/d", DeletedNS: 1, ExpiresNS: 2},
+		{OpID: 42, Path: "E/e", TrashPath: "20260102/42/E/e", DeletedNS: 1, ExpiresNS: 2},
 	})
-	if err == nil || !strings.Contains(err.Error(), "operation 40") {
-		t.Errorf("an id met twice: %v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := b.count("SELECT count(*) FROM ops WHERE id = 42"); got != 0 {
-		t.Error("half a listing was kept")
+	if len(left) != 2 || left[0].Path != "D/d" || left[1].Path != "E/e" {
+		t.Errorf("left out: %+v", left)
+	}
+	if got := b.count("SELECT count(*) FROM ops WHERE id = 42 AND disk_id = 'u2' AND path = ?", []byte("C/c")); got != 1 {
+		t.Error("the entry of an id met once is not listed")
+	}
+	if got := b.count("SELECT count(*) FROM ops WHERE id = 40 AND disk_id = 'u1' AND path = ?", []byte("A/a")); got != 1 {
+		t.Error("the operation an id met twice named first is not as it was")
+	}
+	if got := b.count("SELECT count(*) FROM trash WHERE lpath IN (?, ?)", []byte("D/d"), []byte("E/e")); got != 0 {
+		t.Error("an entry of an id met twice is listed")
 	}
 }
 

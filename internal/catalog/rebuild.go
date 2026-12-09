@@ -48,19 +48,32 @@ type FoundTrash struct {
 
 // ListTrashAgain records each entry a rebuild found on a disk's trash, in one transaction: its operation, done, with
 // the id its folder has, which no new operation is given (StartOpsAfter), and its entry, of the reason repaired for the
-// chunks of a repair and unknown otherwise, with no hash.
-func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTrash) error {
+// chunks of a repair and unknown otherwise, with no hash. An entry of an id an operation has already, another disk's or
+// one listed before it, is no entry: it is given back, for the rebuild to tell of, and stays on its disk as it is
+// (specs.md §9; the review of 2026-12-09 of scrutineer's fixes). Before, the whole listing was refused, and with it
+// every rebuild, as a rebuild run while a disk was missing leaves such an id once the disk is back.
+func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTrash) ([]FoundTrash, error) {
 	if len(list) == 0 {
-		return nil
+		return nil, nil
 	}
 	for i := range list {
 		if id := list[i].OpID; id <= 0 || id > MaxID {
-			return fmt.Errorf("journal: operation %d: an id past those a catalog gives", id)
+			return nil, fmt.Errorf("journal: operation %d: an id past those a catalog gives", id)
 		}
 	}
-	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+	var left []FoundTrash
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		left = nil
 		for i := range list {
 			e := &list[i]
+			var taken bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?)", e.OpID).Scan(&taken); err != nil {
+				return fmt.Errorf("journal: operation %d: %w", e.OpID, err)
+			}
+			if taken {
+				left = append(left, *e)
+				continue
+			}
 			kind, reason, key := OpTrash, ReasonUnknown, sql.NullString{String: e.FileKey, Valid: e.FileKey != ""}
 			if e.Chunks {
 				kind, reason, key = OpRepair, ReasonRepaired, sql.NullString{}
@@ -80,6 +93,10 @@ func ListTrashAgain(ctx context.Context, db *sql.DB, disk string, list []FoundTr
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return left, nil
 }
 
 // StartOpsAfter makes the next operation's id come after id, at the least: a rebuilt catalog's operations must not
