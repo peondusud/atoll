@@ -1292,11 +1292,15 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 			switch {
 			case err != nil:
 				return err //nolint:wrapcheck // ops says what failed
-			case !found || st.Kind != fsx.KindDir:
+			case !found:
 				return ops.ErrGone
 			case !asker.checked(id).Holds(path, &st):
-				// Another account's folder, put at the name since the check, stays, as one made there since does.
+				// Another account's folder, put at the name since the check, stays, as one made there since does, and so
+				// does a file, a symbolic link or a FIFO, which read as the folder gone before (the second review of
+				// 2026-12-09 of the day's fixes, its item 6).
 				return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, path, st.Ino)
+			case st.Kind != fsx.KindDir:
+				return ops.ErrGone
 			}
 			if err := catalog.KeyViewHolder(ctx, w.db, v.ID, id, fmt.Sprintf("%d", st.Ino)); err != nil {
 				return fmt.Errorf("%w", err)
@@ -1606,10 +1610,14 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 				return fmt.Errorf("%w: %w", errUnreached, err)
 			case err != nil:
 				return err //nolint:wrapcheck // ops says what failed
-			case !found || st.Kind != fsx.KindDir:
+			case !found:
 				return ops.ErrGone
 			case !a.checked(id).Holds(from, &st):
+				// A file, a symbolic link or a FIFO put at the name since the check too, which read as the folder gone
+				// before (the second review of 2026-12-09 of the day's fixes, its item 6).
 				return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, from, st.Ino)
+			case st.Kind != fsx.KindDir:
+				return ops.ErrGone
 			}
 			key = fmt.Sprintf("%d", st.Ino)
 			// The journal names each holder's folder, by its inode, before the view renames it there: a holder that
