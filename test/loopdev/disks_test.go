@@ -49,6 +49,50 @@ func must(t *testing.T, name string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// swapTable gives a device-mapper device another table as dmsetup's manual has it done: the new table loaded first,
+// into the inactive slot, while the device still runs; then one resume, whose ioctl suspends the device, swaps the
+// tables and resumes it in the kernel, freezing a mounted filesystem meanwhile unless flags say --nolockfs. No process
+// runs while the device is suspended. The tests ran three, suspend, reload, resume, and the CI's run of 2026-12-09 on
+// Linux 7.3.8 stayed 93 minutes in the second, in TestATargetFailingWithCopiesAtOnce on XFS, the filesystem frozen and
+// two copies writing, until the test binary's own limit. What it waited for was not read; a process started while a
+// device is suspended can wait on what only that device gives back, which is why the table goes first. Each of the
+// two is given two minutes (within), so that a swap that hangs again says what the kernel waits for.
+func swapTable(t *testing.T, name, table string, flags ...string) {
+	t.Helper()
+	within(t, 2*time.Minute, "dmsetup", "reload", name, "--table", table)
+	within(t, 2*time.Minute, "dmsetup", slices.Concat([]string{"resume", "--noudevsync"}, flags, []string{name})...)
+}
+
+// within is must for a command the kernel may never let return. Past limit it asks the kernel for the stacks of its
+// blocked tasks, on the console at every level (sysrq 9, then w), which a guest's log keeps, and fails the test: the
+// test binary's own limit, long after, tells only that a child did not return. The command is left to the test's end,
+// which kills it if it can be killed; a cleanup that then hangs on the same device is the binary's limit to end.
+func within(t *testing.T, limit time.Duration, name string, args ...string) string {
+	t.Helper()
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput()
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, r.err, r.out)
+		}
+		return strings.TrimSpace(string(r.out))
+	case <-time.After(limit):
+		for _, key := range []string{"9", "w"} {
+			_ = os.WriteFile("/proc/sysrq-trigger", []byte(key), 0o200)
+		}
+		t.Fatalf("%s %v did not return within %s: the kernel's blocked tasks are on the console", name, args, limit)
+		return ""
+	}
+}
+
 func attempt(t *testing.T, name string, args ...string) error {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput()
@@ -615,9 +659,7 @@ func TestDeviceFailures(t *testing.T) {
 			d := diskOf(mapped, at)
 			want(t, check(t, d), disks.Online, "")
 
-			must(t, "dmsetup", "suspend", "--noudevsync", name)
-			must(t, "dmsetup", "reload", name, "--table", "0 "+sectors+" error")
-			must(t, "dmsetup", "resume", "--noudevsync", name)
+			swapTable(t, name, "0 "+sectors+" error")
 			_ = exec.CommandContext(context.Background(), "sync").Run()
 			if err := os.WriteFile("/proc/sys/vm/drop_caches", []byte("3"), 0o644); err != nil {
 				t.Fatal(err)
