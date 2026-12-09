@@ -53,7 +53,7 @@ var checkPowerModeCDB = [16]byte{0x85, 3 << 1, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
 // SCSI disk, or a USB bridge with no pass-through, gives an error or sense data that says nothing. It takes
 // CAP_SYS_RAWIO, as smartctl does.
 func CheckPowerMode(device string, timeout time.Duration) ([]byte, error) {
-	fd, err := unix.Open(device, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(device, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", device, err)
 	}

@@ -309,9 +309,28 @@ func (d *realDir) OpenDir(name string) (Dir, error) {
 	return &realDir{file: os.NewFile(uintptr(fd), name)}, nil
 }
 
+// noOtherAt refuses a name of a folder that a look, which follows no link, finds to be a FIFO, a socket or a device
+// node, before anything opens it: such an open runs the driver's, which may act on its own, and makes a terminal the
+// controlling terminal of a process that has none, as the daemon (scrutineer's finding 12, 2026-12-09). A symbolic link
+// or a folder is left to the open, which refuses it as before. What the name leads to by the time of the open is
+// checked again on the handle, and the open is O_NONBLOCK and O_NOCTTY, so that a name made a FIFO or a terminal in
+// between neither hangs it nor becomes the process's.
+func (d *realDir) noOtherAt(name string) error {
+	st, err := statx(d.fd(), name, unix.AT_SYMLINK_NOFOLLOW)
+	switch {
+	case err != nil:
+		return err
+	case st.Kind == KindOther:
+		return ErrNotARegularFile
+	}
+	return nil
+}
+
 func (d *realDir) OpenFile(name string) (File, error) {
-	// O_NONBLOCK: a name that has become a FIFO must not hang this.
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err := d.noOtherAt(name); err != nil {
+		return nil, fmt.Errorf("open %q: %w", name, err)
+	}
+	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %q: %w", name, err)
 	}
@@ -459,8 +478,11 @@ func (d *realDir) SetMode(mode uint32) error {
 }
 
 func (d *realDir) SyncEntry(name string) error {
-	// O_NONBLOCK: a name that has become a FIFO must not hang this. A folder opens as a file does.
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err := d.noOtherAt(name); err != nil {
+		return fmt.Errorf("open %q: %w: %w", name, ErrNotOpened, err)
+	}
+	// A folder opens as a file does.
+	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	switch {
 	case errors.Is(err, unix.ENXIO):
 		// A socket, or a device node with no device behind it: not what was moved there. Its own error is left
@@ -498,8 +520,11 @@ func (d *realDir) CreateFile(name string, mode uint32) (WritableFile, error) {
 }
 
 func (d *realDir) OpenWritable(name string) (WritableFile, error) {
-	// O_NONBLOCK: a name that has become a FIFO must not hang this. It changes nothing for a regular file.
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err := d.noOtherAt(name); err != nil {
+		return nil, fmt.Errorf("open %q: %w", name, err)
+	}
+	// O_NONBLOCK changes nothing for a regular file.
+	fd, err := unix.Openat(d.fd(), name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %q: %w", name, err)
 	}
@@ -799,8 +824,10 @@ func ReadStart(d Dir, name string, n int) (size int64, start []byte, err error) 
 	if err != nil {
 		return 0, nil, err
 	}
-	// O_NONBLOCK: a name that has become a FIFO must not hang this.
-	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
+	if err := r.noOtherAt(name); err != nil {
+		return 0, nil, fmt.Errorf("open %q: %w", name, err)
+	}
+	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_NOCTTY | unix.O_CLOEXEC
 	fd, err := unix.Openat(r.fd(), name, flags|unix.O_NOATIME, 0)
 	if errors.Is(err, unix.EPERM) {
 		fd, err = unix.Openat(r.fd(), name, flags, 0)
