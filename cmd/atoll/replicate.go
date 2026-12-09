@@ -8,7 +8,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/jobs"
 	"github.com/peondusud/atoll/internal/names"
@@ -124,20 +123,11 @@ func replicate(c *config.Config, opts jobs.ReplicateOptions, each func(*jobs.Rep
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, done, err := lockedCatalog(ctx, c, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	if release, err = lockCatalog(ctx, c, stderr); err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
+	defer func() { err = errors.Join(err, done()) }()
 	summary, err = jobs.Replicate(ctx, db, c, machine, opts, each)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)

@@ -73,6 +73,12 @@ func metaValue(ctx context.Context, tx *sql.Tx, key string) (*string, error) {
 	return &value, nil
 }
 
+// Missing is the answer for a catalog that is not there, which says what makes one: OpenPool's, and that of a command
+// that finds no catalog to take the lock of before it opens it.
+func Missing(file string) error {
+	return fmt.Errorf("catalog %q: it does not exist: run atoll init", file)
+}
+
 // OpenPool opens the catalog of a pool, which atoll init created: a catalog that does not exist or
 // that belongs to another pool is refused, so a mistyped path cannot start again from nothing in
 // silence. Keys computed by another version are computed again (specs.md §9, §15.8).
@@ -82,7 +88,7 @@ func OpenPool(ctx context.Context, file, poolID string) (*sql.DB, error) {
 		return nil, fmt.Errorf("catalog %q: %w", file, err)
 	}
 	if !existed {
-		return nil, fmt.Errorf("catalog %q: it does not exist: run atoll init", file)
+		return nil, Missing(file)
 	}
 	db, err := Open(ctx, file)
 	if err != nil {

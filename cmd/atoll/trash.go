@@ -70,20 +70,11 @@ func session(c *config.Config, stdout, stderr io.Writer, apply bool, run func(*t
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, done, err := lockedCatalog(ctx, c, stderr)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	if release, err = lockCatalog(ctx, c, stderr); err != nil {
-		return fmt.Errorf("%w", err)
-	}
+	defer func() { err = errors.Join(err, done()) }()
 	s, err := trash.Open(ctx, db, c, machine, apply)
 	if err != nil {
 		return fmt.Errorf("%w", err)

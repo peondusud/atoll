@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/names"
@@ -176,20 +175,11 @@ func scan(c *config.Config, opts watch.Options, stderr io.Writer) (outcome *watc
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, done, err := lockedCatalog(ctx, c, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	if release, err = lockCatalog(ctx, c, stderr); err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
+	defer func() { err = errors.Join(err, done()) }()
 	outcome, err = watch.Scan(ctx, db, c, machine, opts)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)

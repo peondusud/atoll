@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -193,6 +195,33 @@ func lockCatalog(ctx context.Context, c *config.Config, stderr io.Writer) (func(
 	return fsx.WaitLockFile(ctx, catalogPath(c), func() {
 		report(stderr, T("waiting for the catalog: another command, or a pass of the daemon, holds it"))
 	})
+}
+
+// lockedCatalog takes the catalog's lock, waiting for it as lockCatalog does, and only then opens the catalog: the order
+// the daemon keeps for a pass (specs.md §15.13, §25). A command that opened the catalog first held, while it waited,
+// the catalog of before: a rebuild that ended meanwhile had set that one aside, and the command worked there, its
+// journal included. And each try for the lock closed a descriptor of the catalog's file, which drops the locks SQLite
+// holds on it for the process. done closes the catalog and then lets go of the lock, in that order for the same
+// reason. A catalog that is not there has no lock to take: the answer is the one opening it gives.
+func lockedCatalog(ctx context.Context, c *config.Config, stderr io.Writer) (db *sql.DB, done func() error, err error) {
+	file := catalogPath(c)
+	release, err := lockCatalog(ctx, c, stderr)
+	switch {
+	case fsx.IsAbsent(err):
+		return nil, nil, catalog.Missing(file)
+	case err != nil:
+		return nil, nil, err
+	}
+	db, err = catalog.OpenPool(ctx, file, c.PoolID)
+	if err != nil {
+		release()
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+	return db, func() error {
+		err := db.Close()
+		release()
+		return err
+	}, nil
 }
 
 // lockedConfig takes the catalog's lock for a command that edits the configuration, then reads the configuration
