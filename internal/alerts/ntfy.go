@@ -89,6 +89,16 @@ func readToken(file string) (string, error) {
 	return token, nil
 }
 
+// unreadAddress is the answer for an address that makes no request, as net/url does not read it, though the
+// configuration's schema takes it: an escape that is none, a port that is no number, a control character. It names the
+// key that holds the address and quotes nothing of it, neither whole nor the part net/url's own error names: the topic
+// of a ntfy server is its secret, and an address may hold a user and a password, which a "/" in it turns into what
+// net/url takes for a port (specs.md §24.4).
+func unreadAddress(key string) error {
+	return errors.New(key + ": not an address that can be read, as a % escape, a host, a port or a character in it is not valid; " +
+		"it is not shown, as it may hold a secret")
+}
+
 // Ntfy sends an alert to a ntfy topic, with an HTTP POST of its text (specs.md §23).
 type Ntfy struct {
 	URL       string
@@ -105,7 +115,8 @@ func (n *Ntfy) Send(ctx context.Context, m *Message) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.URL, strings.NewReader(m.Body))
 	if err != nil {
-		return fmt.Errorf("ntfy: %w", err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("ntfy: %w", unreadAddress(n.Name()))
 	}
 	req.Header.Set("Title", m.Title)
 	req.Header.Set("Priority", strconv.Itoa(m.Priority))

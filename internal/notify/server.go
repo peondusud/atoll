@@ -120,6 +120,15 @@ func endpoint(base, path string) string {
 	return strings.TrimRight(base, "/") + path
 }
 
+// unreadAddress is the answer for a media server's address that makes no request, as net/url does not read it, though
+// the configuration's schema takes it: an escape that is none, a port that is no number, a control character. It names
+// the key that holds the address and quotes nothing of it, neither whole nor the part net/url's own error names: an
+// address may hold a user and a password, which a "/" in it turns into what net/url takes for a port (specs.md §24.4).
+func unreadAddress(key string) error {
+	return errors.New(key + ": not an address that can be read, as a % escape, a host, a port or a character in it is not valid; " +
+		"it is not shown, as it may hold a secret")
+}
+
 // requestContext gives a request its time.
 func requestContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, requestTimeout)

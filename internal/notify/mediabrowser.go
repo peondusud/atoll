@@ -84,7 +84,8 @@ func (m *MediaBrowser) send(ctx context.Context, method, path string, body []byt
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint(m.URL, path), bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("%s: %w", m.Kind, err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("%s: %w", m.Kind, unreadAddress(m.Name()+".url"))
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

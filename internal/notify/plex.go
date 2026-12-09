@@ -134,7 +134,8 @@ func (p *Plex) get(ctx context.Context, path string, v any) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint(p.URL, path), nil)
 	if err != nil {
-		return fmt.Errorf("plex: %w", err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("plex: %w", unreadAddress(p.Name()+".url"))
 	}
 	req.Header.Set("Accept", "application/json")
 	if p.TokenFile != "" {
