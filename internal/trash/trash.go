@@ -542,6 +542,14 @@ func (s *Session) writable(id string) bool {
 	return sl != nil && (sl.state == solver.DiskOnline || sl.state == solver.DiskStandby || sl.state == solver.DiskDraining)
 }
 
+// takesRestore says whether a disk takes what a restore puts back: online or in standby. A draining disk is written
+// to, so that it stays in step until it leaves, and is a target for nothing all the same: its entries go to another
+// disk, by --to, which reads its trash (specs.md §17.4, §18).
+func (s *Session) takesRestore(id string) bool {
+	sl := s.slots[id]
+	return sl != nil && (sl.state == solver.DiskOnline || sl.state == solver.DiskStandby)
+}
+
 // lose records that a disk cannot be relied on any more, and what ran on it is over.
 func (s *Session) lose(ctx context.Context, id string, why error) error {
 	slog.Warn("a disk cannot be relied on", "disk", id, "error", why)
@@ -1093,14 +1101,14 @@ func (s *Session) restoreEntry(ctx context.Context, e *catalog.TrashEntry) (stri
 	if layout.IsChunks(e.TrashPath) {
 		return OutcomeNotACopy, nil
 	}
-	if !s.writable(e.Disk) {
+	if !s.takesRestore(e.Disk) {
 		return outcomeUnavailable, nil
 	}
 	handle, err := s.open(ctx, e.Disk)
 	if err != nil {
 		return "", err
 	}
-	if handle == nil || !s.writable(e.Disk) {
+	if handle == nil || !s.takesRestore(e.Disk) {
 		return outcomeUnavailable, nil
 	}
 	taken, missing, err := handle.LookAt(e.Path, "")
