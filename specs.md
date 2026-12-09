@@ -2288,7 +2288,7 @@ port     = nonzero digit, at most 5 digits                          ; 1 to 65535
 | Filesystem view | `github.com/hanwen/go-fuse/v2`, v2.12.1 or later: the kernel's FUSE protocol, no cgo, no libfuse | `fuser` (Linux), `winfsp` crate (Windows, GPL-3.0) |
 | Local API | `net/http` | `axum` or `hyper` |
 | Log | `log/slog`, with Atoll's handler of OpenTelemetry's log data model (§23.2) | `tracing`, with a layer that writes the same lines |
-| OTLP export (§23.2) | the OpenTelemetry SDK, `go.opentelemetry.io/otel` v1.47.0 and its OTLP/HTTP exporters, `otlpmetrichttp` v1.47.0 and `otlploghttp` v0.23.0 | `opentelemetry_sdk` and `opentelemetry-otlp` (HTTP and protobuf) |
+| OTLP export (§23.2) | the OpenTelemetry SDK, `go.opentelemetry.io/otel` v1.48.0 and its OTLP/HTTP exporters, `otlpmetrichttp` v1.48.0 and `otlploghttp` v0.24.0 | `opentelemetry_sdk` and `opentelemetry-otlp` (HTTP and protobuf) |
 | Windows service and watcher | — | `windows-service`, `windows` crate |
 | Release | GoReleaser v2 (`.goreleaser.yaml`), a build tool, never shipped: archives, `.deb` through nfpm, checksums, SBOM through syft (§26) | the same archives and `.deb`, through GoReleaser's Rust builder or cargo-dist |
 

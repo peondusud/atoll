@@ -59,6 +59,8 @@ Not measured:
 
 The maintainer chose zeebo's main branch, pinned to commit `28a397d` (`v0.2.5-0.20261020032212-28a397d2ee4c`), for its NEON and SVE2 backends. The cost is assembly from 2026 with no tagged release. `conformance/vectors/blake3.json`, whose hashes come from `b3sum`, guards the code paths the machine running the tests can reach.
 
+Since 2026-12-09 `go.mod` names v0.3.0, the release zeebo tagged on that same commit `28a397d`: its files are those of the pin byte for byte (`diff -r` of both in the module cache), so the code built is the same; only the version `go version -m` records changes.
+
 An empty file has no chunks (§16).
 
 ## Measured on real hardware (2026-11-19)
@@ -74,4 +76,4 @@ Hashing is never the bottleneck there (§26): a hard disk reads some 250 MB/s, a
 
 ## Open
 
-- Move to a tagged release when one holds these backends.
+- None. Moving to a tagged release that holds these backends, the one item here, was done on 2026-12-09 with v0.3.0 (above).
