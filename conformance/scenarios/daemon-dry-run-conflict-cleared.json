@@ -1,7 +1,8 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "A job of a file in conflict, when a decision of the same pass ends that conflict: the job stands by then, in a dry run as in a real pass.",
+  "description": "A job of a file in conflict, when a decision of the same pass ends that conflict: the job stands by then, in a dry run as in a real pass. The user edits a file on t1 while t2 is away: t2's copy goes stale, its overwrite waiting for t2. A copy of another size then comes on t3, a disk with no row: a conflict. The user deletes it, and the decision that keeps the file ends the conflict, its copies left all of one size, so that the overwrite stands. Until flaw 68, the job was a deletion's and the conflict the user's file made again at its path while it waited, which is now a change of that file, never a conflict (made-again-replaces).",
+  "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
       "id": "t1",
@@ -26,9 +27,21 @@
           "text": "x"
         }
       ]
+    },
+    {
+      "id": "t3",
+      "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
     }
   ],
-  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n",
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[deletes.mass_guard]\npercent = \"100%\"\n",
   "steps": [
     {
       "do": "atoll",
@@ -52,37 +65,37 @@
       "disk": "t2"
     },
     {
-      "do": "delete",
-      "disk": "t1",
-      "path": "media/a"
-    },
-    {
-      "do": "atoll",
-      "args": [
-        "daemon",
-        "--until-idle",
-        "--json"
-      ],
-      "exit": 4
-    },
-    {
-      "do": "advance",
-      "by": "30s"
-    },
-    {
-      "do": "atoll",
-      "args": [
-        "daemon",
-        "--until-idle",
-        "--json"
-      ],
-      "exit": 4
-    },
-    {
       "do": "write",
       "disk": "t1",
       "path": "media/a",
-      "text": "yy"
+      "text": "y"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+      "rows": [
+        [
+          "trash",
+          "t2",
+          "overwritten",
+          "queued"
+        ]
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t3",
+      "path": "media/a",
+      "text": "zz"
     },
     {
       "do": "atoll",
@@ -105,7 +118,7 @@
     },
     {
       "do": "delete",
-      "disk": "t1",
+      "disk": "t3",
       "path": "media/a"
     },
     {
@@ -149,6 +162,13 @@
             "reason": null,
             "message": null,
             "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
           }
         ],
         "decisions": [
@@ -162,7 +182,7 @@
             "disk": "t2",
             "kind": "trash",
             "path": "a",
-            "reason": "deleted",
+            "reason": "overwritten",
             "outcome": "to-trash"
           }
         ],
@@ -194,6 +214,13 @@
             "reason": null,
             "message": null,
             "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
           }
         ],
         "decisions": [
@@ -207,14 +234,76 @@
             "disk": "t2",
             "kind": "trash",
             "path": "a",
-            "reason": "deleted",
+            "reason": "overwritten",
             "outcome": "trashed"
+          },
+          {
+            "disk": "t2",
+            "kind": "replicate",
+            "path": "a",
+            "source": "t1",
+            "outcome": "replicated"
           }
         ],
         "guards": [],
         "waiting": 0,
         "next_due": null
       }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "user",
+          "ok",
+          1
+        ],
+        [
+          "t2",
+          "atoll",
+          "ok",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "y"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/*/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM jobs",
+      "rows": [
+        [
+          0
+        ]
+      ]
     }
   ]
 }

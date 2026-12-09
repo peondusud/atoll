@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "A deletion no longer stands: a real pass drops every job of the file at the first disk that finds so, and a dry run says what it would, with one line.",
+  "description": "A deletion no longer stands, deletes.direct no longer propagate (specs.md \u00a715.12): a real pass drops every job of the file at the first disk that finds so, and a dry run says what it would, with one line. Until flaw 68, the user's import of the file again said so; that is now the file made again, a change of it, whose decision drops the jobs once due (made-again-replaces, daemon-dry-run-job-canceled.json).",
   "disks": [
     {
       "id": "t1",
@@ -95,19 +95,26 @@
       "exit": 4
     },
     {
-      "do": "write",
-      "disk": "t1",
-      "path": "media/a",
-      "text": "x"
+      "do": "expect_catalog",
+      "query": "SELECT kind, dst_disk, reason, state FROM jobs ORDER BY id",
+      "rows": [
+        [
+          "trash",
+          "t2",
+          "deleted",
+          "queued"
+        ],
+        [
+          "trash",
+          "t3",
+          "deleted",
+          "queued"
+        ]
+      ]
     },
     {
-      "do": "atoll",
-      "args": [
-        "daemon",
-        "--until-idle",
-        "--json"
-      ],
-      "exit": 4
+      "do": "config",
+      "text": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[deletes]\ndirect = \"restore\"\n"
     },
     {
       "do": "mount",

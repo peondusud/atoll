@@ -439,6 +439,13 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 			p.jobsDropped[f.ID] = true
 			p.planOverwrites(f, stale, src)
 		case solver.ModMetadata:
+			// A copy replaced, even by the same content, drops every queued trash job of the file in a real pass, as
+			// catalog.applyMetadata does (metadata-drops): a deletion's goes unreported, and a stale copy's own comes
+			// back in that pass (catalog.StaleWithoutJob), as a decision that drops them all has it.
+			if replacedIn(in, d.Changed) {
+				p.jobsDropped[f.ID] = true
+				p.requeued[f.ID] = true
+			}
 			p.planOverwrites(f, stale, src)
 		case solver.ModConflict, solver.ModNone, solver.ModWait, solver.ModRead:
 		}
@@ -454,8 +461,7 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 		m.Chunks = chunks[d.Changed[0]]
 	}
 	for _, disk := range d.Changed {
-		at := slices.IndexFunc(in.Copies, func(c solver.ModCopy) bool { return c.Disk == disk })
-		m.Changed = append(m.Changed, changedCopy(disk, looks[disk], in.Copies[at].Verdict == solver.VerdictReplaced))
+		m.Changed = append(m.Changed, changedCopy(disk, looks[disk], replacedOn(in, disk)))
 	}
 	if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -464,6 +470,18 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 	p.machine.Checkpoint("modified")
 	p.decided(Decision{Path: f.Path, Kind: string(d.Kind)})
 	return nil
+}
+
+// replacedOn says that the changed copy a decision takes in on a disk was replaced, another file at its name.
+func replacedOn(in *solver.ModInput, disk string) bool {
+	at := slices.IndexFunc(in.Copies, func(c solver.ModCopy) bool { return c.Disk == disk })
+	return in.Copies[at].Verdict == solver.VerdictReplaced
+}
+
+// replacedIn says that a changed copy a decision takes in was replaced: a metadata decision then drops every queued
+// trash job of the file (catalog.applyMetadata).
+func replacedIn(in *solver.ModInput, changed []string) bool {
+	return slices.ContainsFunc(changed, func(disk string) bool { return replacedOn(in, disk) })
 }
 
 // changedCopy is what a look before its read found of a changed copy, as a modification records it.
