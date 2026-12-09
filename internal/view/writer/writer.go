@@ -864,6 +864,12 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 			changes[id] = change
 		}
 	}
+	if len(changes) == 0 {
+		// No disk it is on has the view's handle, as its checks found: nothing is journaled or changed, and the caller is
+		// told so, as by a disk the view may not write to (the second review of 2026-12-09 of the day's fixes, its item
+		// 4). Before, a write was journaled, and the caller told that it was not found.
+		return nil, ErrNoHandle
+	}
 	if _, _, err := w.journalWrite(ctx, path, &view.Node{Kind: n.Kind, Disk: targets[0]}, how.Caller, false); err != nil {
 		return nil, err
 	}
@@ -1019,6 +1025,12 @@ func (w *Writer) changeXattr(ctx context.Context, path string, n *view.Node, who
 		case err != nil:
 			return err
 		}
+	}
+	if asker.blind[targets[0]] {
+		// The disk whose answer is the caller's has no handle, as its check found: nothing is journaled or changed on
+		// any disk (the second review of 2026-12-09 of the day's fixes, its item 4). Before, a folder's other holders
+		// took the attribute, and the operation was undone.
+		return ErrNoHandle
 	}
 	v := &catalog.ViewOp{Kind: catalog.ViewXattr, Disk: targets[0], Path: path, Folder: n.Kind == view.NodeDir}
 	if n.Kind != view.NodeDir {
