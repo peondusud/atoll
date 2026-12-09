@@ -65,7 +65,7 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "2a2846f55e8efcb9180ac3b2c570bfb8426780b2467ab07dcbf2d60b977138b7"
+      "sha256": "f6c706ee8204bd85602af61bf824bf30747a7676bd49b135dbe138da3e8cc4bb"
     },
     {
       "section": "14.1",
@@ -75,7 +75,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "74af70151df044023ab770805d709955672efa3a5944ef70f83729cef3e963e4"
+      "sha256": "66549cae232c42a694760adca7508cf099c5ccfebba03362e895938fedb9e32f"
     },
     {
       "section": "14.3",

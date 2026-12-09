@@ -49,6 +49,10 @@ func TestOnlyThePartItselfIsOpenedToResume(t *testing.T) {
 			return key, TrustedOwners("")
 		}, nil},
 		{"a part of an account not trusted", func(t *testing.T, tmp, key string) (string, []uint32) {
+			if os.Geteuid() != 0 {
+				// tmp/ trusted and the part not: two owners, which giving a file to another account takes root for.
+				t.Skip("giving a file to another account takes root")
+			}
 			trusted := TrustedOwners("")
 			mustDo(t, os.Lchown(filepath.Join(tmp, "5.part"), 4242, 4242))
 			return key, trusted

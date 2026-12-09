@@ -105,11 +105,12 @@ func (d *Disk) PartSize(name string) (int64, error) {
 // OpenPart opens the part an operation resumes, and gives ErrGone when it is not there. It opens only the part itself
 // (specs.md §14.2): in a <workdir>/tmp/ that no account but those trusted (TrustedOwners) can write in, and the file
 // whose inode is key, what Atoll last recorded of the part (catalog.PartKey), a regular file of one name, of an account
-// trusted and that no group or other may write to, as Atoll makes it. Another account that can write in tmp/ may put a
-// file of its own at the part's name, of the part's own inode once the part is gone, and keep it open; one that could
-// write to the part, as tmp/ and it were opened to everyone, may have kept it open: written to, it would read the copy,
-// and write into the replica once verified. So anything else gives ErrNotItsPart, opened for nothing but that look, or
-// not opened at all.
+// trusted and that no group or other may write to, as Atoll makes it and keeps it until the copy gives it its source's
+// owner and mode, before its verification: one resumed after that is made again. Another account that can write in tmp/
+// may put a file of its own at the part's name, of the part's own inode once the part is gone, and keep it open; one
+// that could write to the part, as tmp/ and it were opened to everyone, may have kept it open: written to, it would
+// read the copy, and write into the replica once verified. So anything else gives ErrNotItsPart, opened for nothing but
+// that look, or not opened at all.
 func (d *Disk) OpenPart(op *Op, key string, trusted []uint32) (*Part, error) {
 	if err := d.Verify(); err != nil {
 		return nil, err
