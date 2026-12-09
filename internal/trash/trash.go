@@ -509,12 +509,12 @@ func (s *Session) cleanTmp(ctx context.Context, id string, handle *ops.Disk) err
 	return nil
 }
 
-// highestPart gives the highest operation id the names of a tmp/ give, those past the ids a catalog gives left out, as
-// none of Atoll's, and 0 when none gives one.
+// highestPart gives the highest operation id the names of a tmp/ give, those past catalog.MaxNamedID left out, as a
+// name moves no counter past it, and 0 when none gives one.
 func highestPart(names []string) int64 {
 	highest := int64(0)
 	for _, name := range names {
-		if id, _, _, ok := layout.PartOp(name); ok && id <= catalog.MaxID {
+		if id, _, _, ok := layout.PartOp(name); ok && id <= catalog.MaxNamedID {
 			highest = max(highest, id)
 		}
 	}

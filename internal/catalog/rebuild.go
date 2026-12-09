@@ -18,6 +18,14 @@ import (
 // catalog could record no other row (specs.md §9; scrutineer F020, 2026-11-22).
 const MaxID = 1<<53 - 1
 
+// MaxNamedID is the highest id a name on a disk moves a catalog's counter to, MaxID less 2^32: a name of the trash, of
+// tmp/ or of links/ past it moves none, so that a catalog whose counter such a name moved still gives 2^32 ids, more
+// than a pool ever needs, before MaxID, up to which a rebuild lists the entries of the trash again. One at MaxID moved
+// the counter there, and the operations after it got ids past MaxID, whose entries a rebuild left out (specs.md §9;
+// scrutineer's finding 13, 2026-12-09). A rebuild still lists every entry up to MaxID: past MaxNamedID, one is Atoll's
+// own once a name moved the counter there.
+const MaxNamedID = MaxID - 1<<32
+
 // ReasonUnknown is the reason of an entry of the trash a catalog rebuild listed again: nothing on its disk says why it
 // went there (specs.md §9, §17).
 const ReasonUnknown = "unknown"
@@ -86,9 +94,10 @@ func StartFilesAfter(ctx context.Context, db *sql.DB, id int64) error {
 	return startAfter(ctx, db, "files", id)
 }
 
-// startAfter moves the counter of a table's ids past id, never back, and never past MaxID.
+// startAfter moves the counter of a table's ids past id, never back, and never past MaxNamedID, the highest id a name
+// on a disk moves it to.
 func startAfter(ctx context.Context, db *sql.DB, table string, id int64) error {
-	if id > MaxID {
+	if id > MaxNamedID {
 		return fmt.Errorf("%s: %d is an id past those a catalog gives", table, id)
 	}
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {

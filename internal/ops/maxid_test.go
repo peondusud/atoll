@@ -14,11 +14,17 @@ import (
 // An id a name of the work folder gives past those a catalog gives, catalog.MaxID, is none of Atoll's: a new catalog
 // starts its operations and its files past the others alone, and a rebuild lists no entry of the trash at it, but
 // says so and leaves it. Taken, one such name made the catalog's counter reach the largest id, and the catalog could
-// record no other operation or file (scrutineer F020, 2026-11-22). The id catalog.MaxID itself is still one.
+// record no other operation or file (scrutineer F020, 2026-11-22). Nor does a name past catalog.MaxNamedID move a
+// counter, catalog.MaxID itself included: one there moved it so near the last id a catalog gives that the catalog
+// soon gave ids past it, whose entries of the trash a rebuild then left out (scrutineer's finding 13, 2026-12-09). A
+// rebuild still lists the entries up to catalog.MaxID again: past catalog.MaxNamedID, one is Atoll's own once a name
+// moved the counter there.
 func TestNoIDPastThoseACatalogGivesIsTaken(t *testing.T) {
 	mount := t.TempDir()
 	for _, file := range []string{
-		"trash/2026-01-02/9007199254740991/a/at.mkv",
+		"trash/2026-01-02/9007194959773695/a/at.mkv",
+		"trash/2026-01-02/9007194959773696/next.mkv",
+		"trash/2026-01-02/9007199254740991/last.mkv",
 		"trash/2026-01-02/9007199254740992/past.mkv",
 		"trash/2026-01-02/9223372036854775807/largest.mkv",
 		"trash/2026-01-02/9223372036854775807.chunks/c.mkv/00000000",
@@ -41,7 +47,7 @@ func TestNoIDPastThoseACatalogGivesIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if got, err := d.HighestOpID(); err != nil || got != 9007199254740991 {
+	if got, err := d.HighestOpID(); err != nil || got != 9007194959773695 {
 		t.Errorf("the highest operation: %d, %v", got, err)
 	}
 	if got, err := d.HighestLinkID(); err != nil || got != 12 {
@@ -52,7 +58,8 @@ func TestNoIDPastThoseACatalogGivesIsTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 1 || found[0].OpID != 9007199254740991 || found[0].Path != "a/at.mkv" {
+	if len(found) != 3 || found[0].OpID != 9007194959773695 || found[0].Path != "a/at.mkv" ||
+		found[1].OpID != 9007194959773696 || found[1].Path != "next.mkv" || found[2].OpID != 9007199254740991 || found[2].Path != "last.mkv" {
 		t.Errorf("found %+v", found)
 	}
 	slices.Sort(left)

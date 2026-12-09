@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
+	"github.com/peondusud/atoll/internal/ops"
 	"github.com/peondusud/atoll/internal/solver"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // fileA reads the file a, with its copies.
@@ -72,7 +75,9 @@ func TestWhatASessionSaysOfADisk(t *testing.T) {
 // A disk whose tmp/ holds names of operations an old catalog journaled, as a disk missing when a new catalog was made
 // keeps them, the copy a swap through tmp/ left there among them: opened to write, the operations start past the
 // highest of them, a chunk's included, before any is journaled there, so that none meets one; a name of no part, or past
-// the ids a catalog gives, moves nothing, and nothing there goes (the maintainer, 2026-12-01; specs.md §9).
+// the ids a name may give, catalog.MaxNamedID, moves nothing, and nothing there goes (the maintainer, 2026-12-01;
+// specs.md §9). One at catalog.MaxID moved the counter there, and the next operation got an id past those a catalog
+// gives, whose entry of the trash a rebuild then left out (scrutineer's finding 13, 2026-12-09).
 func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 	const seq = "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0)"
 	for _, tc := range []struct {
@@ -80,7 +85,8 @@ func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 		want  int
 	}{
 		{[]string{"5.part", "9.3.part", "12.swap", "x.part", "9007199254740992.part"}, 9},
-		{[]string{"9007199254740991.part"}, catalog.MaxID},
+		{[]string{"9007199254740991.part", "9007194959773696.part"}, 0},
+		{[]string{"9007194959773695.part", "9007194959773696.part", "9007199254740991.part"}, catalog.MaxNamedID},
 		{[]string{"x.part", "12.swap"}, 0},
 	} {
 		t.Run(strings.Join(tc.names, " "), func(t *testing.T) {
@@ -110,6 +116,39 @@ func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A name at catalog.MaxNamedID, the highest id a name moves a counter to, gives the next operation an id past it: that
+// operation is Atoll's own, and a rebuild lists its entry of the trash again, as it does every one up to catalog.MaxID,
+// the highest id a catalog gives. Had a rebuild left out every entry past the ids a name gives, the name would have
+// done what one at catalog.MaxID did before, an entry no rebuild lists (scrutineer's finding 13, 2026-12-09).
+func TestAnOperationPastTheNamedIDsIsListedAgain(t *testing.T) {
+	b := newBench(t)
+	tmp := filepath.Join(b.dirs["t3"], "Atoll", "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, strconv.FormatInt(catalog.MaxNamedID, 10)+".part"), []byte("planted"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := b.prune(); len(items) != 1 || items[0].Outcome != OutcomeTrashed {
+		t.Fatalf("%+v", items)
+	}
+	id := int64(catalog.MaxNamedID + 1)
+	if got := b.count("SELECT max(id) FROM ops"); int64(got) != id {
+		t.Fatalf("the operation is %d, want %d", got, id)
+	}
+	d := &b.config.Disks[2]
+	handle, err := ops.Open(b, d, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	var left []string
+	found, err := handle.FoundTrash(func(place, why string) { left = append(left, place+": "+why) }, watch.LimitsOf(b.config, d).Own())
+	if err != nil || len(found) != 1 || found[0].OpID != id || found[0].Path != "a" || len(left) != 0 {
+		t.Errorf("found %+v, left %q: %v", found, left, err)
 	}
 }
 
