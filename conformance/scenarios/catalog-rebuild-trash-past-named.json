@@ -1,0 +1,221 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §9, §17",
+  "description": "catalog rebuild lists again an entry of the trash whose folder gives an id past 9007194959773695, 2^53 - 1 - 2^32, the highest a name moves a counter to, under the next id the catalog gives, after every other entry and in the order of the ids their folders give, those of every disk together, its trash_path and its operation's path2 still naming its folder: the operations' counter stays where the other names put it, and a restore still takes the newest of a path, the last by operation. Before, such an entry was listed under its own id, which moved the counter there: one at 2^53 - 1 gave every operation after it an id past those a catalog gives, whose entries a second rebuild left out (the review of 2026-12-09 of scrutineer's fixes, its finding 1).",
+  "clock": "2026-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same"
+        },
+        {
+          "path": "Atoll/trash/2025-12-30/7/films/old.mkv",
+          "text": "gone"
+        },
+        {
+          "path": "Atoll/trash/2025-12-31/9007199254740991/films/x.mkv",
+          "text": "newer"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same"
+        },
+        {
+          "path": "Atoll/trash/2025-12-31/9007194959773696/films/x.mkv",
+          "text": "older"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"trash_listed\": 3,"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT seq FROM sqlite_sequence WHERE name = 'ops'",
+      "rows": [
+        [
+          9
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, disk_id, kind, CAST(path AS TEXT), CAST(path2 AS TEXT), state FROM ops ORDER BY id",
+      "rows": [
+        [
+          7,
+          "t1",
+          "trash",
+          "films/old.mkv",
+          "2025-12-30/7/films/old.mkv",
+          "done"
+        ],
+        [
+          8,
+          "t2",
+          "trash",
+          "films/x.mkv",
+          "2025-12-31/9007194959773696/films/x.mkv",
+          "done"
+        ],
+        [
+          9,
+          "t1",
+          "trash",
+          "films/x.mkv",
+          "2025-12-31/9007199254740991/films/x.mkv",
+          "done"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), disk_id, CAST(trash_path AS TEXT), op_id, reason FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          "films/old.mkv",
+          "t1",
+          "2025-12-30/7/films/old.mkv",
+          7,
+          "unknown"
+        ],
+        [
+          "films/x.mkv",
+          "t2",
+          "2025-12-31/9007194959773696/films/x.mkv",
+          8,
+          "unknown"
+        ],
+        [
+          "films/x.mkv",
+          "t1",
+          "2025-12-31/9007199254740991/films/x.mkv",
+          9,
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "films/x.mkv",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same"
+        },
+        {
+          "path": "media/films/x.mkv",
+          "text": "newer"
+        },
+        {
+          "path": "Atoll/trash/2025-12-30/7/films/old.mkv",
+          "text": "gone"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same"
+        },
+        {
+          "path": "Atoll/trash/2025-12-31/9007194959773696/films/x.mkv",
+          "text": "older"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT max(id) < 100 FROM ops",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"trash_listed\": 2,"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), disk_id, CAST(trash_path AS TEXT), op_id FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          "films/old.mkv",
+          "t1",
+          "2025-12-30/7/films/old.mkv",
+          7
+        ],
+        [
+          "films/x.mkv",
+          "t2",
+          "2025-12-31/9007194959773696/films/x.mkv",
+          8
+        ]
+      ]
+    }
+  ]
+}

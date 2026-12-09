@@ -2,6 +2,7 @@ package ops
 
 import (
 	"maps"
+	"strconv"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -84,6 +85,33 @@ func TestOwnFilesWalkPastWhatIsNotAsked(t *testing.T) {
 				t.Errorf("%s left out: %s found %d times", left, name, found)
 			}
 		}
+	}
+}
+
+// A folder of the trash whose id is past those a name moves the counter to, and which a rebuild listed again under an
+// id the catalog gave, is one the journal answers for, by its place: nothing is walked there, as below the folder of an
+// operation of its own id. One that no entry lists is not, and the trash is walked (specs.md §9, §15.5; the review of
+// 2026-12-09 of scrutineer's fixes, its finding 1).
+func TestOwnFilesKnowAFolderARebuildListedUnderAnotherID(t *testing.T) {
+	p := newPool(t, nil)
+	folder := "2025-12-31/" + strconv.FormatInt(catalog.MaxID, 10)
+	put(t, p.mount, "Atoll/trash/"+folder+"/Films/x", "newer")
+	entry := catalog.FoundTrash{OpID: catalog.MaxID, Path: "Films/x", TrashPath: folder + "/Films/x", Size: 5,
+		FileKey: keyAt(t, p.mount, "Atoll/trash/"+folder+"/Films/x"), DeletedNS: repriseNow, ExpiresNS: AddRetention(repriseNow, retention)}
+	if _, err := catalog.ListTrashBeyond(t.Context(), p.db, []catalog.BeyondTrash{{Disk: "t1", FoundTrash: entry}}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, p.mount, "Atoll/trash/"+folder+"/Films/beside", "beside")
+	beside := keyAt(t, p.mount, "Atoll/trash/"+folder+"/Films/beside")
+	d := p.disk(nil)
+	if out, err := d.OwnFiles(t.Context(), p.db, map[string]bool{beside: true}, watch.Unbounded); err != nil || len(out[beside]) != 0 {
+		t.Errorf("beside an entry listed under another id: %+v, %v", out, err)
+	}
+	stranger := "Atoll/trash/2025-12-31/" + strconv.FormatInt(catalog.MaxNamedID+1, 10) + "/Films/y"
+	put(t, p.mount, stranger, "stranger")
+	key := keyAt(t, p.mount, stranger)
+	if out, err := d.OwnFiles(t.Context(), p.db, map[string]bool{key: true}, watch.Unbounded); err != nil || len(out[key]) != 1 {
+		t.Errorf("below a folder past them that no entry lists: %+v, %v", out, err)
 	}
 }
 

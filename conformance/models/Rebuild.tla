@@ -56,7 +56,8 @@
 
    What it leaves out: other files, folders, renames and names (Nested.tla's, ViewNames.tla's, Collisions.tla's); the
    link guard's links/, whose ids a new catalog starts past as it starts its operations (§9); a trash entry that is no
-   operation's folder of one file; the purge for room, which never takes an entry a rebuild listed again (Trash.tla's);
+   operation's folder of one file; one whose folder gives an id past those a name moves the counter to, listed again
+   under an id the catalog gives (§9), the ids here never reaching them; the purge for room, which never takes an entry a rebuild listed again (Trash.tla's);
    the guards but as a modification held or rejected (Guards.tla's); the steps of the pipeline (Replication.tla's);
    first_seen but as a copy a pass adopted, and the original's choice; a copy of another version of the file's size,
    which a walk takes in as the file's, set aside until a read finds the conflict (Adoption.tla's); the rebuild's own

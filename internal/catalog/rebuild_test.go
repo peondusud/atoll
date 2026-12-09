@@ -98,8 +98,26 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 		{OpID: MaxNamedID + 2, Path: "a.mkv", TrashPath: "2026-01-02/" + strconv.FormatInt(MaxNamedID+2, 10) + "/a.mkv", Size: 1},
 		{OpID: MaxID, Path: "b.mkv", TrashPath: "2026-01-02/9007199254740991/b.mkv", Size: 1},
 	}
-	if _, err := ListTrashAgain(ctx, db, "t1", own); err != nil {
-		t.Errorf("the entries of the trash up to MaxID: %v", err)
+	// Up to MaxID, every entry is listed again, but under an id the catalog gives past MaxNamedID: under its own, one
+	// moved the counter there, and at MaxID gave every operation after it an id past MaxID (the review of 2026-12-09
+	// of scrutineer's fixes, its finding 1).
+	for _, e := range own {
+		if _, err := ListTrashAgain(ctx, db, "t1", []FoundTrash{e}); err == nil {
+			t.Errorf("listed again under its own id: %d", e.OpID)
+		}
+	}
+	if seq("ops") != MaxNamedID+1 {
+		t.Errorf("the operations' counter moved: %d", seq("ops"))
+	}
+	given, err := ListTrashBeyond(ctx, db, []BeyondTrash{{Disk: "t1", FoundTrash: own[1]}, {Disk: "t1", FoundTrash: own[0]}})
+	if err != nil {
+		t.Fatalf("the entries of the trash up to MaxID: %v", err)
+	}
+	if len(given) != 2 || given[0].Path != "a.mkv" || given[0].Given != MaxNamedID+2 || given[1].Path != "b.mkv" || given[1].Given != MaxNamedID+3 {
+		t.Errorf("listed again: %+v", given)
+	}
+	if seq("ops") != MaxNamedID+3 {
+		t.Errorf("the operations' counter: %d", seq("ops"))
 	}
 	var listed int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM trash WHERE op_id > ?", MaxNamedID).Scan(&listed); err != nil || listed != 2 {

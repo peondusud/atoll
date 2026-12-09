@@ -425,6 +425,8 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 		return 0, fmt.Errorf("trash.retention: %w", err)
 	}
 	now, listed := m.Now(), 0
+	// The entries whose folders give ids past those a name moves the counter to, of every disk, listed last together.
+	var beyond []catalog.BeyondTrash
 	for i := range c.Disks {
 		d := &c.Disks[i]
 		if d.State == config.DiskFailed {
@@ -445,8 +447,13 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 		for j := range found {
 			e := &found[j]
 			deleted := min(e.Day.AddDate(0, 0, 1).UnixNano(), now)
-			list = append(list, catalog.FoundTrash{OpID: e.OpID, Chunks: e.Chunks, Path: e.Path, TrashPath: e.TrashPath, Size: e.Size,
-				FileKey: e.FileKey, MtimeNS: e.MtimeNS, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)})
+			entry := catalog.FoundTrash{OpID: e.OpID, Chunks: e.Chunks, Path: e.Path, TrashPath: e.TrashPath, Size: e.Size,
+				FileKey: e.FileKey, MtimeNS: e.MtimeNS, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)}
+			if e.OpID > catalog.MaxNamedID {
+				beyond = append(beyond, catalog.BeyondTrash{Disk: d.ID, FoundTrash: entry})
+				continue
+			}
+			list = append(list, entry)
 		}
 		left, err := catalog.ListTrashAgain(ctx, db, d.ID, list)
 		if err != nil {
@@ -458,7 +465,15 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 		}
 		listed += len(list) - len(left)
 	}
-	return listed, nil
+	given, err := catalog.ListTrashBeyond(ctx, db, beyond)
+	if err != nil {
+		return listed, fmt.Errorf("%w", err)
+	}
+	for j := range given {
+		report(stderr, fmt.Sprintf(T("note: disk %s: %s in its trash is listed again as operation %d, as the id its folder gives is past those a name moves the counter to"),
+			given[j].Disk, given[j].TrashPath, given[j].Given))
+	}
+	return listed + len(given), nil
 }
 
 // foundTrash lists a disk's trash through a handle on its top, as far as limits let a walk of its own folders go.

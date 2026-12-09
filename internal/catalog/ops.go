@@ -1121,6 +1121,8 @@ const (
 		SELECT path2 FROM ops WHERE disk_id = ?1 AND file_key = ?2 AND path2 IS NOT NULL
 		AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id AND v.kind <> 'move') ORDER BY id`
 	opOnDiskSQL = "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1 AND disk_id = ?2)"
+	// ?2 a folder of the trash followed by "/", ?3 by "0", the byte after it.
+	trashFolderSQL = "SELECT EXISTS(SELECT 1 FROM trash WHERE disk_id = ?1 AND trash_path >= ?2 AND trash_path < ?3)"
 )
 
 // PlacesOf gives where the journal says its operations on a disk put the file of an inode: the second path of each,
@@ -1154,4 +1156,15 @@ func OpOnDisk(ctx context.Context, db *sql.DB, disk string, id int64) (bool, err
 		return false, fmt.Errorf("journal: %w", err)
 	}
 	return held, nil
+}
+
+// TrashFolderListed says whether an entry of a disk's trash lies below a folder of it, <date>/<name>: one a rebuild
+// listed again under an id the catalog gave, as the id its folder gives is past those a name moves the counter to
+// (ListTrashBeyond), is known by its place in the trash, not by that id (specs.md §9, §15.5).
+func TrashFolderListed(ctx context.Context, db *sql.DB, disk, folder string) (bool, error) {
+	var listed bool
+	if err := db.QueryRowContext(ctx, trashFolderSQL, disk, []byte(folder+"/"), []byte(folder+"0")).Scan(&listed); err != nil {
+		return false, fmt.Errorf("trash: %w", err)
+	}
+	return listed, nil
 }

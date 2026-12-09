@@ -1432,7 +1432,9 @@ func (d *Disk) walkOwn(ctx context.Context, folder string, inodes map[string]boo
 // journalKnowsTrash says whether everything the trash holds at its top is an operation of this disk's in the journal:
 // the dates, and below each the folder of an operation, each read as Atoll writes it (specs.md §17). Only names are
 // listed, and nothing below an operation's folder is looked at. Anything else there, or an operation the journal does
-// not hold for this disk, is something the journal cannot answer for.
+// not hold for this disk, is something the journal cannot answer for; but a folder whose id no operation of this disk
+// has and below which an entry of its trash lies, one a rebuild listed again under an id the catalog gave, as the one
+// its folder gives was past those a name moves the counter to (catalog.ListTrashBeyond; specs.md §9).
 func (d *Disk) journalKnowsTrash(ctx context.Context, db *sql.DB) (bool, error) {
 	trash, err := d.open(components(d.config.Workdir, layout.TrashFolder))
 	switch {
@@ -1468,6 +1470,11 @@ func (d *Disk) journalKnowsTrash(ctx context.Context, db *sql.DB) (bool, error) 
 			held, err := catalog.OpOnDisk(ctx, db, d.config.ID, id)
 			if err != nil {
 				return false, fmt.Errorf("catalog: %w", err)
+			}
+			if !held {
+				if held, err = catalog.TrashFolderListed(ctx, db, d.config.ID, day+"/"+name); err != nil {
+					return false, fmt.Errorf("catalog: %w", err)
+				}
 			}
 			if !held {
 				return false, nil
