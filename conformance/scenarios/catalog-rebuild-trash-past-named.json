@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md §9, §17",
-  "description": "catalog rebuild lists again an entry of the trash whose folder gives an id past 9007194959773695, 2^53 - 1 - 2^32, the highest a name moves a counter to, under the next id the catalog gives, after every other entry and in the order of the ids their folders give, those of every disk together, its trash_path and its operation's path2 still naming its folder: the operations' counter stays where the other names put it, and a restore still takes the newest of a path, the last by operation. Before, such an entry was listed under its own id, which moved the counter there: one at 2^53 - 1 gave every operation after it an id past those a catalog gives, whose entries a second rebuild left out (the review of 2026-12-09 of scrutineer's fixes, its finding 1).",
+  "spec": "specs.md §9, §17, §17.4",
+  "description": "catalog rebuild lists again an entry of the trash whose folder gives an id past 9007194959773695, 2^53 - 1 - 2^32, the highest a name moves a counter to, under the next id the catalog gives, after every other entry and in the order of the ids their folders give, those of every disk together, its trash_path and its operation's path2 still naming its folder: the operations' counter stays where the other names put it, and such an entry is renumbered, its operation's id not its folder's: a restore of a path whose entries are all renumbered takes the last by operation, the newest Atoll made. Before, such an entry was listed under its own id, which moved the counter there: one at 2^53 - 1 gave every operation after it an id past those a catalog gives, whose entries a second rebuild left out (the review of 2026-12-09 of scrutineer's fixes, its finding 1).",
   "clock": "2026-01-01T00:00:00Z",
   "disks": [
     {

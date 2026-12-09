@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md §9, §17",
-  "description": "catalog rebuild lists the trash again where two operation folders give one id, on one disk or on two, as a rebuild run while a disk was missing leaves once the disk is back and Atoll gave that id again: the first the walk finds, by disk in the order configured, then by date, then by id, then by name, is the entry, and each other is no entry and stays as it is, as a folder that is no operation's does; the rest is listed, and trash_listed counts what was. Before, the rebuild failed, and every one after it (the review of 2026-12-09 of scrutineer's fixes, its finding 6).",
+  "spec": "specs.md §9, §17, §17.4",
+  "description": "catalog rebuild lists the trash again where two operation folders give one id, on one disk or on two, as a rebuild run while a disk was missing leaves once the disk is back and Atoll gave that id again: the first the walk finds, by disk in the order configured, then by date, then by id, then by name, is listed under its own id, and each other under the next id the catalog gives, after every entry listed under its own, in the order of the ids their folders give, those of one id in the order the walk found them, its trash_path and its operation's path2 still naming its folder; trash_listed counts them all. Such an entry is renumbered, its operation's id not its folder's: a restore never takes it for the newest of its path while an entry of that path that is not renumbered is there, and takes the last of them by operation when every entry of the path is. Before, the rebuild failed, and every one after it (the review of 2026-12-09 of scrutineer's fixes, its finding 6); then such an entry was no entry, told of and left as it was, which no restore or purge reached, until the maintainer's remedy (c) of 2026-12-09.",
   "clock": "2026-01-01T00:00:00Z",
   "disks": [
     {
@@ -43,6 +43,10 @@
           "text": "same"
         },
         {
+          "path": "Atoll/trash/2025-12-30/5/films/other.mkv",
+          "text": "first"
+        },
+        {
           "path": "Atoll/trash/2026-01-01/7/films/other.mkv",
           "text": "other"
         },
@@ -76,7 +80,7 @@
         "--json"
       ],
       "stdout_has": [
-        "\"trash_listed\": 3,"
+        "\"trash_listed\": 7,"
       ]
     },
     {
@@ -84,7 +88,7 @@
       "query": "SELECT seq FROM sqlite_sequence WHERE name = 'ops'",
       "rows": [
         [
-          9
+          12
         ]
       ]
     },
@@ -92,6 +96,14 @@
       "do": "expect_catalog",
       "query": "SELECT id, disk_id, kind, CAST(path AS TEXT), CAST(path2 AS TEXT), state FROM ops ORDER BY id",
       "rows": [
+        [
+          5,
+          "t2",
+          "trash",
+          "films/other.mkv",
+          "2025-12-30/5/films/other.mkv",
+          "done"
+        ],
         [
           7,
           "t1",
@@ -114,6 +126,30 @@
           "trash",
           "films/d.mkv",
           "2026-01-01/9/films/d.mkv",
+          "done"
+        ],
+        [
+          10,
+          "t1",
+          "trash",
+          "films/new.mkv",
+          "2026-01-01/7/films/new.mkv",
+          "done"
+        ],
+        [
+          11,
+          "t2",
+          "trash",
+          "films/other.mkv",
+          "2026-01-01/7/films/other.mkv",
+          "done"
+        ],
+        [
+          12,
+          "t1",
+          "repair",
+          "c.mkv",
+          "2026-01-01/8.chunks/c.mkv",
           "done"
         ]
       ]
@@ -123,6 +159,13 @@
       "query": "SELECT CAST(lpath AS TEXT), disk_id, CAST(trash_path AS TEXT), op_id, reason FROM trash ORDER BY op_id",
       "rows": [
         [
+          "films/other.mkv",
+          "t2",
+          "2025-12-30/5/films/other.mkv",
+          5,
+          "unknown"
+        ],
+        [
           "films/old.mkv",
           "t1",
           "2025-12-31/7/films/old.mkv",
@@ -142,6 +185,27 @@
           "2026-01-01/9/films/d.mkv",
           9,
           "unknown"
+        ],
+        [
+          "films/new.mkv",
+          "t1",
+          "2026-01-01/7/films/new.mkv",
+          10,
+          "unknown"
+        ],
+        [
+          "films/other.mkv",
+          "t2",
+          "2026-01-01/7/films/other.mkv",
+          11,
+          "unknown"
+        ],
+        [
+          "c.mkv",
+          "t1",
+          "2026-01-01/8.chunks/c.mkv",
+          12,
+          "repaired"
         ]
       ]
     },
@@ -151,6 +215,24 @@
         "trash",
         "restore",
         "films/old.mkv",
+        "--yes"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "films/other.mkv",
+        "--yes"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "films/new.mkv",
         "--yes"
       ]
     },
@@ -167,7 +249,7 @@
           "text": "gone"
         },
         {
-          "path": "Atoll/trash/2026-01-01/7/films/new.mkv",
+          "path": "media/films/new.mkv",
           "text": "again"
         },
         {
@@ -189,6 +271,10 @@
           "text": "same"
         },
         {
+          "path": "media/films/other.mkv",
+          "text": "first"
+        },
+        {
           "path": "Atoll/trash/2026-01-01/7/films/other.mkv",
           "text": "other"
         },
@@ -196,6 +282,24 @@
           "path": "Atoll/trash/2026-01-01/9/films/d.mkv",
           "text": "d"
         }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          8
+        ],
+        [
+          9
+        ],
+        [
+          11
+        ],
+        [
+          12
+        ]
       ]
     }
   ]

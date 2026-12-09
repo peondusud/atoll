@@ -98,7 +98,7 @@ func TestOwnFilesKnowAFolderARebuildListedUnderAnotherID(t *testing.T) {
 	put(t, p.mount, "Atoll/trash/"+folder+"/Films/x", "newer")
 	entry := catalog.FoundTrash{OpID: catalog.MaxID, Path: "Films/x", TrashPath: folder + "/Films/x", Size: 5,
 		FileKey: keyAt(t, p.mount, "Atoll/trash/"+folder+"/Films/x"), DeletedNS: repriseNow, ExpiresNS: AddRetention(repriseNow, retention)}
-	if _, err := catalog.ListTrashBeyond(t.Context(), p.db, []catalog.BeyondTrash{{Disk: "t1", FoundTrash: entry}}); err != nil {
+	if _, err := catalog.ListTrashRenumbered(t.Context(), p.db, []catalog.RenumberedTrash{{Disk: "t1", FoundTrash: entry}}); err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.mount, "Atoll/trash/"+folder+"/Films/beside", "beside")

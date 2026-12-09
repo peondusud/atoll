@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "5269e5db9c42edfcce5c9ac547b79b621984f9b714debe1b7fcd90406ac75ac3"
+      "sha256": "a3c23749370da4b6869e558ead622fa7151d9c82f7fbaa8921cda4ae1fd637c1"
     },
     {
       "section": "10",
@@ -150,7 +150,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "a283396da5f93bf9bd4aa4ad97d252fb3f708dcbd1ccfb79d50f5f40c540ba20"
+      "sha256": "dbdbd2834f8cf5e2d89a55b82e306e12bd52287aede723f521c53938d96ddd37"
     },
     {
       "section": "17.1",
@@ -170,7 +170,7 @@
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "64681f3ae6cbba609a9b631b505cda3d8db96267f129582548e47dbf235ac9c6"
+      "sha256": "709319226fd596494c0a40461dc8043e208e10b6239043da3fc2f4e4fcfd15fc"
     },
     {
       "section": "17.5",

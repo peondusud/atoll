@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,9 +51,9 @@ func TestListTrashAgain(t *testing.T) {
 	if len(entries) != 2 || entries[0].Path != "A/a" || entries[0].FileKey != "77" || entries[1].FileKey != "" {
 		t.Errorf("%+v", entries)
 	}
-	// An entry of an id an operation has already, another disk's or one listed before it, is no entry, given back for
-	// the rebuild to tell of, and the rest is listed (the review of 2026-12-09 of scrutineer's fixes): before, the
-	// whole listing was refused, and with it every rebuild.
+	// An entry of an id an operation has already, another disk's or one listed before it, is given back for the
+	// rebuild to list under an id the catalog gives (ListTrashRenumbered), and the rest is listed (the review of
+	// 2026-12-09 of scrutineer's fixes): before, the whole listing was refused, and with it every rebuild.
 	left, err = ListTrashAgain(ctx, b.sql(), "u2", []FoundTrash{
 		{OpID: 42, Path: "C/c", TrashPath: "20260101/42/C/c", DeletedNS: 1, ExpiresNS: 2},
 		{OpID: 40, Path: "D/d", TrashPath: "20260101/40/D/d", DeletedNS: 1, ExpiresNS: 2},
@@ -62,7 +63,7 @@ func TestListTrashAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(left) != 2 || left[0].Path != "D/d" || left[1].Path != "E/e" {
-		t.Errorf("left out: %+v", left)
+		t.Errorf("given back: %+v", left)
 	}
 	if got := b.count("SELECT count(*) FROM ops WHERE id = 42 AND disk_id = 'u2' AND path = ?", []byte("C/c")); got != 1 {
 		t.Error("the entry of an id met once is not listed")
@@ -75,16 +76,18 @@ func TestListTrashAgain(t *testing.T) {
 	}
 }
 
-// An entry whose folder gives an id past MaxNamedID is listed again under the next id the catalog gives, after every
-// other entry: those of every disk in the order of the ids their folders give, those of one id in the order given, each
-// with its place in the trash and its operation's second path still naming its folder. The operations' counter goes no
-// further than those ids, and the last entry of a path by operation stays its newest, which a restore takes (specs.md
-// §9, §17.4; the review of 2026-12-09 of scrutineer's fixes, its finding 1). ListTrashAgain refuses such an entry:
-// under its own id, it moved the counter there. An empty list writes nothing.
-func TestListTrashBeyond(t *testing.T) {
+// An entry whose folder gives an id past MaxNamedID, or one an entry listed before it has already, is listed again under
+// the next id the catalog gives, after every other entry: those of every disk in the order of the ids their folders
+// give, those of one id in the order given, each with its place in the trash and its operation's second path still
+// naming its folder. The operations' counter goes no further than those ids, and each such entry reads as renumbered,
+// its operation's id not its folder's, which a restore never takes for the newest of its path while another of that
+// path is not (specs.md §9, §17.4; the review of 2026-12-09 of scrutineer's fixes, its findings 1 and 6; the
+// maintainer's remedy (c) of 2026-12-09). ListTrashAgain refuses an entry past MaxNamedID: under its own id, it moved
+// the counter there. An empty list writes nothing, and so does a list that holds an id no catalog gives.
+func TestListTrashRenumbered(t *testing.T) {
 	b := openForOps(t)
 	ctx := t.Context()
-	if given, err := ListTrashBeyond(ctx, b.sql(), nil); err != nil || len(given) != 0 {
+	if given, err := ListTrashRenumbered(ctx, b.sql(), nil); err != nil || len(given) != 0 {
 		t.Fatal(given, err)
 	}
 	if err := StartOpsAfter(ctx, b.sql(), 39); err != nil {
@@ -102,11 +105,12 @@ func TestListTrashBeyond(t *testing.T) {
 	}
 	chunks := past(MaxID, "c")
 	chunks.Chunks, chunks.TrashPath = true, "2026-01-01/9007199254740991.chunks/c"
-	given, err := ListTrashBeyond(ctx, b.sql(), []BeyondTrash{
+	given, err := ListTrashRenumbered(ctx, b.sql(), []RenumberedTrash{
 		{Disk: "u1", FoundTrash: past(MaxID, "x")},
 		{Disk: "u2", FoundTrash: past(MaxNamedID+5, "x")},
 		{Disk: "u1", FoundTrash: chunks},
 		{Disk: "u2", FoundTrash: past(MaxNamedID+5, "y")},
+		{Disk: "u2", FoundTrash: past(40, "x")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,10 +119,11 @@ func TestListTrashBeyond(t *testing.T) {
 		disk, trash string
 		id          int64
 	}{
-		{"u2", past(MaxNamedID+5, "x").TrashPath, 41},
-		{"u2", past(MaxNamedID+5, "y").TrashPath, 42},
-		{"u1", past(MaxID, "x").TrashPath, 43},
-		{"u1", chunks.TrashPath, 44},
+		{"u2", past(40, "x").TrashPath, 41},
+		{"u2", past(MaxNamedID+5, "x").TrashPath, 42},
+		{"u2", past(MaxNamedID+5, "y").TrashPath, 43},
+		{"u1", past(MaxID, "x").TrashPath, 44},
+		{"u1", chunks.TrashPath, 45},
 	}
 	if len(given) != len(want) {
 		t.Fatalf("listed again: %+v", given)
@@ -136,34 +141,37 @@ func TestListTrashBeyond(t *testing.T) {
 			t.Errorf("%d: no entry of operation %d at its place", i, w.id)
 		}
 	}
-	if got := b.count(`SELECT count(*) FROM ops WHERE id = 43 AND kind = 'trash' AND file_key = 'kx'`); got != 1 {
+	if got := b.count(`SELECT count(*) FROM ops WHERE id = 44 AND kind = 'trash' AND file_key = 'kx'`); got != 1 {
 		t.Error("the file's operation is not a trash one with its inode")
 	}
-	if got := b.count(`SELECT count(*) FROM ops o JOIN trash t ON t.op_id = o.id WHERE o.id = 44 AND o.kind = 'repair'
+	if got := b.count(`SELECT count(*) FROM ops o JOIN trash t ON t.op_id = o.id WHERE o.id = 45 AND o.kind = 'repair'
 		AND o.file_key IS NULL AND t.reason = 'repaired'`); got != 1 {
 		t.Error("the chunks' operation is not a repair with no inode")
 	}
-	if got := b.count("SELECT seq FROM sqlite_sequence WHERE name = 'ops'"); got != 44 {
+	if got := b.count("SELECT seq FROM sqlite_sequence WHERE name = 'ops'"); got != 45 {
 		t.Errorf("the operations' counter at %d", got)
 	}
-	var newest TrashEntry
+	// The entry listed under its own id is not renumbered; each other is.
+	var renumbered []int64
 	if err := EachTrashEntry(ctx, b.sql(), func(e *TrashEntry) error {
-		if e.Path == "x" {
-			newest = *e
+		if e.Renumbered() {
+			renumbered = append(renumbered, e.OpID)
+		} else if e.OpID != 40 {
+			t.Errorf("%s, of operation %d at %s, does not read as renumbered", e.Path, e.OpID, e.TrashPath)
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if newest.OpID != 43 || newest.Disk != "u1" {
-		t.Errorf("the newest entry of x: %+v", newest)
+	if slices.Sort(renumbered); !slices.Equal(renumbered, []int64{41, 42, 43, 44, 45}) {
+		t.Errorf("renumbered: %v", renumbered)
 	}
-	for _, id := range []int64{MaxNamedID, MaxID + 1} {
-		if _, err := ListTrashBeyond(ctx, b.sql(), []BeyondTrash{{Disk: "u1", FoundTrash: past(id, "z")}}); err == nil {
-			t.Errorf("listed again under another id: %d", id)
+	for _, id := range []int64{0, -1, MaxID + 1} {
+		if _, err := ListTrashRenumbered(ctx, b.sql(), []RenumberedTrash{{Disk: "u1", FoundTrash: past(42, "z")}, {Disk: "u1", FoundTrash: past(id, "z")}}); err == nil {
+			t.Errorf("listed again past the ids a catalog gives: %d", id)
 		}
 	}
-	if got := b.count("SELECT count(*) FROM ops") + b.count("SELECT count(*) FROM trash"); got != 10 {
+	if got := b.count("SELECT count(*) FROM ops") + b.count("SELECT count(*) FROM trash"); got != 12 {
 		t.Errorf("%d rows", got)
 	}
 }

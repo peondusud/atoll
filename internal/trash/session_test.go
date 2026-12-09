@@ -121,7 +121,7 @@ func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 
 // A name at catalog.MaxNamedID, the highest id a name moves a counter to, gives the next operation an id past it: that
 // operation is Atoll's own, and a rebuild lists its entry of the trash again, as it does every one up to catalog.MaxID,
-// the highest id a catalog gives, under an id the catalog gives then (catalog.ListTrashBeyond). Had a rebuild left out
+// the highest id a catalog gives, under an id the catalog gives then (catalog.ListTrashRenumbered). Had a rebuild left out
 // every entry past the ids a name gives, the name would have done what one at catalog.MaxID did before, an entry no
 // rebuild lists (scrutineer's finding 13, 2026-12-09).
 func TestAnOperationPastTheNamedIDsIsListedAgain(t *testing.T) {

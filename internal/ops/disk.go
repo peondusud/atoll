@@ -1385,11 +1385,7 @@ func (d *Disk) OwnFiles(ctx context.Context, db *sql.DB, inodes map[string]bool,
 
 // trashOpOf gives the operation whose folder of the trash holds a place, <date>/<op-id>/...
 func trashOpOf(place string) (int64, bool) {
-	parts := strings.SplitN(place, "/", 3)
-	if len(parts) < 3 {
-		return 0, false
-	}
-	id, chunks, ok := layout.TrashOp(parts[1])
+	id, chunks, ok := layout.TrashPathOp(place)
 	return id, ok && !chunks
 }
 
@@ -1434,7 +1430,8 @@ func (d *Disk) walkOwn(ctx context.Context, folder string, inodes map[string]boo
 // listed, and nothing below an operation's folder is looked at. Anything else there, or an operation the journal does
 // not hold for this disk, is something the journal cannot answer for; but a folder whose id no operation of this disk
 // has and below which an entry of its trash lies, one a rebuild listed again under an id the catalog gave, as the one
-// its folder gives was past those a name moves the counter to (catalog.ListTrashBeyond; specs.md §9).
+// its folder gives was past those a name moves the counter to, or one another entry had already
+// (catalog.ListTrashRenumbered; specs.md §9).
 func (d *Disk) journalKnowsTrash(ctx context.Context, db *sql.DB) (bool, error) {
 	trash, err := d.open(components(d.config.Workdir, layout.TrashFolder))
 	switch {

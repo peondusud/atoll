@@ -417,7 +417,8 @@ func markersSeen(ctx context.Context, c *config.Config, m disks.Machine, db *sql
 // none could be restored or purged (specs.md §9, §17). Nothing on a disk says why an entry went to the trash, nor
 // exactly when: its time is the end of its folder's date, or now when that is later, so that it reads as no older
 // than it is, and it expires the retention after it, never sooner than it would have. What the walk leaves out stays as
-// it is, with a warning.
+// it is, with a warning. An entry whose folder gives an id past those a name moves the counter to, or one an entry
+// listed before it has already, is listed after the others under an id the catalog gives, renumbered, with a note.
 func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *sql.DB, stderr io.Writer) (int, error) {
 	text, _ := c.Effective()["trash.retention"].(string)
 	retention, err := value.ParseDuration(text)
@@ -425,8 +426,9 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 		return 0, fmt.Errorf("trash.retention: %w", err)
 	}
 	now, listed := m.Now(), 0
-	// The entries whose folders give ids past those a name moves the counter to, of every disk, listed last together.
-	var beyond []catalog.BeyondTrash
+	// The entries listed under ids the catalog gives, of every disk, last and together: those whose folders give ids
+	// past those a name moves the counter to, and those whose folders give an id an entry listed before has already.
+	var renumbered []catalog.RenumberedTrash
 	for i := range c.Disks {
 		d := &c.Disks[i]
 		if d.State == config.DiskFailed {
@@ -450,7 +452,7 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 			entry := catalog.FoundTrash{OpID: e.OpID, Chunks: e.Chunks, Path: e.Path, TrashPath: e.TrashPath, Size: e.Size,
 				FileKey: e.FileKey, MtimeNS: e.MtimeNS, DeletedNS: deleted, ExpiresNS: ops.AddRetention(deleted, retention)}
 			if e.OpID > catalog.MaxNamedID {
-				beyond = append(beyond, catalog.BeyondTrash{Disk: d.ID, FoundTrash: entry})
+				renumbered = append(renumbered, catalog.RenumberedTrash{Disk: d.ID, FoundTrash: entry})
 				continue
 			}
 			list = append(list, entry)
@@ -460,18 +462,20 @@ func listTrashAgain(ctx context.Context, c *config.Config, m disks.Machine, db *
 			return listed, fmt.Errorf("%w", err)
 		}
 		for j := range left {
-			report(stderr, fmt.Sprintf(T("warning: disk %s: %s in its trash is no entry (%s), and stays as it is"), d.ID, left[j].TrashPath,
-				"an id another entry has already"))
+			renumbered = append(renumbered, catalog.RenumberedTrash{Disk: d.ID, FoundTrash: left[j]})
 		}
 		listed += len(list) - len(left)
 	}
-	given, err := catalog.ListTrashBeyond(ctx, db, beyond)
+	given, err := catalog.ListTrashRenumbered(ctx, db, renumbered)
 	if err != nil {
 		return listed, fmt.Errorf("%w", err)
 	}
 	for j := range given {
-		report(stderr, fmt.Sprintf(T("note: disk %s: %s in its trash is listed again as operation %d, as the id its folder gives is past those a name moves the counter to"),
-			given[j].Disk, given[j].TrashPath, given[j].Given))
+		note := T("note: disk %s: %s in its trash is listed again as operation %d, as the id its folder gives another entry has already")
+		if given[j].OpID > catalog.MaxNamedID {
+			note = T("note: disk %s: %s in its trash is listed again as operation %d, as the id its folder gives is past those a name moves the counter to")
+		}
+		report(stderr, fmt.Sprintf(note, given[j].Disk, given[j].TrashPath, given[j].Given))
 	}
 	return listed + len(given), nil
 }

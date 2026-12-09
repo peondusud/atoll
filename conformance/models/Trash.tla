@@ -47,7 +47,9 @@
    RENAME_NOREPLACE, the power cut and Atoll's own view (Replication.tla's), the SSD cache's own rules and the view's
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
    and the order of a purge for room (conformance/vectors/trash_purge.json), restore --to, the chunks of a repair, an
-   entry from before migration 0031, known by its inode alone as a link's is: see README.md.
+   entry a catalog rebuild renumbered, which a restore never takes for the newest of its path while one of that path is
+   not (§9, §17.4: no rebuild runs here, Rebuild.tla's), an entry from before migration 0031, known by its inode alone
+   as a link's is: see README.md.
 
    Flaw 28, fixed (README.md): with the link guard off, a surplus copy that prune, or the SSD cache's transfer, sent
    to the trash while a user deleted, directly on their disks, the copies that stay, after the look at them and before

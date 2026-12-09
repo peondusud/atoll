@@ -100,7 +100,8 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 	}
 	// Up to MaxID, every entry is listed again, but under an id the catalog gives past MaxNamedID: under its own, one
 	// moved the counter there, and at MaxID gave every operation after it an id past MaxID (the review of 2026-12-09
-	// of scrutineer's fixes, its finding 1).
+	// of scrutineer's fixes, its finding 1). The next id the catalog gives is a.mkv's folder's: it is skipped, so that
+	// a.mkv reads as renumbered, as every entry listed so does (the maintainer's remedy (c) of 2026-12-09).
 	for _, e := range own {
 		if _, err := ListTrashAgain(ctx, db, "t1", []FoundTrash{e}); err == nil {
 			t.Errorf("listed again under its own id: %d", e.OpID)
@@ -109,15 +110,23 @@ func TestNoCounterPastTheIDsACatalogGives(t *testing.T) {
 	if seq("ops") != MaxNamedID+1 {
 		t.Errorf("the operations' counter moved: %d", seq("ops"))
 	}
-	given, err := ListTrashBeyond(ctx, db, []BeyondTrash{{Disk: "t1", FoundTrash: own[1]}, {Disk: "t1", FoundTrash: own[0]}})
+	given, err := ListTrashRenumbered(ctx, db, []RenumberedTrash{{Disk: "t1", FoundTrash: own[1]}, {Disk: "t1", FoundTrash: own[0]}})
 	if err != nil {
 		t.Fatalf("the entries of the trash up to MaxID: %v", err)
 	}
-	if len(given) != 2 || given[0].Path != "a.mkv" || given[0].Given != MaxNamedID+2 || given[1].Path != "b.mkv" || given[1].Given != MaxNamedID+3 {
+	if len(given) != 2 || given[0].Path != "a.mkv" || given[0].Given != MaxNamedID+3 || given[1].Path != "b.mkv" || given[1].Given != MaxNamedID+4 {
 		t.Errorf("listed again: %+v", given)
 	}
-	if seq("ops") != MaxNamedID+3 {
+	if seq("ops") != MaxNamedID+4 {
 		t.Errorf("the operations' counter: %d", seq("ops"))
+	}
+	if err := EachTrashEntry(ctx, db, func(e *TrashEntry) error {
+		if !e.Renumbered() {
+			t.Errorf("%s, of operation %d at %s, does not read as renumbered", e.Path, e.OpID, e.TrashPath)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	var listed int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM trash WHERE op_id > ?", MaxNamedID).Scan(&listed); err != nil || listed != 2 {

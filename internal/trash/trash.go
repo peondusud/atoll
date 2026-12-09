@@ -1015,9 +1015,10 @@ type EntryItem struct {
 	Why string
 }
 
-// Restore puts back, for each path at or below under, its newest entry (specs.md §17.4). An entry from
-// before a restore of its path that a reprise finished in this run is left alone: that restore was what
-// this asks for.
+// Restore puts back, for each path at or below under, its newest entry (specs.md §17.4): its last by operation of
+// those a rebuild did not renumber, and the last of them all when it renumbered each (catalog.TrashEntry.Renumbered;
+// the maintainer's remedy (c) of 2026-12-09). An entry from before a restore of its path that a reprise finished in
+// this run is left alone: that restore was what this asks for.
 func (s *Session) Restore(ctx context.Context, under string, each func(*EntryItem) error) (*Summary, error) {
 	return s.restore(ctx, under, s.restoreEntry, each)
 }
@@ -1046,17 +1047,30 @@ func (s *Session) restore(ctx context.Context, under string, one func(context.Co
 		return nil
 	}
 	// The entries of that path and below it, read through their index, and nothing of the rest of the trash. By
-	// path, then by operation, so the last of a path is its newest: each waits for the next to say so.
-	var held *catalog.TrashEntry
+	// path, then by operation, so the last of a path is its newest, but for one a rebuild renumbered, which nothing
+	// places among the others: each waits for the next to say so. held is the last of its path a rebuild did not
+	// renumber, and renumbered the last it did, taken only when the path has no other.
+	var held, renumbered *catalog.TrashEntry
+	newest := func() *catalog.TrashEntry {
+		if held != nil {
+			return held
+		}
+		return renumbered
+	}
 	var failed error
 	err := catalog.EachTrashEntryBelow(ctx, s.db, under, func(e *catalog.TrashEntry) error {
-		if held != nil && held.Path != e.Path {
-			if failed = settle(held); failed != nil {
+		if last := newest(); last != nil && last.Path != e.Path {
+			if failed = settle(last); failed != nil {
 				return failed
 			}
+			held, renumbered = nil, nil
 		}
 		entry := *e
-		held = &entry
+		if entry.Renumbered() {
+			renumbered = &entry
+		} else {
+			held = &entry
+		}
 		return nil
 	})
 	switch {
@@ -1065,8 +1079,8 @@ func (s *Session) restore(ctx context.Context, under string, one func(context.Co
 	case err != nil:
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	if held != nil {
-		if err := settle(held); err != nil {
+	if last := newest(); last != nil {
+		if err := settle(last); err != nil {
 			return nil, err
 		}
 	}
