@@ -96,9 +96,9 @@ Every item of phase 1b is done. What the beta still needs is the alpha's: the me
 
 ## Left, as of 2026-12-09
 
-Every phase up to 2b is done in the code, and no flaw of the models is open. What is left before the core is called finished is the maintainer's to decide or to try, each detailed in TODO.md:
+Every phase up to 2b is done in the code, and no flaw of the models is open. What is left before the core is called finished is what he decided on 2026-12-09, then his to try, each detailed in TODO.md:
 
-- **His decisions** (TODO.md, "The threat model after 2026-11-19"): the entries of the trash whose folder's id another entry has already, and one a rebuild listed under another id once newer ones of its path were made, three remedies; `Folders.tla`'s four `CHOOSE`s, two remedies; scrutineer's finding 14, files with holes copied whole; the choices made alone on 2026-12-09, each under "To confirm" in its entry of DONE.md; CLAUDE.md's lines on TLC and OpenTelemetry, his own file to change.
+- **His decisions of 2026-12-09, to build** (TODO.md; DONE.md, his answers of 13:10 UTC): remedy (c) for the entries of the trash a rebuild lists under ids the catalog gives, marked and never taken for the newest of a path while another entry of it is there; a file's holes kept by the copy pipeline (scrutineer's finding 14); `Folders.tla`'s four `CHOOSE`s written as `\E`, every element checked. Every choice made alone up to 2026-12-09 is confirmed.
 - **The tries on his own hardware** (TODO.md, item 16, and phase 1a's list): the notifications on his claimed Plex; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges, by a run every 30 minutes, then under Linux; the SSD cache on a real SSD, with Plex reading through Atoll's own view while files leave the cache, and copies at once on it and on his disks; the UPS through NUT on his own UPS, unplugged and plugged back; the remount through systemd 252.
 - **Pull request #36**, the work of 2026-12-07 to 2026-12-09 on `beta`: its CI, his review and merge into `main`, and, if he wants, scrutineer again on its head.
 - **Then phase 3**, the Rust rewrite, against the frozen contracts, the conformance suite and the models.
