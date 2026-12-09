@@ -588,6 +588,21 @@ The kernel checked the caller against what the view presents. Where the disk hol
 | `refused` | string | `EACCES` or `EPERM`, as Linux answers on the disk; left out when it allows the operation |
 | `applied` | integer | for `chmod` allowed: the mode applied, without setgid when the caller is in neither the file's group, the one given with the mode if any, nor holds `fsetid` |
 
+### `view_gate.json` — the gate of a folder's rename through Atoll's own view (§21.2)
+
+Each case starts from a pool of two disks, `t1` and `t2`, each holding `Films/a.mkv`, the catalog's file 1, with a copy `ok` on each and the folder `Films` on each, the view holding a handle on each; it changes that pool as the case says, then asks the view to rename `Films` to `Movies`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file_path` | string | file 1's path; `Films/a.mkv` when left out |
+| `copies` | array of objects | changes to file 1's copies: `disk`, and `state`, `gone_kind`, its clock started, and `old_path`, where it sits behind a rename, each left as it is when left out |
+| `files` | array of objects | other files: `path`, and `copies`, each `ok` but for what it changes, as above |
+| `entries_gone`, `copies_gone` | array of strings | the disks whose entries, or copies, the catalog no longer holds |
+| `jobs` | array of objects | jobs: `kind`, `state`, and `file`, the path of its file, or `from` and `to`, a folder's job |
+| `view_ops` | array of objects | operations of the view: `kind`, `disk`, `path`, `folder`, `state`, and `taken`, `true` when a pass took it in |
+| `away` | array of strings | the disks the view holds no handle on |
+| `want` | string | `renamed`; or, nothing changed and the view answering `EXDEV`, `waits` when something waits, `holder-away` when nothing waits and a disk that holds the folder has no handle |
+
 ### `proc_status.json` — what Atoll's own view reads of the thread that asks it (§21.2)
 
 The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`, `Gid`, `Groups` and `CapEff` are required, each once, and every other line is left as it is.

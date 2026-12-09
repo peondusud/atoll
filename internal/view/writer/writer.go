@@ -47,6 +47,11 @@ var (
 	ErrNoSpace   = errors.New("no disk the view may write to has room")
 	// ErrInvalid says that a rename would move a folder into itself.
 	ErrInvalid = errors.New("a folder cannot move into itself")
+	// ErrWaits says that a folder's rename waits for something at or below its old name or its new one, as the
+	// catalog and the view's journal say, and ErrHolderAway that a disk that holds the folder has no handle of the
+	// view now: nothing changes, and as across two filesystems a program copies instead (specs.md §21.2, the gate).
+	ErrWaits      = errors.New("something waits at or below that folder's names")
+	ErrHolderAway = errors.New("a disk that holds that folder is not in service")
 )
 
 // Owner is who asks: the owner of what is made.
@@ -70,6 +75,8 @@ type Writer struct {
 	// §21.2). writing holds, by path, each file Create made that is still open through the handle it gave, under mu.
 	moveOnENOSPC bool
 	writing      map[string]*File
+	// ungated lets a folder's rename go without its gate (Ungated).
+	ungated bool
 	// held holds the rows of view_ops that work under way still answers for, though the writer's lock does not cover
 	// it: a part being written or closed, a move during its copy. A check while the view runs resolves none of them
 	// (Recheck).
@@ -1288,7 +1295,9 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	case n.Kind == view.NodeDir && strings.HasPrefix(to, from+"/"):
 		return ErrInvalid
 	}
-	w.abandonAt(from, "renamed")
+	if n.Kind != view.NodeDir {
+		w.abandonAt(from, "renamed")
+	}
 	if dir, _ := split(to); dir != "" {
 		if err := w.folder(ctx, dir); err != nil {
 			return err
@@ -1327,9 +1336,50 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		return err
 	}
 	if n.Kind == view.NodeDir {
+		if err := w.gate(ctx, holders, from, to); err != nil {
+			return err
+		}
+		w.abandonAt(from, "renamed")
 		return w.renameFolder(ctx, holders, from, to, who)
 	}
 	return w.renameFile(ctx, n.Disk, from, to, replace, who)
+}
+
+// gate holds a folder's rename back (specs.md §21.2, the gate; the maintainer, 2026-12-09, "garder l'actuelle et
+// simplifier"): ErrWaits while anything waits at or below either name, as the catalog and the view's journal say, and
+// ErrHolderAway while a disk that holds the folder, as they say, the catalog's copies below it included, has no handle
+// of the view. What follows the gate stays for what it cannot know: a holder lost during the rename, a user acting
+// directly on a disk, atoll mount stopped short. It runs under mu, so that what it read still holds at the rename.
+func (w *Writer) gate(ctx context.Context, holders []string, from, to string) error {
+	if w.ungated {
+		return nil
+	}
+	waits, err := catalog.FolderWaits(ctx, w.db, from, to)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w", err)
+	case waits:
+		return ErrWaits
+	}
+	below, err := catalog.DisksBelow(ctx, w.db, from, "")
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	for _, id := range append(slices.Clone(holders), below...) {
+		if !w.handles.Has(id) {
+			return ErrHolderAway
+		}
+	}
+	return nil
+}
+
+// Ungated lets the writer rename a folder without its gate, as before it, for the tests of what follows the gate:
+// what a holder lost during the rename, a user acting directly on a disk or atoll mount stopped short still reach.
+// Nothing else calls it.
+func (w *Writer) Ungated() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ungated = true
 }
 
 // refusedBy refuses a rename that a disk holding a copy at or below the old name would refuse: the new name, and below

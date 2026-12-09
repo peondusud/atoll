@@ -224,13 +224,14 @@ func TestAFolderRenamedThroughTheViewOntoAUsersFolderOnEachDriver(t *testing.T) 
 	}
 }
 
-// TestARenameBackMissedByADiskUnmountedOnEachDriver: Shows/D renamed through the view to Shows/E on both disks; v, the
-// driver under test, unmounted, and a pass with it missing decides that rename from k's walk; the view renames Shows/E
-// back to Shows/D, made on k alone, v having no handle. v mounted again holds the folder at Shows/E, which its entry
-// records at Shows/D: the pass renames it to Shows/D, the rename back stands, and as a cold cache reads them, both disks
-// hold the file at Shows/D and nothing at Shows/E, the catalog one file, and every operation is taken in (specs.md
-// §15.12, §21.2; flaw 23).
-func TestARenameBackMissedByADiskUnmountedOnEachDriver(t *testing.T) {
+// TestARenameBackRefusedWhileADiskIsUnmountedOnEachDriver: Shows/D renamed through the view to Shows/E on both disks;
+// v, the driver under test, unmounted, and a pass with it missing; the view refuses to rename Shows/E back to Shows/D,
+// v holding it with no handle: EXDEV, as across two filesystems, and nothing changes (the gate, specs.md §21.2; the
+// maintainer, 2026-12-09). Before the gate, the rename back was made on k alone, and v, mounted again, followed it
+// (flaw 23), which internal/jobs still tests, for a holder lost during the rename back. v mounted again, as a cold cache
+// reads them, both disks hold the file at Shows/E and nothing at Shows/D, the catalog one file, and every operation is
+// taken in.
+func TestARenameBackRefusedWhileADiskIsUnmountedOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
 		t.Run(tc.name, func(t *testing.T) {
@@ -250,7 +251,9 @@ func TestARenameBackMissedByADiskUnmountedOnEachDriver(t *testing.T) {
 				t.Fatalf("v unmounted is %s", got)
 			}
 			point, s = viewPoint(t, b)
-			mustDo(t, os.Rename(filepath.Join(point, "Shows", "E"), filepath.Join(point, "Shows", "D")))
+			if err := os.Rename(filepath.Join(point, "Shows", "E"), filepath.Join(point, "Shows", "D")); !errors.Is(err, syscall.EXDEV) {
+				t.Errorf("the rename back through the view, v unmounted: %v, want EXDEV", err)
+			}
 			s.stop()
 			mustDo(t, s.wait())
 			b.pass()
@@ -258,12 +261,12 @@ func TestARenameBackMissedByADiskUnmountedOnEachDriver(t *testing.T) {
 			b.takenIn()
 			dropCaches(t)
 			for _, top := range []string{b.keep, at} {
-				wantContent(t, top, "Shows/D/e1.mkv", "the episode")
-				if _, err := os.Stat(filepath.Join(top, "media", "Shows", "E")); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("%s still holds Shows/E: %v", top, err)
+				wantContent(t, top, "Shows/E/e1.mkv", "the episode")
+				if _, err := os.Stat(filepath.Join(top, "media", "Shows", "D")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s holds Shows/D: %v", top, err)
 				}
 			}
-			if got := b.text("SELECT group_concat(CAST(lpath AS TEXT), ' ') FROM files"); got != "Shows/D/e1.mkv" {
+			if got := b.text("SELECT group_concat(CAST(lpath AS TEXT), ' ') FROM files"); got != "Shows/E/e1.mkv" {
 				t.Errorf("the catalog holds %s", got)
 			}
 			if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {

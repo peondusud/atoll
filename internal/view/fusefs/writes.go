@@ -54,7 +54,8 @@ func errnoOf(what, p string, err error) syscall.Errno {
 		return syscall.ENOTEMPTY
 	case errors.Is(err, writer.ErrRefused), errors.Is(err, ops.ErrNameRefused), errors.Is(err, writer.ErrInvalid):
 		return syscall.EINVAL
-	case errors.Is(err, writer.ErrCrossDisk), errors.Is(err, ops.ErrNoLink):
+	case errors.Is(err, writer.ErrCrossDisk), errors.Is(err, ops.ErrNoLink), errors.Is(err, writer.ErrWaits),
+		errors.Is(err, writer.ErrHolderAway):
 		return syscall.EXDEV
 	case errors.Is(err, writer.ErrNoSpace):
 		return syscall.ENOSPC

@@ -542,6 +542,8 @@ func TestTheErrnoOfAWrite(t *testing.T) {
 		ops.ErrNameRefused:     syscall.EINVAL,
 		writer.ErrInvalid:      syscall.EINVAL,
 		writer.ErrCrossDisk:    syscall.EXDEV,
+		writer.ErrWaits:        syscall.EXDEV,
+		writer.ErrHolderAway:   syscall.EXDEV,
 		ops.ErrNoLink:          syscall.EXDEV,
 		writer.ErrNoSpace:      syscall.ENOSPC,
 		writer.ErrNoHandle:     syscall.EROFS,

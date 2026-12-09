@@ -268,6 +268,9 @@ func (b *bench) create(path, text string) {
 func TestWriter(t *testing.T) {
 	b := newBench(t, "ext4")
 	ctx := t.Context()
+	// What follows the gate (gate_test.go tests the gate): a folder renamed while the view's own operations below it
+	// wait for a pass.
+	b.w.Ungated()
 
 	b.create("Films/new.mkv", "new")
 	if b.on("t1", "Films/new.mkv") != "new" {

@@ -58,7 +58,9 @@ CONSTANTS
     MaxUser,    \* how many times a user acts directly on a disk
     MaxStop,    \* how many times atoll mount is stopped short
     MaxDrop,    \* how many times a disk is lost
-    Fixes       \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
+    Fixes,      \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
+    Gate        \* TRUE: the view renames a folder only through its gate (GateOpen); FALSE: without it, which does all the
+                \* gated view does and more, so that what an instance checks without it holds with it (README.md)
 
 NDisks == 2
 Disks == 1..NDisks
@@ -85,6 +87,7 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        \* "later-reached" are specs.md's, the code's and the model's; flaw 38's trace here, flaw 42's file made
        \* before a pass and its variant, and flaw 43 are open: FixNames are those tried for them (README.md)
        /\ Fixes \subseteq FixNames
+       /\ Gate \in BOOLEAN
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 Max(S) == CHOOSE x \in S : \A y \in S : x >= y
@@ -294,6 +297,25 @@ HoldersOf(F) == LET s == Resolved(<<F, 0>>, OpenOps) IN
                 \cup {vops[v].d : v \in {v \in OpenOps : /\ vops[v].k \in {"rename", "replace", "mvdir"}
                                                         /\ DirFol(vops[v].q[1], v + 1, OpenOps) = F}}
                 \cup {vops[v].d : v \in {v \in OpenOps : vops[v].k = "mkdir" /\ DirFol(vops[v].p[1], v + 1, OpenOps) = F}}
+
+(* The gate (the maintainer, 2026-12-09, "garder l'actuelle et simplifier"; writer.gate, catalog.FolderWaits): the view
+   renames a folder only when every disk that holds it, as the catalog's rows and the view's journal say, the disks of
+   the copies below it included, has the view's handle on its mount now, and nothing waits at or below either name, as
+   the catalog and the journal say: no operation of the view not taken in, no job that renames or removes something
+   there (a copy behind a rename, a deletion or a refresh to make, a folder job from or to either), and no copy there
+   whose clock runs (a change its walk found, not yet due). A copy to make does not count: its job finds the file's
+   path when it runs (specs.md §14.1). Otherwise nothing changes: the view answers EXDEV, and the program copies
+   instead, as across two filesystems. What the catalog does not know yet, a user's change on a disk no walk found, a
+   holder lost during the rename and atoll mount stopped short, the rest of the model has, as before the gate. *)
+GateDisks(F) == HoldersOf(F) \cup {e \in Disks : \E f \in FileIds : cc[f][e].st # "none" /\ (cf[f].path[1] = F \/ Place(f, e)[1] = F)}
+GateBelow(f, e, FG) == cf[f].path[1] \in FG \/ Place(f, e)[1] \in FG
+GateOpen(F, G) ==
+    /\ ~\E v \in OpenOps : \E x \in {vops[v].p, vops[v].q} \ {None} : x[1] \in {F, G}
+    /\ ~\E f \in FileIds, e \in Disks :
+          cc[f][e].st # "none" /\ GateBelow(f, e, {F, G}) /\ (cc[f][e].st \in {"del", "stale"} \/ cc[f][e].old # None)
+    /\ ~\E e \in Disks : \E j \in fj[e] : j[1] \in {F, G} \/ j[2] \in {F, G}
+    /\ ~\E e \in Disks : \E k \in vseen[e] : cc[k[1]][e].st # "none" /\ GateBelow(k[1], e, {F, G})
+    /\ \A e \in GateDisks(F) : VUp(e)
 
 -----------------------------------------------------------------------------
 (* The start. Objects 1..2*NFolders are each disk's folders, by disk then name; then each file's copy on each disk. *)
@@ -543,6 +565,7 @@ VMvDir(F, G) ==
     /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps) /\ ~Unreadable(G)
     /\ \A n \in Names : PresentFile(<<G, n>>, OpenOps).k = "none"
     /\ HoldersOf(F) # {}
+    /\ Gate => GateOpen(F, G)
     /\ LET h == Min(HoldersOf(F)) IN
        VNew([NoV EXCEPT !.k = "mvdir", !.d = h, !.p = <<F, 0>>, !.q = <<G, 0>>, !.st = "planned",
                         !.real = {<<e, root[e][F]>> : e \in {x \in HoldersOf(F) : root[x][F] # 0}},
