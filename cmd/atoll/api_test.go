@@ -163,8 +163,9 @@ func TestTheAPIOverTCPAsksForItsToken(t *testing.T) {
 }
 
 // A request over TCP that brings no token, or another, waits a quarter of a second before its 401, so that a token is
-// not guessed at the speed of the network; the right token waits for nothing; and the wait ends with its client, so
-// that it holds its place of api.listen no longer than its client does (specs.md §25.1).
+// not guessed at the speed of the network; the right token waits for nothing; and the wait outlasts its client, so that
+// a client that hangs up on the silence frees its place of api.listen no sooner, and the 32 places give 128 tries a
+// second at most (specs.md §25.1; scrutineer's finding 11, 2026-12-09).
 func TestARefusedTokenWaits(t *testing.T) {
 	token := filepath.Join(t.TempDir(), "api.token")
 	if err := os.WriteFile(token, []byte("s3cret\n"), 0o600); err != nil {
@@ -196,11 +197,13 @@ func TestARefusedTokenWaits(t *testing.T) {
 	if w.Code != http.StatusOK || ctx.Err() != nil {
 		t.Errorf("the right token: %d, %v", w.Code, ctx.Err())
 	}
-	// A client that gives up ends the wait of its refusal, over a real connection.
-	done := make(chan struct{}, 1)
+	// A client that gives up does not end the wait of its refusal, over a real connection: the handler, and so the
+	// connection and its place, last the whole wait.
+	a.refusedWait = time.Second
+	done := make(chan time.Time, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
-		done <- struct{}{}
+		done <- time.Now()
 	}))
 	defer server.Close()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/v1/health", nil)
@@ -208,14 +211,18 @@ func TestARefusedTokenWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer guess")
-	if resp, err := (&http.Client{Timeout: 200 * time.Millisecond}).Do(req); err == nil {
+	start := time.Now()
+	if resp, err := (&http.Client{Timeout: 100 * time.Millisecond}).Do(req); err == nil {
 		_ = resp.Body.Close()
 		t.Fatalf("answered %d before the wait was over", resp.StatusCode)
 	}
 	select {
-	case <-done:
+	case end := <-done:
+		if held := end.Sub(start); held < a.refusedWait {
+			t.Errorf("the refusal held its connection %s once its client was gone, want %s", held, a.refusedWait)
+		}
 	case <-time.After(10 * time.Second):
-		t.Error("the refusal still waits, its client gone")
+		t.Error("the refusal still waits after 10 s")
 	}
 }
 

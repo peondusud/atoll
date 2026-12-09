@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Scrutineer's finding 11: a refused token holds its place for the whole wait, 2026-12-09 (specs.md §25.1)
+
+Scrutineer's full scan of `beta` at `4b7f44b` (pull request #36), finding 11, rated low: a request over TCP with a wrong token waited a quarter of a second for its 401, but the wait ended as soon as its client hung up, and with it the handler, the connection and its place of `api.listen`. A client that waits some 20 ms, long enough to see the right token's immediate answer, and hangs up on the silence recycled its place at once: scrutineer measured some 1,500 tries a second, not the 128 a second at most that §25.1 and gap G9 promise. The token is still compared in constant time, and a strong one stays out of reach at either rate.
+
+- **Test first**: `TestARefusedTokenWaits` has a client give up after 100 ms on a refusal of 1 s, and wants the handler, and so the connection and its place, to last the whole second: it ended after 100 ms before the fix.
+- **The fix**: the refusal waits its whole time, its client gone or not (`withToken`); a quarter of a second is still far less than the 10 s a connection that sends nothing holds a place already. Specs §25.1 and `docs/threat-model.md` (Spoofing, G9) say so.
+- **To confirm**: §25.1 said both that the wait ends with its client and that the 32 places give 128 tries a second at most; the bound is kept, and the first sentence goes.
+
 ## Scrutineer's finding 12: no FIFO, socket or device node of a disk is opened, 2026-12-09
 
 Scrutineer's full scan of `beta` at `4b7f44b` (pull request #36), finding 12, rated low: what reads, writes or syncs a name of a disk (`fsx`'s `OpenFile`, `OpenWritable`, `SyncEntry`, `ReadStart`, so the scan's reads of copies, the marker, `hiberfil.sys` and `$LogFile`, the copy pipeline and the view) opened it first and refused what is no regular file after, from its handle: a device node a disk written elsewhere carries had its driver's open run, and, the open being without `O_NOCTTY`, a terminal it names would become the controlling terminal of the daemon, which has none, so that a hangup or `^C` on it stops the daemon cleanly, and systemd does not start it again. The view's `chmod` or `touch` of a device node presented as an ignored file opened it to read and write. A FIFO an account makes was already safe: opened `O_NONBLOCK`, then refused.
