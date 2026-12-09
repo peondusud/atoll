@@ -227,9 +227,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The Go a release is built with: the latest patch of go.mod's version, whose standard library is checked too.
+      # The Go a release is built with, whose standard library is checked too: the latest patch of go.mod's version, its
+      # go line's own at least (~1.27.5), which setup-go takes from go.dev when its manifest and the runner's cache have
+      # not got it yet; 1.27.x took the cache's 1.27.4 once go.mod asked for 1.27.5 (the CI of 78b0f7e).
       - id: go
-        run: echo "version=$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod).x" >>"$GITHUB_OUTPUT"
+        run: echo "version=~$(sed -n 's/^go \([0-9.]*\).*/\1/p' go.mod)" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go.outputs.version }}
