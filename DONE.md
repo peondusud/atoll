@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The named equivalents followed to their lines, 2026-12-09 (specs.md §27)
+
+The CI of `077df35`, the fix of scrutineer's finding 10, failed its lint job: `test/ci/mutation-equivalents.sh`, which `make lint` runs and golangci-lint alone does not, found twelve mutants `test/ci/mutation-equivalents.txt` names no longer at their lines, which that fix had moved in `internal/jobs/replicate.go`, `internal/ops/create.go`, `disk.go` and `marker.go`; `832311e`, the fix of finding 9, moved a thirteenth, the `break` of `GiveXattrs` in `internal/ops/xattr.go`. LESSONS.md's "Run the CI's jobs whole before a push" said so; it was not followed.
+
+- **Each followed** to its line, its code unchanged and its argument read again against the code as it is now, holding as written: a copy's part is still filled to its size, and each of its chunks recorded, before it is read back, finding 10 making one that may not be the part again from nothing, its chunks dropped first; `PlacePart` and `moveNoReplace` are unchanged; `TrustedOwners`' return for no catalog path, new before its line, changes nothing of it. Two arguments' references to the lines of others, stale since an earlier move, name them again.
+- `bash test/ci/mutation-equivalents.sh` passes; the commits after this one run `test/ci/run.sh --jobs "lint conformance"` before their push.
+
 ## Scrutineer's finding 9: the view acts only on what its check found, 2026-12-09 (specs.md §21.2)
 
 Scrutineer's full scan of `beta` at `4b7f44b` (pull request #36), finding 9: the view checks a caller against what a disk holds at a name, then acts on that name again by its path, so that an account that renames a file of another account onto a name it may change, between the check and the operation, or as the operation opens what it acts on, has the view, with its capabilities, act on that other file. Read in the code and confirmed by the tests below, which, before the fix, had a file of another account, 0600, made setuid 4755, truncated, given to the caller, opened to write, given an attribute, linked, sent to the trash and renamed, and a name made in a folder renamed onto the one checked.
