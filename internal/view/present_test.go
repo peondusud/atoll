@@ -33,6 +33,8 @@ type viewCopyVector struct {
 	// CreatedBy is "user" when left out; Unverified says that no read verified the copy.
 	CreatedBy  *string `json:"created_by"`
 	Unverified bool    `json:"unverified"`
+	// Deleted says that a trash job deleted for the copy waits, queued or running.
+	Deleted bool `json:"deleted"`
 }
 
 type viewFileVector struct {
@@ -94,7 +96,8 @@ func copyOf(c viewCopyVector) Copy {
 		createdBy = *c.CreatedBy
 	}
 	return Copy{Disk: c.Disk, State: c.State, Size: c.Size, MtimeNS: c.MtimeNS, Mode: c.Mode, UID: c.UID, GID: c.GID, Nlink: c.Nlink, CreationNS: c.CreationNS,
-		FirstSeenNS: c.FirstSeenNS, GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey, CreatedBy: createdBy, Unverified: c.Unverified}
+		FirstSeenNS: c.FirstSeenNS, GoneKind: c.GoneKind, OldPath: c.OldPath, FileKey: c.FileKey, CreatedBy: createdBy, Unverified: c.Unverified,
+		Deleted: c.Deleted}
 }
 
 // fileFirstSeen gives a vector's file its first_seen: the one it gives, or the earliest of its copies'.

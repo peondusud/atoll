@@ -47,11 +47,13 @@
    copies that hold the file at its path, ok as their rows say with no clock running, on a disk that presents, one
    lost presenting nothing, the original (§7), the oldest not on a failed disk by its creation, which the object a
    copy was made as stands for, a copy made later being younger and those of the start tying by position; with none
-   eligible, the first on a failed disk (AtollPres). The model checks that, the user and the world done, it presents
-   the newest version the disks that answer hold, or nothing once the user deleted it, but for a conflict, and, while
-   the user deleted nothing, the file as long as a disk that answers holds it (EventuallyAtollCurrent). It finds flaw
-   67 (README.md): a failed disk's copy of a file whose deletion is decided waits for a trash job that never runs,
-   and Atoll's own view presents it for good. *)
+   eligible, the first on a failed disk where failed-branch-alone would keep its branch for the file: not once its
+   deletion is decided, nor while another copy's clock runs (AtollPres; failed-deleted-hidden, the maintainer's remedy
+   of 2026-12-08 for flaw 67, README.md). The model checks that, the user and the world done, it presents the newest
+   version the disks that answer hold, or nothing once the user deleted it, but for a conflict, and, while the user
+   deleted nothing, the file as long as a disk that answers holds it (EventuallyAtollCurrent). Flaw 67, fixed
+   (README.md): a failed disk's copy of a file whose deletion is decided waits for a trash job that never runs, and
+   Atoll's own view presented it for good. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -114,14 +116,19 @@ StaleShown(B, a, o, r) ==
        /\ r[p].st = "stale" /\ a[p] = r[p].obj /\ o[a[p]] = r[p].ver
        /\ \E e \in Disks : r[e].st = "ok"
 
-(* What Atoll's own view presents, the rows r and the clocks g (§21.2): of the copies that hold the file at its path,
-   ok with no clock running, on a disk that presents, one lost presenting nothing, the original (§7), the oldest
-   eligible copy, not on a failed disk, by its creation, which the object a copy was made as stands for; with none
-   eligible, the first on a failed disk. *)
+(* What Atoll's own view presents, the rows r, the clocks g and the trash jobs t (§21.2): of the copies that hold
+   the file at its path, ok with no clock running, on a disk that presents, one lost presenting nothing, the original
+   (§7), the oldest eligible copy, not on a failed disk, by its creation, which the object a copy was made as stands
+   for; with none eligible, the first on a failed disk that stands for the file, where failed-branch-alone would keep
+   its branch for it: not once its deletion is decided, a trash job deleted for that copy, which never runs on a
+   failed disk, nor while another copy's clock runs, as a deletion through mergerfs or directly may wait for
+   deletes.debounce (failed-deleted-hidden, the maintainer's remedy of 2026-12-08 for flaw 67, README.md;
+   view.stands). *)
 AtollHolds(d, r, g) == up[d] /\ r[d].st = "ok" /\ g[d] = "none"
-AtollPres(r, g) ==
+AtollStands(d, g, t) == t[d] # "deleted" /\ \A e \in Disks \ {d} : g[e] = "none"
+AtollPres(r, g, t) ==
     LET elig == {d \in Disks : AtollHolds(d, r, g) /\ ~failed[d]}
-        last == {d \in Disks : AtollHolds(d, r, g) /\ failed[d]}
+        last == {d \in Disks : AtollHolds(d, r, g) /\ failed[d] /\ AtollStands(d, g, t)}
     IN IF elig # {} THEN CHOOSE d \in elig : \A e \in elig : r[d].obj <= r[e].obj
        ELSE IF last # {} THEN First(last) ELSE 0
 
@@ -328,7 +335,7 @@ EventuallyCurrent == <>[]Current
    for a conflict (§15.7), or once a disk marked failed while away gave up what waited there (§18); and, while the
    user deleted nothing, it presents the file as long as a disk that answers holds it. *)
 AtollCurrent ==
-    LET p == AtollPres(row, gclk)
+    LET p == AtollPres(row, gclk, tjob)
     IN /\ \/ conflict \/ gaveUp
           \/ p # 0 => /\ at[p] # 0 /\ objs[at[p]] \notin deleted
                       /\ \A e \in Disks : up[e] /\ at[e] # 0 => objs[at[e]] <= objs[at[p]]

@@ -62,6 +62,9 @@ type ViewCopy struct {
 	// they say whether the copy is set aside (specs.md §7).
 	CreatedBy string
 	Verified  bool
+	// Deleted says that a trash job deleted for the copy waits, queued or running: its file's deletion is decided there,
+	// which never runs on a failed disk (specs.md §21.2, failed-deleted-hidden).
+	Deleted bool
 }
 
 // ViewFile is the file at a path, for the view.
@@ -125,7 +128,9 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
 			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.first_seen_ns,
 			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
-			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL
+			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL,
+			EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'trash' AND j.dst_disk = c.disk_id AND j.file_id = c.file_id
+				AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		FROM files f LEFT JOIN copies c ON c.file_id = f.id WHERE f.lpath IN (`+marks+`) ORDER BY f.lpath, c.disk_id`, args...)
 	if err != nil {
 		return fmt.Errorf("files: %w", err)
@@ -138,9 +143,9 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		var disk, state, goneKind sql.NullString
 		var firstSeen sql.NullInt64
 		var oldPath []byte
-		var verified sql.NullBool
+		var verified, deleted sql.NullBool
 		if err := rows.Scan(&path, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
-			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified); err != nil {
+			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified, &deleted); err != nil {
 			return fmt.Errorf("files: %w", err)
 		}
 		at := out[string(path)]
@@ -149,7 +154,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		}
 		if disk.Valid {
 			c.Disk, c.State, c.FirstSeenNS, c.GoneKind, c.OldPath = disk.String, state.String, firstSeen.Int64, goneKind.String, string(oldPath)
-			c.Verified = verified.Bool
+			c.Verified, c.Deleted = verified.Bool, deleted.Bool
 			at.File.Copies = append(at.File.Copies, c)
 		}
 		out[string(path)] = at

@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 67 closed: failed-deleted-hidden, 2026-12-09 (specs.md §21.2)
+
+The maintainer's remedy of 2026-12-08 for flaw 67 ("The maintainer's remedies for flaws 66 to 68", below), the second of the three.
+
+- **The code**: Atoll's own view presents a failed disk's copy, when no copy is eligible, only where `failed-branch-alone` would keep that disk's mergerfs branch for the file (`view.stands`, which `view.Present` and `view.presentFile` ask): not once the file's deletion is decided there, a trash job `deleted` for that copy, queued or running, which the catalog's rows for the view now carry (`catalog.ViewCopy.Deleted`, `view.Copy.Deleted`, one `EXISTS` through the index `jobs_trash`), nor while another copy's clock runs, but one Atoll's own operation set. `view.TakenIn` asks `Present`, so a deletion through the view of such a file is taken in.
+- **The tests**: six vectors in `conformance/vectors/view_node.json` (the deletion decided; another copy `gone`, `moved`, or `uncertain` on a missing disk; `own`, which counts for nothing; two failed disks), five of them failing before the code; `TestAFileDeletedIsNotPresentedFromAFailedDisksCopy`, `TestAFailedDisksCopyIsNotPresentedWhileADeletionWaits`, `TestAFailedDisksCopyOfAFileDeletedIsHiddenWhateverTheOtherFilesThere` and `TestAViewsDeletionWithACopyOnAFailedDiskIsTakenIn` (`internal/jobs/faileddeleted_test.go`, the first and last the flaw's tests behind the build tag `flaws` until now), each failing before the code, as a build with `view.stands` always true showed.
+- **The models**: `Mergerfs.tla`'s `AtollPres` leaves such a copy out (`AtollStands`): `FlawAtollViewFailedDeleted` passes (25 states), a regression instance, and so do the nine other instances, `MergerfsLive` (527) and `MergerfsLiveThree` (1,030) checking `EventuallyAtollCurrent` with it. The other models that cite §21.2, `Replication.tla`, `Copies.tla`, `ViewMove.tla`, `ViewNames.tla`, `Conflicts.tla`, `Trash.tla` and `Rebuild.tla`, are confirmed unchanged: none has a failed disk in Atoll's own view.
+- **specs.md**: §21.2 (a file's copy on a failed disk); its fingerprint.
+- **Chosen alone, the safest reading, to confirm**: (1) a trash job `deleted` counts for its copy alone, as `catalog.FailedNeeded` counts it for its disk: of two copies on failed disks, one whose deletion is not decided still presents, a version the deletion did not take (the remedy says "a trash job `deleted` for that copy"); (2) another copy's clock counts wherever that copy is, a missing disk's included, as `catalog.FailedNeeded` counts it; (3) a copy so left out does not say what the path is either (`view.Present`), as a branch without the file would not: an entry at that path on a later failed disk then presents.
+- **Checks**: `go test -race ./internal/view/... ./internal/catalog/ ./internal/jobs/`; `go test ./conformance/...`; golangci-lint with the tags `loopdev,flaws` and with `conformance`, 0 issues; TLC on the ten instances of `Mergerfs.tla`, and on three without `AtollStands`'s clock clause; no gated package's code changed, `internal/jobs` only in its tests, so no mutation run.
+
 ## Flaw 66 closed: fail-settled, 2026-12-08 (specs.md §18, §25)
 
 The maintainer's remedy of 2026-12-08 for flaw 66 ("The maintainer's remedies for flaws 66 to 68", below), the first of the three, to build one at a time.
