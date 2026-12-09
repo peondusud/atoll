@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Tests the history lost, found by an audit, 2026-12-09
+
+The maintainer asked for a pass over every test ("refait une passe sur tout les tests") once a new test file had nearly replaced one of the same name (`internal/jobs/madeagain_test.go`, put back before anything was committed). Every commit of the history was read for the test functions, TLA+ instances, properties and conformance vectors it removed, each set against what the same commit added and what the tree holds now.
+
+- **Lost, and put back**: `TestRunsForGood` (`cmd/atoll/reload_test.go`), the table of the command lines `atoll disk` tells, which `c3dd279` dropped when it rewrote the file for `TestSameExecutable`; `runsForGood` has not changed since it was written, and the test passes as it was.
+- **Coverage lost, and given back**: `TestAMarkerHoldsThroughThePassesThatSpareTheDisk` went with `e9192a2`, when a disk whose marker went became missing at every check; what it covered besides, the daemon's alerts of a disk a pass spared saying what its last walk said (`daemon.loop.withLastLines`: the names its walk could not reach and those past its branch's limit, with its mount check's verdict now), no test covered since. `TestASparedDiskSaysWhatItsLastWalkSaid` (`internal/daemon/lastlines_test.go`) does.
+- **Removed on purpose, each checked**: every other test function that went was replaced in the same commit, a flaw's test becoming a regular one once its remedy was built, or a behavior the maintainer changed (chmod and chown applied to the other copies, a disk without its marker missing, `racy-conflict`, `stale-goes`), or moved to another file (`TestCreationTimeNSVectors` to `internal/solver/times_test.go`), or went with the function it tested (`TestAtOrBelow`); the five TLA+ instances that went (`FlawViewPlannedForGood`, `DisksFailDropLive`, `ScrubCoarseFixed`, `ScrubMixedRacy`, `ScrubRacyFixed`) became the very instance they were once their remedies were what every instance does, or were renamed, `racy-conflict`'s back since as `ScrubRacy` and `ScrubRacyPass`; `AttributionLive`'s `EventuallySettledButStaleLeft` gave way to the stronger `EventuallySettled`; the cases of `conformance/vectors/config.json` the audit flagged were changed in place, none removed.
+
 ## Flaw 68 closed: made-again-replaces, 2026-12-09 (specs.md §15.10)
 
 The maintainer's remedy of 2026-12-08 for flaw 68 ("The maintainer's remedies for flaws 66 to 68", below), the last of the three: no flaw is open.
