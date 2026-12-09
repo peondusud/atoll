@@ -1,0 +1,238 @@
+{
+  "format_version": 1,
+  "spec": "specs.md \u00a710, \u00a718, \u00a725",
+  "description": "The maintainer's decision of 2026-12-09: disk fail counts what depends on the disk it marks as disk remove counts it, from a confirmation of every disk but a failed one, one read of its head past the cache, where it counted from the states the last pass left in the catalog. The file x1 is on t1 and t2, t2's copy the surplus one: nothing depends on t2. While t1's device fails every read, its mount still answering, or while t1 is not mounted, with no pass since, the file depends on t2, and disk fail says so, in a dry run, when it asks, and with --yes, which gives it up all the same. What has no copy elsewhere stays the files with no copy ok or surplus on another disk, there or not. The check records nothing.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "a film"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "a film"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, state FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "ok"
+        ],
+        [
+          "t2",
+          "surplus"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t2",
+        "--dry-run",
+        "--json"
+      ],
+      "stdout_json": {
+        "disk": "t2",
+        "change": "fail",
+        "state_was": "in-service",
+        "depending": 0,
+        "depending_first": [],
+        "only_there": 0,
+        "planned_operations": 0,
+        "done": false,
+        "warnings": []
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t2",
+        "--dry-run",
+        "--json"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "stdout_json": {
+        "disk": "t2",
+        "change": "fail",
+        "state_was": "in-service",
+        "depending": 1,
+        "depending_first": [
+          {
+            "path": "a.mkv"
+          }
+        ],
+        "only_there": 0,
+        "planned_operations": 0,
+        "done": false,
+        "warnings": []
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY position",
+      "rows": [
+        [
+          "t1",
+          "online"
+        ],
+        [
+          "t2",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t2",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "disk": "t2",
+        "change": "fail",
+        "state_was": "in-service",
+        "depending": 1,
+        "depending_first": [
+          {
+            "path": "a.mkv"
+          }
+        ],
+        "only_there": 0,
+        "planned_operations": 0,
+        "done": false,
+        "warnings": []
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY position",
+      "rows": [
+        [
+          "t1",
+          "online"
+        ],
+        [
+          "t2",
+          "online"
+        ]
+      ]
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t2",
+        "--yes",
+        "--json"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "stdout_json": {
+        "disk": "t2",
+        "change": "fail",
+        "state_was": "in-service",
+        "depending": 1,
+        "depending_first": [
+          {
+            "path": "a.mkv"
+          }
+        ],
+        "only_there": 0,
+        "planned_operations": 0,
+        "done": true,
+        "warnings": []
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY position",
+      "rows": [
+        [
+          "t1",
+          "online"
+        ],
+        [
+          "t2",
+          "failed"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "unread": [
+        "t1"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, state FROM disks ORDER BY position",
+      "rows": [
+        [
+          "t1",
+          "missing"
+        ],
+        [
+          "t2",
+          "failed"
+        ]
+      ]
+    }
+  ]
+}
