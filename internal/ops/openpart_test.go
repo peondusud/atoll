@@ -13,8 +13,9 @@ import (
 
 // A part is opened to be resumed only when it cannot be a file another account put at its name (specs.md §14;
 // scrutineer's finding 10, 2026-12-09): its folder, tmp/, is one that no account but those trusted can write in, and
-// the file is the inode its operation recorded, a regular file of one name. Anything else is ErrNotItsPart, a symbolic
-// link or a FIFO never followed or written to; a part gone is ErrGone, for the copy to make it again.
+// the file is the inode its operation recorded, a regular file of one name, of an account trusted and that no group
+// or other may write to, as Atoll makes it (the review of 2026-12-09 of scrutineer's fixes). Anything else is ErrNotItsPart, a symbolic link or a FIFO never followed or written to; a part gone is
+// ErrGone, for the copy to make it again.
 func TestOnlyThePartItselfIsOpenedToResume(t *testing.T) {
 	none := []uint32{1<<32 - 2} // an account that is none of the test's
 	for _, tc := range []struct {
@@ -35,6 +36,23 @@ func TestOnlyThePartItselfIsOpenedToResume(t *testing.T) {
 		}, ErrNotItsPart},
 		{"a folder of an account not trusted", func(_ *testing.T, _, key string) (string, []uint32) { return key, none }, ErrNotItsPart},
 		{"no inode recorded", func(_ *testing.T, _, _ string) (string, []uint32) { return "", TrustedOwners("") }, ErrNotItsPart},
+		{"a part the others can write to", func(t *testing.T, tmp, key string) (string, []uint32) {
+			chmod(t, filepath.Join(tmp, "5.part"), 0o606)
+			return key, TrustedOwners("")
+		}, ErrNotItsPart},
+		{"a part its group can write to", func(t *testing.T, tmp, key string) (string, []uint32) {
+			chmod(t, filepath.Join(tmp, "5.part"), 0o620)
+			return key, TrustedOwners("")
+		}, ErrNotItsPart},
+		{"a part every account can read", func(t *testing.T, tmp, key string) (string, []uint32) {
+			chmod(t, filepath.Join(tmp, "5.part"), 0o644)
+			return key, TrustedOwners("")
+		}, nil},
+		{"a part of an account not trusted", func(t *testing.T, tmp, key string) (string, []uint32) {
+			trusted := TrustedOwners("")
+			mustDo(t, os.Lchown(filepath.Join(tmp, "5.part"), 4242, 4242))
+			return key, trusted
+		}, ErrNotItsPart},
 		{"another file at its name", func(t *testing.T, tmp, key string) (string, []uint32) {
 			mustDo(t, os.Rename(filepath.Join(tmp, "5.part"), filepath.Join(tmp, "kept")))
 			mustDo(t, os.WriteFile(filepath.Join(tmp, "5.part"), []byte("someone else's"), 0o600))
