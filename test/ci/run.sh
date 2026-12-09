@@ -19,7 +19,7 @@ export MSYS_NO_PATHCONV=1
 # Its GOTOOLCHAIN is auto: its go fetches go.mod's version of Go, when newer than its own, into the module cache.
 image=golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
 # test/tla/run.sh's image, with Java, for the TLA+ model.
-tla_image=eclipse-temurin@sha256:04c0a4b8142d7076cdf29a1620086935887ecb45568a24fb881234863a94ef7a # 25.0.5.1_2-jre-noble
+tla_image=eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
 # The Makefile's image for test/qemu/run.sh.
 qemu_image=debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 # 13
 all_jobs="race integration conformance lint qemu tla"
