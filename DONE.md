@@ -2,6 +2,11 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The second review of the day, its item 7: a limit of A3, written down, 2026-12-09 (the maintainer's choice)
+
+- **What**: below `media/`, a folder at a path on a disk is that path's folder, whoever owns it: one another account made there takes what Atoll writes below that path, replicas, the follows of a rename and restores, and the follow of a rename the view made on another disk, which `ops.RenameUser` refused on that disk as the folder had taken the new name's place since the check (`madeIn`, `ErrChanged`), the holder being keyed already. That account may then rename or remove those names there, carried to the other copies as renames, and removals to the trash, past the guards. Put to the maintainer with two remedies, (a) a folder on the way taken only of a trusted account, of the owner of the folder it stands for, or Atoll's, the job held back with an alert otherwise, and (b) the limit written down, he chose (b) on 2026-12-09 at 11:10 UTC: owners that differ from disk to disk, NTFS's none among them, would turn (a) into alerts on many a sound pool.
+- **Done**: `docs/threat-model.md` writes it down in "What the disks hold", as a limit of A3 whose answer is the trash and the guards; TODO.md's item goes. No code changed.
+
 ## The second review of the day: EROFS where the view changes nothing for want of a handle, and the acts on a disk with none tested, 2026-12-09 (specs.md §21.2)
 
 - **What**: the second review's items 3 and 4. A change of attributes the view could make on no disk, the file's own disk or every holder of a folder having no handle as its checks found, journaled a write and answered `ENOENT`, as if the file were not there; an extended attribute of a folder whose first holder, the one whose answer is the caller's, had none was set on its other holders, and answered `EROFS`, the operation undone. Both now answer `EROFS`, as a write to a disk the view may not write to, before anything is journaled or changed. And no test reached the folder's removal and rename on a disk a check found no handle on, given its handle back before the act (741c644): reverting `asker.use` at either left the tests green.
