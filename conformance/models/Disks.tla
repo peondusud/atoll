@@ -49,11 +49,11 @@
    never made elsewhere. The maintainer's remedy of 2026-12-09, confirmation-only, is what every instance does: a
    disk held missing is found again only by a confirmation that passes.
 
-   Flaw 70, open (README.md): the check disk remove makes of every disk before it counts what depends on the one it
-   takes out is the mount check, which answers from the cache while a device fails every read: a copy on a device
-   dead with its mount staying, the catalog still holding its disk online, counts, and the disk that holds the
-   file's last copy on a device that answers goes out. FlawDiskRemoveReadsFail expects NoLastCopyLost. The remedy
-   proposed, remove-confirms, an entry of Fixes: that check confirms every disk it counts on.
+   Flaw 70, fixed (README.md): the check disk remove makes of every disk before it counts what depends on the one
+   it takes out was the mount check, which answers from the cache while a device fails every read: a copy on a
+   device dead with its mount staying, the catalog still holding its disk online, counted, and the disk that held
+   the file's last copy on a device that answers went out. The maintainer's remedy of 2026-12-09, remove-confirms,
+   is what every instance does: that check confirms every disk.
 
    What it leaves out: the steps of a copy and of a move, a power cut, the view and the SSD cache (Replication.tla's,
    whose mount check, confirmation and handles held to a mount this model takes as they are), renames and folders,
@@ -92,9 +92,9 @@ SpareD == NDisks + 1
 All == 1..(IF Spare THEN NDisks + 1 ELSE NDisks)
 MaxV == 1 + MaxUser
 Vers == 1..MaxV
-\* flaws 29, 30 and 69 are fixed, with remove-looks, failed-remove-drops and confirmation-only, what every instance
-\* does (README.md); flaw 70 is open, and remove-confirms the remedy proposed for it
-FixNames == {"remove-confirms"}
+\* flaws 29, 30, 69 and 70 are fixed, with remove-looks, failed-remove-drops, confirmation-only and remove-confirms,
+\* what every instance does (README.md): no remedy is proposed
+FixNames == {}
 
 ASSUME /\ NDisks \in 1..3 /\ Spare \in BOOLEAN /\ SpareClone \in BOOLEAN /\ SpareShares \in BOOLEAN /\ Level \in 0..2
        /\ Holders \subseteq 1..NDisks /\ Holders # {} /\ Fuse \in BOOLEAN /\ Remount \in BOOLEAN
@@ -166,10 +166,11 @@ Confirm(d) == Verdict(d) # "missing" /\ w.dv[d] = "up"
    the cache while a device fails every read. *)
 Found(d) == IF cat.cst[d] = "missing" /\ ~Confirm(d) THEN "missing" ELSE Verdict(d)
 
-(* Flaw 70, open (README.md): what disk remove's check finds of a disk. As specs.md is, what any check finds; with
-   remove-confirms, the remedy proposed, a confirmation of every disk, so that a device that fails every read
-   behind a mount that still answers is missing for the removal's count. *)
-RmFound(d) == IF "remove-confirms" \in Fixes /\ ~Confirm(d) THEN "missing" ELSE Found(d)
+(* §18, §25, remove-confirms, the maintainer's remedy of flaw 70 (2026-12-09, README.md): what disk remove's check
+   finds of a disk is its confirmation's answer, whatever the catalog holds of it, so that a device that fails
+   every read behind a mount that still answers is missing for the removal's count, with no pass since to find it
+   so. *)
+RmFound(d) == IF Confirm(d) THEN Verdict(d) ELSE "missing"
 
 (* What a read through the mount path gets: an empty mount point, another filesystem and a clone answer, with what
    they hold, which is not the file; a mount whose device fails or left, and the dead superblock, fail. *)
@@ -445,7 +446,8 @@ Fail(d) ==
     /\ UNCHANGED <<pc, ses>>
 
 (* §18, §25: disk remove, with remove-looks, the maintainer's remedy of flaw 29 (2026-11-26, README.md): under the
-   pool's lock it checks every disk's mount and records what it found (remove-checked) before it counts what depends on
+   pool's lock it checks every disk, by a confirmation of each with remove-confirms, his remedy of flaw 70
+   (2026-12-09), and records what it found (remove-checked) before it counts what depends on
    the disk, a surplus copy counted as an ok one, there and elsewhere, as the plan that marked it may have counted a
    disk gone since; and it looks at the disk it takes out, not failed, once its confirmation passes, as a walk would,
    refusing it when the copy at the path is not what its row says, or when it cannot be looked at, a disk missing

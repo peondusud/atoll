@@ -232,11 +232,14 @@ func verbOf(change string) string {
 }
 
 // lookBeforeRemoval is the look of atoll disk remove, remove-looks, the maintainer's remedy of flaw 29 (2026-11-26;
-// specs.md §18, §25; conformance/models/README.md): every disk's mount checked first, and recorded with record, so
-// that what depends on the disk is counted from what the disks hold now, which it gives as held, the other disks that
-// hold a copy; then the disk taken out, but a failed one, which nothing reads again, looked at as a scan would,
-// confirmed past the cache, writing nothing. A disk missing, one that cannot be looked at, and one that holds what the
-// catalog does not hold, stay: refusal says why.
+// specs.md §18, §25; conformance/models/README.md): every disk checked first, and recorded with record, so that what
+// depends on the disk is counted from what the disks hold now, which it gives as held, the other disks that hold a
+// copy; then the disk taken out, but a failed one, which nothing reads again, looked at as a scan would, confirmed past
+// the cache, writing nothing. A disk missing, one that cannot be looked at, and one that holds what the catalog does
+// not hold, stay: refusal says why. That check is a confirmation of each disk, one read of its head past the cache,
+// remove-confirms, the maintainer's remedy of flaw 70 (2026-12-09): a mount answers the mount check from the cache
+// while its device fails every read, and the copy of a disk that reads nothing counted, with no pass since to find it
+// missing.
 func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk, record bool) (held []string, refusal, err error) {
 	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
@@ -245,9 +248,9 @@ func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d
 	defer func() { err = errors.Join(err, db.Close()) }()
 	var verdicts []disks.Verdict
 	if record {
-		verdicts, err = watch.CheckDisks(ctx, db, c, m, m.Now())
+		verdicts, err = watch.ConfirmDisks(ctx, db, c, m, m.Now())
 	} else {
-		verdicts, err = watch.CheckOnly(ctx, db, c, m)
+		verdicts, err = watch.ConfirmOnly(ctx, db, c, m)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)

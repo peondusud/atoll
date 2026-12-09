@@ -171,6 +171,40 @@ func CheckOnly(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 	return verdicts, err
 }
 
+// ConfirmOnly is CheckOnly with the confirmation of every disk at once, whatever the catalog holds of it, but a failed
+// one, which nothing reads: what atoll disk remove counts from, remove-confirms, the maintainer's remedy of flaw 70
+// (2026-12-09; specs.md §18, §25; conformance/models/README.md). A mount answers the mount check from the cache while
+// its device fails every read, so that check alone counts the copies of a disk that reads nothing, with no pass since
+// to find it missing. It records nothing.
+func ConfirmOnly(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, error) {
+	seen, err := markersSeen(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	every := make(disks.Held, len(c.Disks))
+	for i := range c.Disks {
+		every[c.Disks[i].ID] = true
+	}
+	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen, every)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	return verdicts, nil
+}
+
+// ConfirmDisks is ConfirmOnly, and records what it found as CheckDisks does: a disk whose confirmation fails is
+// missing, its row keeping when it was last seen.
+func ConfirmDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
+	verdicts, err := ConfirmOnly(ctx, db, c, m)
+	if err != nil {
+		return nil, err
+	}
+	if err := catalog.SyncDisks(ctx, db, diskRows(c, verdicts, m, now)); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return verdicts, nil
+}
+
 // checkAll runs the mount check of every disk as one that knows the catalog does: with the question of the marker,
 // and, of a disk the catalog holds missing, the confirmation at once, so that a mount that answers from the cache
 // while its device fails every read is not taken for the disk back (specs.md §10; the maintainer, 2026-12-09). It

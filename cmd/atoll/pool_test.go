@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/names"
@@ -29,6 +30,10 @@ type poolMachine struct {
 	fail func(mount, call, name string) error
 	// at runs at each checkpoint a command reaches, when set: a test stops there, as kill -9 would, or acts there.
 	at func(point string)
+	// unread gives the mounts whose device fails every read past the cache while the mount still answers the check,
+	// when set, and reads counts those reads, by mount.
+	unread map[string]bool
+	reads  map[string]int
 	// precision gives a disk's time precision by its mount, 1 ns when it has none: a filesystem whose change time holds
 	// whole seconds, as an ext4 with 128-byte inodes, has 1e9 (specs.md §10).
 	precision map[string]int64
@@ -105,7 +110,34 @@ func (m *poolMachine) OpenTop(mount string) (fsx.Dir, error) {
 	return m.faulty(mount, d, err)
 }
 func (m *poolMachine) ReadPastCache(fs names.Filesystem, e *disks.MountEntry) disks.DeviceSeen {
+	m.mu.Lock()
+	if m.reads == nil {
+		m.reads = map[string]int{}
+	}
+	m.reads[e.MountPoint]++
+	unread := m.unread[e.MountPoint]
+	m.mu.Unlock()
+	if unread {
+		return disks.DeviceSeen{Device: disks.DeviceUnreadable, Note: "the test's device fails every read"}
+	}
 	return m.Device(fs, e)
+}
+
+// setUnread makes every read past the cache of a disk fail, or answer again, its mount answering the check either way.
+func (m *poolMachine) setUnread(mount string, unread bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.unread == nil {
+		m.unread = map[string]bool{}
+	}
+	m.unread[mount] = unread
+}
+
+// readsOf gives how many times a disk was read past the cache so far.
+func (m *poolMachine) readsOf(mount string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reads[mount]
 }
 func (m *poolMachine) Checkpoint(point string) {
 	m.mu.Lock()
@@ -160,6 +192,21 @@ func newPoolBenchViewing(t *testing.T, n int, view, more string) *poolBench {
 	newMachine = func() (disks.Machine, error) { return b.machine, nil }
 	t.Cleanup(func() { newMachine = was })
 	return b
+}
+
+// recorded gives the state the catalog holds of a disk, which disk list says only of a disk it does not confirm.
+func (b *poolBench) recorded(id string) string {
+	b.t.Helper()
+	db, err := catalog.OpenPool(b.t.Context(), filepath.Join(b.dir, "catalog.db"), "p")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var state string
+	if err := db.QueryRowContext(b.t.Context(), "SELECT state FROM disks WHERE id = ?", id).Scan(&state); err != nil {
+		b.t.Fatal(err)
+	}
+	return state
 }
 
 // write puts a file below media/ on the disk numbered from 1, with its parents.

@@ -41,8 +41,8 @@ stateDiagram-v2
 | `online` | `draining` | `disk remove --evacuate` or `disk replace` set its state to draining | §18 |
 | `draining` | `missing` | a mount check fails; draining again once it passes | §9, §18 |
 | `missing` | `draining` | a confirmation passes (flaw 69), its state still draining | §9, §18 |
-| `draining` | `retired` | out of the configuration once nothing depends on it, every disk's mount checked and the disk looked at first (flaw 29) | §9, §18, §25 |
-| `online` | `retired` | a disk in service nothing depends on, out of the configuration once every disk's mount is checked and the disk looked at, holding nothing the catalog does not (flaw 29) | §9, §18, §25 |
+| `draining` | `retired` | out of the configuration once nothing depends on it, every disk confirmed and the disk looked at first (flaws 29 and 70) | §9, §18, §25 |
+| `online` | `retired` | a disk in service nothing depends on, out of the configuration once every disk is confirmed and the disk looked at, holding nothing the catalog does not (flaws 29 and 70) | §9, §18, §25 |
 | `readonly` | `retired` | the same of a disk in service mounted read-only, which can be looked at; a disk missing cannot, and goes failed first | §9, §18, §25 |
 | `online` | `failed` | `disk fail`: failed even if it comes back | §18 |
 | `missing` | `failed` | `disk fail` | §18 |
@@ -55,7 +55,7 @@ stateDiagram-v2
 | [2] | `online` → `readonly` | a disk another pool's marker named was written to | DONE.md, The maintainer's answers on the alpha, 2026-11-14 |
 | [3] | `online` → `readonly` | an ext4 without a journal was written to | DONE.md, Two more decisions of the maintainer, made on 2026-11-14 |
 | [4] | `missing` → `online` | flaw 69, fixed: a disk whose device fails every read found again at each check, its grace never running out | README.md, Flaw 69, fixed |
-| [5] | `online` → `retired` | flaw 70, open: a disk taken out while the copy counted elsewhere is on a device that fails every read | README.md, Flaw 70, open |
+| [5] | `online` → `retired` | flaw 70, fixed: a disk taken out while the copy counted elsewhere was on a device that fails every read | README.md, Flaw 70, fixed |
 
 ## Copy states
 

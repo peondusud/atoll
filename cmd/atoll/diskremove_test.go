@@ -130,6 +130,77 @@ func TestASurplusCopyStaysWhileTheKeptOneIsGone(t *testing.T) {
 	}
 }
 
+// Flaw 70 of the TLA+ models, fixed with remove-confirms (conformance/models/README.md): the check a removal makes of
+// every disk before it counts what depends on the disk it takes out is a confirmation, one read of each disk's head
+// past the cache. A mount answers the mount check from the cache while its device fails every read (specs.md §10), so
+// that check alone counted the copy of a disk that reads nothing, with no pass since: the disk that holds the file's
+// last readable copy went. A dry run finds the same and records nothing; with --yes the disk whose reads fail is
+// recorded missing; once its reads answer, the removal goes.
+func TestARemovalCountsNoCopyOnADiskWhoseReadsFail(t *testing.T) {
+	b := newPoolBench(t, 2, "[defaults]\nreplicas = 0\n")
+	b.write(1, "Films/a.mkv", "a film")
+	b.write(2, "Films/a.mkv", "a film")
+	b.ok(exitOK, "init")
+	b.ok(exitOK, "daemon", "--until-idle")
+	b.machine.advance(time.Hour)
+	b.ok(exitOK, "daemon", "--until-idle")
+	if shown := b.json(exitOK, "disk", "show", "t2"); shown["copies"].(map[string]any)["surplus"] != float64(1) {
+		t.Fatalf("t2's copy is not the surplus one: %v", shown["copies"])
+	}
+	state := b.recorded
+	b.machine.setUnread(b.mounts[0], true)
+	before := b.machine.readsOf(b.mounts[0])
+	code, stdout, stderr := b.atoll("disk", "remove", "t2", "--dry-run", "--json")
+	if code != exitError || !b.configured("t2") {
+		t.Fatalf("disk remove t2 --dry-run, t1's reads failing: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if got := b.machine.readsOf(b.mounts[0]) - before; got != 1 {
+		t.Errorf("the dry run read t1 past the cache %d times, want 1", got)
+	}
+	if got := state("t1"); got != "online" {
+		t.Errorf("a dry run recorded t1 %s", got)
+	}
+	code, stdout, stderr = b.atoll("disk", "remove", "t2", "--yes", "--json")
+	if code != exitError || !b.configured("t2") {
+		t.Fatalf("disk remove t2 --yes, t1's reads failing: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "1 files depend on it") {
+		t.Errorf("the refusal does not say what depends on t2: %s", stderr)
+	}
+	if got := state("t1"); got != "missing" {
+		t.Errorf("t1 is recorded %s, want missing", got)
+	}
+	b.machine.setUnread(b.mounts[0], false)
+	b.ok(exitOK, "disk", "remove", "t2", "--yes")
+	if b.configured("t2") {
+		t.Error("t2 still listed once t1's reads answer")
+	}
+	if got := state("t1"); got != "online" {
+		t.Errorf("t1 is recorded %s once its reads answer, want online", got)
+	}
+}
+
+// remove-confirms: the disk taken out is confirmed as the others are, so one whose reads fail is missing, and goes
+// only once declared failed, as any disk missing.
+func TestARemovalOfADiskWhoseReadsFail(t *testing.T) {
+	b := threeCopies(t)
+	b.machine.setUnread(b.mounts[2], true)
+	code, stdout, stderr := b.atoll("disk", "remove", "t3", "--yes")
+	if code != exitError || !b.configured("t3") || !strings.Contains(stderr, "atoll disk fail t3") ||
+		!strings.Contains(stderr, "device-unreadable") {
+		t.Fatalf("disk remove of a disk whose reads fail: exit %d\n%s%s", code, stdout, stderr)
+	}
+	b.json(exitOK, "disk", "fail", "t3", "--yes")
+	before := b.machine.readsOf(b.mounts[2])
+	b.ok(exitOK, "disk", "remove", "t3", "--yes")
+	if b.configured("t3") {
+		t.Error("t3 still listed once failed and taken out")
+	}
+	if got := b.machine.readsOf(b.mounts[2]) - before; got != 0 {
+		t.Errorf("a failed disk was read past the cache %d times by its removal", got)
+	}
+}
+
 // remove-looks: a surplus copy counts as an ok one elsewhere too, so a disk whose file has it beside one ok copy, x2,
 // goes.
 func TestASurplusCopyCountsForARemoval(t *testing.T) {
