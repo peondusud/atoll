@@ -20,9 +20,9 @@ type ReadPolicy struct {
 }
 
 // ReadOrder gives the disks whose copy of a file the view opens, best first (specs.md §7, §21.2,
-// conformance/vectors/view_read.json). With "oldest", the copy presented alone. With "prefer-spinning", the copies that
-// hold the file at its path on a data disk online, standby, readonly or draining, but those set aside (asideOf), and
-// the copy presented in any case: those on a disk not in standby first, then by the first class of read.classes the
+// conformance/vectors/view_read.json). With "oldest", the copy presented alone. With "prefer-spinning", the copies in
+// sync at the file's path on a data disk online, standby, readonly or draining, but those set aside (asideOf), and
+// the copy presented in any case, a file's last copy, corrupt, among them: those on a disk not in standby first, then by the first class of read.classes the
 // disk carries, then the copy presented, then by position.
 func ReadOrder(disks []Disk, file *File, presented string, p ReadPolicy) []string {
 	if !p.PreferSpinning {
@@ -49,7 +49,7 @@ func ReadOrder(disks []Disk, file *File, presented string, p ReadPolicy) []strin
 	for i := range file.Copies {
 		c := &file.Copies[i]
 		d := byID[c.Disk]
-		if c.Disk == presented || d == nil || d.Cache || !holds(c) || !readsFrom(d.State) || slices.Contains(aside, c.Disk) ||
+		if c.Disk == presented || d == nil || d.Cache || !inSync(c) || !readsFrom(d.State) || slices.Contains(aside, c.Disk) ||
 			slices.ContainsFunc(list, func(r reader) bool { return r.id == c.Disk }) {
 			continue
 		}

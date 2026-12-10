@@ -106,6 +106,25 @@ func TestViewMatchesMergerfs(t *testing.T) {
 			if st.Bsize != 4096 || st.Blocks == 0 || st.Namelen != 255 {
 				t.Errorf("statfs: %+v", st)
 			}
+
+			// A file whose copies a scrub found corrupt, each one, keeps its path in the view, as it does in mergerfs, whose
+			// branches still hold it: listed, and read as its disk gives it (specs.md §21.2; the exception of invariant 14).
+			for _, q := range []string{
+				"UPDATE copies SET state = 'corrupt' WHERE file_id = (SELECT id FROM files WHERE lpath = CAST('Music/x.flac' AS BLOB))",
+				"UPDATE files SET state = 'corrupt' WHERE lpath = CAST('Music/x.flac' AS BLOB)",
+			} {
+				_, err := b.db.ExecContext(t.Context(), q)
+				mustDo(t, err)
+			}
+			time.Sleep(1100 * time.Millisecond) // past the kernel's caches of 1 s
+			for _, top := range []string{own, merged} {
+				if data, err := os.ReadFile(filepath.Join(top, "Music", "x.flac")); err != nil || string(data) != "x" {
+					t.Errorf("%s: a file whose copies are all corrupt reads %q, %v", top, data, err)
+				}
+			}
+			if want, got := described(t, merged), described(t, own); got["Music/x.flac"] == "" || got["Music/x.flac"] != want["Music/x.flac"] {
+				t.Errorf("a file whose copies are all corrupt: the view %q, mergerfs %q", got["Music/x.flac"], want["Music/x.flac"])
+			}
 			mustDo(t, m.Unmount())
 		})
 	}

@@ -172,11 +172,25 @@ func presentOrder(disks []Disk) map[string]int {
 	return rank
 }
 
-// holds says whether a copy holds its file at its path on its disk, for the view: one ok or surplus does, its clock not
+// inSync says whether a copy holds its file's version at its path on its disk: one ok or surplus does, its clock not
 // running and its file's rename followed, as a source of the plan (specs.md §13.4). A copy its last look did not find
 // at its name, or that sits at an old one, has nothing to read there.
-func holds(c *Copy) bool {
+func inSync(c *Copy) bool {
 	return (c.State == solver.CopyOK || c.State == solver.CopySurplus) && c.GoneKind == "" && c.OldPath == ""
+}
+
+// holds says whether a copy holds its file at its path on its disk, for the view: one in sync does. So does a corrupt
+// copy, at its name, of a file that has no copy ok or surplus left on any disk: the last copy of its version, which
+// nothing can repair, and which mergerfs goes on presenting. The view presents it too, rather than a file gone from
+// it, at whose path a file made anew would meet it or land on another disk (the maintainer, 2026-12-09; specs.md §7,
+// §21.2; the exception of invariant 14). While a copy in sync is left, on a disk away too, a corrupt one holds nothing.
+func holds(file *File, c *Copy) bool {
+	if inSync(c) {
+		return true
+	}
+	return c.State == solver.CopyCorrupt && c.GoneKind == "" && c.OldPath == "" && !slices.ContainsFunc(file.Copies, func(o Copy) bool {
+		return o.State == solver.CopyOK || o.State == solver.CopySurplus
+	})
 }
 
 // stands says whether a copy that holds its file at the path may stand for it: any on a disk not failed; one on a failed
@@ -215,7 +229,7 @@ func Present(disks []Disk, file *File, entries []Entry, self Owner) (*Node, erro
 	if file != nil {
 		for i := range file.Copies {
 			c := &file.Copies[i]
-			if r, ok := rank[c.Disk]; ok && holds(c) && stands(file, c, failed[c.Disk]) && (best < 0 || r < best) {
+			if r, ok := rank[c.Disk]; ok && holds(file, c) && stands(file, c, failed[c.Disk]) && (best < 0 || r < best) {
 				best, copyFirst = r, true
 			}
 		}
@@ -294,8 +308,8 @@ func narrow(n, other *Node) uint32 {
 	return mode
 }
 
-// presentFile presents a file's original (specs.md §7), or, when no copy is eligible, its first copy on a failed disk that
-// stands for it.
+// presentFile presents a file's original (specs.md §7), or, when no copy is eligible, its first copy that holds its
+// path and stands for it: one on a failed disk, or its last copy, corrupt.
 func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*Node, error) {
 	position := map[string]int{}
 	state := map[string]solver.DiskState{}
@@ -306,7 +320,7 @@ func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*No
 	aside := asideOf(disks, file)
 	for _, c := range file.Copies {
 		dstate, ok := state[c.Disk]
-		if _, ranked := rank[c.Disk]; !ok || !ranked || !holds(&c) {
+		if _, ranked := rank[c.Disk]; !ok || !ranked || !holds(file, &c) {
 			continue
 		}
 		candidates = append(candidates, solver.Candidate{Disk: c.Disk, Position: position[c.Disk], State: c.State, DiskState: dstate,
@@ -326,10 +340,10 @@ func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*No
 		r, ok := rank[c.Disk]
 		switch {
 		case original != "":
-			if c.Disk == original && holds(c) {
+			if c.Disk == original && holds(file, c) {
 				chosen = c
 			}
-		case ok && holds(c) && stands(file, c, state[c.Disk] == solver.DiskFailed) && (chosen == nil || r < rank[chosen.Disk]):
+		case ok && holds(file, c) && stands(file, c, state[c.Disk] == solver.DiskFailed) && (chosen == nil || r < rank[chosen.Disk]):
 			chosen = c
 		}
 	}

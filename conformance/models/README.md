@@ -2718,7 +2718,7 @@ Each part taken out of the model breaks an instance that passes: the copy whose 
 
 ### What it leaves out
 
-One path: renames, folders and a file made through mergerfs (`category.create`) are other modules' (`Rename.tla`, `Folders.tla`, `Attribution.tla`); no crash, no guard, no `draining` disk, whose `NC` branch differs from `RW` only for a file made; a disk lost holds what it held, its copy changed only through mergerfs; a user's change directly on a disk is `Attribution.tla`'s; Atoll's own view is here only as what it presents from the catalog (§21.2), nothing done through it, which `Replication.tla` and `ViewNames.tla` model.
+One path: renames, folders and a file made through mergerfs (`category.create`) are other modules' (`Rename.tla`, `Folders.tla`, `Attribution.tla`); no crash, no guard, no `draining` disk, whose `NC` branch differs from `RW` only for a file made; a disk lost holds what it held, its copy changed only through mergerfs; a user's change directly on a disk is `Attribution.tla`'s; Atoll's own view is here only as what it presents from the catalog (§21.2), nothing done through it, which `Replication.tla` and `ViewNames.tla` model. No copy is `corrupt` here: a file's last copy, corrupt, which Atoll's own view presents as mergerfs does since 2026-12-10 (§7, §21.2; the maintainer's decision of 2026-12-09, the exception of invariant 14), is in no model, `Scrub.tla`, `Conflicts.tla` and `Trash.tla` having a corrupt copy and no view that presents, and the models with a view no corrupt copy: each is confirmed unchanged by those sections' new sentences.
 
 ## The replication modes: Modes.tla
 

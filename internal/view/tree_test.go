@@ -88,6 +88,36 @@ func TestTree(t *testing.T) {
 	if gone, err := tree.Lookup(t.Context(), "Films/stale.mkv"); err != nil || gone != nil {
 		t.Errorf("a file with only a stale copy: %+v, %v", gone, err)
 	}
+	// A file's last copy, found corrupt, holds its path: presented, listed and read as mergerfs presents it, rather than
+	// a file gone from the view (specs.md §21.2; invariant 14's exception). With a copy in sync on another disk, that one
+	// presents, and the corrupt copy never.
+	mustWrite(t, filepath.Join(top, "t1", "Films", "stale.mkv"), "x")
+	if _, err := db.ExecContext(t.Context(), "UPDATE copies SET state = 'corrupt' WHERE file_id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	last, err := tree.Lookup(t.Context(), "Films/stale.mkv")
+	if err != nil || last == nil || last.Disk != "t1" || last.Size != 1 {
+		t.Fatalf("a file whose only copy is corrupt presents %+v, %v, want t1's copy", last, err)
+	}
+	if both, err := tree.List(t.Context(), "Films"); err != nil || len(both) != 2 || both[1].Name != "stale.mkv" {
+		t.Errorf("a listing leaves out a file whose only copy is corrupt: %+v, %v", both, err)
+	}
+	lf, err := tree.Open(t.Context(), "Films/stale.mkv", last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = io.ReadAll(lf)
+	_ = lf.Close()
+	if err != nil || string(data) != "x" {
+		t.Errorf("read %q, %v from a file's last copy, corrupt", data, err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO copies(file_id, disk_id, size, mtime_ns, created_by, first_seen_ns, btime_ns, state, nlink)
+		VALUES (2, 't2', 1, 1, 'atoll', 0, 300, 'ok', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if sound, err := tree.Lookup(t.Context(), "Films/stale.mkv"); err != nil || sound == nil || sound.Disk != "t2" {
+		t.Errorf("a corrupt copy beside one in sync: presents %+v, %v, want t2's copy", sound, err)
+	}
 	// The original that has not followed its file's rename sits at its old name, and the other copy presents; once
 	// found again and its clock running, the same (specs.md §13.4).
 	for _, q := range []string{
