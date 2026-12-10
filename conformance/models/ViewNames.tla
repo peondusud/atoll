@@ -1921,6 +1921,23 @@ Openable(p) ==
                          IN holding = {} \/ \E e \in holding : \E i \in 1..Len(s.ps) : At(e, s.ps[i]) # 0
 ViewReadable == (vpc = VIdle /\ ~ghost.direct /\ \A v \in VIds : vops[v].st # "planned") => \A p \in Paths : Openable(p)
 
+(* Behind the gate (specs.md §21.2; the maintainer's decision 16 of 2026-12-09): the view journals no folder's rename
+   while an operation of its own that no pass has taken in is at one of its names. So, of two operations of the view
+   not taken in, the later a folder's rename, neither is at a name of the other; no folder's rename is carried on by a
+   later one, each a chain of its one rename; and no folder's rename, done, goes from the new name of one left
+   planned. What only such a pair starts no instance with the gate reaches: the rules specs.md marks "behind the gate,
+   never", "wait then follow", "back-pair" and "inside-past", "make-moot", "later-reached", a folder renamed above a
+   file's rename ("follow"), one renamed onto a removal's name. The instances without the gate that rename folders,
+   which reach them, run by hand, each with a twin with the gate in the CI (README.md, Behind the gate). Without the
+   gate it says nothing. *)
+BehindTheGate ==
+    Gate =>
+        /\ \A i, w \in OpenOps : i < w /\ vops[w].k = "mvdir" =>
+               \A x \in {vops[i].p, vops[i].q} \ {None} : x[1] \notin {vops[w].p[1], vops[w].q[1]}
+        /\ \A i \in OpenOps : vops[i].k = "mvdir" => Chain(i, OpenOps).steps = {}
+        /\ \A v, w \in VIds : v < w /\ vops[v].k = "mvdir" /\ vops[v].st = "planned" /\ vops[w].k = "mvdir"
+                                 /\ vops[w].st = "done" => vops[w].p # vops[v].q
+
 (* Atoll's own work never takes from a folder the name a user gave it through the view after Atoll decided that work:
    a job a pass decided before a rename of the view never carries the folder back from the name the view gave it, but
    to carry out a later rename of the view at its very names, which its disk missed (GivenSince). *)

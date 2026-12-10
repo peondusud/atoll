@@ -5,9 +5,10 @@
 # 2026-12-08 for the two instances neither ran, on 2026-12-09 for the four of the gate and the two of flaws 69 and 70,
 # and on 2026-12-10 for the three of flaw 71 and the five others whose moves go through tmp/ or whose states grew with
 # it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, for TrashLooks, and for the
-# four of Trash.tla that restore, with the act op. An instance this file does not name weighs a minute. A time that
-# is no longer right only makes the parts less even: take it again from a run's log when one part grows past the
-# others.
+# four of Trash.tla that restore, with the act op, and for the 53 twins with the gate, Gated*, of the instances of
+# ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand. An instance this file
+# does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
+# a run's log when one part grows past the others.
 1 AdoptionChmod
 1 AdoptionOne
 2 AdoptionOneSizes
@@ -173,6 +174,59 @@
 222 GateViewFolders
 20 GateViewFoldersLive
 511 GateViewMadePast
+3 GatedFlawChainBackSplit
+6 GatedFlawChainMissedSplit
+8 GatedFlawCopyCaughtUpSplit
+5 GatedFlawViewFileBackInFolderLive
+132 GatedFlawViewFileTakenInEarly
+7 GatedFlawViewFileThenFolder
+5 GatedFlawViewFolderBackCarried
+18 GatedFlawViewFolderBackDirectLive
+4 GatedFlawViewFolderBackLost
+8 GatedFlawViewFolderBackLostLive
+28 GatedFlawViewFolderBackRefused
+25 GatedFlawViewFolderBackThenOnLive
+78 GatedFlawViewFolderBornAfter
+31 GatedFlawViewFolderBornAfterLive
+12 GatedFlawViewFolderChainMoot
+5 GatedFlawViewFolderInsideBetweenLive
+4 GatedFlawViewFolderJobBack
+20 GatedFlawViewFolderLaterInside
+51 GatedFlawViewFolderLaterInsideLive
+20 GatedFlawViewFolderMadeAgain
+7 GatedFlawViewFolderMadeAgainJob
+2 GatedFlawViewFolderMadeAgainLive
+4 GatedFlawViewFolderMadeAgainMissed
+5 GatedFlawViewFolderMadeAgainOnMaker
+7 GatedFlawViewFolderMadeAgainUnkeyed
+22 GatedFlawViewFolderMadeAtOldNameLive
+6 GatedFlawViewFolderOntoTakenLive
+24 GatedFlawViewFolderPlannedLive
+7 GatedFlawViewFolderRenameBack
+19 GatedFlawViewFolderRenameBackLive
+3 GatedFlawViewFolderReprise
+4 GatedFlawViewFolderTaken
+3 GatedFlawViewFolderThenDirect
+5 GatedFlawViewFolderThenDirectDrop
+8 GatedFlawViewFolderThenDirectDropLive
+2 GatedFlawViewFolderThenDirectLive
+3 GatedFlawViewFolderThenDirectTwo
+4 GatedFlawViewFolderThenDirectUser
+15 GatedFlawViewFolderThenFileLive
+4 GatedFlawViewFolderThirdRename
+15 GatedFlawViewFolderUndoneRedone
+14 GatedFlawViewMakeSkippedLive
+41 GatedFlawViewRmdirLostMadePast
+74 GatedFlawViewRmdirStoppedLive
+115 GatedFlawViewWaitedOldName
+15 GatedViewFolders
+10 GatedViewFoldersLive
+18 GatedViewFoldersUser
+7 GatedViewFoldersUserLive
+21 GatedViewNamesMadePast
+34 GatedViewNamesMadePastLive
+6 GatedViewNamesMadePastRmdir
+73 GatedViewNamesRmdirLive
 10 Guard
 7 GuardLive
 41 GuardOff

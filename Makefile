@@ -4,7 +4,7 @@ GO            ?= go
 GOLANGCI_LINT ?= golangci-lint
 BIN           := bin/atoll
 
-.PHONY: all build test test-race conformance model-check model-flaws test-integration test-loopdev qemu-build test-qemu test-mediaservers test-collectors lint release-snapshot clean
+.PHONY: all build test test-race conformance model-check model-by-hand model-flaws test-integration test-loopdev qemu-build test-qemu test-mediaservers test-collectors lint release-snapshot clean
 
 all: build
 
@@ -28,6 +28,12 @@ conformance:
 # only Docker, and Java never outside the container (test/tla/run.sh).
 model-check:
 	bash test/tla/run.sh
+
+# The instances of the model the CI leaves out, marked "by hand": those of ViewNames.tla without the gate of specs.md
+# §21.2 that rename folders, which check the rules no journal the gate wrote starts (conformance/models/README.md,
+# Behind the gate). About an hour and a half; before a commit that changes ViewNames.tla or what those rules do.
+model-by-hand:
+	bash test/tla/run.sh --by-hand
 
 # The black-box scenarios of the flaws the model found in specs.md and still open (conformance/models/flaws/): they
 # fail until the maintainer decides a remedy, and then move to conformance/scenarios/. With none open, the folder is gone.

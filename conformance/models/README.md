@@ -7,8 +7,9 @@ Nineteen modules hold it: `Replication.tla`, the daemon's passes, and since 2026
 ## Running it
 
 ```bash
-make model-check                         # every instance, each against what it expects
-test/tla/run.sh Copy.cfg Live.cfg        # some of them
+make model-check                         # every instance the CI runs, each against what it expects
+make model-by-hand                       # those it leaves out, marked "by hand" (below, Behind the gate)
+test/tla/run.sh Copy.cfg Live.cfg        # some of them, whatever marks them
 make model-flaws                         # the black-box scenarios of the flaws still open, and their tests: none now
 ```
 
@@ -45,6 +46,7 @@ The first line of each `.cfg` says what TLC must find there: `\* expect: pass`, 
 | `*.cfg` | The instances TLC checks, each with what it expects. |
 | `flaws/` | A black-box scenario for each flaw still open, in the format of `../scenarios/README.md`, which fails until the flaw is fixed and then moves to `../scenarios/`; the folder is gone while no flaw is open. A flaw the runner cannot show has a test of the code in its place, behind the build tag `flaws`, which `make model-flaws` runs too, and which joins the package's other tests once it passes: one of Atoll's own view, which the runner has no FUSE to drive (`internal/view/writer/flaws_test.go`), and one in a window that no crash point of the conformance build opens, which a fault injected there does (`internal/jobs/flaws_test.go`). Flaws 8 to 12 were of these, each opening within a pass, between its walk and a step it takes later, where the runner cannot act; fixed, their tests are regular tests of `internal/jobs` and of the writer. Flaws 13 to 17 were of these too, 13 and 14 each in the width of a `stat` and a `renameat2`, inside one call, 15 and 17 in Atoll's own view, 16 after a disk lost at a sync; fixed on 2026-11-23, their tests are regular tests of `internal/jobs` and of the writer, and two scenarios show what the runner can reach of 14 and 16 (`daemon-crash-folder-journaled-rotated.json`, `daemon-crash-folder-then-renamed-back-alone.json`). Flaw 27 had its test there, `internal/jobs/flaws_test.go`, its answers lapsing or superseded between two passes; fixed on 2026-11-25, it is a regular test of `internal/jobs`, and a scenario shows what the runner reaches of it, a reject past its window (`daemon-modify-guard-reject-kept.json`). Flaw 28 had its tests there, `internal/trash/flaws_test.go`, its window between the look of prune or balance at the copies that stay and the move, which no crash point opens, a crash there being undone by the reprise; fixed on 2026-11-26, they are regular tests of `internal/trash`, beside a loop-device test on each driver, and a scenario shows what the runner reaches of the remedy (`trash-purge-max-size-surplus-looked.json`). Flaws 24 to 26 had theirs in `internal/jobs/flaws_test.go`, each needing a window between a plan and a copy's job, or a program's write through the view, which the runner cannot open; fixed on 2026-11-25, they are regular tests of `internal/jobs`, beside loop-device tests on each NTFS driver and through the view, and three scenarios show what the runner reaches of the listing right before a write (`replicate-collision-unseen-ntfs.json`, `replicate-collision-on-the-way-ntfs.json`, `trash-restore-collision-unseen-ntfs.json`). Flaws 18 to 22, of Atoll's own view, had theirs in `internal/jobs/flaws_test.go`; fixed on 2026-11-24, they are regular tests of `internal/jobs`, the runner having no FUSE to drive the view. Flaws 29 and 30 had theirs in `cmd/atoll/flaws_test.go`; fixed on 2026-11-26, they are regular tests of `cmd/atoll`, beside the scenarios that show what the runner reaches of them, `disk remove` driven by its command line (`disk-remove-edited.json`, `disk-remove-surplus-gone.json`, `disk-remove-missing.json`, `disk-remove-failed-planned.json`, and the stops `disk-remove-crash-checked.json`, `disk-remove-crash-looked.json`, `disk-remove-crash-dropped.json`). Flaws 31 and 32 had theirs in `cmd/atoll/flaws_test.go`; fixed on 2026-11-26, they are regular tests of `cmd/atoll` (`scrubedit_test.go`), beside tests of `internal/jobs` and `internal/trash` and a loop-device test on an ext4 made with 128-byte inodes: the runner can show neither, as a folder it drives moves a copy's change time at each write, so that no scrub finds one corrupt, and no disk it drives holds its change time in whole seconds. Flaw 35 had its test in `cmd/atoll/flaws_test.go`; fixed on 2026-11-27, it is a regular test of `cmd/atoll` (`rebuildview_test.go`), beside the refusal each way, a holder killed as by kill -9, and a loop-device test of `atoll mount` with FUSE: the runner reaches none of it, as it holds no lock across its steps and has no FUSE to drive the view. Flaws 33 and 34 had theirs in `internal/trash/flaws_test.go`; fixed on 2026-11-26, they are regular tests of `internal/trash` (`reprisetorn_test.go`), beside the reprise's faults and stops and the loop-device tests of the repair and the scrub: the runner reaches no repair by chunk, as no folder it drives holds a copy a scrub finds corrupt. Flaws 36 and 37 had theirs in `internal/jobs/flaws_test.go`; fixed on 2026-12-04, they are regular tests of `internal/jobs`. Flaw 59 had its test there, `internal/jobs/flaws_test.go`; fixed on 2026-12-08, it is a regular test of `internal/jobs` (`metadatadrops_test.go`), and a scenario shows it through the binary, its disk away by a failed mount in place of a pass that spares it (`daemon-delete-replaced-same-content-away.json`). Flaw 60 had its test there too; fixed on 2026-12-08, it is a regular test of `internal/jobs` (`deletionlooks_test.go`): the runner cannot show it, as its daemon walks every disk, and only the daemon that runs for good spares one. Flaw 61 had its test there too; fixed on 2026-12-08, it is a regular test of `internal/jobs` (`stalegoes_test.go`), and a scenario shows it through the binary, the stale copy on a disk away by a failed mount (`daemon-delete-stale-left-goes.json`). Flaw 57's was in `internal/view/flaws_test.go`; fixed on 2026-12-08, it is a regular test of `internal/view` (`takenleft_test.go`). Flaw 58's was in `internal/view/writer/flaws_test.go`; fixed on 2026-12-08, it is a regular test of `internal/view/writer` (`holderback_test.go`). Flaws 62 and 63 had their tests in `internal/daemon/flaws_test.go`; fixed on 2026-12-08, they are regular tests of `internal/daemon` (`branchsettled_test.go`, `failedbranch_test.go`), the runner having no mergerfs to drive. Flaw 64, of the modes, had its tests in `internal/jobs/flaws_test.go`, beside a scenario in `flaws/` that showed its fourth form through the binary, the runner able to hold no refresh between two writes; fixed on 2026-12-08, they are regular tests of `internal/jobs` (`owedkept_test.go`), and the scenario is a regular one (`daemon-replicate-queued-written-manual.json`). Flaw 65 had its tests there, beside two scenarios in `flaws/` that showed both its forms through the binary; fixed on 2026-12-08, its tests are regular tests of `internal/jobs` (`adoptedpending_test.go`), and its scenarios are in `../scenarios/` (`scan-disk-added-older-same-size.json`, `scan-disk-added-older-conflict-away.json`). Flaw 66 had a scenario in `flaws/` alone, which showed its form of a write through the binary; fixed on 2026-12-08, it is a regular scenario (`daemon-fail-write-unsettled.json`), beside regular tests of `cmd/atoll` (`failsettled_test.go`). None is open now: `internal/jobs/flaws_test.go` holds no test, and `flaws/` is gone. |
 | `fingerprints.json`, `fingerprints_test.go` | The SHA-256 of each section of `specs.md` the model formalizes, and the test that compares them (below). |
+| `Gated*.cfg`, `byhand_test.go` | The twins with the gate of the instances of `ViewNames.tla` that run by hand, and the test that pins which run by hand and what a twin is (below, Behind the gate). |
 | `states.json`, `states.md`, `states_test.go` | The statecharts of a disk's states and a copy's, each transition with the section of `specs.md` that says it and the past bugs it caused, by their entry of `DONE.md`; `states.md` is drawn from `states.json`, and the test keeps both equal to the closed lists of `schema/migrations/` and `specs.md` §4. They show that no transition enters the copy state `unavailable`. |
 
 ## The model
@@ -1641,6 +1643,112 @@ The remedy, (a) `make-moot-unkeyed`, chosen by the maintainer on 2026-12-08: a l
 Asked whether to simplify, 24 of the 68 flaws having come from folders renamed through the view, 16 of them found while checking the remedy before, the maintainer answered "garder l'actuelle et simplifier" on 2026-12-09: the mechanism and every remedy stay, and a gate in front of it lets the view rename a folder only when every disk that holds it is in service and nothing waits at or below either name (specs.md §21.2). `Gate`, a constant: `TRUE`, `VMvDir` asks `GateOpen(F, G)` too; `FALSE`, it does not. The gate only takes requests of the view away (`ViewAsked`, under no fairness): whatever an instance without it checks holds with it, liveness included, as the fairness of `ViewSteps`, `Pass` and `Return` does not read it, so the 58 instances written before say `Gate = FALSE` and explore the very states they did. `GateOpen(F, G)`: no operation of the view not taken in at or below either name (`OpenOps`), no copy whose file's path or place is there and that is `del`, `stale` or behind a rename (`old`), no folder job from or to either, no change a walk found that no pass decided (`vseen`) of a copy there, and every disk of `GateDisks(F)` up (`VUp`): the folder's holders, and the disks of the copies below it, one to make included. A copy to make holds nothing back, as its job finds its file's path when it runs. What the gate cannot see, the model keeps as before: a disk lost during the rename, between its steps; a user acting directly on a disk; and `atoll mount` stopped short. The code: `writer.gate`, under the writer's lock, reads `catalog.FolderWaits` and `catalog.DisksBelow`, `conformance/vectors/view_gate.json` its cases; the tests of what follows it run the writer without it (`Writer.Ungated`).
 
 Four instances with the gate, at bounds no instance without it reaches, each passing: `GateViewChainLive`, liveness, the folder renamed three times in a row through the view among three folders, `atoll mount` stopped once and a disk lost once (694,906 states, 2 minutes here), where `FlawViewFolderBackThenOnLive`, its bounds without the gate and with no stop, explores 3,284,754 in 26; `GateViewFoldersLive`, liveness, two renames or removals of folders through the view where `ViewFoldersLive` has one (71,803 states; 26,967); `GateViewMadePast`, the view renaming the folder and making one, three operations at most, with a user making a folder or a file once and `atoll mount` stopped once, neither of which `ViewNamesMadePast` has (12,492,335 states, 8 and a half minutes); `GateViewFolders`, `ViewFoldersUser`'s bounds and a disk lost once (4,756,948 states, 4 minutes; `ViewFoldersUser`, with no disk lost, 625,650). The first forms of the last two, wider still, four operations of the view and three with a user acting once, were stopped at 23 million states and 6 million, after 20 minutes and 6, their queues still growing: past the half hour a part of the CI takes.
+
+### Behind the gate, 2026-12-10
+
+The maintainer's decision 16 of 2026-12-09, on what the gate leaves of §21.2 and §15.12: "the text marks the rules the gate makes unreachable, the code stays as a defense, and the instances without the gate leave the CI, runnable by hand". Built on 2026-12-10: no flaw of TLC's, no behaviour changed, the code untouched. `specs.md` §21.2 has the paragraph "Behind the gate" and, with §15.12, the mark "behind the gate, never" at each rule below; the module has the invariant `BehindTheGate`; 53 instances are marked `\* by hand: `, each with a twin with the gate that the CI runs in its place.
+
+**What a journal the gate wrote never holds.** `GateOpen(F, G)` asks that no operation of `OpenOps`, the view's operations no pass has taken in, not `undone`, be at either name, so that a folder's rename is journaled only once every earlier operation of the view at its names is taken in; and an operation journaled after it at one of its names is no folder's rename, for the same reason. `BehindTheGate`, checked in every instance with `Gate = TRUE` that has invariants:
+
+- of two operations of `OpenOps`, the later a folder's rename, the earlier is at neither name of the later;
+- no folder's rename of `OpenOps` has a chain, `Chain(i, OpenOps).steps` empty: a chain is a later rename of the view from its new name, a pair of the first kind;
+- no folder's rename left `planned` has a later one, `done`, from its new name: "later-reached" reads one.
+
+**Probes, in a copy not kept**, each an invariant of its own (`test/tla/run.sh`, 2 workers, 2026-12-10). Without the gate each is violated, in the instance named, so that it says something; with the gate, the eight together hold in the 57 instances of `ViewNames.tla` that rename folders through the view, the 53 twins below and the four of "The gate" above, safety alone, 27,293,856 states in all:
+
+| Probe | Never reached behind the gate | Without the gate, violated in |
+|---|---|---|
+| `ProbeTwoOpen` | two operations not taken in, the later a folder's rename at a name of the earlier: `BehindTheGate`'s first line, which the five below that are pairs each narrow | `ViewFolders`, after 193 states |
+| `ProbeChain` | a folder's rename the view carried on: `BehindTheGate`'s second line | `FlawViewFolderChainMoot`, after 943 |
+| `ProbeBack` | a folder's rename back through the view of a rename not taken in | `FlawViewFolderRenameBack`, after 183 |
+| `ProbeMakeMoot` | a folder's rename from the name of a folder the view made, not taken in | `ViewNamesMadePast`, after 2,542 |
+| `ProbeLaterReached` | a folder's rename left `planned` and a later one, `done`, from its new name: `BehindTheGate`'s third line | `FlawViewFolderUndoneRedone`, after 21,924 |
+| `ProbeRmdirOnto` | a folder's rename onto the name of a removal not taken in | `ViewNamesMadePastRmdir`, after 103 |
+| `ProbeCarried` | a folder's rename of the folder of a file's rename or replacement not taken in | `FlawViewFileThenFolder`, after 39 |
+| `ProbeOntoOld` | a folder's rename onto the old name of a folder's rename not taken in | `FlawViewFolderRenameBack`, after 191 |
+
+**What the gate leaves, reached with it**: four probes more, each violated in an instance with the gate, as it must be for the rules there to stay unmarked. A folder made at the old name of a folder's rename not taken in ("made-past": `GateViewMadePast`, after 2,435 states); a file renamed in a folder whose rename is not taken in ("follow", through the folder's rename before it: `ViewFolders` with the gate, after 17,804); a folder removed at a name of a folder's rename not taken in (`ViewNamesMadePastRmdir` with the gate, after 357); and a folder's rename `done` whose new name a holder it names does not hold, as a disk lost during the rename leaves it (`GateViewFolders`, after 375).
+
+**The rules marked** in `specs.md`, each "behind the gate, never":
+
+| Rule | Where | The probe that says so |
+|---|---|---|
+| "wait then follow", flaws 44 and 45: a chain, the disk that missed a later rename of it, the places the chain took a folder to | §15.12, §21.2 | `ProbeChain` |
+| the folder found at a name a chain passed, put back and taken on to the chain's end, and flaw 51's other form | §15.12 | `ProbeChain` |
+| "back-pair", flaws 38 and 42, and "inside-past" with it: a rename back through the view of a rename not taken in | §21.2 | `ProbeBack` |
+| "make-moot", flaw 55 and observation 11: a folder renamed from the name of a folder the view made | §21.2 | `ProbeMakeMoot` |
+| "later-reached", flaw 41: a rename left `planned` whose new name a later one renamed from | §21.2 | `ProbeLaterReached` |
+| "keyed-left", for a folder's rename onto the removal's name alone: a make at that name stays reachable | §21.2 | `ProbeRmdirOnto` |
+| no rule's own mark, said in the paragraph alone: a folder's rename onto the old name of a rename not taken in, where "made-past" reads a make as ever | §21.2 | `ProbeOntoOld` |
+| "follow", flaw 36, for a folder renamed above a file's rename alone, and the candidate of 2026-12-05 on the places later folders' renames carried a file's paths to | §21.2 | `ProbeCarried` |
+
+Not marked, as each is reached behind the gate or starts from what the gate cannot see: "made-past" for a folder or a file made at the old name, "own-since", "journaled-since", "later-own", "found-waits", "put-off-waits", "back-carried" and observation 1 (a user's direct rename), "follow" for a file renamed again or renamed in a folder renamed before it, "passed-behind" for a copy (a user's direct move back to a name the trail passed), and flaw 23 and observation 5 (a holder lost during the rename). The marked rules are kept in the text and in the code, a defense should the gate ever let such a rename through, and the reading of a journal written before the gate, as the writing view of v0.1.0 wrote it.
+
+**The instances.** The 53 instances of `ViewNames.tla` with `Gate = FALSE` and `"mvdir"` among their `ViewActs` reach those pairs, and are the ones that check the marked rules: each has two comment lines after its module's, the first beginning `\* by hand: `, and `test/tla/run.sh` leaves out what that line marks unless `--by-hand`, which runs those alone (`make model-by-hand`); one named runs whatever marks it. Each has a twin, `Gated<Name>.cfg`: the very instance with `Gate = TRUE` and `BehindTheGate` as its last invariant, expecting `pass`, but `GatedFlawViewFolderOntoTakenLive`, whose liveness fails with the gate as without it (observation 8, the model's alone: a user's own folders, which the gate does not see). A twin checks what its bounds reach behind the gate, which is less: the gate only takes requests of the view away. The five instances without the gate that rename no folder through the view stay the CI's, as the gate reads nothing of theirs: `ViewNames`, `ViewNamesLive`, `ViewNamesRestore`, `FlawViewRenameUndone` and `FlawViewReplaceRestore`. `conformance/models/byhand_test.go` pins all of it: the mark on those 53 and on no other, each twin equal to its instance but for its comments, the gate and the invariant, no `Gated*` without its instance, `BehindTheGate` in every instance with the gate that has invariants, and the runner's line that reads the mark.
+
+Measured on 2026-12-10 with `test/tla/run.sh`, 2 workers, each twin alone on the machine with one other container; the time by hand is GitHub's runner's, of `test/tla/times.txt`:
+
+| By hand | Its time on GitHub's runner | Its twin, in the CI | Gives | States | Time here |
+|---|---|---|---|---|---|
+| `FlawChainBackSplit` | 4 s | `GatedFlawChainBackSplit` | pass | 3,161 | 3 s |
+| `FlawChainMissedSplit` | 17 s | `GatedFlawChainMissedSplit` | pass | 42,820 | 6 s |
+| `FlawCopyCaughtUpSplit` | 7 s | `GatedFlawCopyCaughtUpSplit` | pass | 67,744 | 8 s |
+| `FlawViewFileBackInFolderLive` | 34 s | `GatedFlawViewFileBackInFolderLive` | pass | 4,687 | 5 s |
+| `FlawViewFileTakenInEarly` | 5 min 45 s | `GatedFlawViewFileTakenInEarly` | pass | 1,265,150 | 2 min 12 s |
+| `FlawViewFileThenFolder` | 13 s | `GatedFlawViewFileThenFolder` | pass | 59,791 | 7 s |
+| `FlawViewFolderBackCarried` | 4 s | `GatedFlawViewFolderBackCarried` | pass | 24,628 | 5 s |
+| `FlawViewFolderBackDirectLive` | 25 s | `GatedFlawViewFolderBackDirectLive` | pass | 67,744 | 18 s |
+| `FlawViewFolderBackLost` | 8 s | `GatedFlawViewFolderBackLost` | pass | 15,522 | 4 s |
+| `FlawViewFolderBackLostLive` | 42 s | `GatedFlawViewFolderBackLostLive` | pass | 15,522 | 8 s |
+| `FlawViewFolderBackRefused` | 1 min 04 s | `GatedFlawViewFolderBackRefused` | pass | 561,217 | 28 s |
+| `FlawViewFolderBackThenOnLive` | 32 min 32 s | `GatedFlawViewFolderBackThenOnLive` | pass | 103,204 | 25 s |
+| `FlawViewFolderBornAfter` | 58 s | `GatedFlawViewFolderBornAfter` | pass | 2,180,186 | 1 min 18 s |
+| `FlawViewFolderBornAfterLive` | 42 s | `GatedFlawViewFolderBornAfterLive` | pass | 217,978 | 31 s |
+| `FlawViewFolderChainMoot` | 3 min 07 s | `GatedFlawViewFolderChainMoot` | pass | 103,204 | 12 s |
+| `FlawViewFolderInsideBetweenLive` | 52 s | `GatedFlawViewFolderInsideBetweenLive` | pass | 3,322 | 5 s |
+| `FlawViewFolderJobBack` | 5 s | `GatedFlawViewFolderJobBack` | pass | 14,318 | 4 s |
+| `FlawViewFolderLaterInside` | 38 s | `GatedFlawViewFolderLaterInside` | pass | 185,390 | 20 s |
+| `FlawViewFolderLaterInsideLive` | 3 min 51 s | `GatedFlawViewFolderLaterInsideLive` | pass | 185,390 | 51 s |
+| `FlawViewFolderMadeAgain` | 1 min 05 s | `GatedFlawViewFolderMadeAgain` | pass | 222,234 | 20 s |
+| `FlawViewFolderMadeAgainJob` | 6 s | `GatedFlawViewFolderMadeAgainJob` | pass | 91,628 | 7 s |
+| `FlawViewFolderMadeAgainLive` | 4 s | `GatedFlawViewFolderMadeAgainLive` | pass | 525 | 2 s |
+| `FlawViewFolderMadeAgainMissed` | 3 s | `GatedFlawViewFolderMadeAgainMissed` | pass | 11,186 | 4 s |
+| `FlawViewFolderMadeAgainOnMaker` | 5 s | `GatedFlawViewFolderMadeAgainOnMaker` | pass | 18,579 | 5 s |
+| `FlawViewFolderMadeAgainUnkeyed` | 5 s | `GatedFlawViewFolderMadeAgainUnkeyed` | pass | 79,570 | 7 s |
+| `FlawViewFolderMadeAtOldNameLive` | 1 min 18 s | `GatedFlawViewFolderMadeAtOldNameLive` | pass | 40,739 | 22 s |
+| `FlawViewFolderOntoTakenLive` | 5 s | `GatedFlawViewFolderOntoTakenLive` | liveness | 21,176 | 6 s |
+| `FlawViewFolderPlannedLive` | 33 s | `GatedFlawViewFolderPlannedLive` | pass | 171,486 | 24 s |
+| `FlawViewFolderRenameBack` | 12 s | `GatedFlawViewFolderRenameBack` | pass | 66,958 | 7 s |
+| `FlawViewFolderRenameBackLive` | 1 min 22 s | `GatedFlawViewFolderRenameBackLive` | pass | 66,958 | 19 s |
+| `FlawViewFolderReprise` | 2 s | `GatedFlawViewFolderReprise` | pass | 5,784 | 3 s |
+| `FlawViewFolderTaken` | 4 s | `GatedFlawViewFolderTaken` | pass | 1,162 | 4 s |
+| `FlawViewFolderThenDirect` | 2 s | `GatedFlawViewFolderThenDirect` | pass | 1,415 | 3 s |
+| `FlawViewFolderThenDirectDrop` | 5 s | `GatedFlawViewFolderThenDirectDrop` | pass | 19,711 | 5 s |
+| `FlawViewFolderThenDirectDropLive` | 7 s | `GatedFlawViewFolderThenDirectDropLive` | pass | 19,711 | 8 s |
+| `FlawViewFolderThenDirectLive` | 4 s | `GatedFlawViewFolderThenDirectLive` | pass | 1,415 | 2 s |
+| `FlawViewFolderThenDirectTwo` | 3 s | `GatedFlawViewFolderThenDirectTwo` | pass | 2,097 | 3 s |
+| `FlawViewFolderThenDirectUser` | 4 s | `GatedFlawViewFolderThenDirectUser` | pass | 5,015 | 4 s |
+| `FlawViewFolderThenFileLive` | 30 s | `GatedFlawViewFolderThenFileLive` | pass | 52,473 | 15 s |
+| `FlawViewFolderThirdRename` | 32 s | `GatedFlawViewFolderThirdRename` | pass | 21,866 | 4 s |
+| `FlawViewFolderUndoneRedone` | 1 min 19 s | `GatedFlawViewFolderUndoneRedone` | pass | 126,046 | 15 s |
+| `FlawViewMakeSkippedLive` | 11 min 26 s | `GatedFlawViewMakeSkippedLive` | pass | 47,126 | 14 s |
+| `FlawViewRmdirLostMadePast` | 2 min 27 s | `GatedFlawViewRmdirLostMadePast` | pass | 394,275 | 41 s |
+| `FlawViewRmdirStoppedLive` | 4 min 33 s | `GatedFlawViewRmdirStoppedLive` | pass | 331,053 | 1 min 14 s |
+| `FlawViewWaitedOldName` | 9 min 01 s | `GatedFlawViewWaitedOldName` | pass | 1,229,451 | 1 min 55 s |
+| `ViewFolders` | 40 s | `GatedViewFolders` | pass | 114,903 | 15 s |
+| `ViewFoldersLive` | 9 s | `GatedViewFoldersLive` | pass | 26,134 | 10 s |
+| `ViewFoldersUser` | 38 s | `GatedViewFoldersUser` | pass | 156,716 | 18 s |
+| `ViewFoldersUserLive` | 5 s | `GatedViewFoldersUserLive` | pass | 13,334 | 7 s |
+| `ViewNamesMadePast` | 2 min 48 s | `GatedViewNamesMadePast` | pass | 187,507 | 21 s |
+| `ViewNamesMadePastLive` | 3 min 08 s | `GatedViewNamesMadePastLive` | pass | 120,832 | 34 s |
+| `ViewNamesMadePastRmdir` | 11 s | `GatedViewNamesMadePastRmdir` | pass | 21,994 | 6 s |
+| `ViewNamesRmdirLive` | 4 min 46 s | `GatedViewNamesRmdirLive` | pass | 330,280 | 1 min 13 s |
+
+The 53 by hand weigh 5,990 s of the 12,951 s `test/tla/times.txt` now sums, `FlawViewFolderBackThenOnLive` 1,952 of them; their twins took 1,067 s here in all. The CI keeps its six parts, about 19 minutes each by those times where they took 29 to 33.
+
+**What the CI no longer checks, and when to run by hand.** The marked rules themselves: that a chain is followed to its end, a rename back read as one, a make made moot, and what flaws 36, 38, 41, 42, 44, 45, 51 and 55 found, hold only in the instances by hand. A change to `ViewNames.tla`, to `MCViewNames.tla`, or to what those rules say in `specs.md` §15.12 and §21.2 would pass the CI with them broken: run `make model-by-hand`, about an hour and a half, before such a commit, and before a release.
+
+The other models that cite §15.12 or §21.2 are confirmed unchanged, as the text marks rules and changes none: `Attribution.tla`, `Balance.tla`, `Conflicts.tla`, `Copies.tla`, `Disks.tla`, `Folders.tla`, `Mergerfs.tla`, `Modes.tla`, `Nested.tla`, `Rebuild.tla`, `Rename.tla`, `Replication.tla`, `Trash.tla` and `ViewMove.tla`; `ViewNames.tla` gains `BehindTheGate` and nothing else, and its instances with the gate explore the very states they did.
 
 ### A holder whose folder went since the check, keyed, 2026-12-09
 
