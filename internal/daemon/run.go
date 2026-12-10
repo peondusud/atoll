@@ -223,6 +223,8 @@ type loop struct {
 	disks    map[string]*diskState
 	// seen is which disks' own marker the catalog recorded seen, as its check read it last (specs.md §10).
 	seen disks.Seen
+	// locks is the catalog's lock, by the catalog's path, each on a descriptor kept open (lockOf).
+	locks map[string]*fsx.KeptLock
 
 	first, reloaded, gone, back bool
 	// afterPass says that the last step the loop took was a pass, a check aside: another step due then runs before a
@@ -1535,9 +1537,12 @@ func (l *loop) versionsPurged(nowNS int64) []alerts.VersionsPurged {
 	return out
 }
 
-// locked runs fn on the catalog, under its lock, which it takes after the others' and lets go of last.
+// locked runs fn on the catalog, under its lock, which it takes after the others' and lets go of last. The lock is
+// the one a command takes, on a descriptor this process keeps open and never closes (specs.md §25): the daemon has
+// the catalog open for other uses meanwhile, as its API's answers, and closing a descriptor of the catalog's file,
+// which a try that fails and a lock let go of did, drops the locks SQLite holds there for the whole process.
 func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, error)) (outcome *jobs.Outcome, err error) {
-	release, err := fsx.WaitLockFile(ctx, l.set.catalog, func() { l.log.Info("waiting for the catalog: a command holds it") })
+	release, err := l.lockOf(l.set.catalog).Wait(ctx, func() { l.log.Info("waiting for the catalog: a command holds it") })
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
@@ -1546,9 +1551,20 @@ func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, e
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	// Closed before the lock goes: closing another descriptor of the file would drop SQLite's own locks.
 	defer func() { err = errors.Join(err, db.Close()) }()
 	return fn(db)
+}
+
+// lockOf is the lock of the catalog at a path, kept for as long as the daemon runs: one for each path the
+// configuration named, as a reload may name another.
+func (l *loop) lockOf(path string) *fsx.KeptLock {
+	if l.locks == nil {
+		l.locks = map[string]*fsx.KeptLock{}
+	}
+	if l.locks[path] == nil {
+		l.locks[path] = fsx.NewKeptLock(path)
+	}
+	return l.locks[path]
 }
 
 // branches writes mergerfs's runtime branches when they should change: every branch of the configuration but

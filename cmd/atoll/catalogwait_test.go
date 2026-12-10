@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -30,8 +32,9 @@ const (
 
 // TestCatalogChild is another process on a catalog, for the tests of the catalog's lock: the locks are a process's,
 // SQLite's own and the catalog's, which one process alone cannot show. It opens the catalog and keeps it open until
-// its input ends ("idle"), after a try for the catalog's lock that another holds ("tries"); or opens it and closes it,
-// as a command that reads does ("passes"); or runs a command on a bench's disks ("runs").
+// its input ends ("idle"), after a try for the catalog's lock that another holds ("tries"), or after tries for it on a
+// descriptor it keeps, as the daemon's, then, at a line of its input, the lock taken and let go of ("kept"); or opens
+// it and closes it, as a command that reads does ("passes"); or runs a command on a bench's disks ("runs").
 func TestCatalogChild(t *testing.T) {
 	mode, path, ok := strings.Cut(os.Getenv(catalogChildEnv), ":")
 	if !ok {
@@ -71,6 +74,31 @@ func TestCatalogChild(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "the try for the lock:", err)
 			os.Exit(exitError)
 		}
+	case "kept":
+		kept := fsx.NewKeptLock(catalogPath(c))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, err := kept.Wait(ctx, nil)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			fmt.Fprintln(os.Stderr, "the tries for the lock:", err)
+			os.Exit(exitError)
+		}
+		fmt.Println("ready")
+		in := bufio.NewReader(os.Stdin)
+		if _, err := in.ReadString('\n'); err != nil {
+			fmt.Fprintln(os.Stderr, "the line to take the lock at:", err)
+			os.Exit(exitError)
+		}
+		release, err := kept.Wait(context.Background(), nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "the lock:", err)
+			os.Exit(exitError)
+		}
+		release()
+		fmt.Println("let go")
+		_, _ = io.Copy(io.Discard, in)
+		_ = db.Close()
+		os.Exit(exitOK)
 	}
 	fmt.Println("ready")
 	_, _ = io.Copy(io.Discard, os.Stdin)
@@ -331,6 +359,90 @@ func TestSQLiteKeepsTheLogOfACatalogAnotherProcessHasOpen(t *testing.T) {
 			t.Errorf("a process that closes the catalog takes its log from one that has it open: %v", err)
 		}
 	})
+}
+
+// posixHolder is a process that holds a POSIX lock on the file, as SQLite holds one on a catalog it has open: 0 when
+// no other process does.
+func posixHolder(t *testing.T, file string) int {
+	t.Helper()
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	lock := unix.Flock_t{Type: unix.F_WRLCK, Whence: io.SeekStart}
+	if err := unix.FcntlFlock(f.Fd(), unix.F_GETLK, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if lock.Type == unix.F_UNLCK {
+		return 0
+	}
+	return int(lock.Pid)
+}
+
+// The daemon's lock of the catalog, on a descriptor it keeps, leaves SQLite's own locks whole (specs.md §25): a
+// process that has the catalog open holds a lock of SQLite's on its file ("idle"); a try for the catalog's lock as a
+// command makes it, which closes a descriptor of that file, drops it ("tries"), what the daemon did at each try while
+// a command held the lock and each time a pass ended; tries on the kept descriptor, and the lock taken and let go of
+// there, leave it ("kept"). Two processes: a process's own locks are not what it can ask of.
+func TestTheKeptLockLeavesSQLitesLocksWhole(t *testing.T) {
+	for _, mode := range []string{"idle", "tries", "kept"} {
+		t.Run(mode, func(t *testing.T) {
+			config, file := lockPool(t)
+			release, err := fsx.LockFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			child := catalogChild(t, mode, config)
+			in, err := child.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pipe, err := child.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			child.Stderr = os.Stderr
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			out := bufio.NewReader(pipe)
+			if line, err := out.ReadString('\n'); err != nil || line != "ready\n" {
+				t.Fatalf("the other process said %q: %v", line, err)
+			}
+			holder, want := posixHolder(t, file), child.Process.Pid
+			if mode == "tries" {
+				want = 0
+			}
+			if holder != want {
+				t.Errorf("SQLite's lock on the catalog is process %d's, want %d's (the other process is %d)", holder, want, child.Process.Pid)
+			}
+			if mode == "kept" {
+				release()
+				if _, err := io.WriteString(in, "take\n"); err != nil {
+					t.Fatal(err)
+				}
+				if line, err := out.ReadString('\n'); err != nil || line != "let go\n" {
+					t.Fatalf("the other process said %q: %v", line, err)
+				}
+				if holder := posixHolder(t, file); holder != child.Process.Pid {
+					t.Errorf("once the kept lock was taken and let go of, SQLite's lock on the catalog is process %d's, want %d's", holder, child.Process.Pid)
+				}
+				// And the lock let go of is free for a command.
+				again, err := fsx.LockFile(file)
+				if err != nil {
+					t.Errorf("the lock the other process let go of: %v", err)
+				} else {
+					again()
+				}
+			}
+			_ = in.Close()
+			if err := child.Wait(); err != nil {
+				t.Errorf("the other process: %v", err)
+			}
+		})
+	}
 }
 
 // A command that finds no catalog says that it is not there and what makes one, as it did when it opened the catalog
