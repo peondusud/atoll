@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -113,6 +114,26 @@ func TestWhatAPassReadsOfAFolderRenamedPastTheView(t *testing.T) {
 				t.Errorf("past %v %+v, want the operation %d", ok, pm.op, tc.want)
 			}
 		})
+	}
+}
+
+// A file at the name a folder was found renamed to is not the folder the view's rename keyed there, whatever its inode,
+// which a filesystem hands out again once the folder is removed (readPast; specs.md §21.2): the user's rename went past
+// nothing of the view. Its age does not tell it apart on a filesystem that keeps no creation time; here the rename is
+// journaled after the file was born, which reads the same.
+func TestAFileAtTheNewNameIsNoFolderRenamedPastTheView(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "Shows/G", "a file, on the inode the journal keyed")
+	p := unitPass(t, b, nil)
+	op := pastRename(1, catalog.OpDone, strconv.FormatUint(b.inode("t1", "Shows/G"), 10))
+	op.AtNS = time.Now().Add(time.Hour).UnixNano()
+	p.viewOps = []catalog.ViewOp{op}
+	p.moves["t1"] = []watch.FolderMove{{From: "Shows/E", To: "Shows/G"}}
+	if err := p.readPast(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if pm, ok := p.past[folderKey{"t1", "Shows/E"}]; ok {
+		t.Errorf("past read as %+v", pm.op)
 	}
 }
 
