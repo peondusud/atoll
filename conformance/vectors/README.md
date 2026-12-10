@@ -568,6 +568,7 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `view_node.json` has them; `role`, `data` when left out; `tags`, none when left out |
 | `copies` | array of objects | the file's copies: `disk` and `state`, required; `gone_kind` and `old_path`, as `view_node.json` has them, each left out when the copy has none; `first_seen_ns` (0), `created_by` (`user`) and `unverified` (`false`), which say whether the copy is set aside (`aside.json`): one is never read, but the copy presented |
 | `first_seen_ns` | integer | the file's `first_seen_ns`, the earliest of its copies' when left out |
+| `file_state`, `conflict_held` | string, boolean | the file's state, `ok` when left out, and whether the file, `corrupt`, holds a conflict, `false` when left out: of a file in `conflict`, or `corrupt` while it holds one, the copy presented alone is read, as its copies hold several versions |
 | `presented` | string | the disk whose copy the path presents, the original (`view_node.json`) |
 | `policy` | string | `read.policy`: `oldest` or `prefer-spinning` |
 | `classes` | array of strings | `read.classes` |

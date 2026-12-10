@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"io"
 	"path/filepath"
 	"slices"
@@ -35,13 +36,16 @@ type viewReadVector struct {
 	CacheInView bool           `json:"cache_in_view"`
 	Disks       []viewReadDisk `json:"disks"`
 	// FirstSeenNS is the file's, the earliest of its copies' when left out.
-	FirstSeenNS *int64         `json:"first_seen_ns"`
-	Copies      []viewReadCopy `json:"copies"`
-	Presented   string         `json:"presented"`
-	Policy      string         `json:"policy"`
-	Classes     []string       `json:"classes"`
-	Read        []string       `json:"read"`
-	Note        string         `json:"note"`
+	FirstSeenNS *int64 `json:"first_seen_ns"`
+	// FileState is the file's state, "ok" when left out, and ConflictHeld says that the file, corrupt, holds a conflict.
+	FileState    solver.State   `json:"file_state"`
+	ConflictHeld bool           `json:"conflict_held"`
+	Copies       []viewReadCopy `json:"copies"`
+	Presented    string         `json:"presented"`
+	Policy       string         `json:"policy"`
+	Classes      []string       `json:"classes"`
+	Read         []string       `json:"read"`
+	Note         string         `json:"note"`
 }
 
 // TestReadOrderVectors: which copy the view reads, best first (specs.md §7, §21.2).
@@ -60,7 +64,7 @@ func TestReadOrderVectors(t *testing.T) {
 			copies = append(copies, Copy{Disk: c.Disk, State: c.State, GoneKind: c.GoneKind, OldPath: c.OldPath, FirstSeenNS: c.FirstSeenNS, CreatedBy: createdBy,
 				Unverified: c.Unverified})
 		}
-		file := &File{FirstSeenNS: fileFirstSeen(v.FirstSeenNS, copies), Copies: copies}
+		file := &File{State: cmp.Or(v.FileState, solver.StateOK), ConflictHeld: v.ConflictHeld, FirstSeenNS: fileFirstSeen(v.FirstSeenNS, copies), Copies: copies}
 		policy := ReadPolicy{PreferSpinning: v.Policy == "prefer-spinning", Classes: v.Classes}
 		if v.Policy != "oldest" && v.Policy != "prefer-spinning" {
 			t.Fatalf("vector %d: policy %q", i, v.Policy)
@@ -186,5 +190,64 @@ func TestTheTreePresentsTheCacheWhenAsked(t *testing.T) {
 		if err != nil || n == nil || n.Disk != tc.disk {
 			t.Errorf("the cache in the view %v: presents %+v, %v; want from %s", tc.inView, n, err, tc.disk)
 		}
+	}
+}
+
+// The copies of a file in conflict hold several versions, each its own until the conflict is resolved (specs.md
+// §15.7): none stands for the copy presented. With prefer-spinning the view read whichever spun, another version than
+// the one whose size and times it presents; and once the copy presented had left its name, it opened the other
+// version in its place. A file corrupt that holds a conflict is the same.
+func TestAFileInConflictIsReadFromTheCopyPresentedAlone(t *testing.T) {
+	for _, q := range []string{
+		"UPDATE files SET state = 'conflict', original_disk = 't1'",
+		"UPDATE files SET state = 'corrupt', conflict_held = 1, original_disk = 't1'",
+	} {
+		tree, roots := readBench(t, [2]string{"standby", "online"}, [2]string{})
+		tree.WithRead(ReadPolicy{PreferSpinning: true})
+		if _, err := tree.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+		if got := readOf(t, tree); got != "from t1" {
+			t.Errorf("%s: read %q, another version than the one presented", q, got)
+		}
+		n, err := tree.Lookup(t.Context(), "Films/a.mkv")
+		if err != nil || n == nil || n.Disk != "t1" {
+			t.Fatalf("%s: presents %+v, %v", q, n, err)
+		}
+		if err := roots.Root("t1", func(root fsx.Dir) error {
+			return walk(root, "Films/a.mkv", func(dir fsx.Dir, name string) error { return dir.Unlink(name) })
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := tree.Open(t.Context(), "Films/a.mkv", n); !fsx.IsAbsent(err) {
+			if err == nil {
+				_ = f.Close()
+			}
+			t.Errorf("%s: the copy presented gone from its name, the open gives %v, want that it is absent", q, err)
+		}
+	}
+}
+
+// A corrupt copy never stands for a copy in sync that left its name between the look and the open: the file has a
+// copy in sync, by the catalog, and a corrupt one is presented only when it has none (specs.md §21.2).
+func TestNoCorruptCopyStandsForACopyThatLeftItsName(t *testing.T) {
+	tree, roots := readBench(t, [2]string{"online", "online"}, [2]string{})
+	if _, err := tree.db.ExecContext(t.Context(), "UPDATE copies SET state = 'corrupt' WHERE disk_id = 't2'"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := tree.Lookup(t.Context(), "Films/a.mkv")
+	if err != nil || n == nil || n.Disk != "t1" {
+		t.Fatalf("presents %+v, %v", n, err)
+	}
+	if err := roots.Root("t1", func(root fsx.Dir) error {
+		return walk(root, "Films/a.mkv", func(dir fsx.Dir, name string) error { return dir.Unlink(name) })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := tree.Open(t.Context(), "Films/a.mkv", n); !fsx.IsAbsent(err) {
+		if err == nil {
+			_ = f.Close()
+		}
+		t.Errorf("the copy in sync gone from its name, the open gives %v, want that it is absent: the other copy is corrupt", err)
 	}
 }

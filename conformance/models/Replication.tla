@@ -247,7 +247,9 @@ AllOnline == \A e \in Disks : Up(e) /\ cdisk[e] = "online"
 (* What the view reads a file from (view.Tree.Open, read.policy = "oldest"): the disk it presents, or the next copy that
    holds the file at its path, in the order of §7, a copy set aside after those that are not, when the one it presents
    from the catalog is no longer at its name, as a move of Atoll's own leaves it until its commit (README.md, flaw 9,
-   fixed: the view once read nothing then). *)
+   fixed: the view once read nothing then). Of a file in conflict the view opens no other copy, as each holds its own
+   version (README.md, flaw 73): ViewPresentsLatest, the one use of ReadDisk, claims nothing of such a file, so the
+   definition is not narrowed for it. *)
 HereAt(f, e) == crow[f][e].obj # 0 /\ vol[e][M(f)] = crow[f][e].obj
 ReadDisk(f) ==
     LET d == ViewDisk(f)

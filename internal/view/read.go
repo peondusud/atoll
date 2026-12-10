@@ -19,13 +19,22 @@ type ReadPolicy struct {
 	Classes []string
 }
 
+// oneVersion says whether a file's copies in sync hold one version, so that one may be read for another. Not those of a
+// file in conflict, or corrupt while it holds one: each holds its own until the conflict is resolved, and their rows
+// stay as they were (specs.md §15.4, §15.7).
+func oneVersion(file *File) bool {
+	return file.State != solver.StateConflict && !file.ConflictHeld
+}
+
 // ReadOrder gives the disks whose copy of a file the view opens, best first (specs.md §7, §21.2,
 // conformance/vectors/view_read.json). With "oldest", the copy presented alone. With "prefer-spinning", the copies in
 // sync at the file's path on a data disk online, standby, readonly or draining, but those set aside (asideOf), and
-// the copy presented in any case, a file's last copy, corrupt, among them: those on a disk not in standby first, then by the first class of read.classes the
-// disk carries, then the copy presented, then by position.
+// the copy presented in any case, a file's last copy, corrupt, among them: those on a disk not in standby first, then
+// by the first class of read.classes the disk carries, then the copy presented, then by position. Of a file in
+// conflict, or corrupt while it holds one, the copy presented alone, whatever the policy: the others hold other
+// versions.
 func ReadOrder(disks []Disk, file *File, presented string, p ReadPolicy) []string {
-	if !p.PreferSpinning {
+	if !p.PreferSpinning || !oneVersion(file) {
 		return []string{presented}
 	}
 	byID := make(map[string]*Disk, len(disks))
@@ -180,9 +189,10 @@ func (t *Tree) oldNames(ctx context.Context, path string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(s.Paths), func(p string) bool { return p == path }), nil
 }
 
-// nextCopies gives the disks of the other copies that hold a file at its path, those Open did not try, in the order of
-// §7: the original among them, then the original of the rest, and so on. None when the path presents another thing now,
-// or what the view's own operations made, which no row holds.
+// nextCopies gives the disks of the other copies in sync that hold a file at its path, those Open did not try, in the
+// order of §7: the original among them, then the original of the rest, and so on. None when the path presents another
+// thing now, or what the view's own operations made, which no row holds; none of a file in conflict, whose copies hold
+// several versions; and never a corrupt copy, which holds its file's path only when the file has no copy in sync.
 func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []string) ([]string, error) {
 	disks, err := t.disks(ctx)
 	if err != nil {
@@ -205,8 +215,11 @@ func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []str
 		if file == nil {
 			continue
 		}
+		if !oneVersion(file) {
+			return nil, nil
+		}
 		rest := *file
-		rest.Copies = slices.DeleteFunc(slices.Clone(file.Copies), func(c Copy) bool { return slices.Contains(tried, c.Disk) })
+		rest.Copies = slices.DeleteFunc(slices.Clone(file.Copies), func(c Copy) bool { return slices.Contains(tried, c.Disk) || !inSync(&c) })
 		var out []string
 		for len(rest.Copies) > 0 {
 			got, err := Present(disks, &rest, nil, t.self)

@@ -379,6 +379,20 @@ Found by TLC in the draft of the remedy, before any commit, each fixed with a te
 - The reprise closed a rename `undone` with a file a user saved still in `tmp/`, where nothing would ever bring it back (`NoUserDataLost` in `RenameLinkBack`, 61,677 states with the draft's rule put back): the link at the new name and its syncs; a file saved at the old name; the take, which brings that file into `tmp/`; the user moves the copy back from its new name to the old one; Atoll is killed before the give-back. The draft's reprise, as a swap's does, left another file in `tmp/` as it was while the copy held the old name, and found the rename undone by the user. On a disk whose moves go through `tmp/`, such a file waits there, the operation `planned`, whatever holds the old name (`ops.unpark`; `TestTheRepriseOfAMoveThroughTmp`).
 - A move that moved nothing, its name in `tmp/` gone, left `tmp/` not synced (`Inv11_OwnOpsNotUsers` in `LinkEdited`, 15,522 states; 15,316 with that sync taken out of the model as it stands): the copy linked in `tmp/`; a user writes it through its name in the library, a write whose sync makes the name in `tmp/` durable too, then deletes it; the look in `tmp/` finds the copy edited, the name there goes, and the operation is committed `undone`. A power cut brings the name in `tmp/` back, where nothing settles it, as `tmp/` loses only the parts an operation `create` names (§14.2), and a walk that finds there the inode of a copy that went takes the user's deletion for a move of Atoll's own (invariant 11): it never reaches the other copies. `ops.dropPark` syncs `tmp/` before it says that nothing moved (`TestAMoveThroughTmpThatMovesNothingSyncsTmp`).
 
+### Flaw 73: with `read.policy = "prefer-spinning"`, Atoll's own view read a file in conflict from another version than the one it presents
+
+Found on 2026-12-10 reading the code for the read that falls over (the maintainer's decision 7 of 2026-12-09), not by TLC: `ReadDisk` here is `read.policy = "oldest"`, and `ViewPresentsLatest` claims nothing of a file in conflict. Fixed the same day, with its one remedy, to confirm by the maintainer: `specs.md` §7 and §21.2; `view.oneVersion`, `view.ReadOrder` and `Tree.nextCopies`; `conformance/vectors/view_read.json`, two cases seen failing (`["t2" "t1"]`, want `["t1"]`); `TestAFileInConflictIsReadFromTheCopyPresentedAlone` and `TestNoCorruptCopyStandsForACopyThatLeftItsName`, seen failing before.
+
+1. A file with a copy on each of two disks. A user edits both, differently: the pass makes the file a `conflict`, every version kept, and the rows of its copies stay `ok` (§15.4).
+2. The view presents the original, disk 1's, with its size and its times. Disk 1 is in `standby`.
+3. A program reads the file. With `prefer-spinning`, §7 read "any in-sync copy, as they hold the same bytes": disk 2's, the other version, under the size of disk 1's, cut short or ended early.
+
+§7 took the copies `ok` of a file for one version; of a file in conflict, or `corrupt` while it holds one, they are several. The same at the open of a copy that left its name (flaw 9's remedy): the next copy "that holds the file at its path" was the other version. The remedy: of such a file the copy presented alone is read, whatever the policy, and no other copy is opened in its place; the open then finds nothing at the name, and the next look presents what holds the path. With `oldest`, the default, the first part never showed. Nothing else keeps the view from giving one version's bytes under another's attributes, so it was fixed at once.
+
+The second test is of the same function, a mistake of 2026-12-10 found before any push: since a file's last copy, corrupt, holds its path, `nextCopies`, which looks at the copies left once those tried are taken out, opened a corrupt copy in place of a copy in sync that had left its name. It takes the copies in sync alone.
+
+`ReadDisk` is left as it is: its one use, `ViewPresentsLatest`, leaves a file in conflict out, so that the 37 instances check the same states.
+
 ## Modelling mistakes, found by TLC and fixed
 
 TLC's first traces also showed where the model was wrong, not `specs.md`:
