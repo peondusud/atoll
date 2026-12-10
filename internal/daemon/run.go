@@ -698,7 +698,12 @@ func (l *loop) markersSeen(ctx context.Context) disks.Seen {
 // marks went with the filesystem that was unmounted (specs.md §15.1). What changed meanwhile was heard by nobody: the
 // disk is looked at whole, as after an overflow, once it is watched again.
 func (l *loop) rearm(ctx context.Context, id string) {
-	l.log.Warn("the watch of a disk ended: it is watched again, and the disk looked at whole", "disk", id)
+	said := []any{"disk", id}
+	if why := l.watcher.Ended(id); why != nil {
+		// What its source said, as a folder it could not watch: a watch that went deaf said nothing.
+		said = append(said, "error", why)
+	}
+	l.log.Warn("the watch of a disk ended: it is watched again, and the disk looked at whole", said...)
 	l.unwatch(id)
 	l.watch(ctx, id)
 	l.add(watch.Event{Disk: id, Kind: watch.KindOverflow, Origin: watch.OriginUnknown, AtNS: l.opt.Machine.Now()})

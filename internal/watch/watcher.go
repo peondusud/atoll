@@ -75,6 +75,8 @@ type diskWatch struct {
 	wake    [2]int // a pipe whose write wakes the reader's poll
 	done    chan struct{}
 	stopped sync.Once
+	// err is what ended the watch by itself, its source's error: written by its reader, and read once done is closed.
+	err error
 }
 
 // source is one way of watching one disk.
@@ -175,6 +177,23 @@ func (w *Watcher) Alive(id string) bool {
 	default:
 	}
 	return dw.src.alive()
+}
+
+// Ended gives what ended the watch of a disk by itself, the error of its source, as a folder it could not mark; nil for
+// a disk that is not watched, for a watch that still reads, and for one that went deaf without a word (Alive).
+func (w *Watcher) Ended(id string) error {
+	w.mu.Lock()
+	dw := w.disks[id]
+	w.mu.Unlock()
+	if dw == nil {
+		return nil
+	}
+	select {
+	case <-dw.done:
+		return dw.err
+	default:
+		return nil
+	}
 }
 
 // marked says whether a fanotify group still holds a mark, from the head of what the kernel lists of it. It says
@@ -303,6 +322,7 @@ func (w *Watcher) run(disk string, src source, dw *diskWatch) {
 	fds := []unix.PollFd{{Fd: int32(src.fd()), Events: unix.POLLIN}, {Fd: int32(dw.wake[0]), Events: unix.POLLIN}}
 	for {
 		if _, err := unix.Poll(fds, -1); err != nil && !errors.Is(err, unix.EINTR) {
+			dw.err = fmt.Errorf("poll: %w", err)
 			w.send(dw, Event{Disk: disk, Kind: KindOverflow, Origin: OriginUnknown, AtNS: w.now()})
 			return
 		}
@@ -322,6 +342,7 @@ func (w *Watcher) run(disk string, src source, dw *diskWatch) {
 			}
 		}
 		if err != nil {
+			dw.err = err
 			w.send(dw, Event{Disk: disk, Kind: KindOverflow, Origin: OriginUnknown, AtNS: w.now()})
 			return
 		}
@@ -594,6 +615,8 @@ type foldersSource struct {
 	opened func(path string)
 	// marker marks the folders below one, as far as the disk's walks go (specs.md §15.8).
 	marker *treeMarker[string]
+	// failed is what kept a folder that arrived, or one below it, from being marked: the watch ends (unwatched).
+	failed error
 }
 
 func openFolders(ctx context.Context, root string, limits Limits) (*foldersSource, error) {
@@ -692,6 +715,32 @@ func (m *treeMarker[K]) all(ctx context.Context, dir fsx.Dir, node *folderNode[K
 	return nil
 }
 
+// arrive marks a folder that arrived at a path, which its caller holds open, with everything below it, and gives what
+// it holds, as it may have been filled before its mark. Its error is what ends the watch (unwatched).
+func (m *treeMarker[K]) arrive(sub fsx.Dir, parent *folderNode[K], name, at string) ([]change, error) {
+	key, err := m.mark(sub)
+	if err != nil {
+		return nil, unwatched(at, err)
+	}
+	var found []change
+	err = m.all(context.Background(), sub, m.tree.add(parent, name, key), at, &found)
+	return found, unwatched(at, err)
+}
+
+// unwatched gives what ends a watch folder by folder for a folder that arrived at a path and could not be marked or
+// watched, itself or one below it, as when the kernel has no watch left to give (ENOSPC of
+// fs.inotify.max_user_watches), no descriptor (EMFILE), or the disk fails: nothing would hear what happens there,
+// while its disk counts as watched. It is an error of the watcher, which ends the watch with an overflow (specs.md
+// §15.1; the review of 2026-12-09): the daemon watches the disk again at its next mount check, or finds that it
+// cannot, says so, and leaves the disk to the passes. Nil for a folder that went in the meantime, of which there is
+// nothing to hear: listed once it is gone, a folder answers ENOENT, or ESTALE through FUSE.
+func unwatched(at string, err error) error {
+	if err == nil || errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ESTALE) {
+		return nil
+	}
+	return fmt.Errorf("the folder %q is not watched: %w", at, err)
+}
+
 // below marks the folders below one it holds open, depth levels below the last folder it opened from the root.
 func (m *treeMarker[K]) below(ctx context.Context, dir fsx.Dir, node *folderNode[K], prefix string, found *[]change, depth int) error {
 	return eachEntry(ctx, dir, m.mountID, prefix, found, m.limits, func(listing fsx.Dir, name, path string) error {
@@ -768,7 +817,7 @@ func (s *foldersSource) drain(buf []byte) ([]change, []int32, error) {
 	for {
 		records, err := readFanotify(s.group, buf)
 		if errors.Is(err, unix.EAGAIN) {
-			return out, pids, nil
+			return out, pids, s.failed
 		}
 		for i := range records {
 			r := &records[i]
@@ -848,21 +897,19 @@ func (s *foldersSource) arrive(parent *folderNode[string], name string) []change
 	}
 	fd, err := fsx.Descriptor(sub)
 	if err != nil {
+		s.failed = errors.Join(s.failed, unwatched(at, err))
 		return nil
 	}
 	h, _, err := unix.NameToHandleAt(fd, "", unix.AT_EMPTY_PATH)
 	if err != nil {
+		s.failed = errors.Join(s.failed, unwatched(at, err))
 		return nil
 	}
 	if n := s.tree.nodes[handleKey(h.Type(), h.Bytes())]; n != nil {
 		s.tree.attach(n, parent, name)
 		return nil
 	}
-	key, err := s.mark(sub)
-	if err != nil {
-		return nil
-	}
-	var found []change
-	_ = s.marker.all(context.Background(), sub, s.tree.add(parent, name, key), at, &found)
+	found, err := s.marker.arrive(sub, parent, name, at)
+	s.failed = errors.Join(s.failed, err)
 	return found
 }

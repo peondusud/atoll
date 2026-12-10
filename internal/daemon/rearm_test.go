@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,8 +67,9 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said bytes.Buffer
 	l := &loop{
-		opt: &Options{Machine: m, Config: &config.Config{Disks: list}}, log: slog.New(slog.DiscardHandler),
+		opt: &Options{Machine: m, Config: &config.Config{Disks: list}}, log: slog.New(slog.NewTextHandler(&said, nil)),
 		set:      &settings{checkEvery: 30 * time.Second, disksByID: map[string]*config.Disk{"t1": &list[0]}},
 		disks:    map[string]*diskState{},
 		grouping: grouping,
@@ -104,6 +107,10 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 	l.check(t.Context())
 	if !l.disks["t1"].watched || !l.watcher.Alive("t1") {
 		t.Fatalf("after the check, watched %v, alive %v", l.disks["t1"].watched, l.watcher.Alive("t1"))
+	}
+	// The log says what ended the watch, as its source said it.
+	if log := said.String(); !strings.Contains(log, "the watch of a disk ended") || !strings.Contains(log, "the watch of the root is gone") {
+		t.Errorf("the log does not say what ended the watch:\n%s", log)
 	}
 	// The disk is looked at whole: an overflow waits in the grouping, which brings a pass.
 	ripe, _, _, _ := l.grouping.Ripe(m.Now())
