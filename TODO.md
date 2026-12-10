@@ -25,7 +25,7 @@ Twenty-six answers to build, in dialogs from about 18:45 to 20:10 UTC, each the 
 
 1. The register of what waits for him ("Documents", below): written on 2026-12-10, `CONFIRM.md`.
 2. Two limits to write: a folder whose own scans outlast a slow Plex's budget (§21.5), and observation 17 (§21.2): written on 2026-12-10 (DONE.md).
-3. Observation 20: one rule more marked behind the gate, `ViewFolders` expecting the violation by its name, `ViewFoldersNoReplace` checking the rest of it: built on 2026-12-10 (DONE.md). Left of it: the 54 instances by hand run whole on that commit, their result to write in `conformance/models/README.md`.
+3. Observation 20: one rule more marked behind the gate, `ViewFolders` expecting the violation by its name, `ViewFoldersNoReplace` checking the rest of it: built on 2026-12-10 (DONE.md). The 54 instances by hand ran whole on that commit, each giving what it expects (`conformance/models/README.md`, "The instances by hand").
 4. Flaw 74: the mark of the folders tidied stops below the first operation `trash` or `rename` still `planned` when the look began (§17.5, `Rename.tla`). **Built on 2026-12-10**, with the journal read once more at each look, and the record in `Rename.tla`.
 5. A command that takes no lock migrates nothing: a catalog older than its binary is refused, with what brings it up to date. **Built on 2026-12-10** (DONE.md), the keys of the names left too, the daemon bringing the catalog up to date under its lock once it said it is ready.
 6. The warning of an address that cannot be sent to, from a fixed table pinned by a vector (§24.4, §29.5).
