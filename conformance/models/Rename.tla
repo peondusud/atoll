@@ -29,7 +29,8 @@ CONSTANTS
     NDisks,     \* the pool's disks, by position, each on a physical disk of its own
     Start,      \* the disks that hold the file at A/x at the start
     StartB,     \* [Disks -> {"none", "private", "open"}]: the folder B on each disk at the start
-    LinkDisks,  \* the disks whose driver lacks RENAME_NOREPLACE: link, then unlink (specs.md §17.1)
+    LinkDisks,  \* the disks whose driver lacks RENAME_NOREPLACE: link, and the old name let go of through tmp/
+                \* (specs.md §17.1)
     MaxUser,    \* how many times a user acts
     MaxCrash,   \* how many times Atoll is killed
     MaxCut,     \* how many power cuts
@@ -41,6 +42,10 @@ CONSTANTS
 Disks == 1..NDisks
 OpIds == 1..MaxOps
 Paths == {1, 2}                 \* A/x and B/x; the folder of path p is folder p, A or B
+(* The name of a rename in <workdir>/tmp/, <op id>.part, which its move goes through where the driver lacks
+   RENAME_NOREPLACE (specs.md §17.1): a name of a disk as a path is, which only that operation makes. *)
+Park(o) == 2 + o
+FNames == Paths \cup {Park(o) : o \in OpIds}
 FileIds == {1, 2}               \* the file of the start, and one a user makes
 Other(p) == 3 - p
 Modes == {"private", "open"}
@@ -101,7 +106,45 @@ Place(f, d) == IF cc[f][d].old # 0 THEN cc[f][d].old ELSE cf[f].path
 PlannedOn(d) == {p \in OpIds : ops[p].st = "planned" /\ ops[p].d = d}
 (* What the journal says is under way at a path or a folder on a disk, which a walk takes as unknown (§15.12). *)
 PlannedAt(d, p) == \E o \in PlannedOn(d) : p \in {ops[o].p, ops[o].q}
-Held(v) == \E d \in Disks, p \in Paths : fd[d][p] # 0 /\ objs[fd[d][p]].dver = v
+(* A version is held by a name that leads to it, durably: a path, or the name in tmp/ of a rename still planned, where
+   a file its move took from its old name, by its plain rename (ghost.taken), waits for that name to be free (specs.md
+   §17.2): the operation, planned, is what brings it back. Once the operation is done or undone, nothing would: a file
+   left there then is lost. A file the move only linked there has its own name still: when that one goes, a user took
+   it away, and the link is no copy of theirs.
+   On a disk without RENAME_NOREPLACE a rename is made from its link at the new name on, and the old name goes after
+   it (specs.md §17.1): the new name is the copy's from then. A user who replaces or deletes the copy there, while the
+   rename is still under way, replaces or deletes the copy, as after a rename in one step, where the same act leaves
+   it no name at all. The names the rename has yet to take away, the old one and the one in tmp/, hold it for nobody
+   from then on, for as long as that rename is planned (lf, the renames whose copy a user took so: ghost.left). *)
+HeldBut(os, f2, v, lf) ==
+    LET gone == {ops[o].key : o \in {o \in lf : ops[o].st = "planned"}} IN
+    \E d \in Disks :
+        \/ \E p \in Paths : f2[d][p] # 0 /\ f2[d][p] \notin gone /\ os[f2[d][p]].dver = v
+        \/ \E o \in OpIds : /\ ops[o].st = "planned" /\ ops[o].d = d /\ ops[o].k = "rename"
+                            /\ f2[d][Park(o)] \in ghost.taken /\ os[f2[d][Park(o)]].dver = v
+HeldIn(os, f2, v) == HeldBut(os, f2, v, ghost.left)
+Held(v) == HeldIn(objs, fd, v)
+(* The renames under way on a disk whose copy a user's act takes from its new name: a deletion or a replacement there,
+   which say what they destroy (gone), never a rename of the user's, which gives the copy another name. *)
+TakenAtNew(d, fv1, gone) ==
+    IF gone = 0 THEN {}
+    ELSE {o \in OpIds : /\ ops[o].k = "rename" /\ ops[o].st = "planned" /\ ops[o].d = d
+                        /\ fv[d][ops[o].q] = ops[o].key /\ fv1[d][ops[o].q] # ops[o].key}
+(* §17.2: what a move through tmp/ left at <op id>.part is settled before the table looks at the two names (ops.unpark):
+   a file that the old or the new name leads to as well loses its name in tmp/; the copy alone there goes to the new name
+   when that is free, or else to the old one; another file, which the move took from the old name, goes back to it when
+   it is free. With no name to go to it waits there, whatever holds the old name, the copy too, and the operation stays
+   planned (RenWaits): the reprise goes on with the disk's next operation (ToResolve; ops.Recover). *)
+UnparkedOf(v0, src, tgt, park, key) ==
+    LET k == v0[park]
+    IN IF k = 0 THEN v0
+       ELSE IF k = v0[src] \/ k = v0[tgt] THEN [v0 EXCEPT ![park] = 0]
+       ELSE IF k = key /\ v0[tgt] = 0 THEN [v0 EXCEPT ![tgt] = k, ![park] = 0]
+       ELSE IF v0[src] = 0 THEN [v0 EXCEPT ![src] = k, ![park] = 0]
+       ELSE v0
+RenWaits(d, o) ==
+    ops[o].k = "rename" /\ UnparkedOf(fv[d], ops[o].p, ops[o].q, Park(o), ops[o].key)[Park(o)] # 0
+ToResolve(d) == {o \in PlannedOn(d) : ~RenWaits(d, o)}
 (* A rename's names are durable as Atoll left them, for as long as nobody changed them since: the target still holding
    the file holds it durably, and the old name that no longer holds it does not durably either (invariant 7). *)
 NamesDurable(d, p, q, key) == (fv[d][q] = key => fd[d][q] = key) /\ (fv[d][p] # key => fd[d][p] # key)
@@ -126,7 +169,7 @@ Init ==
                  ELSE [kind |-> "dir", d |-> o - 2 * NDisks, ver |-> 0, dver |-> 0,
                        mode |-> IF StartB[o - 2 * NDisks] = "none" THEN "open" ELSE StartB[o - 2 * NDisks],
                        dmode |-> IF StartB[o - 2 * NDisks] = "none" THEN "open" ELSE StartB[o - 2 * NDisks], by |-> "user"]]
-    /\ fv = [d \in Disks |-> [p \in Paths |-> IF p = 1 /\ d \in Start THEN FileObj(d) ELSE 0]]
+    /\ fv = [d \in Disks |-> [p \in FNames |-> IF p = 1 /\ d \in Start THEN FileObj(d) ELSE 0]]
     /\ fd = fv
     /\ dv = [d \in Disks |-> [q \in Paths |-> IF HasFolder0(d, q) THEN FolderObj(d, q) ELSE 0]]
     /\ dd = dv
@@ -143,7 +186,7 @@ Init ==
     /\ sess = NoSess
     /\ cnt = [user |-> 0, crash |-> 0, cut |-> 0, drop |-> 0]
     /\ nver = 1
-    /\ ghost = [written |-> {1}, udest |-> {}, flags |-> {}, umoved |-> {}]
+    /\ ghost = [written |-> {1}, udest |-> {}, flags |-> {}, umoved |-> {}, taken |-> {}, left |-> {}]
 
 -----------------------------------------------------------------------------
 (* The world. A user acts on one disk, durably, with what came before on that disk, as in Replication.tla. A folder
@@ -158,8 +201,9 @@ UserMoves(d, objs1, fv1, dv1, gone, newv, moves) ==
        /\ nver' = IF newv = 0 THEN nver ELSE newv
        /\ cnt' = [cnt EXCEPT !.user = @ + 1]
        /\ ghost' = [ghost EXCEPT !.written = IF newv = 0 THEN @ ELSE @ \cup {newv},
-              !.udest = IF gone # 0 /\ ~(\E e \in Disks, p \in Paths : fd2[e][p] # 0 /\ objs2[fd2[e][p]].dver = gone)
+              !.udest = IF gone # 0 /\ ~HeldBut(objs2, fd2, gone, ghost.left \cup TakenAtNew(d, fv1, gone))
                         THEN @ \cup {gone} ELSE @,
+              !.left = @ \cup TakenAtNew(d, fv1, gone),
               !.umoved = @ \cup moves]
        /\ UNCHANGED <<dstat, mgen, cat, pc, sess>>
 
@@ -267,18 +311,19 @@ PassStart ==
    README.md, flaw 6, fixed: the reprise once took any folder there); a folder removed, by its inode: nothing there
    finishes. Each in two steps, the names then the commit. *)
 RepOp ==
-    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ Ok(pc.d) /\ PlannedOn(pc.d) # {}
+    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ Ok(pc.d) /\ ToResolve(pc.d) # {}
     /\ LET d == pc.d
-           o == Min(PlannedOn(d))
+           o == Min(ToResolve(d))
            op == ops[o]
        IN CASE op.k = "rename" ->
-                 LET sr == Seen(fv[d][op.p], op.key)
-                     tg == Seen(fv[d][op.q], op.key)
+                 LET v0 == UnparkedOf(fv[d], op.p, op.q, Park(o), op.key)
+                     sr == Seen(v0[op.p], op.key)
+                     tg == Seen(v0[op.q], op.key)
                      fin == tg = "same"
-                     fv1 == IF tg = "same" /\ sr = "same" THEN [fv EXCEPT ![d][op.p] = 0] ELSE fv
-                 IN /\ fv' = fv1
-                    /\ fd' = [fd EXCEPT ![d][op.p] = fv1[d][op.p], ![d][op.q] = fv1[d][op.q]]
-                    /\ objs' = SyncObjs(objs, {fv1[d][op.q]} \ {0})
+                     v1 == IF tg = "same" /\ sr = "same" THEN [v0 EXCEPT ![op.p] = 0] ELSE v0
+                 IN /\ fv' = [fv EXCEPT ![d] = v1]
+                    /\ fd' = [fd EXCEPT ![d][op.p] = v1[op.p], ![d][op.q] = v1[op.q], ![d][Park(o)] = v1[Park(o)]]
+                    /\ objs' = SyncObjs(objs, {v1[op.q]} \ {0})
                     /\ pc' = [ph |-> "repcommit", d |-> d, o |-> o, out |-> IF fin THEN "done" ELSE "undone"]
                     /\ UNCHANGED <<dv, dd, ghost>>
             [] op.k = "mkdir" ->
@@ -320,7 +365,7 @@ RepCommit ==
     /\ UNCHANGED <<disk, cf, cdisk, nextOp, sess, cnt, nver>>
 
 RepNext ==
-    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ (~Ok(pc.d) \/ PlannedOn(pc.d) = {})
+    /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ (~Ok(pc.d) \/ ToResolve(pc.d) = {})
     /\ IF Ok(pc.d) THEN UNCHANGED <<sess, cdisk>> ELSE Lose(pc.d)
     /\ pc' = [ph |-> "reprise", d |-> NextIn(pc.d, {e \in Disks : InSess(e)})]
     /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, ghost>>
@@ -563,14 +608,33 @@ RenMove ==
                /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
                /\ UNCHANGED fv
           ELSE IF d \in LinkDisks
-          THEN /\ fv' = [fv EXCEPT ![d][op.q] = src]
-               /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "linked", moved |-> src]
+          THEN \* a link of the old name in tmp/, at <op id>.part, whatever that name holds now
+               /\ fv' = [fv EXCEPT ![d][Park(pc.o)] = src]
+               /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "tlinked", moved |-> src]
                /\ UNCHANGED ops
           ELSE \* rename(2) moves what the name holds now, whatever it is
                /\ fv' = [fv EXCEPT ![d][op.q] = src, ![d][op.p] = 0]
                /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "after", moved |-> src]
                /\ UNCHANGED ops
     /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+
+(* §17.1, Without RENAME_NOREPLACE, steps 2 and 3: the look at the name in tmp/, where nothing else writes, then the link
+   from it to the new name, which replaces nothing and so never holds another file than the copy that look found.
+   Another file than the copy there, or the new name taken: the name in tmp/ goes, undone. *)
+RenTmpLook ==
+    /\ pc.ph = "rstep" /\ pc.s = "tlinked" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           op == ops[pc.o]
+       IN IF fv[d][Park(pc.o)] = op.key /\ fv[d][op.q] = 0
+          THEN /\ fv' = [fv EXCEPT ![d][op.q] = op.key]
+               /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "linked", moved |-> op.key]
+               /\ UNCHANGED <<fd, ops>>
+          ELSE \* nothing moved: the name in tmp/ goes, and tmp/ is synced (ops.dropPark)
+               /\ fv' = [fv EXCEPT ![d][Park(pc.o)] = 0]
+               /\ fd' = [fd EXCEPT ![d][Park(pc.o)] = 0]
+               /\ ops' = [ops EXCEPT ![pc.o].st = "undone"]
+               /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
 
 RenLinkSync ==
     /\ pc.ph = "rstep" /\ pc.s = "linked" /\ Ok(pc.d)
@@ -579,28 +643,65 @@ RenLinkSync ==
     /\ pc' = [pc EXCEPT !.s = "lsynced"]
     /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
 
-RenUnlink ==
+(* Step 5: the name in tmp/ removed, the copy durable at its new name, then a look at the old name. Nothing there, or
+   another file: it stays as it is, and the move is made. The copy: its name is taken, in a step of its own, so that a
+   user's save may come between the look and the rename (README.md, flaw 71: the look and an unlink were one step of the
+   model, where the code made two calls). *)
+RenLetGo ==
     /\ pc.ph = "rstep" /\ pc.s = "lsynced" /\ Ok(pc.d)
     /\ LET d == pc.d
            op == ops[pc.o]
-           src == fv[d][op.p]
-       IN IF src = 0
-          THEN /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "after", moved |-> fv[d][op.q]]
-               /\ UNCHANGED <<fv, ops>>
-          ELSE IF src # op.key \/ fv[d][op.q] # op.key
-          THEN \* another file since the look: the link it made goes, undone (moveNoReplace)
-               /\ fv' = [fv EXCEPT ![d][op.q] = IF fv[d][op.q] = pc.moved THEN 0 ELSE @]
-               /\ ops' = [ops EXCEPT ![pc.o].st = "undone"]
+       IN /\ fv' = [fv EXCEPT ![d][Park(pc.o)] = 0]
+          \* the old name no longer the copy's: nothing to take, and tmp/ is synced (ops.takeName)
+          /\ fd' = IF fv[d][op.p] = op.key THEN fd ELSE [fd EXCEPT ![d][Park(pc.o)] = 0]
+          /\ pc' = [pc EXCEPT !.s = IF fv[d][op.p] = op.key THEN "srclooked" ELSE "after"]
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
+
+(* Step 6: a plain rename of the old name to <op id>.part, which takes what that name holds when it runs. *)
+RenTake ==
+    /\ pc.ph = "rstep" /\ pc.s = "srclooked" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           op == ops[pc.o]
+       IN IF fv[d][op.p] = 0
+          THEN \* the name went since the look: nothing to take, and tmp/ is synced (ops.takeName)
+               /\ fd' = [fd EXCEPT ![d][Park(pc.o)] = 0]
+               /\ pc' = [pc EXCEPT !.s = "after"] /\ UNCHANGED fv
+          ELSE /\ fv' = [fv EXCEPT ![d][Park(pc.o)] = fv[d][op.p], ![d][op.p] = 0]
+               /\ pc' = [pc EXCEPT !.s = "taken"]
+               /\ UNCHANGED fd
+    /\ ghost' = [ghost EXCEPT !.taken = @ \cup ({fv[pc.d][ops[pc.o].p]} \ {0, ops[pc.o].key})]
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver>>
+
+(* Step 6, the look at what arrived in tmp/. The copy: its name there goes. Another file, which a program saved at the
+   old name since the look: it goes back to that name, by a link, which replaces nothing, synced there, and its name in
+   tmp/ goes; while that name holds yet another file it waits in tmp/, made durable there, the operation planned, for a
+   reprise (RenWaits), and the pass goes on with its next disk. *)
+RenGive ==
+    /\ pc.ph = "rstep" /\ pc.s = "taken" /\ Ok(pc.d)
+    /\ LET d == pc.d
+           op == ops[pc.o]
+           x == fv[d][Park(pc.o)]
+       IN IF x = op.key
+          THEN /\ fv' = [fv EXCEPT ![d][Park(pc.o)] = 0]
+               /\ fd' = [fd EXCEPT ![d][Park(pc.o)] = 0]
+               /\ pc' = [pc EXCEPT !.s = "after"]
+               /\ UNCHANGED objs
+          ELSE IF fv[d][op.p] = 0
+          THEN /\ fv' = [fv EXCEPT ![d][op.p] = x, ![d][Park(pc.o)] = 0]
+               /\ fd' = [fd EXCEPT ![d][op.p] = x, ![d][Park(pc.o)] = 0]
+               /\ objs' = SyncObjs(objs, {x})
+               /\ pc' = [pc EXCEPT !.s = "after"]
+          ELSE /\ fd' = [fd EXCEPT ![d][Park(pc.o)] = x]
+               /\ objs' = SyncObjs(objs, {x})
                /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
-          ELSE /\ fv' = [fv EXCEPT ![d][op.p] = 0]
-               /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "after", moved |-> op.key]
-               /\ UNCHANGED ops
-    /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+               /\ UNCHANGED fv
+    /\ UNCHANGED <<dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
 
 (* The look after: the target holds the copy, by its identity; otherwise the table of §17.2, at once, but that what the
    move itself took from the copy's old name, a file that took that name between the look right before and the move,
    goes back to the old name first when that is free, without replacing anything, synced there (ops.putBack; README.md,
-   flaw 7, fixed: it once stayed at the new name). *)
+   flaw 7, fixed: it once stayed at the new name). A move through tmp/ brings nothing but the copy, moved: a file found
+   at the new name instead was saved there since, and stays. *)
 RenAfter ==
     /\ pc.ph = "rstep" /\ pc.s = "after" /\ Ok(pc.d)
     /\ LET d == pc.d
@@ -707,7 +808,8 @@ RmLost ==
 Atoll ==
     \/ PassStart \/ RepOp \/ RepCommit \/ RepNext \/ RepEnd
     \/ WalkStart \/ WalkEnd \/ WalkDone \/ Decide
-    \/ RenPick \/ RenParent \/ MkMake \/ MkSync \/ MkCommit \/ RenJournal \/ RenLook \/ RenMove \/ RenLinkSync \/ RenUnlink
+    \/ RenPick \/ RenParent \/ MkMake \/ MkSync \/ MkCommit \/ RenJournal \/ RenLook \/ RenMove \/ RenTmpLook \/ RenLinkSync \/ RenLetGo
+    \/ RenTake \/ RenGive
     \/ RenAfter \/ RenSync \/ RenCommit \/ RenLost \/ RenEnd
     \/ Tidy \/ RmRemove \/ RmSync \/ RmCommit \/ RmLost
 

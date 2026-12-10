@@ -111,6 +111,9 @@ func (f folders) Mount(mount string) MountSeen {
 	case d.FS == names.NTFS && d.Driver == "ntfs":
 		entry.FSType = "ntfs"
 		entry.SuperOptions = append(entry.SuperOptions, "iocharset=utf8", "errors=remount-ro")
+	case d.FS == names.NTFS && d.Renameat2 != nil && !*d.Renameat2:
+		// An NTFS disk whose driver has no RENAME_NOREPLACE is one ntfs-3g or lowntfs-3g mounts.
+		entry.FSType = "fuseblk"
 	case d.FS == names.NTFS:
 		entry.FSType = "ntfs3"
 		entry.SuperOptions = append(entry.SuperOptions, "iocharset=utf8")

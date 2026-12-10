@@ -237,7 +237,7 @@ func (d *Disk) WriteMarker(text string) error {
 		_ = f.Unlink(part)
 		return classify(fmt.Errorf("write %q: %w", part, err))
 	}
-	if err := d.moveNoReplace(f.Dir, part, f.Dir, layout.MarkerName, byKey(keyOf(&written))); err != nil {
+	if err := d.moveNoReplace(f.Dir, part, f.Dir, layout.MarkerName, byKey(keyOf(&written)), byLink); err != nil {
 		_ = f.Unlink(part)
 		return fmt.Errorf("rename %q: %w", part, err)
 	}

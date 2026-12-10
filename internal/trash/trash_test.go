@@ -303,6 +303,11 @@ func (b *bench) failNth(id, call string, n int, err error) {
 // target folder and the source's folder.
 const syncsOfAFirstMove = 6
 
+// The same on a driver without RENAME_NOREPLACE, whose move goes through tmp/ (specs.md §17.1): the four folders of
+// the trash, then tmp/, each synced through its parent, and the target folder once the copy is linked there, which
+// is this one; then tmp/, once the source's name is taken, the target folder again and the source's folder.
+const syncAfterTheLink = 6
+
 // Any fsync that fails, whichever it is: the disk is lost, the operation stays planned, and the next
 // run looks at what is there. One that fails before the move leaves it not done, and one after it
 // leaves it done, and only a reprise can tell (specs.md §17.1, §17.2).
@@ -864,7 +869,7 @@ func (b *bench) leaveBothNames() {
 			return syscall.EINVAL
 		case "sync":
 			syncs++
-			if syncs == syncsOfAFirstMove-1 {
+			if syncs == syncAfterTheLink {
 				return syscall.EIO
 			}
 		}
@@ -925,9 +930,13 @@ func TestAnUndoIsDurable(t *testing.T) {
 				case "sync":
 					syncs++
 					switch {
-					case syncs == syncsOfAFirstMove-1:
-						b.replace(filepath.Join(b.dirs["t3"], "media", "a"), "yy")
-					case syncs >= syncsOfAFirstMove:
+					case syncs == syncAfterTheLink:
+						// Edited in place, the copy linked at its target: what is in the trash is no longer the copy,
+						// and goes back. A file that took the name then would be one saved after the move, and stay.
+						if err := os.WriteFile(filepath.Join(b.dirs["t3"], "media", "a"), []byte("yy"), 0o644); err != nil {
+							b.t.Fatal(err)
+						}
+					case syncs > syncAfterTheLink:
 						return syscall.EIO
 					}
 				}
@@ -1096,7 +1105,7 @@ func TestASourceGoneDuringTheLink(t *testing.T) {
 				return syscall.EINVAL
 			case "sync":
 				syncs++
-				if syncs == syncsOfAFirstMove-1 {
+				if syncs == syncAfterTheLink {
 					if err := os.Remove(filepath.Join(b.dirs["t3"], "media", "a")); err != nil {
 						t.Fatal(err)
 					}
@@ -1240,11 +1249,6 @@ func TestAnEditBeforeTheMove(t *testing.T) {
 			}
 			setMtime(t, b, at.Add(time.Second))
 		}, "y"},
-		{"replaced between the link and the unlink, of the same size and modification time", func(t *testing.T, b *bench) {
-			at := mtime(t, b)
-			b.replace(source(b), "y")
-			setMtime(t, b, at)
-		}, "y"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t)
@@ -1255,7 +1259,7 @@ func TestAnEditBeforeTheMove(t *testing.T) {
 					return syscall.EINVAL
 				case "sync":
 					syncs++
-					if syncs == syncsOfAFirstMove-1 {
+					if syncs == syncAfterTheLink {
 						tc.change(t, b)
 					}
 				}
@@ -1265,6 +1269,43 @@ func TestAnEditBeforeTheMove(t *testing.T) {
 			check(t, b, items, tc.text)
 		})
 	}
+	// A file that takes the copy's name once the copy is linked at its target, where that link is durable, is one
+	// saved after the move, as on a driver whose rename is one step: it stays at that name, of the copy's size and
+	// modification time or not, and the copy is in the trash (specs.md §17.1, Without RENAME_NOREPLACE).
+	t.Run("replaced once linked at the target, of the same size and modification time", func(t *testing.T) {
+		b := newBench(t)
+		syncs := 0
+		b.fail[b.dirs["t3"]] = func(call, _ string) error {
+			switch call {
+			case "rename":
+				return syscall.EINVAL
+			case "sync":
+				syncs++
+				if syncs == syncAfterTheLink {
+					at := mtime(t, b)
+					b.replace(source(b), "y")
+					setMtime(t, b, at)
+				}
+			}
+			return nil
+		}
+		items, _ := b.prune()
+		if len(items) != 1 || items[0].Outcome != OutcomeTrashed {
+			t.Fatalf("%+v", items)
+		}
+		if got := b.sourceText(); got != "y" {
+			t.Errorf("the file saved at the copy's name holds %q", got)
+		}
+		if data, err := os.ReadFile(b.inTrash(1, "a")); err != nil || string(data) != "x" {
+			t.Errorf("in the trash: %q, %v", data, err)
+		}
+		if got := b.text("SELECT state FROM ops"); got != "done" {
+			t.Errorf("the operation is %q", got)
+		}
+		if _, err := os.Lstat(filepath.Join(b.dirs["t3"], "Atoll", "tmp", "1.part")); !os.IsNotExist(err) {
+			t.Errorf("tmp/ keeps the operation's name: %v", err)
+		}
+	})
 }
 
 // The fsyncs of each kind of operation, in order: a file at the name it now has, or a folder just made,
@@ -1301,7 +1342,9 @@ func TestTheOrderOfSyncs(t *testing.T) {
 			folders := []string{"entry Atoll", "", "entry trash", "Atoll", "entry " + day, "trash", "entry 1", day}
 			want := append(slices.Clone(folders), "entry a", "1", "media")
 			if link {
-				want = append(slices.Clone(folders), "entry a", "1", "entry a", "1", "media")
+				// tmp/ made, the copy linked at its target from there and synced, then tmp/, once the source's name went
+				// through it, before the syncs every move makes.
+				want = append(slices.Clone(folders), "entry tmp", "Atoll", "entry a", "1", "tmp", "entry a", "1", "media")
 			}
 			check(t, *names, want...)
 			names = record(b, link)
@@ -1587,7 +1630,7 @@ func TestAFailureOnTheWayBackKeepsTheDisk(t *testing.T) {
 				return syscall.EINVAL
 			case "sync":
 				syncs++
-				if syncs == syncsOfAFirstMove-1 {
+				if syncs == syncAfterTheLink {
 					b.replace(filepath.Join(b.dirs["t3"], "media", "a"), "yy")
 				}
 			case "unlink":
@@ -2432,8 +2475,8 @@ func TestAnIOErrorLeavesTheOperationPlanned(t *testing.T) {
 	}
 }
 
-// On the path ntfs-3g always takes: the link is made durable before the source's name goes, and a
-// failure at each step leaves a state a reprise finishes (specs.md §17.1).
+// On the path ntfs-3g always takes, through tmp/: the link at the target is made durable before the source's name
+// goes, a failure at each step leaves a state a reprise finishes, and nothing stays in tmp/ (specs.md §17.1, §17.2).
 func TestEveryStepOfALink(t *testing.T) {
 	fail := func(b *bench, call string, n int, err error) {
 		seen := 0
@@ -2451,15 +2494,23 @@ func TestEveryStepOfALink(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name     string
-		call     string
-		n        int
-		err      error
-		bothKept bool
+		name       string
+		call       string
+		n          int
+		err        error
+		sourceKept bool
+		inTrash    bool
+		stays      bool
 	}{
-		{"link lost", "link", 1, syscall.EIO, false},
-		{"the fsync after the link", "sync", 5, syscall.EIO, true},
-		{"the unlink", "unlink", 1, syscall.EIO, true},
+		{"the link in tmp/ lost", "link", 1, syscall.EIO, true, false, false},
+		// Linked in tmp/, then that name gone with nothing moved: the copy's change time moved, and it is no longer
+		// what its row says until a look reads it, as after any link that did not end (specs.md §17.1, §17.2).
+		{"the link at the target lost", "link", 2, syscall.EIO, true, false, true},
+		{"the fsync after the link", "sync", syncAfterTheLink, syscall.EIO, true, true, false},
+		{"the unlink of the name in tmp/", "unlink", 1, syscall.EIO, true, true, false},
+		{"the rename of the source's name into tmp/", "plainrename", 1, syscall.EIO, true, true, false},
+		{"the unlink of what the rename took", "unlink", 2, syscall.EIO, false, true, false},
+		{"the fsync of tmp/", "sync", syncAfterTheLink + 1, syscall.EIO, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t)
@@ -2468,18 +2519,31 @@ func TestEveryStepOfALink(t *testing.T) {
 			if len(items) != 1 || items[0].Outcome != OutcomeIOError {
 				t.Fatalf("%+v", items)
 			}
-			if !b.sourceThere() {
-				t.Error("the source's name went before the link was durable")
+			// The source's name goes only once the link at the target is durable.
+			if b.sourceThere() != tc.sourceKept {
+				t.Errorf("the source's name there: %v", !tc.sourceKept)
 			}
 			inTrash := filepath.Join(b.dirs["t3"], "Atoll", "trash", day, "1", "a")
-			if _, err := os.Lstat(inTrash); (err == nil) != tc.bothKept {
+			if _, err := os.Lstat(inTrash); (err == nil) != tc.inTrash {
 				t.Errorf("the name in the trash: %v", err)
 			}
 			if got := b.text("SELECT state FROM ops"); got != "planned" {
 				t.Errorf("the operation is %q", got)
 			}
 			delete(b.fail, b.dirs["t3"])
-			b.prune()
+			again, _ := b.prune()
+			if names, _ := os.ReadDir(filepath.Join(b.dirs["t3"], "Atoll", "tmp")); len(names) != 0 {
+				t.Errorf("tmp/ keeps %d names", len(names))
+			}
+			if tc.stays {
+				if len(again) != 1 || again[0].Outcome != OutcomeChanged || !b.sourceThere() {
+					t.Errorf("%+v, the source there: %v", again, b.sourceThere())
+				}
+				if got := b.text("SELECT state FROM ops WHERE id = 1"); got != "undone" {
+					t.Errorf("the operation is %q", got)
+				}
+				return
+			}
 			if b.sourceThere() {
 				t.Error("the copy did not go")
 			}
@@ -2511,6 +2575,13 @@ func TestEveryStepOfALink(t *testing.T) {
 		}
 		if got := b.text("SELECT state FROM disks WHERE id = 't3'"); got != "online" {
 			t.Errorf("the disk is %q", got)
+		}
+		// The unlink refused was of the name in tmp/: the move is resolved at once, and that name goes with it.
+		if names, _ := os.ReadDir(filepath.Join(b.dirs["t3"], "Atoll", "tmp")); len(names) != 0 {
+			t.Errorf("tmp/ keeps %d names", len(names))
+		}
+		if got := b.text("SELECT state FROM ops"); got != "done" {
+			t.Errorf("the operation is %q", got)
 		}
 	})
 	t.Run("an unlink refused for good leaves the operation planned", func(t *testing.T) {

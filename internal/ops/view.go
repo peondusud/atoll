@@ -325,7 +325,7 @@ func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like L
 	if isFolder {
 		err = d.moveFolderNoReplace(source.Dir, name, target.Dir, newName)
 	} else {
-		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey))
+		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey), byLink)
 	}
 	if err != nil {
 		return err
@@ -373,7 +373,7 @@ func (d *Disk) PlaceUserPart(op *Op, logical string, like Like, c Checked) (fsx.
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return fsx.Stat{}, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey), byLink); err != nil {
 		return fsx.Stat{}, err
 	}
 	placed, err := holds(target.Dir, newName, byKey(op.FileKey))

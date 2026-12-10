@@ -71,6 +71,9 @@ type pool struct {
 	config  *config.Config
 	db      *sql.DB
 	machine *poolMachine
+	// driver is the type of the mount each disk opened is taken to have, as Open reads it for an NTFS disk: fuseblk for
+	// one that ntfs-3g mounts, whose reprise lets go of a name below the root through tmp/ (specs.md §17.2).
+	driver string
 }
 
 // emptyCatalog is the file of a new catalog of the pool p, made once: each pool starts from a copy of it, as making
@@ -134,6 +137,7 @@ func (p *pool) disk(fail func(call, name string) error) *Disk {
 	if err != nil {
 		p.t.Fatal(err)
 	}
+	d.driver = p.driver
 	p.t.Cleanup(d.Close)
 	return d
 }
@@ -216,6 +220,8 @@ func (k *killer) fail(call, name string) error {
 type repriseCase struct {
 	name   string
 	driver func(call, name string) error
+	// fstype is the type of the disk's mount, where the driver's answers alone do not say it.
+	fstype string
 	// prepare puts what the operation needs below the top of a new disk, before its scan.
 	prepare func(mount string)
 	// start journals the operation, and gives it and what runs it.
@@ -233,6 +239,7 @@ func reprise(t *testing.T, c repriseCase) {
 	t.Run(c.name, func(t *testing.T) {
 		k := &killer{driver: c.driver}
 		p := newPool(t, c.prepare)
+		p.driver = c.fstype
 		_, run := c.start(p)
 		if err := run(p.disk(k.fail)); err != nil {
 			t.Fatalf("with nothing failing: %v", err)
@@ -247,6 +254,7 @@ func reprise(t *testing.T, c repriseCase) {
 				where = "killed once it ran, before the catalog recorded it"
 			}
 			p := newPool(t, c.prepare)
+			p.driver = c.fstype
 			op, run := c.start(p)
 			_ = run(p.disk((&killer{at: at, driver: c.driver}).fail))
 			if _, err := p.recover(); err != nil {
@@ -406,16 +414,17 @@ func TestTheRepriseResolvesWhatAKillLeft(t *testing.T) {
 	fileDone, fileUndone, fileKept := renamed("Films/a", "Films/b", true)
 	folderDone, folderUndone, folderKept := renamed("Films/a", "Movies/a", false)
 	for _, driver := range []struct {
-		name string
-		fail func(call, name string) error
-	}{{"ext4", nil}, {"ntfs-3g", asNTFS3G}} {
+		name   string
+		fail   func(call, name string) error
+		fstype string
+	}{{"ext4", nil, ""}, {"ntfs-3g", asNTFS3G, "fuseblk"}} {
 		t.Run(driver.name, func(t *testing.T) {
-			reprise(t, repriseCase{name: "to the trash", driver: driver.fail, prepare: film, start: toTrash, done: inTrash, undone: atPath, kept: either})
-			reprise(t, repriseCase{name: "from the trash", driver: driver.fail, prepare: film, start: fromTrash, done: restored, undone: stillTrashed,
+			reprise(t, repriseCase{name: "to the trash", driver: driver.fail, fstype: driver.fstype, prepare: film, start: toTrash, done: inTrash, undone: atPath, kept: either})
+			reprise(t, repriseCase{name: "from the trash", driver: driver.fail, fstype: driver.fstype, prepare: film, start: fromTrash, done: restored, undone: stillTrashed,
 				kept: either})
-			reprise(t, repriseCase{name: "a file renamed", driver: driver.fail, prepare: film, start: renameFile, done: fileDone, undone: fileUndone,
+			reprise(t, repriseCase{name: "a file renamed", driver: driver.fail, fstype: driver.fstype, prepare: film, start: renameFile, done: fileDone, undone: fileUndone,
 				kept: fileKept})
-			reprise(t, repriseCase{name: "a folder renamed", driver: driver.fail, prepare: film, start: renameFolder, done: folderDone,
+			reprise(t, repriseCase{name: "a folder renamed", driver: driver.fail, fstype: driver.fstype, prepare: film, start: renameFolder, done: folderDone,
 				undone: folderUndone, kept: folderKept})
 		})
 	}
@@ -537,22 +546,28 @@ func TestTheRepriseKeepsWhatAUserDidAfterAKill(t *testing.T) {
 	// The copy at its path alone, at both names, at the trash's alone: what a kill leaves, before the move, between the
 	// link and the source's name going where a driver refuses the rename, and once it ran.
 	for _, driver := range []struct {
-		name  string
-		fail  func(call, name string) error
-		kills map[string]func(driver func(call, name string) error) func(call, name string) error
+		name   string
+		fail   func(call, name string) error
+		fstype string
+		kills  map[string]func(driver func(call, name string) error) func(call, name string) error
 	}{
-		{"ext4", nil, map[string]func(func(string, string) error) func(string, string) error{
+		{"ext4", nil, "", map[string]func(func(string, string) error) func(string, string) error{
 			"before the move": func(d func(string, string) error) func(string, string) error {
 				return (&killedBefore{after: "stat", call: "rename", driver: d}).fail
 			},
 			"once it ran": func(d func(string, string) error) func(string, string) error { return (&killer{driver: d}).fail },
 		}},
-		{"ntfs-3g", asNTFS3G, map[string]func(func(string, string) error) func(string, string) error{
+		{"ntfs-3g", asNTFS3G, "fuseblk", map[string]func(func(string, string) error) func(string, string) error{
 			"before the move": func(d func(string, string) error) func(string, string) error {
 				return (&killedBefore{after: "rename", call: "link", driver: d}).fail
 			},
+			// The copy at its path, in tmp/ and in the trash, then at its path and in the trash, as a move through tmp/
+			// leaves it before each of its two last steps.
 			"between the two names": func(d func(string, string) error) func(string, string) error {
 				return (&killedBefore{after: "link", call: "unlink", driver: d}).fail
+			},
+			"with both names": func(d func(string, string) error) func(string, string) error {
+				return (&killedBefore{after: "unlink", call: "plainrename", driver: d}).fail
 			},
 			"once it ran": func(d func(string, string) error) func(string, string) error { return (&killer{driver: d}).fail },
 		}},
@@ -562,6 +577,7 @@ func TestTheRepriseKeepsWhatAUserDidAfterAKill(t *testing.T) {
 				for _, user := range []string{"edits the copy", "edits it keeping its size", "edits it keeping its date", "puts another file at its path"} {
 					where := fmt.Sprintf("killed %s, then a user %s", when, user)
 					p := newPool(t, film)
+					p.driver = driver.fstype
 					row := p.copyRow("Films/a")
 					op := p.beginTrash("Films/a", row)
 					_, _ = p.disk(driver.kills[when](driver.fail)).ToTrash(op, row)

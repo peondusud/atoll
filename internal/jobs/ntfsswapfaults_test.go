@@ -51,8 +51,10 @@ func (b *bench) keptAll(texts ...string) {
 
 // A pass stopped as kill -9 stops it at each step of a swap through tmp/, and the next pass: its reprise finishes or
 // undoes both renames, a copy in tmp/ going to the name it left or to its target, whichever is free, and the swap ends
-// made, each copy its inode, nothing left in tmp/ or planned. Without RENAME_NOREPLACE too, stopped between the link
-// and the unlink of each step, when both names lead to the copy (specs.md §15.12, §17.2).
+// made, each copy its inode, nothing left in tmp/ or planned. Without RENAME_NOREPLACE too, where the park is a plain
+// rename, the first move goes through tmp/ at its own operation's name, stopped once linked there, once linked at its
+// target and once its old name is taken into tmp/, and the second, from tmp/, is a link then an unlink, stopped
+// between the two, when both names lead to the copy (specs.md §15.12, §17.1, §17.2).
 func TestASwapThroughTmpStoppedAtEachStep(t *testing.T) {
 	for _, tc := range []struct {
 		point  string
@@ -65,11 +67,12 @@ func TestASwapThroughTmpStoppedAtEachStep(t *testing.T) {
 		{"moved", 1, nil},
 		{"target-synced", 1, nil},
 		{"source-synced", 1, nil},
-		{"linked", 1, syscall.EINVAL},
 		{"swap-parked", 1, syscall.EINVAL},
-		{"linked", 2, syscall.EINVAL},
+		{"tmp-linked", 1, syscall.EINVAL},
+		{"linked", 1, syscall.EINVAL},
+		{"taken", 1, syscall.EINVAL},
 		{"swap-moved", 1, syscall.EINVAL},
-		{"linked", 3, syscall.EINVAL},
+		{"linked", 2, syscall.EINVAL},
 		{"moved", 1, syscall.EINVAL},
 	} {
 		name := fmt.Sprintf("%s %d", tc.point, tc.nth)

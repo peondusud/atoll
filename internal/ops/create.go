@@ -266,7 +266,7 @@ func (d *Disk) PlacePart(op *Op, logical string, record func(placed *fsx.Stat) e
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return nil, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey), byLink); err != nil {
 		return nil, err
 	}
 	// The look right after the rename, which moved the change time: what the copy's row may take of it, as anything a

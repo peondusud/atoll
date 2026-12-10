@@ -323,6 +323,13 @@ func RenameTellsNames(fstype string) bool {
 	return fstype == "ntfs"
 }
 
+// LacksNoReplace says whether a mount of that type refuses renameat2 with RENAME_NOREPLACE whatever the name, so that
+// a move there is made of several calls: ntfs-3g and lowntfs-3g, which the mount table gives as fuseblk (specs.md
+// §17.1). A move learns it from the call's answer; a reprise, which makes no such call, from the mount's type.
+func LacksNoReplace(fstype string) bool {
+	return fstype == "fuseblk"
+}
+
 // LinkMovesTimes says whether link, on a mount of that type, sets every time of its file to now, the modification time
 // included: the type ntfs does, an upstream bug, where ntfs3 and the others move the change time alone (measured,
 // specs.md §22).

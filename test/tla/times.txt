@@ -2,7 +2,7 @@
 # TLA_PART weighs to share the instances between the CI's parts, the slowest first, each to the part that takes the
 # least so far (.github/workflows/ci.yml, tla-part). Read from the logs of the CI's tla-part, each instance's line, of
 # runs 48139016549 (e78cbb3) and 48148791015 (6f80585), the later's time where both have one, and on 2026-12-08 for the
-# two instances neither ran and on 2026-12-09 for the four of the gate and the two of flaws 69 and 70, by their time here. An instance this file
+# two instances neither ran and on 2026-12-09 for the four of the gate and the two of flaws 69 and 70, and on 2026-12-10 for the three of flaw 71 and the five others whose moves go through tmp/ or whose states grew with it, by their time here. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from a
 # run's log when one part grows past the others.
 1 AdoptionOne
@@ -83,6 +83,7 @@
 2 FlawJobDroppedGone
 4 FlawJobDroppedPlan
 3 FlawLinkReprise
+12 FlawLinkSaved
 3 FlawMergerfsBackChanged
 2 FlawMergerfsBackDeleted
 3 FlawMergerfsFailedDeletedLive
@@ -148,10 +149,11 @@
 30 FlawViewFolderThenFileLive
 32 FlawViewFolderThirdRename
 79 FlawViewFolderUndoneRedone
+22 FlawViewLinkSaved
 686 FlawViewMakeSkippedLive
 2 FlawViewRenameUndone
 2 FlawViewReplaceRestore
-1 FlawViewRepriseLinked
+2 FlawViewRepriseLinked
 147 FlawViewRmdirLostMadePast
 273 FlawViewRmdirStoppedLive
 541 FlawViewWaitedOldName
@@ -171,7 +173,7 @@
 6 GuardsDel
 3 GuardsLive
 50 GuardsMod
-90 Link
+125 Link
 13 LinkEdited
 43 Live
 71 MergerfsFailedLive
@@ -213,9 +215,10 @@
 3 RebuildViewData
 31 RebuildWorld
 2 RenameFolder
-13 RenameLink
+15 RenameLink
+8 RenameLinkBack
 4 RenameLive
-92 RenameUsers
+96 RenameUsers
 2 ScrubCoarse
 1 ScrubEdit
 2 ScrubFile
@@ -246,7 +249,7 @@
 4 TrashRestore
 88 TwoFiles
 3 ViewDelete
-3 ViewDeleteLink
+4 ViewDeleteLink
 4 ViewDeleteLost
 40 ViewFolders
 9 ViewFoldersLive

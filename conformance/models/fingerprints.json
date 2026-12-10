@@ -25,7 +25,7 @@
     {
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
-      "sha256": "c6ea0a4de076715a0b643c31be30f181b931e2eb10511830c3f156d17608ac7a"
+      "sha256": "504e430ee74964f94ff3532a552aa0d23822e4b3df84234e108ddd6341f9ba02"
     },
     {
       "section": "7",
@@ -130,7 +130,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "f6e7b77256db320631a0d2ae52fd8697fa2b926aadd9ad574bd8f6779cdaa209"
+      "sha256": "f6af6fccf9825077f4a80ece5bc53324115666c1c27459ab9fb38bc27e37684f"
     },
     {
       "section": "15.13",
@@ -150,17 +150,17 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "dbdbd2834f8cf5e2d89a55b82e306e12bd52287aede723f521c53938d96ddd37"
+      "sha256": "6741d9de276038dcf7d663814df9378d44990d5649afc2d95ae984d7a9794f6a"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "0e9f8a3a9998197ca357b2fdff9cc23c9b1281f1f4465ac125ab7213210d8c50"
+      "sha256": "15a04ad49b97671d90f03a7a4a94a8305fac3d3268ffd0eab7db5181285faed9"
     },
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "34cd33a55e5220f1990651fb3b537149e97ebc6ab1dc40ec3cf9808b849f6cb7"
+      "sha256": "56b7e4fbd821d559e7ebe2fba3ed05b3fda7c5bda1fbbf476044f22bf63a2e55"
     },
     {
       "section": "17.3",
