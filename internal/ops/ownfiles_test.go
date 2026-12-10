@@ -16,7 +16,8 @@ import (
 // operation of Atoll's: a walk of the trash, which the journal cannot answer for once it holds something the journal
 // does not name, leaves it out, at the top of its operation's folder as below it; what a move of Atoll's own goes on to
 // be found, and so does a file below a folder that names no operation, whatever the view journaled without one, as a
-// symlink it deleted (specs.md §21.2).
+// symlink it deleted, and one below a folder of chunks, whatever its number is in the journal: a disk that came with
+// its work folder holds numbers of another catalog (specs.md §21.2).
 func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	p := newPool(t, func(mount string) {
 		put(t, mount, "media/a", "deleted at the top")
@@ -25,6 +26,7 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	})
 	d := p.disk(nil)
 	keys := map[string]string{}
+	deletions := map[string]int64{}
 	for _, path := range []string{"a", "Films/b"} {
 		row := p.copyRow(path)
 		keys[path] = row.FileKey.String
@@ -37,6 +39,7 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 		if _, err := d.ToTrash(op, row); err != nil {
 			t.Fatal(err)
 		}
+		deletions[path] = op.ID
 	}
 	keys["Films/c"] = p.copyRow("Films/c").FileKey.String
 	p.trashed("Films/c")
@@ -46,6 +49,10 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	// Something no operation of the journal names: the trash is walked.
 	put(t, p.mount, "Atoll/trash/2026-01-01/notes/x", "a stranger")
 	keys["notes"] = keyAt(t, p.mount, "Atoll/trash/2026-01-01/notes/x")
+	// Chunks below the number of a deletion of the view: no deletion of the view's, which holds a file, never chunks.
+	chunk := "Atoll/trash/2026-01-01/" + strconv.FormatInt(deletions["a"], 10) + ".chunks/Films/z/00000000"
+	put(t, p.mount, chunk, "a chunk")
+	keys["chunk"] = keyAt(t, p.mount, chunk)
 	asked := map[string]bool{}
 	for _, key := range keys {
 		asked[key] = true
@@ -56,6 +63,9 @@ func TestOwnFilesLeaveOutWhatTheViewDeleted(t *testing.T) {
 	}
 	if len(out[keys["a"]]) != 0 || len(out[keys["Films/b"]]) != 0 || len(out[keys["Films/c"]]) != 1 || len(out[keys["notes"]]) != 1 {
 		t.Errorf("found %d, %d, %d and %d", len(out[keys["a"]]), len(out[keys["Films/b"]]), len(out[keys["Films/c"]]), len(out[keys["notes"]]))
+	}
+	if deletions["a"] == 0 || len(out[keys["chunk"]]) != 1 {
+		t.Errorf("the chunk below the number %d of a deletion of the view: found %d times, want 1", deletions["a"], len(out[keys["chunk"]]))
 	}
 }
 

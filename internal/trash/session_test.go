@@ -391,6 +391,23 @@ func TestRetire(t *testing.T) {
 	}
 }
 
+// A transfer whose move lost its disk gives the catalog's error when the disk's state cannot be recorded: the error
+// ends the run, and is never dropped for a look at an entry the trash does not hold.
+func TestATransferGivesTheCatalogsErrorAfterAMoveThatFailed(t *testing.T) {
+	b := newBench(t)
+	s := b.opened()
+	f := b.fileA()
+	b.failOn("t3", "sync", syscall.EIO)
+	b.refuse("no_state", "UPDATE OF state ON disks")
+	got, err := s.Transfer(t.Context(), f, copyOn(f, "t3"))
+	if err == nil || got != OutcomeIOError {
+		t.Errorf("%q, %v, want io-error with the catalog's error", got, err)
+	}
+	if journal := b.text("SELECT group_concat(kind || ' ' || state, ', ') FROM ops"); journal != "trash planned" {
+		t.Errorf("the journal says %q", journal)
+	}
+}
+
 // The copy a cache disk held goes to its trash, then is purged from there at once, which gives its space back; a purge
 // that fails leaves it in the trash, for its retention or trash.max_size (specs.md §19). A disk that may only be read
 // keeps it.

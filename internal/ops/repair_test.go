@@ -126,6 +126,9 @@ func TestAPurgeOfChunksLeavesWhatIsNoChunk(t *testing.T) {
 	if err := d.PurgeChunks(op); err != nil {
 		t.Fatal(err)
 	}
+	// What a purge does next (trash.purgeChunks), here at a folder that stays: it removes no folder that holds
+	// something, and looks no further down than the entry's own name, which is a folder that opens.
+	d.CleanTrash(op.Path2)
 	for _, name := range chunks {
 		if !absent(mount, folder+"/"+name) {
 			t.Errorf("chunk %s stays", name)

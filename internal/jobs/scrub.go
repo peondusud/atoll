@@ -456,8 +456,12 @@ func (s *scrubber) corrupt(ctx context.Context, d *config.Disk, cp *catalog.Scru
 		}
 	}
 	f, err := catalog.FileByID(ctx, s.db, cp.FileID)
-	if err != nil || f == nil {
+	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
+	}
+	if f == nil {
+		// Only under a dry run, which takes no lock: a pass removed the file since the scrub read its copy's row.
+		return fmt.Errorf("scrub: the file of %q on %s is in the catalog no more", cp.Path, d.ID)
 	}
 	healthy, err := findHealthy(ctx, s.session, f, d.ID, cp.Chunks)
 	if err != nil {

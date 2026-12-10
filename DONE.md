@@ -2,6 +2,33 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The named equivalents the re-reading found wrong or unproven are tests now, 2026-12-10 (specs.md §27)
+
+- **What it was** (TODO.md, the re-reading of 2026-12-09): 21 entries of `test/ci/mutation-equivalents.txt` left a mutant out of its package's measure on an argument that did not hold, or that left a case out. None was a fault of the code. Each was to be killed by a test or argued again against both sides of its mutant.
+- **Killed by a test written for it, seventeen**, each test seen passing on the code and failing on its mutant, made by hand in a copy of the tree:
+  - `internal/ops/disk.go:1623:24`, both mutators: `CleanTrash` of a folder of chunks that keeps what is no chunk, in `TestAPurgeOfChunksLeavesWhatIsNoChunk`; the mutant indexes past the place.
+  - `internal/ops/disk.go:1440:16`: a file below `<date>/<N>.chunks/` where `N` is a deletion of the view, in `TestOwnFilesLeaveOutWhatTheViewDeleted`.
+  - `internal/trash/restoreto.go:211:27`: `TestAPartOfWholeChunksHasAHashForEachAndNoMore`, a part of exactly one chunk and an empty one.
+  - `internal/trash/folders.go:21:36`: `TestACopyThatLeftTheRootKeepsNoFolderForTheNextRun`. The entry argued another mutant than the column's; the real one records "." as a folder left.
+  - `internal/trash/linkguard.go:106:77`: the subtest "link guard turned off" of `TestNothingMovesBeforeItIsJournaled`, the catalog refusing the operation with the disk sound.
+  - `internal/trash/trash.go:907:45`: `TestATransferGivesTheCatalogsErrorAfterAMoveThatFailed`. Another entry that argued the wrong mutant: the real one drops the catalog's error.
+  - `internal/trash/trash.go:2093:18`: `TestAPurgeOfALastNameLooksAtNoOtherName`, a name the catalog still gives the inode, removed by a user, whose look fails.
+  - `internal/jobs/repair.go:110:21`: `TestARepairAsksOnceOfACopyItCouldNotRead`; the mutant tries again and repairs where the code says `no-healthy-copy`.
+  - `internal/jobs/replicate.go:1124:40`: `TestAParentTakenSinceTheLookIsAPathTaken`, `path-taken` and not a conflict.
+  - `internal/jobs/parallel.go:328:33`: `TestNoCopyIsReadAheadWhileAsManyRunAsMay`; the mutant starts a ninth copy before the first's result is given, seen through `skip`, on the run's own goroutine, so the test does not depend on timing (three runs of three on each side).
+  - `internal/jobs/replicate.go:556:54`: `TestACopyToADiskTheRunCouldNotOpenIsUnavailable`; the mutant dereferences nil.
+  - `internal/jobs/viewops.go:73:35` and `:878:37`, whose argument was false since migration 0034 keys a folder made or removed: `TestAFolderTheViewMadeIsAskedNothingOfItsHolders`, and one case more of `TestWhatAPassReadsOfAFolderRenamedPastTheView`.
+  - `internal/jobs/viewops.go:472:24`: `TestAFileAtTheOldNameIsNoRenameADiskMissed`. The case left out was the dry run, which lists the rename the mutant gives and no pass makes.
+  - `internal/jobs/xattrs.go:46:23`: `TestAnAttributeWaitsForALookAtItsDisk`. The case left out was a disk the session reads and the pass did not look at: the mutant gave its attributes to the other copy.
+  - `internal/jobs/scrub.go:459:16`: `TestACorruptCopyWhoseFileIsGoneEndsTheScrubSayingSo`, with a fix, below.
+- **Already killed by the tests there were, two**, the entries simply wrong: `internal/jobs/viewops.go:889:24` (`TestWhatAPassReadsOfAFolderRenamedPastTheView`, "keying another folder of t1") and `internal/jobs/replicate.go:472:20` (`TestACopyDoesNotWaitForADiskPresentWithoutTheFolder` and two more). Both arguments read `a || b && c` as `(a || b) && c`.
+- **Argued again, one**: `internal/jobs/replicate.go:493:22`. The mutant looks once more at the folder on the copy's source and target; the argument now says what that look costs when it fails.
+- **Not an equivalent, one, out of the list**: `internal/jobs/modify.go:434:31`. A write within one tick of the filesystem's clock changes a size and leaves the change time, so the mutant differs from the code. No test makes that without a seam that changes what `Info` gives (TODO.md, the faults that cannot be injected). It counts as a mutant that lives in `jobs`' measure, whose gate has 16 of margin.
+- **A fault found on the way, fixed** (`internal/jobs/scrub.go`): a scrub that found a copy corrupt and no row of its file ended with the error `catalog: %!w(<nil>)`, a nil error wrapped. Only a dry run can meet it: it takes no lock, so a pass may remove the file between the scrub's read of the copy's row and its read of the file. The test first, seen failing on that text; the error now names the copy and its disk. The scrub still ends there, as before.
+- **The list**: 180 entries from 200; `test/ci/mutation-equivalents.sh` passes.
+- **Choice made alone, to confirm**: the scrub's dry run still ends with an error on a file removed under it, where it could pass over that copy and go on.
+- **Left** (TODO.md): four entries read sound whose argument does not say the call more their mutant makes, and three arguments of `jobs` that cite lines that moved.
+
 ## The API's socket stays where something still answers on it, 2026-12-10 (specs.md §25.1)
 
 - **What it was** (the review of 2026-12-09, TODO.md): the daemon replaced whatever socket it found at `api.socket`, on its type alone (`fsx.ListenSocket`), with no look for a daemon that still listens there. A second daemon given the same path, as two pools left with the default `/run/atoll/atoll.sock`, took the first's place: the first went on running and answered nobody, and when the second stopped it removed the path.

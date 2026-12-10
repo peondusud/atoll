@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -268,6 +269,36 @@ func TestASyncAfterTheRemovalFails(t *testing.T) {
 	}
 	if got := b.count("SELECT count(*) FROM entries WHERE disk_id = 't3' AND lpath = x'64'"); got != 0 {
 		t.Errorf("%d rows", got)
+	}
+}
+
+// A copy that leaves the root of a disk leaves no folder to look at, the root never being one (specs.md §17.5): where
+// its disk is lost before the run ends, no folder of that disk waits for the next run, and the journal records the
+// folders as looked at through that copy's operation at least.
+func TestACopyThatLeftTheRootKeepsNoFolderForTheNextRun(t *testing.T) {
+	b := newBench(t)
+	b.addFiles("z")
+	// The copy of a goes to the trash of t3; then a sync fails there, at the copy of z, and the disk is lost.
+	late := false
+	b.fail[b.dirs["t3"]] = func(call, name string) error {
+		late = late || name == "z"
+		if late && call == "sync" {
+			return syscall.EIO
+		}
+		return nil
+	}
+	_, summary := b.prune()
+	journal := b.text("SELECT group_concat(disk_id || ' ' || CAST(path AS TEXT) || ' ' || state, ', ') FROM (SELECT disk_id, path, state FROM ops ORDER BY id)")
+	if !summary.DiskLost || journal != "t3 a done, t3 z planned" {
+		t.Fatalf("lost: %v, the journal: %q, want a root's copy sent to the trash of a disk lost after it", summary.DiskLost, journal)
+	}
+	// The first operation is the root's copy's; the second, left planned, is for its own run to look at (flaw 74).
+	through, err := catalog.FoldersTidiedThrough(t.Context(), b.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if through < 1 {
+		t.Errorf("the folders are recorded as looked at through the operation %d, want the first at least", through)
 	}
 }
 

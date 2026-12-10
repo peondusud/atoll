@@ -161,6 +161,39 @@ func TestAForcedRunReadsNoReplicaOnADiskItCouldNotOpen(t *testing.T) {
 	}
 }
 
+// A copy to a disk whose opening failed earlier in the run, the failure the catalog's and the forced look's to pass
+// over, finds no handle and no error there: it is unavailable, as on a disk that cannot be reached, and waits (specs.md
+// §10, §14.1).
+func TestACopyToADiskTheRunCouldNotOpenIsUnavailable(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "a", "content")
+	b.scan(false)
+	if items, _ := b.replicate("", ReplicateOptions{Now: true}); len(items) != 1 || items[0].Outcome != OutcomeReplicated {
+		t.Fatalf("%+v", items)
+	}
+	b.write("t1", "b", "to copy")
+	b.scan(false)
+	d := &b.config.Disks[1]
+	text, err := layout.MarkerText(layout.Marker{PoolID: b.config.PoolID, DiskID: d.ID, FSUUID: d.UUID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.dirs["t2"], "Atoll", layout.MarkerName), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.exec("CREATE TRIGGER refuse BEFORE UPDATE OF marker_seen_ns ON disks WHEN NEW.id = 't2' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+	items, _ := b.replicate("", ReplicateOptions{Now: true, Force: true})
+	if len(items) != 1 || items[0].Path != "b" || items[0].Outcome != OutcomeUnavailable {
+		t.Fatalf("%+v", items)
+	}
+	if b.exists("t2", "media/b") || b.count("SELECT count(*) FROM ops WHERE kind = 'create'") != 1 {
+		t.Error("the copy was made, or journaled")
+	}
+	if got := b.count("SELECT count(*) FROM jobs WHERE state = 'queued'"); got != 1 {
+		t.Errorf("%d jobs wait", got)
+	}
+}
+
 // A copy whose source a copy beside it lost while it looked at it journals nothing: it ends unavailable, as one that
 // starts then would, and its job waits, no attempt counted (specs.md §14.2, invariant 4).
 func TestACopyWhoseSourceWasLostBesideItJournalsNothing(t *testing.T) {

@@ -30,3 +30,29 @@ func TestAnAttributeReachesTheCopiesPastOneThatWaits(t *testing.T) {
 		t.Errorf("t3 holds %v", got)
 	}
 }
+
+// An attribute set through the view waits while the pass looked at nothing of the disk of the copy changed, neither
+// walked nor spared (giveXattrsOf; specs.md §21.2): what the session can still read there is not what this pass saw,
+// and nothing of it goes to the file's other copy.
+func TestAnAttributeWaitsForALookAtItsDisk(t *testing.T) {
+	b, w, disk, other := xattrPool(t, "")
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	p := unitPass(t, b, nil)
+	p.walked[disk] = false
+	if err := p.readViewOps(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := p.giveXattrs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(waiting) != 1 {
+		t.Errorf("waiting: %v", waiting)
+	}
+	if got := xattrOutcomes(p.out.Operations); len(got) != 0 {
+		t.Errorf("operations xattr %q", got)
+	}
+	if got := b.xattrsOf(other, "media/Films/a.mkv"); got["user.DOSATTRIB"] != "" {
+		t.Errorf("%s holds %v", other, got)
+	}
+}

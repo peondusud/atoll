@@ -673,6 +673,33 @@ func TestRepairWithNoHealthyCopy(t *testing.T) {
 	}
 }
 
+// A copy that could not be read to check it is no healthy copy of this run: the corrupt one stays as it is, for the
+// next run, and is not tried again in this one, which tries again only the copies of a file one of whose copies it
+// found to hold the file's content (specs.md §16.1).
+func TestARepairAsksOnceOfACopyItCouldNotRead(t *testing.T) {
+	b, data := repairBench(t, "")
+	rotten := b.rotChunks("t2", "a.mkv", data, 1)
+	b.scrub(ScrubOptions{Apply: true})
+	failed := 0
+	b.fail[b.dirs["t1"]] = func(call, name string) error {
+		if call == "openfile" && name == "a.mkv" && failed == 0 {
+			failed++
+			return syscall.EACCES
+		}
+		return nil
+	}
+	out := b.repair(RepairOptions{Apply: true})
+	if failed != 1 || len(out.Items) != 1 || out.Items[0].Outcome != OutcomeNoHealthyCopy {
+		t.Fatalf("the healthy copy's open failed %d times: %+v", failed, out)
+	}
+	if b.read("t2", "a.mkv") != string(rotten) || b.count("SELECT count(*) FROM ops") != 0 {
+		t.Error("the corrupt copy was written, or something journaled")
+	}
+	if got := b.text("SELECT group_concat(disk_id || ' ' || state, ', ') FROM (SELECT disk_id, state FROM copies ORDER BY disk_id)"); got != "t1 ok, t2 corrupt" {
+		t.Errorf("the copies: %s", got)
+	}
+}
+
 // The chunks a repair saved make an entry of the trash that is listed, never restored, and purged whole, its folders
 // with it (specs.md §17).
 func TestTheChunksOfARepairInTheTrash(t *testing.T) {
