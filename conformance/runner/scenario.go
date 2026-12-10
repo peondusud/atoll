@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -170,6 +171,8 @@ func stepFields(do string) ([]string, bool) {
 		return []string{"query", "rows"}, true
 	case "write_system":
 		return []string{"name", "text"}, true
+	case "put_back":
+		return []string{"name"}, true
 	case "expect_system":
 		return []string{"files", "absent"}, true
 	default:
@@ -230,6 +233,10 @@ func parseScenario(data []byte) (*scenario, error) {
 		case st.Do == "write_system" && (st.Name == nil || st.Text == nil):
 			err = errors.New("no name, or no text")
 		case st.Do == "write_system":
+			err = checkSystemName(*st.Name)
+		case st.Do == "put_back" && st.Name == nil:
+			err = errors.New("no name")
+		case st.Do == "put_back":
 			err = checkSystemName(*st.Name)
 		case st.Do == "expect_system":
 			err = checkSystemFiles(st.Files, st.Absent)
@@ -615,11 +622,33 @@ func (b *sandbox) do(s *step) error {
 	case "write_system":
 		text := strings.ReplaceAll(*s.Text, sandboxToken, b.dir)
 		return os.WriteFile(filepath.Join(b.dir, *s.Name), []byte(text), 0o600)
+	case "put_back":
+		return b.putBack(*s.Name)
 	case "expect_system":
 		return b.expectSystem(s)
 	default:
 		return b.fileStep(s)
 	}
+}
+
+// putBack copies a backup of the catalog, a name of ${SANDBOX}/backups/, over the catalog, and removes the log and the
+// shared memory the catalog left beside it, which SQLite would play into the backup: what a user does who puts a
+// backup back, every process of Atoll's stopped (specs.md §9).
+func (b *sandbox) putBack(name string) error {
+	data, err := os.ReadFile(filepath.Join(b.dir, "backups", name))
+	if err != nil {
+		return err
+	}
+	catalog := filepath.Join(b.dir, "catalog.db")
+	if err := os.WriteFile(catalog, data, 0o600); err != nil {
+		return err
+	}
+	for _, beside := range []string{"-wal", "-shm"} {
+		if err := os.Remove(catalog + beside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // runnersNames are the names of the sandbox the runner itself makes, which no step of the system writes or looks at.

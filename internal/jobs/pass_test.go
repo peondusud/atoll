@@ -335,6 +335,23 @@ func (b *bench) exec(query string, args ...any) {
 	}
 }
 
+// ownTrash moves a copy of t1 into the disk's own trash, as an operation of Atoll's does, under an id the catalog
+// gave: one past its counter would tell a catalog older than the disk (specs.md §9). It gives the folder it is in.
+func (b *bench) ownTrash(name string) string {
+	b.t.Helper()
+	if err := catalog.StartOpsAfter(b.t.Context(), b.db, 9); err != nil {
+		b.t.Fatal(err)
+	}
+	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
+	if err := os.MkdirAll(trash, 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", name), filepath.Join(trash, name)); err != nil {
+		b.t.Fatal(err)
+	}
+	return trash
+}
+
 func (b *bench) scan(full bool) {
 	b.t.Helper()
 	if _, err := watch.Scan(b.t.Context(), b.db, b.config, b, watch.Options{Full: full}); err != nil {
@@ -626,13 +643,7 @@ func TestADeletionFromAReadonlyDisk(t *testing.T) {
 // A copy in the disk's own trash is not a user's deletion: its row goes, and nothing propagates.
 func TestACopyFoundInItsOwnTrash(t *testing.T) {
 	b := pool(t)
-	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-	if err := os.MkdirAll(trash, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-		t.Fatal(err)
-	}
+	b.ownTrash("a")
 	out := b.settle()
 	if len(out.Decisions) != 1 || out.Decisions[0].Kind != "kept" {
 		t.Fatalf("decided %+v", out.Decisions)
@@ -654,13 +665,7 @@ func TestAnotherFileWithTheInodeInItsOwnTrash(t *testing.T) {
 	if b.count("SELECT count(*) FROM copies WHERE btime_ns IS NULL") > 0 {
 		t.Skip("this filesystem gives no creation time")
 	}
-	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-	if err := os.MkdirAll(trash, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-		t.Fatal(err)
-	}
+	b.ownTrash("a")
 	// What the row says of the file is what a file that took its inode would not match.
 	b.exec("UPDATE copies SET btime_ns = btime_ns + 1 WHERE disk_id = 't1'")
 	out := b.settle()
@@ -2857,13 +2862,7 @@ func TestAClockThroughItsVerdicts(t *testing.T) {
 	})
 	t.Run("own to gone", func(t *testing.T) {
 		b := pool(t)
-		trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-		if err := os.MkdirAll(trash, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-			t.Fatal(err)
-		}
+		trash := b.ownTrash("a")
 		b.pass()
 		first, kind := clock(b)
 		if kind != "own" {

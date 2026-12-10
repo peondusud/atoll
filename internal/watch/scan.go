@@ -124,6 +124,12 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	// The ids the catalog had given before this scan gave any: a link past its files is no link of this scan's
+	// (specs.md §9).
+	began, err := catalog.IDsGiven(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
 		d := &c.Disks[i]
@@ -132,7 +138,7 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 			continue
 		}
 		// Confirmed as a pass's look is, and every time, as a scan records what it found (specs.md §10, §15.10).
-		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID)}
+		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID), Began: &began}
 		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
@@ -299,6 +305,9 @@ type Look struct {
 	// Names limits the look to the names the watcher gave, and to what they hold (specs.md §15.13); nil walks the whole
 	// disk.
 	Names []Named
+	// Began is the highest ids the catalog had given as the run began, which a look that writes compares the names of
+	// the disk's links/ with, before it records anything (specs.md §9); nil reads them as the look begins.
+	Began *catalog.Given
 }
 
 // Compare walks each disk not failed and compares it with the catalog, as a scan would, and writes nothing, to the
@@ -370,26 +379,17 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		return r, nil
 	}
 	var found *catalog.Walk
-	// What the view gives of the attributes from the catalog is read now, with the walk (§21.2).
-	reads, err := newXattrReader(ctx, db, c, d, look, now)
-	if err != nil {
-		return nil, err
-	}
-	if look.Names != nil {
-		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
-	} else {
-		var walked *Walked
-		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
-		var known int64
-		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
-			return nil, fmt.Errorf("catalog: %w", err)
-		}
-		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
-			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
+	// A catalog older than what the disk holds records nothing of it: its next ids would be ones the disk already names
+	// (specs.md §9). A disk whose names cannot be read is one that could not be read through; a catalog that cannot be
+	// read is the run's failure below, as the catalog older is, never the disk's.
+	var err error
+	if look.Write {
+		if err = CatalogOlder(ctx, db, m, d, look.Began); errors.Is(err, ErrNamesUnread) {
+			err = fmt.Errorf("%w: %w", ErrInterrupted, err)
 		}
 	}
-	if found != nil {
-		found.Xattrs = reads.look()
+	if err == nil {
+		found, err = lookAt(ctx, db, c, m, d, r, now, look)
 	}
 	switch {
 	case errors.Is(err, ErrInterrupted):
@@ -432,6 +432,33 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	}
 	r.Walked = true
 	return r, nil
+}
+
+// lookAt walks a disk, or looks at the names the watcher gave, and compares what it finds with the catalog.
+func lookAt(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, d *config.Disk, r *Report, now int64, look *Look) (*catalog.Walk, error) {
+	var found *catalog.Walk
+	// What the view gives of the attributes from the catalog is read now, with the walk (§21.2).
+	reads, err := newXattrReader(ctx, db, c, d, look, now)
+	if err != nil {
+		return nil, err
+	}
+	if look.Names != nil {
+		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
+	} else {
+		var walked *Walked
+		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
+		var known int64
+		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
+			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
+		}
+	}
+	if found != nil {
+		found.Xattrs = reads.look()
+	}
+	return found, err
 }
 
 func needsConfirming(r *Report) bool {

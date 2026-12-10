@@ -170,6 +170,15 @@ func (b *bench) write(disk, path, text string) {
 	}
 }
 
+// gave makes the catalog one that gave its files ids up to id: the links a test places by hand are then ones of its
+// own, none past its files (specs.md §9).
+func (b *bench) gave(id int64) {
+	b.t.Helper()
+	if err := catalog.StartFilesAfter(b.t.Context(), b.db, id); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
 func (b *bench) scan(opts Options) *Outcome {
 	b.t.Helper()
 	out, err := Scan(b.t.Context(), b.db, b.config, b, opts)

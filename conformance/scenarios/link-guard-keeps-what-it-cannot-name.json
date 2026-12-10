@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md \u00a717",
-  "description": "What the links folder holds that Atoll did not make, or whose path nothing records, stays as it is: neither removed nor sent to the trash.",
+  "spec": "specs.md \u00a79, \u00a717",
+  "description": "What the links folder holds that Atoll did not make, or whose path nothing records, stays as it is: neither removed nor sent to the trash. A file there named as a link of a file the catalog never gave is first the sign of a catalog older than its disk (\u00a79): the pass fails with 1, and atoll catalog rebuild, whose files start past that name, is the way on. The link the old catalog made of a file, which names none of the new one, goes, its data held by the file's own name and its new link.",
   "disks": [
     {
       "id": "t1",
@@ -76,15 +76,8 @@
         "daemon",
         "--until-idle",
         "--json"
-      ]
-    },
-    {
-      "do": "atoll",
-      "args": [
-        "daemon",
-        "--until-idle",
-        "--json"
-      ]
+      ],
+      "exit": 1
     },
     {
       "do": "expect_tree",
@@ -115,11 +108,64 @@
       ]
     },
     {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/100",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/99",
+          "size": 10
+        },
+        {
+          "path": "Atoll/links/notes.txt",
+          "size": 5
+        },
+        {
+          "path": "Atoll/links/007",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
       "do": "expect_catalog",
-      "query": "SELECT count(*) FROM ops",
+      "query": "SELECT id FROM files",
       "rows": [
         [
-          2
+          100
         ]
       ]
     },

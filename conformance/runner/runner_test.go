@@ -586,6 +586,21 @@ func TestSystemFiles(t *testing.T) {
 	})
 }
 
+// put_back copies a backup over the catalog, and removes the log and the shared memory beside it.
+func TestPutBack(t *testing.T) {
+	made := `[ -d backups ] || { mkdir backups && printf old > backups/b.db && printf new > catalog.db && printf log > catalog.db-wal && printf shared > catalog.db-shm; }`
+	body := func(step string) string {
+		return steps(`{"do": "atoll"}, ` + step + `, {"do": "atoll"}, {"do": "expect_system", "files": [{"name": "catalog.db", "text": "old"}], "absent": ["catalog.db-wal", "catalog.db-shm"]}`)
+	}
+	checkVerdicts(t, []verdictCase{
+		{"the backup over the catalog", made, body(`{"do": "put_back", "name": "b.db"}`), ""},
+		{"no such backup", made, body(`{"do": "put_back", "name": "c.db"}`), "c.db"},
+		{"no name", "exit 0", steps(`{"do": "put_back"}`), "no name"},
+		{"a path, not a name", "exit 0", steps(`{"do": "put_back", "name": "../atoll.toml"}`), "not a name"},
+		{"a field that does not apply", "exit 0", steps(`{"do": "put_back", "name": "b.db", "text": "x"}`), "does not apply"},
+	})
+}
+
 func TestTimeout(t *testing.T) {
 	stepTimeout = 100 * time.Millisecond
 	defer func() { stepTimeout = 2 * time.Minute }()

@@ -127,6 +127,7 @@ func TestAWalkLeavesOutTheGuardsLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		b.gave(9)
 		return b
 	}
 	b := linked(t)
@@ -445,6 +446,7 @@ func TestALinkTheGuardMakesMeanwhileLeavesAFileItsName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	b.gave(9)
 	first, made := "", false
 	b.wrap = func(_ string, d fsx.Dir) fsx.Dir {
 		return fsx.Fault(d, func(call, name string) error {

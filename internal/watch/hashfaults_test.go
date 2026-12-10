@@ -82,6 +82,7 @@ func TestTheFolderOfLinksWhenItDoesNotAnswer(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(links, "2"), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
+		b.gave(2)
 		return b
 	}
 	look := func(t *testing.T, b *bench, fail func(call, name string) error) *Report {

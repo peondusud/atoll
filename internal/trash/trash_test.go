@@ -28,15 +28,17 @@ import (
 // bench is a pool of real folders, on a machine that says each is a disk, and that can make any call
 // on one fail, or its head unreadable.
 type bench struct {
-	t       *testing.T
-	db      *sql.DB
-	config  *config.Config
-	dirs    map[string]string
-	fail    map[string]func(call, name string) error
-	unread  map[string]bool
-	ro      map[string]bool
-	confirm map[string]int
-	points  []string
+	t      *testing.T
+	db     *sql.DB
+	config *config.Config
+	dirs   map[string]string
+	fail   map[string]func(call, name string) error
+	// failRoot says which folders, by their whole path, cannot be opened as a root, and with what.
+	failRoot map[string]error
+	unread   map[string]bool
+	ro       map[string]bool
+	confirm  map[string]int
+	points   []string
 	// at says what happens when an operation reaches a point, once.
 	at map[string]func()
 	// beforeRead says what happens just before a read past the cache of a mount, once.
@@ -118,6 +120,9 @@ func (b *bench) Checkpoint(point string) {
 }
 
 func (b *bench) OpenRoot(mount, root string) (fsx.Dir, error) {
+	if err := b.failRoot[filepath.Join(mount, root)]; err != nil {
+		return nil, err
+	}
 	return fsx.OpenDir(filepath.Join(mount, root)) //nolint:wrapcheck // a test double
 }
 

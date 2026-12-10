@@ -21,6 +21,7 @@ import (
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/integrity"
+	"github.com/peondusud/atoll/internal/layout"
 	"github.com/peondusud/atoll/internal/names"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -123,6 +124,16 @@ func newPool(t *testing.T, prepare func(mount string)) *pool {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	p := &pool{t: t, mount: mount, config: c, db: db, machine: &poolMachine{uuid: uuid}}
+	// The links a case placed by hand are ones this catalog gave: its files start past them, as no catalog names a file
+	// past its own (specs.md §9).
+	placed, _ := os.ReadDir(filepath.Join(mount, "Atoll", "links"))
+	for _, e := range placed {
+		if id, ok := layout.LinkID(e.Name()); ok {
+			if err := catalog.StartFilesAfter(t.Context(), db, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := watch.Scan(t.Context(), db, c, p.machine, watch.Options{}); err != nil {
 		t.Fatal(err)
 	}
@@ -1023,13 +1034,13 @@ func TestTheRepriseOfARepairAndOfTheGuard(t *testing.T) {
 	}
 	guard := func(kind string, drop bool) repriseCase {
 		return repriseCase{name: "a link " + kind,
-			prepare: func(mount string) {
-				film(mount)
-				if drop {
-					link(t, mount, "media/Films/a", "Atoll/links/1")
-				}
-			},
+			prepare: film,
 			start: func(p *pool) (*Op, func(d *Disk) error) {
+				// The link of the file, made once the catalog gave the file its id, as the guard makes it: one there before
+				// would name a file the catalog had not given (specs.md §9).
+				if drop {
+					link(t, p.mount, "media/Films/a", "Atoll/links/1")
+				}
 				id := p.count("SELECT id FROM files WHERE lpath = CAST('Films/a' AS BLOB)")
 				if id != 1 {
 					p.t.Fatalf("the file is %d", id)

@@ -288,3 +288,54 @@ func TestKeepLeftover(t *testing.T) {
 	}
 	look(map[string]string{fresh + "-20261121T063100Z-wal": "a log", kept: "old"}, fresh+"-wal")
 }
+
+// The highest id a catalog ever gave an operation and a file is its table's counter, which stays where a row removed
+// left it and which a counter started past a disk's names moves, and never less than the highest id a row holds: 0
+// for a table that gave none (specs.md §9). A disk that names one past it holds what the catalog never knew.
+func TestIDsGiven(t *testing.T) {
+	db, _ := newPool(t)
+	ctx := t.Context()
+	want := func(when string, op, file int64) {
+		t.Helper()
+		got, err := IDsGiven(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != (Given{Op: op, File: file}) {
+			t.Errorf("%s: %+v, want operations %d and files %d", when, got, op, file)
+		}
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("a catalog that gave none", 0, 0)
+	exec("INSERT INTO ops(disk_id, kind, path, started_ns, state) VALUES ('d', 'trash', x'61', 0, 'done')")
+	exec("INSERT INTO files(lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (x'61', 1, 0, 0, 'manual', 'ok', 0, 0)")
+	exec("INSERT INTO files(lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (x'62', 1, 0, 0, 'manual', 'ok', 0, 0)")
+	want("rows", 1, 2)
+	exec("DELETE FROM files")
+	exec("DELETE FROM ops")
+	want("rows removed", 1, 2)
+	if err := StartOpsAfter(ctx, db, 40); err != nil {
+		t.Fatal(err)
+	}
+	if err := StartFilesAfter(ctx, db, 7); err != nil {
+		t.Fatal(err)
+	}
+	want("counters started past names", 40, 7)
+	// A row past its table's counter, which nothing of Atoll's writes: the counter read alone would say less.
+	exec("INSERT INTO ops(id, disk_id, kind, path, started_ns, state) VALUES (90, 'd', 'trash', x'61', 0, 'done')")
+	exec("UPDATE sqlite_sequence SET seq = 40 WHERE name = 'ops'")
+	exec("INSERT INTO files(id, lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (50, x'63', 1, 0, 0, 'manual', 'ok', 0, 0)")
+	exec("UPDATE sqlite_sequence SET seq = 7 WHERE name = 'files'")
+	want("a row past the counter", 90, 50)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := IDsGiven(ctx, db); err == nil {
+		t.Error("a catalog closed gave its ids")
+	}
+}

@@ -70,7 +70,10 @@ type Session struct {
 	apply   bool
 	// writes says that the session may write to the disks: false for one that only confirms them to read through
 	// them, which then resolves nothing a crash left and cleans no tmp/ (specs.md §17.2).
-	writes    bool
+	writes bool
+	// began is the highest ids the catalog had given as the session opened: a link past its files is no link of this
+	// run's (specs.md §9).
+	began     catalog.Given
 	now       int64
 	retention time.Duration
 	// newest is the newest time the catalog saw when the session opened, and behind whether the clock was earlier
@@ -121,6 +124,9 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	}
 	s.retention = retention
 	if s.newest, s.behind, err = catalog.ClockBehind(ctx, db, s.now); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if s.began, err = catalog.IDsGiven(ctx, db); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	if s.verdicts, err = watch.CheckDisks(ctx, db, c, m, s.now); err != nil {
@@ -468,6 +474,16 @@ func (s *Session) open(ctx context.Context, id string) (*ops.Disk, error) {
 			}
 		}
 		if s.writes && s.writable(id) {
+			// Before anything is journaled there, and before tmp/ is read, whose names move the operations' counter: a
+			// catalog older than what the disk holds writes nothing more (specs.md §9).
+			if err := s.olderThan(ctx, id); err != nil {
+				handle.Close()
+				return nil, err
+			}
+			if !readable(sl.state) {
+				handle.Close()
+				return nil, nil //nolint:nilnil // a disk lost is one that cannot be reached
+			}
 			if err := s.cleanTmp(ctx, id, handle); err != nil {
 				handle.Close()
 				return nil, err
@@ -482,6 +498,26 @@ func (s *Session) open(ctx context.Context, id string) (*ops.Disk, error) {
 	}
 	sl.handle = handle
 	return handle, nil
+}
+
+// olderThan refuses a disk that names an operation or a file past those the catalog ever gave, the files as the
+// session opened: the catalog is older than what that disk holds, and the run writes nothing more (specs.md §9). A
+// disk whose names cannot be read is lost: nothing says what it names. A catalog that cannot be read is the run's
+// failure, never the disk's.
+func (s *Session) olderThan(ctx context.Context, id string) error {
+	err := watch.CatalogOlder(ctx, s.db, s.machine, s.slots[id].config, &s.began)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, watch.ErrNamesUnread):
+		return s.lose(ctx, id, err)
+	}
+	return fmt.Errorf("%w", err)
+}
+
+// Began gives the highest ids the catalog had given as the session opened (specs.md §9).
+func (s *Session) Began() *catalog.Given {
+	return &s.began
 }
 
 // cleanTmp removes what copies done or undone left in the disk's tmp/, now that a command that writes has

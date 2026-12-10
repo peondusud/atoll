@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md \u00a717.1, \u00a717.3",
-  "description": "A file already where the trash wants this one stays, as does the copy: path-taken is for a restore, so this is an io-error. The next operation has another place.",
+  "spec": "specs.md \u00a79, \u00a717.1, \u00a717.3",
+  "description": "A file already where the trash wants the next operation's is the sign of a catalog older than its disk (\u00a79): the folder is named by an id the catalog has not given. prune fails with 1 as it opens that disk, nothing journaled nor moved, and says to-trash without --yes, which reads none of those names. After atoll catalog rebuild, which lists that file as an entry of the reason unknown and starts its operations past it, the next operation has another place.",
   "disks": [
     {
       "id": "t1",
@@ -68,51 +68,38 @@
       "do": "atoll",
       "args": [
         "prune",
-        "--yes",
         "--json"
       ],
-      "exit": 4,
+      "exit": 3,
       "stdout_json": {
-        "applied": true,
-        "bytes": 0,
+        "applied": false,
+        "bytes": 1024,
         "copies": [
           {
             "path": "a",
             "disk": "t3",
             "size": 1024,
-            "outcome": "io-error"
+            "outcome": "to-trash"
           }
         ]
       }
     },
     {
-      "do": "expect_catalog",
-      "query": "SELECT id, kind, state FROM ops ORDER BY id",
-      "rows": [
-        [
-          1,
-          "trash",
-          "undone"
-        ]
-      ]
+      "do": "atoll",
+      "args": [
+        "prune",
+        "--yes",
+        "--json"
+      ],
+      "exit": 1
     },
     {
       "do": "expect_catalog",
-      "query": "SELECT count(*) FROM trash",
+      "query": "SELECT (SELECT count(*) FROM ops), (SELECT count(*) FROM trash)",
       "rows": [
         [
+          0,
           0
-        ]
-      ]
-    },
-    {
-      "do": "expect_catalog",
-      "query": "SELECT level, kind, json_extract(data, '$.op') FROM events WHERE kind = 'op-undone'",
-      "rows": [
-        [
-          "warning",
-          "op-undone",
-          1
         ]
       ]
     },
@@ -129,6 +116,29 @@
           "path": "Atoll/trash/2026-01-01/1/a",
           "text": "foreign"
         }
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"trash_listed\": 1,"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason, disk_id FROM trash",
+      "rows": [
+        [
+          1,
+          "unknown",
+          "t3"
+        ]
       ]
     },
     {
@@ -158,7 +168,7 @@
         [
           1,
           "trash",
-          "undone"
+          "done"
         ],
         [
           2,

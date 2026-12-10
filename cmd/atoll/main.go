@@ -21,6 +21,7 @@ import (
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/names"
 	"github.com/peondusud/atoll/internal/telemetry"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // The exit codes of specs.md §29.3.
@@ -281,6 +282,10 @@ func usage(stderr io.Writer, message string) int {
 
 func failure(stderr io.Writer, err error) int {
 	report(stderr, err.Error())
+	if errors.Is(err, watch.ErrCatalogOlder) {
+		// What to do, in the user's language: the error itself comes from below the CLI (specs.md §9).
+		report(stderr, T("the catalog is older than what a disk holds, as a backup put back is: atoll catalog rebuild makes a new catalog from the disks"))
+	}
 	return exitError
 }
 
