@@ -534,6 +534,28 @@ func inClear(tree map[string]any) []Problem {
 	return out
 }
 
+// unsendable warns about an address that no request can be sent to, by the fixed table of specs.md §29.5
+// (value.HTTPAddressFault): the schema takes it, and each notification or alert then fails (specs.md §24.4; the
+// maintainer, 2026-12-10). A media server's address, ntfy's and Gotify's, whatever secret goes with them. The warning
+// says what the table found and quotes nothing of the address, which may hold a secret. A warning, not a refusal:
+// version 1 takes such a configuration.
+func unsendable(tree map[string]any) []Problem {
+	var out []Problem
+	add := func(key, address string) {
+		if fault := value.HTTPAddressFault(address); fault != "" {
+			out = append(out, Problem{Key: key, Message: "no request can be sent to this address: " + fault + "; it is not shown, as it may hold a secret"})
+		}
+	}
+	notify := table(tree, "notify")
+	for _, kind := range []string{Plex, Jellyfin, Emby} {
+		add("notify."+kind+".url", text(table(notify, kind), "url"))
+	}
+	alerts := table(tree, "alerts")
+	add("alerts.ntfy", text(alerts, "ntfy"))
+	add("alerts.gotify", text(alerts, "gotify"))
+	return out
+}
+
 // clearProblem is the warning of inClear for one address, when it is http:// to a host that is not this machine and
 // carries a secret, or a user in the address. The host is what follows the last "@" of the authority, which ends at
 // the first "/", "?" or "#", without its port.

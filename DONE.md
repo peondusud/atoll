@@ -2,6 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A warning for an address no request can be sent to, 2026-12-10 (specs.md §24.4, §29.5; the maintainer's remedy (a) of that day)
+
+An address that cannot be sent to loaded with no warning: the schema takes anything after `http://` or `https://` that holds no space, and each notification or alert then failed.
+
+- **The remedy, (a)**: a fixed table, Atoll's own, in the pure core (`value.HTTPAddressFault`) and pinned by a vector, `conformance/vectors/http_address.json`, 78 addresses, 46 of them refused. The configuration warns at `notify.<server>.url`, `alerts.ntfy` and `alerts.gotify` (`config.unsendable`), saying what the table found and quoting nothing of the address. `config.json` has eleven cases more, and two of its cases changed: `http:///me@nas.lan` and `http://?me@nas.lan`, which have no host, now get the warning.
+- **Asked of Go first**, by a probe, since the remedy said each line "is refused by Go's `net/url` or by the dial", and a warning given to an address that works would mislead. Four lines were not so, and the table is narrower than the remedy's words:
+  1. A port with no host is not refused: Go sent the request of `http://:8080/` to this machine. Only no host and no port is.
+  2. A `%` in the query is not looked at: `net/url` does not read a query's escapes, and the request was sent.
+  3. A control character in the fragment is not looked at: Go takes it, and a fragment is never sent.
+  4. A port is its digits whatever their number, leading zeros aside, and may be empty: `:000080` is port 80 to Go, and `host:` the scheme's own.
+  A bracket past the start of the host leaves its port unread, as Go reads such a host another way.
+- **Held to Go by tests**: `TestWhatTheTableRefusesGoSendsNothingTo` makes of each refused vector the request each sender makes, whole for ntfy, a path added for a media server and for Gotify, and asks that Go send none, through a transport that dials nothing; `TestGoSendsToWhatTheTableTakes` asks the converse of eleven addresses, so that the first cannot pass on a check that sends to nothing. `FuzzHTTPAddress` asks the same of any text, and joins the nightly fuzz by its name: 8.7 million runs in a minute here found nothing.
+- **Tests first**: the vector's test failed on a function that refused nothing.
+- **Mutants by hand**: 51, all killed, six of them by vector cases written for them (a space, the first of two `@`, a port with no host past 65535, a port of six digits, and the characters on either side of the hexadecimal digits).
+- No model formalizes §24.4 or §29.5; no fingerprint moved.
+- **To confirm**, each in `CONFIRM.md`: the four narrowings above; the two cases of `config.json` that changed; the warning given whatever secret goes with the address; two warnings at the one key for an address that would also send a secret in clear; `telemetry.otlp_endpoint` left out, as the decision names three keys; and the six wordings of what the table found, which no vector pins.
+
 ## A command that takes no lock brings nothing up to date, 2026-12-10 (specs.md §9, §15.8, §21.2, §25; the maintainer's remedy (a) of that day)
 
 A command that only reads migrated the catalog when it opened it, outside the lock: after an upgrade of the package, the first `atoll status` brought the catalog to the new schema under the daemon of the release before, whose passes then all failed on a catalog newer than its binary. Every opening did the same of the keys of the names, computed again when another version had computed them: a write of every row, outside the lock.

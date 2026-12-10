@@ -45,3 +45,12 @@ From "A command that takes no lock brings nothing up to date" (`DONE.md`, 2026-1
 12. `atoll rules check` and `atoll disk list` go on without a catalog behind, the second with a warning, as without one they cannot open. Else: exit code 1 as the others.
 13. **[data]** `atoll mount` is refused a catalog behind, exit code 1, and its unit starts it again every 10 s: after an upgrade Atoll's own view serves nothing from the restart of `atoll-mount` until the daemon was restarted and brought the catalog up to date. Else: the view waits in place for the catalog, or takes the lock itself, which §21.2 says it never does.
 14. A catalog of another pool says so before its version, and is left as it is; before, an opening migrated it and then refused it. Else: the version first.
+
+From "A warning for an address no request can be sent to" (`DONE.md`, 2026-12-10):
+
+15. The table is narrower than the words of the remedy, by what Go does, asked by a probe and held by a test: a port with no host is not refused (Go sends to this machine), nor a `%` in the query, a control character in the fragment, an empty port, or a port of more than five digits that is 65535 at most once its leading zeros are left out. Else: the table as first written, which warns of addresses that work today, `http://:8080/` among them.
+16. Two cases of `config.json` changed: `notify.plex.url` of `http:///me@nas.lan` and of `http://?me@nas.lan`, which had no warning, now have the one of an address with no host. Else: none, and the table would have to leave an address with no host alone.
+17. The warning is given whatever goes with the address: a media server with no key file, ntfy with no token. Else: only where a secret is set, as the warning of a secret in clear.
+18. An address that would also send a secret in clear gets two warnings at the one key. Else: one, the other left out.
+19. `telemetry.otlp_endpoint` is not read by the table: the decision names `notify.<server>.url`, `alerts.ntfy` and `alerts.gotify`. Else: it is read too.
+20. The warning says which line of the table refused the address, in six wordings no vector pins, and quotes nothing of the address. Else: one wording for all.

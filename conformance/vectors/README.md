@@ -57,6 +57,13 @@ One JSON file per function. Every file has this envelope:
 | `host` | string | the `Host` of a request, as a client sends it |
 | `misdirected` | boolean | `true` when the `Host` does not name the address, and the request is answered 421 |
 
+### `http_address.json` — an address no request can be sent to (§24.4, §29.5)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `address` | string | `notify.<server>.url`, `alerts.ntfy` or `alerts.gotify`, as written in the configuration; a few are addresses the schema refuses, which the table reads all the same |
+| `refused` | boolean | `true` when the fixed table refuses the address, and the configuration gets a warning at its key; `false` when the table says nothing of it, whatever answers there |
+
 ### `metrics.json` — the text of `/metrics` (§23.1)
 
 | Field | Type | Meaning |
