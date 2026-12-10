@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/jobs"
 	"github.com/peondusud/atoll/internal/names"
 )
 
@@ -45,7 +46,7 @@ func TestViewSaveAcrossDisks(t *testing.T) {
 				write(t, b.at, folder+"/T.nfo", folder+" t v1")
 			}
 			b.scan(false)
-			catchUp(b)
+			catchUpButSolo(b)
 			b.scan(false)
 			line, point := fstabLine(b)
 			mustDo(t, os.MkdirAll(point, 0o755))
@@ -116,7 +117,7 @@ func TestViewSaveAcrossDisks(t *testing.T) {
 			}
 			before := described(t, point)
 
-			catchUp(b)
+			catchUpButSolo(b)
 			b.scan(false)
 			b.settle()
 			open, err := catalog.OpenViewOps(t.Context(), b.db)
@@ -162,4 +163,24 @@ func TestViewSaveAcrossDisks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// catchUpButSolo is catchUp for a pool whose files below Solo/ take no replica: each stays unprotected, which is its
+// state for good (specs.md §13.4), and every other file is ok once the passes and the copies ran.
+func catchUpButSolo(b *passBench) {
+	b.t.Helper()
+	const behind = "state <> 'ok' AND NOT (state = 'unprotected' AND CAST(lpath AS TEXT) LIKE 'Solo/%')"
+	for range 5 {
+		b.settle()
+		if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Now: true}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
+			b.t.Fatal(err)
+		}
+		if b.text("SELECT count(*) FROM files WHERE "+behind)+b.text("SELECT count(*) FROM copies WHERE state <> 'ok'") == "00" {
+			return
+		}
+	}
+	b.t.Fatalf("files not caught up: %s; copies not ok: %s; jobs: %s",
+		b.text("SELECT group_concat(CAST(lpath AS TEXT) || ' ' || state, '; ') FROM files WHERE "+behind),
+		b.text("SELECT group_concat(disk_id || ' ' || state, '; ') FROM copies WHERE state <> 'ok'"),
+		b.text("SELECT group_concat(kind || ' ' || state || ' ' || COALESCE(src_disk, '-') || '>' || COALESCE(dst_disk, '-'), '; ') FROM jobs"))
 }
