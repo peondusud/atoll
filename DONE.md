@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Two limits the maintainer kept are written with his decision, 2026-12-10 (specs.md §21.2, §21.5; his answers of that day)
+
+- **A folder whose own scans outlast a slow Plex's budget** (§21.5): the section now says what the next try of a notification asks for, the rest alone, a folder told once every one of its scans was asked, the fewest scans first, one asked in part asked again whole, which the code has done since that morning's fix (below), and the limit that follows: a folder whose own scans do not fit the time is never told whole. It takes both a Plex slower than its budget for good and a folder above dozens of libraries, and Plex's own scans find the files. Not built: the scans a try got through remembered, or a longer budget for the next try.
+- **Observation 17** (§21.2): the limit was written there since the build of flaw 72's remedy; the sentence now names his decision, and so does the observation in `conformance/models/README.md`. Not built: the copy read again against the move's hashes before its `unlink`, or no removal at once.
+- **Models**: §21.2 is a section the models formalize. No rule moves, only who kept the limit: `ViewMove.tla` and the others that cite it are confirmed unchanged, and the section's fingerprint follows. No model cites §21.5. `go test ./conformance/models ./schema` passes.
+
 ## The maintainer's answers of 2026-12-10, from about 18:45 to 20:10 UTC (`TODO.md`, `CONFIRM.md`)
 
 Put to him in dialogs that evening, each answer the remedy recommended. What is to build is numbered in `TODO.md`, "Decided by the maintainer on 2026-12-10, about 18:45 UTC, to build", and is built one at a time, a failing test first. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").
