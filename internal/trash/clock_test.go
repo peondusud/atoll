@@ -146,3 +146,32 @@ func TestWhatGoesToTheTrashWhileTheClockIsBehindKeepsItsRetention(t *testing.T) 
 		t.Fatalf("a purge a day later: %+v, %+v", items, summary)
 	}
 }
+
+// A run reads the clock guard once, as its session opens. An event another process writes meanwhile, as the view's
+// writer journals one without the catalog's lock, carries a time later than the session's, which read the clock
+// first: that is no clock behind, and the purge goes on (specs.md §15.6). The purge read the guard again with the
+// session's time, found that event later, took nothing and exited with 3.
+func TestAnEventWrittenDuringAPurgeIsNoClockBehind(t *testing.T) {
+	b := trashed(t, "b")
+	b.exec("UPDATE trash SET expires_ns = 1")
+	s, err := Open(t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	b.exec("INSERT INTO events(ts_ns, level, kind, data) VALUES (?, 'info', 'view', '{}')", b.Now()+int64(time.Second))
+	var items []EntryItem
+	summary, err := s.Purge(t.Context(), nil, func(i *EntryItem) error {
+		items = append(items, *i)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].Why != "expired" || items[0].Outcome != OutcomePurged || summary.ClockHeld != 0 {
+		t.Fatalf("%+v, %+v", items, summary)
+	}
+	if err := s.Finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}

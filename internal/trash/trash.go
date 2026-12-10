@@ -1266,6 +1266,10 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 	if err != nil {
 		return nil, err
 	}
+	// The clock guard as the session read it when it opened, one reading for a run (specs.md §15.6): an event another
+	// process wrote since, as the view's writer journals one without the catalog's lock, is later than the session's
+	// time and no clock behind.
+	in.ClockBehind = s.behind
 	if olderThan != nil {
 		age := olderThan.Nanoseconds()
 		in.OlderThanNS = &age

@@ -798,7 +798,7 @@ Then, the first that applies:
   - a copy sent to the trash is dated that newest time, not the clock's, in its row, its operation, its event and its name in `trash/` (§17.1), and so is a retention that starts again (§17.2): a retention counted from a clock that is behind would be over, or nearly, once the clock is right;
   - the daemon raises the alert `clock-behind` (§23), and a command says so on standard error; a pass in which a changed copy waited for it, and a purge in which an entry did, exit with 3.
 
-  Nothing answers it: it ends when the clock reaches that time. It sees only a clock behind something Atoll wrote:
+  Nothing answers it: it ends when the clock reaches that time. A command, a pass and a slice of the daemon's purge each read it once, as they begin: an event another process writes meanwhile, as the view's writer journals one without the catalog's lock (§21.2), is later than the time they read and no clock behind. It sees only a clock behind something Atoll wrote:
   - a clock that is ahead, nothing in the catalog tells from one that is right: a purge then takes what that clock says has reached its time. Once it is right again, the events written meanwhile hold the guard up until the clock gets to them; `atoll catalog rebuild` makes a catalog with no event of before (§9), the way out when that is far;
   - a clock behind by less than the time since the last event is not seen;
   - a copy changed while the clock was behind, whose change time is not later than its row's, is a `conflict` once the guard ends (§15.4): both versions are kept.
