@@ -1310,9 +1310,9 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 // backing is what the catalog says of the version an entry surplus, rebalance or renamed holds (specs.md §17).
 type backing struct {
 	// files are the files that hold it, by id, each with a copy neither found gone nor still to make: the file at the
-	// entry's path when that file holds it, and otherwise every file that does, as a copy left at the old name by a
-	// rename its disk refuses names its file's old path, and a file may have been renamed since. None: the file was
-	// deleted or replaced since, and the entry is that version's last data.
+	// entry's path when that file holds it, and that file alone; with no such file there, every file that does, as a
+	// copy left at the old name by a rename its disk refuses names its file's old path, and a file may have been renamed
+	// since. None: the file was deleted or replaced since, and the entry is that version's last data.
 	files []int64
 	// vouched says that each of those files has a copy that vouches for the entry.
 	vouched bool
@@ -1375,9 +1375,9 @@ func vouchedFor(f *catalog.FileRow, disk string, present func(id string) bool) b
 }
 
 // backings asks the catalog what backs each entry given, by its operation: the file at its path, through the index of
-// the paths, when that file holds its version; and otherwise the files that hold it, read once for all the entries
-// together, as no index holds the files by their hash. An entry with no hash holds a version nothing can be compared
-// with, and no file backs it.
+// the paths, when that file holds its version, and that file alone, which backs it only while it counts (lives); and
+// with no such file at its path, the files that hold it, read once for all the entries together, as no index holds the
+// files by their hash. An entry with no hash holds a version nothing can be compared with, and no file backs it.
 func backings(ctx context.Context, db *sql.DB, present func(id string) bool, entries []*catalog.TrashEntry) (map[int64]*backing, error) {
 	out := make(map[int64]*backing, len(entries))
 	var elsewhere []*catalog.TrashEntry
@@ -1391,8 +1391,13 @@ func backings(ctx context.Context, db *sql.DB, present func(id string) bool, ent
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
-		if f != nil && bytes.Equal(f.Hash, e.Hash) && lives(f) {
-			out[e.OpID] = &backing{files: []int64{f.ID}, vouched: vouchedFor(f, e.Disk, present)}
+		if f != nil && bytes.Equal(f.Hash, e.Hash) {
+			// The file at its path holds it: the entry is that file's, and of no other. Once that file counts no more, each
+			// of its copies found gone or still to make, the user deleted it, and the entry is its last data, whatever
+			// other file holds the same bytes, as an episode kept under two names.
+			if lives(f) {
+				out[e.OpID] = &backing{files: []int64{f.ID}, vouched: vouchedFor(f, e.Disk, present)}
+			}
 			continue
 		}
 		elsewhere = append(elsewhere, e)

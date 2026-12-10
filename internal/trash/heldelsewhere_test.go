@@ -169,3 +169,37 @@ func TestAPurgeSliceAtItsTimePurgesNothing(t *testing.T) {
 		t.Errorf("%+v, left %v", items, left)
 	}
 }
+
+// An entry whose own file, the one at its path with its hash, counts no more, each of its copies found gone, is that
+// file's last data: another file of the same bytes does not stand for it (specs.md §17). With two files of one content,
+// as an episode kept under two names, the surplus copy of one, in the trash, went for room once a scan knew that
+// file's other copies gone, vouched for by the other file's (conformance/scenarios/trash-purge-max-size-surplus-looked.json).
+func TestAnEntrysOwnFileGoneIsNotBackedByAnotherOfItsBytes(t *testing.T) {
+	b := newBench(t)
+	b.prunedSurplus()
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "y", "x")
+	}
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	b.exec("UPDATE copies SET verified_ns = 1 WHERE verified_ns IS NULL")
+	if got := b.count("SELECT count(*) FROM files f JOIN trash t ON t.blake3 = f.blake3"); got != 2 {
+		t.Fatalf("%d files hold the entry's version", got)
+	}
+	b.exec("UPDATE copies SET gone_ns = 1 WHERE file_id = (SELECT id FROM files WHERE CAST(lpath AS TEXT) = 'a')")
+	e := b.entryOfA()
+	s := b.opened()
+	asked, err := backings(t.Context(), b.db, s.present, []*catalog.TrashEntry{e})
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back := asked[e.OpID]; len(back.files) != 0 || back.vouched {
+		t.Errorf("the catalog said %+v, want no file: its own is gone", back)
+	}
+	b.overFull()
+	if got := b.purgedWhy(); len(got) != 0 || b.count("SELECT count(*) FROM trash") != 1 {
+		t.Errorf("%v, want the entry kept: the deleted file's last data never goes for room", got)
+	}
+}
