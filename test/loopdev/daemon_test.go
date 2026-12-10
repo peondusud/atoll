@@ -4,7 +4,6 @@ package loopdev
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -332,7 +331,9 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 // back, and the view's check, finding it on a mount of its own and confirmed, resolves the deletion: nothing moved, so it
 // is undone, the copy at its name. A third reset kills the process while a program holds a file open through the view,
 // whose copy the view holds open on the disk: its check lets go of it with its handles (§21.2, §22; the maintainer,
-// 2026-12-05), and the disk is back as when killed, the program's reads failing with EIO.
+// 2026-12-05), and the disk is back as when killed. The program's reads go on within the call, from the file's copy in
+// sync on the other disk, which the view falls over to (§21.2, "A read that fails falls over"; the maintainer,
+// 2026-12-09): before, they failed with EIO.
 func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 	needRoot(t)
 	for _, driver := range []string{"ntfs-3g", "lowntfs-3g"} {
@@ -425,8 +426,13 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 					}
 					// Past the kernel's page cache of the view's file, which the first read filled: a read reaches the view.
 					mustDo(t, unix.Fadvise(int(held.Fd()), 0, 0, unix.FADV_DONTNEED))
-					if _, err := held.ReadAt(make([]byte, 7), 0); !errors.Is(err, syscall.EIO) {
-						t.Errorf("a read of the file held open through the view, once its disk was lost: %v", err)
+					data := make([]byte, 7)
+					if n, err := held.ReadAt(data, 0); err != nil || string(data[:n]) != "another" {
+						t.Errorf("a read of the file held open through the view, once its disk was lost: %q, %v; want its copy in sync on the other disk",
+							data[:n], err)
+					}
+					if !strings.Contains(view.said(), "a read through the view failed, and goes on from another copy in sync") {
+						t.Errorf("the view does not say that the read fell over:\n%s", view.said())
 					}
 					if err := held.Close(); err != nil {
 						t.Errorf("its close: %v", err)
