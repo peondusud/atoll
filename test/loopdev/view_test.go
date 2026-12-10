@@ -132,8 +132,8 @@ func TestViewMatchesMergerfs(t *testing.T) {
 
 // TestViewBrowsesNoDisk: browsing the view reads the catalog alone (specs.md §21.2, §21.6). Once a disk's device
 // answers every read with an error and the page cache is dropped, the whole library still lists, every name with its
-// attributes as before; a file presented from the other disk reads, and one presented from the failed disk fails
-// with EIO, as nothing was read from it until then.
+// attributes as before; a file presented from the other disk reads; one presented from the failed disk reads from its
+// copy in sync on the other, a read under way too, within the call; and one whose only copy is there fails with EIO.
 func TestViewBrowsesNoDisk(t *testing.T) {
 	needRoot(t)
 	for _, tc := range failingDrivers {
@@ -144,11 +144,16 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			mountVolume(t, m.volume, tc.driver, at, options...)
 			b := newPassBenchWith(t, m.volume, at, "[defaults]\nsettle = \"0s\"\n")
 			write(t, b.keep, "Films/A.mkv", "from k")
-			// Past what NTFS keeps in the file's own record, which the driver may still hold once the device fails.
-			write(t, b.at, "Films/B.mkv", strings.Repeat("v", 64<<10))
+			// Past what NTFS keeps in the file's own record, which the driver may still hold once the device fails, and
+			// past what the kernel reads ahead of a first byte.
+			film := strings.Repeat("v", 1<<20)
+			write(t, b.at, "Films/B.mkv", film)
 			write(t, b.at, "Series/S01/e01.mkv", "e01")
 			b.scan(false)
 			catchUp(b)
+			b.scan(false)
+			// A file whose only copy is on the disk that will fail: found, its replica not made yet.
+			write(t, b.at, "Films/C.mkv", strings.Repeat("c", 64<<10))
 			b.scan(false)
 			roots := view.NewDiskRoots()
 			t.Cleanup(roots.Close)
@@ -164,6 +169,13 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			mustDo(t, err)
 			t.Cleanup(func() { _ = mounted.Unmount() })
 			before := listedOnly(t, own)
+			// A program holds B.mkv open, its first byte read from the disk that will fail.
+			held, err := os.Open(filepath.Join(own, "Films", "B.mkv"))
+			mustDo(t, err)
+			t.Cleanup(func() { _ = held.Close() })
+			if _, err := held.ReadAt(make([]byte, 1), 0); err != nil {
+				t.Fatal(err)
+			}
 
 			must(t, "sync")
 			m.fail(t)
@@ -175,8 +187,17 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			if data, err := os.ReadFile(filepath.Join(own, "Films", "A.mkv")); err != nil || string(data) != "from k" {
 				t.Errorf("a file presented from the disk that answers: %q, %v", data, err)
 			}
-			if _, err := os.ReadFile(filepath.Join(own, "Films", "B.mkv")); !errors.Is(err, syscall.EIO) {
-				t.Errorf("a file presented from the disk that fails: %v, want EIO", err)
+			// B.mkv is presented from the disk that fails, and its replica is in sync on the other: the read under way falls
+			// over to it within the call, and so does an open (specs.md §21.2, "A read that fails falls over").
+			part := make([]byte, 64<<10)
+			if n, err := held.ReadAt(part, 512<<10); err != nil || n != len(part) || string(part) != film[:len(part)] {
+				t.Errorf("a read under way of a file presented from the disk that fails: %d bytes, %v; want its replica's, within the call", n, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(own, "Films", "B.mkv")); err != nil || string(data) != film {
+				t.Errorf("a file presented from the disk that fails, with a copy in sync on the other: %d bytes, %v", len(data), err)
+			}
+			if _, err := os.ReadFile(filepath.Join(own, "Films", "C.mkv")); !errors.Is(err, syscall.EIO) {
+				t.Errorf("a file whose only copy is on the disk that fails: %v, want EIO", err)
 			}
 			mustDo(t, mounted.Unmount())
 			m.heal(t)

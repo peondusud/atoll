@@ -52,7 +52,10 @@ type ViewCopy struct {
 	Size, MtimeNS, Nlink sql.NullInt64
 	Mode, UID, GID       sql.NullInt64
 	BtimeNS              sql.NullInt64
-	FirstSeenNS          int64
+	// CtimeNS is copies.ctime_ns, the change time the copy's last look found: with the size, the modification time and
+	// the file key, what a descriptor of an unchanged copy says (specs.md §15.10, §21.2).
+	CtimeNS     sql.NullInt64
+	FirstSeenNS int64
 	// GoneKind is copies.gone_kind while the copy's clock runs, and OldPath copies.old_lpath while it has not followed
 	// its file's rename: "" otherwise.
 	GoneKind, OldPath string
@@ -126,7 +129,7 @@ func ViewRowsOf(ctx context.Context, db *sql.DB, paths []string) (map[string]Vie
 
 func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out map[string]ViewAt) error {
 	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
-			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.first_seen_ns,
+			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.ctime_ns, c.first_seen_ns,
 			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
 			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL,
 			EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'trash' AND j.dst_disk = c.disk_id AND j.file_id = c.file_id
@@ -145,7 +148,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		var oldPath []byte
 		var verified, deleted sql.NullBool
 		if err := rows.Scan(&path, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
-			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified, &deleted); err != nil {
+			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &c.CtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified, &deleted); err != nil {
 			return fmt.Errorf("files: %w", err)
 		}
 		at := out[string(path)]

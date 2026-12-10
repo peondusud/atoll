@@ -184,9 +184,9 @@ func (n *node) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
 	return 0
 }
 
-// file is a file open for reading, on the disk whose copy it presents.
+// file is a file open for reading, on the disk whose copy it presents, or on the one a read that failed fell over to.
 type file struct {
-	f fsx.File
+	f *view.ReadFile
 }
 
 var (

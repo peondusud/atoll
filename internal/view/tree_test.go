@@ -137,9 +137,21 @@ func TestTree(t *testing.T) {
 	if s, err := tree.Statfs(t.Context()); err != nil || s.Blocks != 4 || s.Bfree != 2 {
 		t.Errorf("statfs: %+v, %v", s, err)
 	}
+	// The disk of the copy presented cannot be read now: the other copy in sync is opened in its place, rather than an
+	// error while one is sound (specs.md §21.2; the maintainer, 2026-12-09). With none that can be read, the error.
 	roots.Drop("t2")
+	sound, err := tree.Open(t.Context(), "Films/a.mkv", &n)
+	if err != nil {
+		t.Fatalf("the disk of the copy presented cannot be read, and another copy in sync can: %v", err)
+	}
+	data, err = io.ReadAll(sound)
+	_ = sound.Close()
+	if err != nil || string(data) != "from t1" || sound.Disk() != "t1" {
+		t.Errorf("read %q, %v from %s, want the other copy in sync, t1's", data, err, sound.Disk())
+	}
+	roots.Drop("t1")
 	if _, err := tree.Open(t.Context(), "Films/a.mkv", &n); !errors.Is(err, ErrUnreadable) {
-		t.Errorf("a disk that cannot be read: %v", err)
+		t.Errorf("no disk that can be read: %v", err)
 	}
 }
 

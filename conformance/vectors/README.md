@@ -574,6 +574,20 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `classes` | array of strings | `read.classes` |
 | `read` | array of strings | the disks whose copy the view opens, best first |
 
+### `view_fallover.json` — which copies stand for a copy Atoll's own view cannot read (§7, §21.2)
+
+A read of the copy a file holds open failed, or, with `at_open`, the copy presented could not be opened for another reason than its absence. The view then opens each disk of `fallover` in turn; at a read, it reads the first whose own descriptor says what its own row holds, which is no pure question and is not in the vectors.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `at_open` | boolean | whether the failure is of the open, `false` when left out: nothing was read yet, and no `look` is given or asked |
+| `cache_in_view`, `disks`, `first_seen_ns`, `file_state`, `conflict_held`, `policy`, `classes` | | as `view_read.json` has them |
+| `copies` | array of objects | the file's copies, as `view_read.json` has them, each with what its row holds, left out when it holds none: `size`, `mtime_ns`, `ctime_ns`, `file_key` and `creation_ns` |
+| `read` | string | the disk of the copy that failed: the one read, or with `at_open` the one presented |
+| `look` | object | what the descriptor of the copy read says of it: `size`, `mtime_ns`, `ctime_ns` and `file_key`; left out when it says nothing, and with `at_open` |
+| `failed` | array of strings | the disks whose copy a read of this open file failed on, `read` among them; with `at_open`, those the open tried |
+| `fallover` | array of strings | the disks whose copy stands for the one that failed, best first; empty when none does |
+
 ### `view_access.json` — what Atoll's own view checks on a disk before it acts there for a caller (§21.2)
 
 The kernel checked the caller against what the view presents. Where the disk holds what a check reads as presented, its mode with setuid (`04000`), setgid (`02000`) and sticky (`01000`), its owner and its group, and for `delete` those of the folder too, nothing more is checked, and `chmod` applies the mode asked. Otherwise the caller is checked against what the disk holds, as Linux checks it without ACLs: the owner's bits for its owner, the group's for a member of its group, its own or another of its groups, the others' for any other; `dac_override` reads and writes any file and searches any folder, `dac_read_search` reads any file and reads and searches any folder.

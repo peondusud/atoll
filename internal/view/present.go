@@ -31,7 +31,10 @@ type Copy struct {
 	UID, GID      *uint32
 	Nlink         *int64
 	CreationNS    *int64
-	FirstSeenNS   int64
+	// CtimeNS is the change time the copy's last look found (copies.ctime_ns): with Size, MtimeNS and FileKey, what the
+	// descriptor of a copy unchanged since says (asItsRow).
+	CtimeNS     *int64
+	FirstSeenNS int64
 	// GoneKind is what the last look found when the copy's clock runs (copies.gone_kind), "" when it does not; OldPath
 	// is where the copy sits when it has not followed its file's rename (copies.old_lpath), "" otherwise. Either way,
 	// it holds nothing at the path (specs.md §9, §13.4).

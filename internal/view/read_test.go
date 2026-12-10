@@ -78,6 +78,13 @@ func TestReadOrderVectors(t *testing.T) {
 // readBench is a catalog of two disks, each holding Films/a.mkv as "from <disk>", t1 the original, and a tree over it.
 func readBench(t *testing.T, states, tags [2]string) (*Tree, *DiskRoots) {
 	t.Helper()
+	tree, roots, _ := readBenchAt(t, states, tags)
+	return tree, roots
+}
+
+// readBenchAt is readBench, with the folder that holds each disk's, by its id.
+func readBenchAt(t *testing.T, states, tags [2]string) (*Tree, *DiskRoots, string) {
+	t.Helper()
 	top := t.TempDir()
 	file := filepath.Join(top, "catalog.db")
 	if _, err := catalog.Create(t.Context(), file, "p"); err != nil {
@@ -120,7 +127,7 @@ func readBench(t *testing.T, states, tags [2]string) (*Tree, *DiskRoots) {
 			t.Fatal(err)
 		}
 	}
-	return NewTree(db, roots, Owner{UID: 7, GID: 8}, 99), roots
+	return NewTree(db, roots, Owner{UID: 7, GID: 8}, 99), roots, top
 }
 
 func readOf(t *testing.T, tree *Tree) string {

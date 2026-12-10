@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -121,9 +122,9 @@ func (t *Tree) WithCache(inView bool) *Tree {
 
 // Open opens the data of a file node for reading, one name at a time below a disk's root and following no symlink:
 // from the disk the node presents with read.policy = "oldest", and from the first copy ReadOrder gives that opens with
-// "prefer-spinning", which the file keeps until it is closed (specs.md §7, §21.2). With none, it gives the first one's
-// error.
-func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error) {
+// "prefer-spinning", which the file keeps until it is closed, or until a read of it fails and falls over to another
+// copy in sync (ReadFile; specs.md §7, §21.2). With none, it gives the first one's error.
+func (t *Tree) Open(ctx context.Context, path string, n *Node) (*ReadFile, error) {
 	order := []string{n.Disk}
 	if t.read.PreferSpinning && n.Kind == NodeFile && !n.Ignored {
 		var err error
@@ -135,7 +136,7 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 	for _, disk := range order {
 		f, err := t.openOn(disk, path)
 		if err == nil {
-			return f, nil
+			return t.reading(ctx, path, f, disk), nil
 		}
 		if first == nil {
 			first = err
@@ -152,7 +153,7 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 		for _, p := range old {
 			for _, disk := range order {
 				if f, err := t.openOn(disk, p); err == nil {
-					return f, nil
+					return t.reading(ctx, path, f, disk), nil
 				}
 			}
 		}
@@ -167,7 +168,24 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 		}
 		for _, disk := range next {
 			if f, err := t.openOn(disk, path); err == nil {
-				return f, nil
+				return t.reading(ctx, path, f, disk), nil
+			}
+		}
+	}
+	// The copy presented cannot be opened, and is not gone from its name: its disk fails, or the view's check found it
+	// lost. Another copy in sync holds the same bytes, and is opened in its place, rather than an error while one is
+	// sound (specs.md §21.2; the maintainer, 2026-12-09).
+	if first != nil && !fsx.IsAbsent(first) && n.Kind == NodeFile && !n.Ignored {
+		next, names, err := t.openFallover(ctx, path, n, order)
+		if err != nil {
+			return nil, err
+		}
+		for _, disk := range next {
+			for _, name := range names {
+				if f, err := t.openOn(disk, name); err == nil {
+					slog.Warn("the copy the view presents cannot be opened, and another copy in sync is read", "path", path, "disk", n.Disk, "from", disk, "error", first)
+					return t.reading(ctx, path, f, disk), nil
+				}
 			}
 		}
 	}
