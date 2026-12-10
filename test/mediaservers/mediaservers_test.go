@@ -311,7 +311,7 @@ func scenario(t *testing.T, kind string, s notify.Server, list func(context.Cont
 // tell asks the server to scan folders of the view, as the daemon does after a pass.
 func tell(t *testing.T, s notify.Server, folders ...string) {
 	t.Helper()
-	if err := s.Scan(context.Background(), folders); err != nil {
+	if _, err := s.Scan(context.Background(), folders); err != nil {
 		t.Fatalf("%s: %v", s.Name(), err)
 	}
 }

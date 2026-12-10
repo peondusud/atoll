@@ -2,6 +2,30 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A notification that ran out of time tells the rest alone at its next try, 2026-12-10 (specs.md §21.5)
+
+- **What it was** (TODO.md, the review of 2026-12-09): §21.5 gives the scans of one notification of Plex 10 s and 100 ms more a scan, and the requests of one to Jellyfin or Emby 10 s and 1 s more a request, "the rest tried again later". The code tried all again: `Scan` answered an error alone, the daemon kept every folder, and the next try, 5 minutes later, began again at the first. A server that answers each request slowly, each within its own 10 s, was told of the same first folders at each try, and never of the last.
+- **The tests first**, each seen failing on the code as it was:
+  - `TestPlexPastItsBudgetSaysWhatItTold` (`internal/notify/told_test.go`): a Plex that answers some scans, then none. The notification ends with its budget and says which folders it told: those all of whose scans were asked, a folder in two libraries once both were, a folder whose scans another folder's plan holds once those were, a folder in no library at once;
+  - `TestMediaBrowserPastItsBudgetSaysWhatItTold`: the folders of the requests answered, and the folder left out as its path is not UTF-8;
+  - `TestTellKeepsTheRestAloneOfWhatAServerWasToldInPart` (`internal/daemon/mediaservers_test.go`): the daemon keeps the rest alone, due once the server has waited `notify.RetryAfter`.
+  Two more pin what does not move: `TestAServerThatRefusesWasToldOfNothing`, a 500 after answers, tried again with all it was to be told, as §21.5 says of a server that does not answer 2xx; and `TestAServerToldOfAllSaysEveryFolder`.
+- **The code**:
+  - `notify.Server.Scan` gives the folders the server was told of beside its error (`internal/notify/server.go`): all of them with none; those asked when the time ran out, the budget's or the caller's (`toldWithin`); none when the server did not answer 2xx, a request's own 10 s spent included;
+  - the daemon's `tell` records them as told, then makes the server wait as before for what is left, and its log line says how many it was told of (`internal/daemon/mediaservers.go`);
+  - Plex's plan asks first for the folders that ask for the fewest scans (`internal/notify/plex.go`, `scansOf`). In byte order the top of the view came first, with a scan of every library folder: a slow Plex that never got through them was told of nothing that came behind.
+- **Mutants**, by hand, neither package having a gate: 18, one at a time in a copy of the tree, each killed by a test. The first run left one standing, every request after the first naming the first hundred folders again: `TestMediaBrowserScan` counted the second request's folders and did not read them, and now reads the one it names. Another failed only to build, and was run again in a form that builds.
+- **Checked**: `go test -race` of `internal/notify`, `internal/daemon` and `cmd/atoll`; `go vet` of the tree and of `test/mediaservers` under its tag; `golangci-lint`, 0 issues.
+- **No scenario**: the runner serves no media server. The unit tests pin it. The test on real servers (`make test-mediaservers`) was not run on this machine, which does not hold its three images, 4.4 GB: the weekly workflow runs it on `beta`.
+- **Limit, the maintainer's** (TODO.md, with remedies): a folder whose own scans do not fit the budget is asked again whole at each try, and never told: the top of the view above a hundred library folders, on a Plex that takes more than 200 ms to answer each scan. It no longer keeps another folder from being told.
+- **Choices made alone, to confirm**:
+  - *what is left waits the 5 minutes of a server that could not be told*, as all did before: tried at once, a slow server would hold the daemon's turn again right away, which the budget is there to prevent;
+  - *Plex is told of a folder once every one of its scans was asked*; a folder asked in part is asked again whole, some scans twice;
+  - *the fewest scans first*, in byte order among equals, where the order was the folders' byte order alone;
+  - *a folder left out as not UTF-8 counts as told* when the time runs out: nothing can name it, and it leaves the queue as it does when all is sent;
+  - *the caller's context ending counts as time run out*: what the server answered before the daemon stopped was told;
+  - *the log line*: "a media server could not be told of all: what is left is tried again later", with `told`.
+
 ## Every call of a disk can be made to fail by a test, 2026-12-10 (CLAUDE.md, "Testing rules")
 
 - **What it was** (TODO.md, the review of 2026-12-09): the layer the tests fail a disk's calls through (`fsx.Fault`) left six calls to the folder underneath: a folder's `Info`, `SetOwner`, `Lchown` and `Close`, and the `Close` of a file read and of a copy in progress. No sweep could fail the look an operation takes at each folder on its way, which is its check of the mount (invariant 3), nor the view's change of owner of a folder or of a link, and nothing kept the list whole.

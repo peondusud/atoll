@@ -69,7 +69,8 @@ func TestAnAddressAMediaServerCannotReadIsNotShown(t *testing.T) {
 			&MediaBrowser{Kind: config.Jellyfin, URL: "http" + rest, KeyFile: key, ViewMount: "/srv/pool"},
 			&MediaBrowser{Kind: config.Emby, URL: "http" + rest, KeyFile: key, ViewMount: "/srv/pool"},
 		} {
-			for _, err := range []error{s.Check(t.Context()), s.Scan(t.Context(), []string{"Films"})} {
+			_, scanned := s.Scan(t.Context(), []string{"Films"})
+			for _, err := range []error{s.Check(t.Context()), scanned} {
 				if err == nil {
 					t.Fatalf("%s: a request went to %q", s.Name(), rest)
 				}

@@ -55,20 +55,26 @@ func TestOperationFolders(t *testing.T) {
 	}
 }
 
-// fakeServer records what it is told, and fails while failing is set.
+// fakeServer records what it is told, fails while failing is set, and is told of the first part folders alone, its
+// budget then spent, while part is set.
 type fakeServer struct {
 	told    [][]string
 	failing bool
+	part    int
 }
 
 func (s *fakeServer) Name() string { return "notify.fake" }
 
-func (s *fakeServer) Scan(_ context.Context, folders []string) error {
+func (s *fakeServer) Scan(_ context.Context, folders []string) ([]string, error) {
 	if s.failing {
-		return errors.New("unreachable")
+		return nil, errors.New("unreachable")
+	}
+	if s.part > 0 && s.part < len(folders) {
+		s.told = append(s.told, slices.Clone(folders[:s.part]))
+		return folders[:s.part], errors.New("past its budget")
 	}
 	s.told = append(s.told, slices.Clone(folders))
-	return nil
+	return folders, nil
 }
 
 func (s *fakeServer) Check(context.Context) error { return nil }
@@ -144,6 +150,29 @@ func TestTell(t *testing.T) {
 		t.Errorf("due %v", due)
 	}
 	if got := l.queues["notify.fake"].Ready(before + notify.RetryAfter.Nanoseconds() + notify.Window.Nanoseconds()); !slices.Equal(got, []string{"films", "music"}) {
+		t.Errorf("left %q", got)
+	}
+}
+
+// A server told of a part of what it was to be told, its budget spent, is told of the rest alone when it is tried
+// again, and of none of the part a second time (specs.md §21.5). Told of all again from the first, a server that
+// answers slowly never heard of the last.
+func TestTellKeepsTheRestAloneOfWhatAServerWasToldInPart(t *testing.T) {
+	l, s := tellLoop(t, true)
+	l.disks["t2"].state = disks.Online
+	l.queueFolders(map[string]bool{"films": true, "music": true, "tv/a": true})
+	s.part = 2
+	before := l.opt.Machine.Now()
+	l.tell(t.Context())
+	if len(s.told) != 1 || !slices.Equal(s.told[0], []string{"films", "music"}) {
+		t.Fatalf("told %q", s.told)
+	}
+	q := l.queues["notify.fake"]
+	if due := l.notifyDue(); due == nil || *due < before+notify.RetryAfter.Nanoseconds() {
+		t.Errorf("the rest is due %v, before the server is tried again", due)
+	}
+	later := l.opt.Machine.Now() + notify.RetryAfter.Nanoseconds()
+	if got := q.Ready(later); !slices.Equal(got, []string{"tv/a"}) {
 		t.Errorf("left %q", got)
 	}
 }
