@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -267,7 +268,8 @@ func writeTrash(ctx context.Context, c *config.Config, asJSON bool, stdout io.Wr
 		if asJSON {
 			return list.item(entry)
 		}
-		return writeText(out, fmt.Sprintf(T("%s (%s): %s, trashed %s, until %s\n"), shownPath(e.Path), e.Disk, e.Reason, entry.Deleted, entry.Expires))
+		// Its operation last: the number atoll trash restore --op takes (specs.md §17.4).
+		return writeText(out, fmt.Sprintf(T("%s (%s): %s, trashed %s, until %s, operation %d\n"), shownPath(e.Path), e.Disk, e.Reason, entry.Deleted, entry.Expires, e.OpID))
 	})
 	if err != nil {
 		return fmt.Errorf("%w", err)
@@ -298,6 +300,18 @@ type restoreArgs struct {
 	under string
 	// to is the disk --to names, empty without it (specs.md §17.4).
 	to string
+	// op is the operation --op names, in place of a path, and 0 without it (specs.md §17.4).
+	op int64
+}
+
+// operationNumber reads the number --op takes: a whole number from 1, in decimal digits with no sign and no leading
+// zero, as atoll trash list writes it (specs.md §17.4).
+func operationNumber(text string) (int64, bool) {
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n < 1 || strconv.FormatInt(n, 10) != text {
+		return 0, false
+	}
+	return n, true
 }
 
 func parseRestore(args []string) (restoreArgs, error) {
@@ -311,6 +325,7 @@ func parseRestore(args []string) (restoreArgs, error) {
 		}
 		known, err := out.take(a)
 		to, isTo := strings.CutPrefix(a, "--to=")
+		op, isOp := strings.CutPrefix(a, "--op=")
 		switch {
 		case err != nil:
 			return out, err
@@ -330,11 +345,34 @@ func parseRestore(args []string) (restoreArgs, error) {
 				return out, errors.New(T("--to needs a disk id"))
 			}
 			out.to = to
+		case a == "--op" || isOp:
+			if out.op != 0 {
+				return out, errors.New(T("--op comes twice"))
+			}
+			if a == "--op" {
+				if i+1 == len(args) {
+					return out, errors.New(T("--op needs an operation's number"))
+				}
+				i++
+				op = args[i]
+			}
+			n, ok := operationNumber(op)
+			if !ok {
+				return out, fmt.Errorf(T("--op: %q is not an operation's number, a whole number from 1"), op)
+			}
+			out.op = n
 		case strings.HasPrefix(a, "-"):
 			return out, fmt.Errorf(T("unknown argument %q"), a)
 		default:
 			paths = append(paths, a)
 		}
+	}
+	if out.op != 0 {
+		// An entry named by its operation, in place of a path (specs.md §17.4).
+		if len(paths) != 0 {
+			return out, errors.New(T("want a path or --op, not both"))
+		}
+		return out, out.check()
 	}
 	if len(paths) != 1 {
 		return out, fmt.Errorf(T("want one path, got %d"), len(paths))
@@ -373,10 +411,17 @@ func trashRestore(configPath string, args []string, stdout, stderr io.Writer) in
 		}
 		var summary *trash.Summary
 		var err error
-		if parsed.to != "" {
+		switch {
+		case parsed.op != 0:
+			summary, err = s.RestoreOp(context.Background(), parsed.op, parsed.to, each)
+		case parsed.to != "":
 			summary, err = s.RestoreTo(context.Background(), parsed.under, parsed.to, each)
-		} else {
+		default:
 			summary, err = s.Restore(context.Background(), parsed.under, each)
+		}
+		if errors.Is(err, trash.ErrNoEntry) {
+			// Said in the user's language, with where the numbers are: the error itself comes from below the CLI.
+			return fmt.Errorf(T("trash restore: no entry of the trash is the operation %d's: atoll trash list gives each entry's operation"), parsed.op)
 		}
 		if err != nil {
 			return fmt.Errorf("%w", err)

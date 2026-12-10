@@ -819,7 +819,10 @@ const (
 	trashExpiredSQL = trashEntrySQL + ` AND t.expires_ns <= ?1 AND (t.expires_ns, t.id) > (?2, ?3) ORDER BY t.expires_ns, t.id LIMIT ?4`
 	trashByRowSQL   = trashEntrySQL + ` AND t.id = ?`
 	trashOfOpSQL    = trashEntrySQL + ` AND t.lpath = ?1 AND t.op_id = ?2`
-	trashDueSQL     = `SELECT EXISTS(SELECT 1 FROM trash t JOIN ops o ON o.id = t.op_id WHERE t.expires_ns <= ? AND o.state = 'done')`
+	// The entries of one operation, whatever their path: no index is by operation, so every row of trash_by_path is
+	// looked at once, which holds the operation too.
+	trashByOpSQL = trashEntrySQL + ` AND t.op_id = ? ORDER BY t.lpath, t.id`
+	trashDueSQL  = `SELECT EXISTS(SELECT 1 FROM trash t JOIN ops o ON o.id = t.op_id WHERE t.expires_ns <= ? AND o.state = 'done')`
 	// Every entry once, in the order the table holds them, which costs no sort.
 	trashWeightsSQL = `
 		SELECT t.id, t.disk_id, t.op_id, t.reason, t.size, t.deleted_ns, t.expires_ns
@@ -977,6 +980,13 @@ func TrashEntryOfOp(ctx context.Context, db *sql.DB, path string, opID int64) (T
 		return TrashEntry{}, false, err
 	}
 	return list[0], true, nil
+}
+
+// TrashEntriesOfOp gives the entries of the trash that are one operation's, whatever their path, by path: one, for an
+// operation sends one file there, and none when it is gone or the operation is not done. It is what atoll trash
+// restore --op names (specs.md §17.4).
+func TrashEntriesOfOp(ctx context.Context, db *sql.DB, opID int64) ([]TrashEntry, error) {
+	return trashEntries(ctx, db, trashByOpSQL, opID)
 }
 
 // TrashDue says whether an entry whose operation is done has reached its time by nowNS.

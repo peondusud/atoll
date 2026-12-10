@@ -1088,6 +1088,56 @@ func (s *Session) Restore(ctx context.Context, under string, each func(*EntryIte
 	return s.restore(ctx, under, s.restoreEntry, each)
 }
 
+// ErrNoEntry says that no entry of the trash is the operation's that a restore names (specs.md §17.4).
+var ErrNoEntry = errors.New("no entry of the trash is that operation's")
+
+// RestoreOp puts back the entry of the trash that is the operation opID's, the one atoll trash restore --op names
+// (specs.md §17.4; the maintainer's decision of 2026-12-09): to its own disk, or to the disk to when one is given, as
+// Restore and RestoreTo do for the newest of a path, and whatever else the trash holds of its path. ErrNoEntry says
+// that the trash holds none. A restore of its path that this run's reprise finished does not stand for it: the entry
+// named meets the path that restore took.
+func (s *Session) RestoreOp(ctx context.Context, opID int64, to string, each func(*EntryItem) error) (*Summary, error) {
+	entries, err := catalog.TrashEntriesOfOp(ctx, s.db, opID)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("catalog: %w", err)
+	case len(entries) == 0:
+		return nil, fmt.Errorf("operation %d: %w", opID, ErrNoEntry)
+	}
+	summary := &Summary{Applied: s.apply}
+	for i := range entries {
+		e := &entries[i]
+		one := s.restoreEntry
+		if to != "" && e.Disk != to {
+			one = func(ctx context.Context, e *catalog.TrashEntry) (string, error) { return s.restoreTo(ctx, e, to) }
+		}
+		if err := s.settleRestore(ctx, summary, e, one, each); err != nil {
+			return nil, err
+		}
+	}
+	summary.DiskLost = s.lost
+	return summary, nil
+}
+
+// settleRestore gives one entry to the function that puts it back, counts its outcome and reports it.
+func (s *Session) settleRestore(ctx context.Context, summary *Summary, e *catalog.TrashEntry, one func(context.Context, *catalog.TrashEntry) (string, error), each func(*EntryItem) error) error {
+	outcome, err := one(ctx, e)
+	if err != nil {
+		return err
+	}
+	switch outcome {
+	case OutcomeToRestore:
+		summary.ToDo++
+	case OutcomeRestored:
+	default:
+		summary.Stayed++
+	}
+	if err := each(&EntryItem{TrashEntry: *e, Outcome: outcome}); err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	return nil
+}
+
 // restore gives one function each newest entry at or below under, as Restore says.
 func (s *Session) restore(ctx context.Context, under string, one func(context.Context, *catalog.TrashEntry) (string, error), each func(*EntryItem) error) (*Summary, error) {
 	summary := &Summary{Applied: s.apply}
@@ -1095,21 +1145,7 @@ func (s *Session) restore(ctx context.Context, under string, one func(context.Co
 		if e.OpID < s.reprised[e.Path] {
 			return nil
 		}
-		outcome, err := one(ctx, e)
-		if err != nil {
-			return err
-		}
-		switch outcome {
-		case OutcomeToRestore:
-			summary.ToDo++
-		case OutcomeRestored:
-		default:
-			summary.Stayed++
-		}
-		if err := each(&EntryItem{TrashEntry: *e, Outcome: outcome}); err != nil {
-			return fmt.Errorf("%w", err)
-		}
-		return nil
+		return s.settleRestore(ctx, summary, e, one, each)
 	}
 	// The entries of that path and below it, read through their index, and nothing of the rest of the trash. By
 	// path, then by operation, so the last of a path is its newest, but for one a rebuild renumbered, which nothing

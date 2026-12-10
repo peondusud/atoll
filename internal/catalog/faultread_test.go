@@ -213,6 +213,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			e, ok, err := TrashEntryOfOp(ctx, db, "Q/q", 1)
 			return pair(e, ok), err
 		}},
+		{"TrashEntriesOfOp", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashEntriesOfOp(ctx, db, 1)) }},
 		{"TrashDue", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashDue(ctx, db, 200)) }},
 		{"TrashUsed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashUsed(ctx, db)) }},
 		{"TrashEntries", keeps, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashEntries(ctx, db)) }},

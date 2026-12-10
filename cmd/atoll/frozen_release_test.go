@@ -255,11 +255,13 @@ func readSynopsis(line string) synopsis {
 		words = append(words, tokens[at].text)
 	}
 	s.command = strings.Join(words, " ")
-	// What stands for a placeholder: a mount point is an absolute path.
+	// What stands for a placeholder: a mount point is an absolute path, and an operation a number.
 	valueOf := func(text string) string {
 		switch {
 		case text == "<mount point>":
 			return "/x"
+		case text == "<n>":
+			return "1"
 		case strings.HasPrefix(text, "<"):
 			return "x"
 		}

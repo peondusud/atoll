@@ -23,9 +23,10 @@
      (§19) and the view's move (§21.2) purge theirs; with "inplace", removed at its path after that look, as the
      view's move does when the trash has no room for it; atoll balance (§13.3), the same as rebalance, by prune's own
      path (trash.Session.Retire);
-   - atoll trash restore (§17.4): the newest entry of a path, its path looked at, then the entry moved back without
-     replacing anything, when its name holds the entry's file (catalog.BeginFromTrash, ops.FromTrash,
-     catalog.FinishRestore);
+   - atoll trash restore (§17.4): the newest entry of a path or, with "op", any entry, the one --op names by its
+     operation whatever else its path has there (trash.Session.RestoreOp; the maintainer, 2026-12-09), its path
+     looked at, then the entry moved back without replacing anything, when its name holds the entry's file
+     (catalog.BeginFromTrash, ops.FromTrash, catalog.FinishRestore);
    - a purge (§17, §17.4; trash.Session.Purge, PurgeUntil): what reached its expiry; with "room", what goes for room
      too, surplus, rebalance and overwritten, as the trash may hold more than trash.max_size at any time; with "older",
      anything, as --older-than does, the user's choice; but never an entry the reprise of the same run sent there. And
@@ -70,7 +71,7 @@ CONSTANTS
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
     UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"
     MaxUser,    \* how many times a user acts
-    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"
+    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"
     MaxTime,    \* how many ticks
     Retention,  \* [trash].retention, in ticks
     NIno,       \* the inode numbers of a disk
@@ -90,7 +91,7 @@ FixNames == {}
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
        /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"}
-       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"}
+       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
 (* The reasons a purge for room takes before their retention ends (§17), surplus and rebalance ranked first; the
@@ -674,7 +675,8 @@ InPlaceUnlink ==
     /\ UNCHANGED w
 
 -----------------------------------------------------------------------------
-(* §17.4 atoll trash restore of a path: its newest entry, back to its own disk, the path looked at first. *)
+(* §17.4 atoll trash restore of a path: its newest entry, back to its own disk, the path looked at first; with "op",
+   of an entry named by its operation: that one, whichever it is among its path's. *)
 Newest(p) == \A q \in OpIds : (InTrash(q) /\ cat.ops[q].f = cat.ops[p].f) => q <= p
 RsLook ==
     /\ pc.ph = "rs"
@@ -807,7 +809,7 @@ Atoll ==
     \/ "pass" \in AtollActs /\ Start("pass", 0)
     \/ "prune" \in AtollActs /\ Start("prune", 0)
     \/ "balance" \in AtollActs /\ Start("balance", 0)
-    \/ "restore" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ Newest(p) /\ Start("restore", p)
+    \/ "restore" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ (Newest(p) \/ "op" \in AtollActs) /\ Start("restore", p)
     \/ \E m \in {"purge", "room", "older"} : m \in AtollActs /\ Start(m, 0)
     \/ RepStep \/ RepEnd \/ Decide \/ DecEnd \/ JobRun \/ JobEnd \/ TMove \/ TCommit
     \/ LGStart \/ LGStep \/ LAct \/ LCommit

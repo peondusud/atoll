@@ -1,0 +1,421 @@
+{
+  "format_version": 1,
+  "spec": "specs.md \u00a717.4",
+  "description": "atoll trash restore --op names one entry by its operation, the number atoll trash list gives: an older version of a file goes back, which a restore of its path never reaches while a newer entry of that path is there, and the other entries stay. Without --yes it says to-restore and writes nothing. An entry whose path is taken stays, path-taken. A number that names no entry fails with 1, and a path beside --op, --op twice or a number that is not a whole one from 1 is a usage error.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "longer"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "48h"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "the longest"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "delete",
+      "disk": "t1",
+      "path": "media/a"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason, disk_id FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          1,
+          "overwritten",
+          "t2"
+        ],
+        [
+          3,
+          "overwritten",
+          "t2"
+        ],
+        [
+          5,
+          "deleted",
+          "t2"
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/1/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/trash/2030-01-03/3/a",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-03/5/a",
+          "text": "the longest"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "a",
+        "--dry-run",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": false,
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 5,
+            "outcome": "to-restore"
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "1",
+        "--dry-run",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": false,
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 1,
+            "outcome": "to-restore"
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "1",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "applied": false,
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 1,
+            "outcome": "to-restore"
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "77",
+        "--yes",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "2",
+        "--yes",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "a",
+        "--op",
+        "1",
+        "--yes"
+      ],
+      "exit": 2
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "1",
+        "--op",
+        "3",
+        "--yes"
+      ],
+      "exit": 2
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "0",
+        "--yes"
+      ],
+      "exit": 2
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "01",
+        "--yes"
+      ],
+      "exit": 2
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "--yes"
+      ],
+      "exit": 2
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM ops WHERE id > 5",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op=1",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 1,
+            "outcome": "restored"
+          }
+        ]
+      }
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/trash/2030-01-03/3/a",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-03/5/a",
+          "text": "the longest"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, kind, state FROM ops WHERE id > 5",
+      "rows": [
+        [
+          6,
+          "restore",
+          "done"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          3
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "3",
+        "--yes",
+        "--json"
+      ],
+      "exit": 4,
+      "stdout_json": {
+        "applied": true,
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 3,
+            "outcome": "path-taken"
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "restore",
+        "--op",
+        "1",
+        "--yes",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT c.disk_id, c.created_by, f.state FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'a'",
+      "rows": [
+        [
+          "t2",
+          "user",
+          "pending"
+        ]
+      ]
+    }
+  ]
+}

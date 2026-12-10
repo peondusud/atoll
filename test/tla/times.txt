@@ -4,9 +4,10 @@
 # 48139016549 (e78cbb3) and 48148791015 (6f80585), the later's time where both have one; and by their time here, on
 # 2026-12-08 for the two instances neither ran, on 2026-12-09 for the four of the gate and the two of flaws 69 and 70,
 # and on 2026-12-10 for the three of flaw 71 and the five others whose moves go through tmp/ or whose states grew with
-# it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, and for TrashLooks. An
-# instance this file does not name weighs a minute. A time that is no longer right only makes the parts less even:
-# take it again from a run's log when one part grows past the others.
+# it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, for TrashLooks, and for the
+# four of Trash.tla that restore, with the act op. An instance this file does not name weighs a minute. A time that
+# is no longer right only makes the parts less even: take it again from a run's log when one part grows past the
+# others.
 1 AdoptionChmod
 1 AdoptionOne
 2 AdoptionOneSizes
@@ -248,16 +249,16 @@
 14 SwapDirs
 11 SwapDirsTmp
 36 TrashAtOnce
-39 TrashDisks
+70 TrashDisks
 23 TrashGuard
-80 TrashGuardRestore
+141 TrashGuardRestore
 6 TrashInPlace
 12 TrashInodes
-19 TrashLive
+16 TrashLive
 40 TrashLooks
 5 TrashPrune
 17 TrashPurge
-4 TrashRestore
+6 TrashRestore
 88 TwoFiles
 3 ViewDelete
 4 ViewDeleteLink
