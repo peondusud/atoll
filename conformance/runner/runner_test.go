@@ -148,7 +148,10 @@ func TestRunningTheBinary(t *testing.T) {
 		{"it runs in the sandbox", `[ -f conformance.json ]`, steps(`{"do": "atoll"}`), ""},
 		{"the default clock", `grep -q 2026-01-01T00:00:00Z "$ATOLL_CONFORMANCE"`, steps(`{"do": "atoll"}`), ""},
 		{"advance moves the clock", `grep -q 2026-10-26T01:10:00Z "$ATOLL_CONFORMANCE"`, `{"format_version": 1, "clock": "2026-10-26T01:00:00Z", "steps": [{"do": "advance", "by": "10m"}, {"do": "atoll"}]}`, ""},
+		{"rewind sets the clock back", `grep -q 2026-10-26T00:50:00Z "$ATOLL_CONFORMANCE"`, `{"format_version": 1, "clock": "2026-10-26T01:00:00Z", "steps": [{"do": "rewind", "by": "10m"}, {"do": "atoll"}]}`, ""},
 		{"a bad duration", "exit 0", steps(`{"do": "advance", "by": "soon"}`), "duration"},
+		{"a bad duration to rewind by", "exit 0", steps(`{"do": "rewind", "by": "soon"}`), "duration"},
+		{"a field on the wrong step: rewind", "exit 0", steps(`{"do": "rewind", "by": "1m", "exit": 1}`), "does not apply"},
 		{"a bad clock", "exit 0", `{"format_version": 1, "clock": "tonight", "steps": [{"do": "atoll"}]}`, "clock"},
 	})
 }

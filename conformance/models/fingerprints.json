@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "15ddd3ecc64005befb2bc9530e241633c74dd48aecf3270e97688997171f10fc"
+      "sha256": "5fff1fcf7d4ad2916aed3445201ecae86ee96f943e442e32fa2255299a19ac6e"
     },
     {
       "section": "15.5",
@@ -110,7 +110,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "5617af937d42e9950c9ffb21d77e65ec4723dadb7a217cc1e6a7506376f57e0c"
+      "sha256": "a116f9e01e600b7e5136242fdabb12f85cc2a3cba85e0c6ef17f1c9368c49d46"
     },
     {
       "section": "15.7",
@@ -135,7 +135,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "e424278726eb9be6ecd631a5ad0849952a18054186ceeba4ff2a0d929ec00cf6"
+      "sha256": "6269a3762365a71435b6cb4127e0fb0964431ac2c92b148aec4680e107401c2b"
     },
     {
       "section": "16",
@@ -150,17 +150,17 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "07ea610094a2e5f30b33bbe881f87bfb0176fee33214c2c7761ba27b68a79ed0"
+      "sha256": "7c63c27d5ad3173d75345b4b8747f2f0002808eccae322d313461764f79df9b3"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "15a04ad49b97671d90f03a7a4a94a8305fac3d3268ffd0eab7db5181285faed9"
+      "sha256": "efeb59d647529d452fff057dd446e9bc265a29e384c2e13adb35a9e6b60c0d7f"
     },
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "56b7e4fbd821d559e7ebe2fba3ed05b3fda7c5bda1fbbf476044f22bf63a2e55"
+      "sha256": "d31533c56e60faa0df9810336ca48363f23e528571f5d06a3468cd26dcea6c54"
     },
     {
       "section": "17.3",

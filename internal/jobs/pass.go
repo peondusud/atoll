@@ -149,6 +149,9 @@ type Outcome struct {
 	// mergerfs's branches until then, as mergerfs would present its copy, the version the user replaced or the file the
 	// user deleted, first (branch-settled, specs.md §18, §21.1). Set by a pass that writes; no part of the pass's output.
 	Unsettled []string
+	// ClockBehindNS is the newest time the catalog saw when the clock guard stood in this pass, the wall clock earlier
+	// than it, and 0 otherwise (specs.md §15.6); no part of the pass's output.
+	ClockBehindNS int64
 }
 
 // Scope holds the disks a pass of the daemon is asked to look at, by id (specs.md §15.13). The pass looks at those, and
@@ -305,6 +308,12 @@ type pass struct {
 	// the files whose copy waits for settle, and the changed copies not yet due, and when the first of them is due
 	copiesWaiting int64
 	copiesDue     sql.NullInt64
+	// clockBehind says that the clock guard stands, the wall clock earlier than newestSeen, the newest time the catalog
+	// saw: no changed copy is judged (specs.md §15.4, §15.6).
+	clockBehind bool
+	newestSeen  int64
+	// clockWaiting counts the changed copies the clock guard holds, which a dry run counts too.
+	clockWaiting int64
 	// the disks of the copies, as their rows say, of a changed file not decided yet (Outcome.Unsettled)
 	unsettled map[string]bool
 	// closed is what the watcher saw closed and quiet since: a file in immediate mode there waits for no settle.
@@ -396,6 +405,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	}
 	defer session.Close()
 	p.session = session
+	p.readClock()
 	for _, step := range []func(context.Context) error{p.look, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
@@ -405,6 +415,13 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 		}
 	}
 	return p.out, nil
+}
+
+// readClock asks the pass's session whether the clock guard stands (specs.md §15.6).
+func (p *pass) readClock() {
+	if p.newestSeen, p.clockBehind = p.session.ClockBehind(); p.clockBehind {
+		p.out.ClockBehindNS = p.newestSeen
+	}
 }
 
 func (p *pass) decided(d Decision) {
@@ -1900,6 +1917,10 @@ func (p *pass) follow(ctx context.Context, disk string, move watch.FolderMove, p
 // finish works out each file again, and says what still waits.
 func (p *pass) finish(ctx context.Context) error {
 	if !p.apply {
+		// A dry run counts everything as due, but what the clock guard holds, which no run decides (specs.md §15.6).
+		if p.clockWaiting > 0 {
+			p.out.Waiting, p.out.NextDue = p.clockWaiting, sql.NullInt64{Int64: p.newestSeen, Valid: true}
+		}
 		return nil
 	}
 	// What the walks found has served, and working out each file again reads them all.

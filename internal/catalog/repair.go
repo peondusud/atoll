@@ -47,9 +47,16 @@ const keepCorruptSQL = `
 // BeginRepair journals a chunk repair, before anything is written to its disk: the operation, its entry in the
 // trash, which is where the chunks it saves go, and the event, which says which chunks those are and the time to set
 // back (specs.md §16.1). Until the operation is done, its entry is not in the trash.
-func BeginRepair(ctx context.Context, db *sql.DB, s *RepairStart) (*Op, error) {
+func BeginRepair(ctx context.Context, db *sql.DB, asked *RepairStart) (*Op, error) {
+	start := *asked
+	s := &start
 	op := &Op{Disk: s.Disk, Kind: OpRepair, Path: s.Path, FileKey: s.FileKey}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		// The entry is dated the newest time the catalog saw while the clock is behind it (specs.md §15.6).
+		var err error
+		if s.NowNS, s.ExpiresNS, err = dated(ctx, tx, s.NowNS, s.ExpiresNS); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, "INSERT INTO ops(disk_id, kind, path, file_key, started_ns, state) VALUES (?, 'repair', ?, ?, ?, 'planned')",
 			s.Disk, []byte(s.Path), s.FileKey, s.NowNS)
 		if err != nil {

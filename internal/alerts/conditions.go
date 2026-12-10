@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -39,6 +40,7 @@ const (
 	KeyUPS          = "ups-unreachable"
 	KeyTooLong      = "branch-path-too-long:"
 	KeyVersions     = "versions-purged:"
+	KeyClock        = "clock-behind"
 )
 
 // FirstN is how many paths an alert names, at most.
@@ -116,6 +118,9 @@ type Facts struct {
 	// UPSUnreachable is ups.nut when the UPS the daemon reads has said nothing for 15 s or more, "" otherwise
 	// (specs.md §20).
 	UPSUnreachable string
+	// ClockNewestNS is the newest time the catalog saw when the clock guard stands, the wall clock, ClockNowNS, earlier
+	// than it as the alerts are worked out, and 0 otherwise (specs.md §15.6).
+	ClockNewestNS, ClockNowNS int64
 }
 
 // SharedDevice is a group of disks of the pool on one physical disk, by its first disk: each disk of it in the
@@ -189,6 +194,13 @@ func Gather(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64, o *j
 	}
 	if f.Files, err = catalog.CountFileAlerts(ctx, db, f.SeenByNS); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	newest, behind, err := catalog.ClockBehind(ctx, db, nowNS)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if behind {
+		f.ClockNewestNS, f.ClockNowNS = newest, nowNS
 	}
 	list, err := catalog.Disks(ctx, db)
 	if err != nil {
@@ -270,6 +282,9 @@ func Holdings(f *Facts) []Holding {
 	}
 	if f.UPSUnreachable != "" {
 		counts[KeyUPS] = 1
+	}
+	if f.ClockNewestNS != 0 {
+		counts[KeyClock] = 1
 	}
 	for _, g := range f.Guards {
 		counts[KeyGuard+g.Kind+":"+g.Disk] = 1
@@ -496,6 +511,14 @@ func Describe(ctx context.Context, db *sql.DB, f *Facts, h Holding) (*Message, e
 		m.Body = fmt.Sprintf("NUT has said nothing of the UPS %s for 15 s or more. Atoll goes on as on line power: a power cut "+
 			"would neither stop its copies nor have it write its disks out before the battery runs low. Check that upsd runs "+
 			"there and knows that UPS: upsc %s ups.status", f.UPSUnreachable, f.UPSUnreachable)
+	case h.Key == KeyClock:
+		m.Priority = priorityHigh
+		m.Title = "Atoll: the clock is behind"
+		m.Body = fmt.Sprintf("The clock says %s, earlier than the newest time the catalog saw, %s: it was set back, or it was "+
+			"ahead then. Until it gets there, Atoll judges no changed copy, so a changed file waits, and takes nothing from the "+
+			"trash for its age; what goes to the trash is dated the later time. Check the clock, which ends this once it is "+
+			"right: timedatectl. If it is right now, and was ahead once, this ends when it gets to that time; atoll catalog "+
+			"rebuild makes a catalog that holds no such time.", clockText(f.ClockNowNS), clockText(f.ClockNewestNS))
 	case strings.HasPrefix(h.Key, KeySmartFailing):
 		id := strings.TrimPrefix(h.Key, KeySmartFailing)
 		m.Priority = priorityHigh
@@ -536,6 +559,11 @@ func Describe(ctx context.Context, db *sql.DB, f *Facts, h Holding) (*Message, e
 }
 
 // smartOf gives a disk's last reading of SMART, none when it has none.
+// clockText writes a time as an alert gives it, in UTC: the reader's clock is the one in doubt.
+func clockText(ns int64) string {
+	return time.Unix(0, ns).UTC().Format("2006-01-02 15:04:05 UTC")
+}
+
 func smartOf(f *Facts, id string) disks.Smart {
 	for i := range f.Smart {
 		if f.Smart[i].ID == id {

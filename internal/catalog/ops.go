@@ -132,7 +132,14 @@ func BeginTrash(ctx context.Context, db *sql.DB, s *TrashStart) (*Op, error) {
 }
 
 // beginTrashTx journals sending a copy to the trash within a transaction: the operation, the trash row and the event.
-func beginTrashTx(ctx context.Context, tx *sql.Tx, s *TrashStart) (*Op, error) {
+func beginTrashTx(ctx context.Context, tx *sql.Tx, asked *TrashStart) (*Op, error) {
+	// The entry is dated the newest time the catalog saw while the clock is behind it (specs.md §15.6).
+	start := *asked
+	s := &start
+	var err error
+	if s.NowNS, s.ExpiresNS, err = dated(ctx, tx, s.NowNS, s.ExpiresNS); err != nil {
+		return nil, err
+	}
 	if s.ViewFree {
 		if touched, err := viewTouches(ctx, tx, s.Path); err != nil || touched {
 			return nil, cmpErr(err, ErrViewHolds)
@@ -222,7 +229,12 @@ func FinishTrash(ctx context.Context, db *sql.DB, op *Op, restart *Restart, link
 			}
 		}
 		if restart != nil {
-			if _, err := tx.ExecContext(ctx, restartTrashSQL, restart.DeletedNS, restart.ExpiresNS, []byte(op.Path), op.ID); err != nil {
+			// A retention that starts again starts as one that starts: no earlier than the catalog saw (specs.md §15.6).
+			deleted, expires, err := dated(ctx, tx, restart.DeletedNS, restart.ExpiresNS)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, restartTrashSQL, deleted, expires, []byte(op.Path), op.ID); err != nil {
 				return fmt.Errorf("trash: %w", err)
 			}
 		}

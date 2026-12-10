@@ -156,7 +156,7 @@ func stepFields(do string) ([]string, bool) {
 		return []string{"disk", "path", "path_b64", "uid", "gid"}, true
 	case "setxattr":
 		return []string{"disk", "path", "path_b64", "name", "text"}, true
-	case "advance":
+	case "advance", "rewind":
 		return []string{"by"}, true
 	case "config":
 		return []string{"text"}, true
@@ -591,6 +591,14 @@ func (b *sandbox) do(s *step) error {
 			return err
 		}
 		b.now = b.now.Add(by)
+		return b.writeControl()
+	case "rewind":
+		// The clock set back, as a machine whose clock was wrong, or lost its battery, has it (specs.md §15.6).
+		by, err := parseDuration(s.By)
+		if err != nil {
+			return err
+		}
+		b.now = b.now.Add(-by)
 		return b.writeControl()
 	case "unmount":
 		return b.unmount(s)

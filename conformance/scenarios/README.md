@@ -53,6 +53,7 @@ Black-box cases that judge an `atoll` binary through its CLI and the filesystem 
 | `chown` | `disk`, a path, `uid`, `gid` | gives a file an owner, both ids from 0 to 4294967294: only in a scenario with `root` |
 | `setxattr` | `disk`, a path, `name`, `text` | gives a file an extended attribute of the `user.` namespace, `name` with the value `text`, as `setfattr` does |
 | `advance` | `by` | moves the clock forward, by a duration of `specs.md` §29.5 |
+| `rewind` | `by` | sets the clock back, by a duration of `specs.md` §29.5, as a machine whose clock was wrong has it (`specs.md` §15.6) |
 | `config` | `text` | rewrites the configuration with that text, `${SANDBOX}` replaced as in `config`, for the steps after it, as a user who edits it would. Only in a scenario with a `config` |
 | `tick` | | waits until the real clock behind a change time has moved, which it may not do within a clock tick (`specs.md` §17.1). `advance` moves another clock |
 | `unmount` | `disk` | a failed mount: the disk's folder is left empty and leaves the control file, and its tree is set aside |
@@ -90,7 +91,7 @@ After each `atoll` step, on each disk (`specs.md` §6):
 
 ## The control file
 
-`ATOLL_CONFORMANCE` names `${SANDBOX}/conformance.json`, which only a conformance build reads (`specs.md` §29.4). The runner rewrites it on `advance`, `unmount` and `mount`, and around an `atoll` step with `crash_at`, `full` or `unread`.
+`ATOLL_CONFORMANCE` names `${SANDBOX}/conformance.json`, which only a conformance build reads (`specs.md` §29.4). The runner rewrites it on `advance`, `rewind`, `unmount` and `mount`, and around an `atoll` step with `crash_at`, `full` or `unread`.
 
 ```json
 {

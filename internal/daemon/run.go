@@ -956,6 +956,11 @@ func (l *loop) pass(ctx context.Context, because []string) {
 				l.log.Warn("a disk went missing", "disk", line.ID, "reason", line.Verdict.Reason, "message", line.Verdict.Message)
 			}
 		}
+		if outcome.ClockBehindNS != 0 {
+			// The clock guard stands (specs.md §15.6): the alert says it once, the log at each pass.
+			l.log.Warn("the clock is behind the newest time the catalog saw: no changed copy is judged, nothing leaves the trash for its age",
+				"newest", time.Unix(0, outcome.ClockBehindNS).UTC().Format(time.RFC3339))
+		}
 		l.branches(ctx, db, outcome.Unsettled)
 		l.purge(ctx, db)
 		due = l.prepareAlerts(ctx, db, l.withLastLines(outcome), &sink.refused)

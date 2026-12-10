@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -217,11 +218,28 @@ func lockedCatalog(ctx context.Context, c *config.Config, stderr io.Writer) (db 
 		release()
 		return nil, nil, fmt.Errorf("%w", err)
 	}
+	warnClockBehind(ctx, db, stderr)
 	return db, func() error {
 		err := db.Close()
 		release()
 		return err
 	}, nil
+}
+
+// warnClockBehind says, to a command that opens the catalog to write, that the clock guard stands: the wall clock is
+// earlier than the newest time the catalog saw (specs.md §15.6). What cannot be read here is said by whatever the
+// command reads next.
+func warnClockBehind(ctx context.Context, db *sql.DB, stderr io.Writer) {
+	now, err := nowOf()
+	if err != nil {
+		return
+	}
+	newest, behind, err := catalog.ClockBehind(ctx, db, now)
+	if err != nil || !behind {
+		return
+	}
+	report(stderr, fmt.Sprintf(T("warning: the clock (%s) is behind the newest time the catalog saw (%s): until it gets there, no changed copy is judged, nothing leaves the trash for its age, and what goes to the trash is dated that time. Check the clock: timedatectl"),
+		time.Unix(0, now).UTC().Format(time.RFC3339), time.Unix(0, newest).UTC().Format(time.RFC3339)))
 }
 
 // lockedConfig takes the catalog's lock for a command that edits the configuration, then reads the configuration

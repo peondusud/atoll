@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md \u00a717, \u00a717.4",
-  "description": "What a purge of the trash reaches, and why. Without older_than_ns: what has reached expires_ns, then, on each disk whose trash holds more than max_size of its capacity, counted as the sizes of its entries, surplus and rebalance, then overwritten, repaired and quarantined, each by deleted_ns, the oldest first, then by operation, until it holds no more. Deleted and renamed entries go only at their time. A surplus, rebalance or renamed entry marked unbacked, as the catalog has no verified copy of a file that holds its version on another disk that can be read, never goes for room, and the next one goes in its place (flaw 28 of conformance/models/README.md, the maintainer's remedy surplus-looked). Marked live as well, as the catalog still has a file with its version, it goes for no reason, past its time and with older_than_ns too: it may be that file's last verified data (the maintainer, 2026-12-09 and 2026-12-10). Unbacked alone, its file deleted or replaced since, it goes at its time, as a deleted entry does. unbacked and live, optional and false when left out, say nothing of the other reasons, and live alone says nothing. With older_than_ns: what was trashed at least that long ago, and nothing for room. full lists the disks whose trash still holds more than max_size once those are gone.",
+  "spec": "specs.md \u00a715.6, \u00a717, \u00a717.4",
+  "description": "What a purge of the trash reaches, and why. Without older_than_ns: what has reached expires_ns, then, on each disk whose trash holds more than max_size of its capacity, counted as the sizes of its entries, surplus and rebalance, then overwritten, repaired and quarantined, each by deleted_ns, the oldest first, then by operation, until it holds no more. Deleted and renamed entries go only at their time. A surplus, rebalance or renamed entry marked unbacked, as the catalog has no verified copy of a file that holds its version on another disk that can be read, never goes for room, and the next one goes in its place (flaw 28 of conformance/models/README.md, the maintainer's remedy surplus-looked). Marked live as well, as the catalog still has a file with its version, it goes for no reason, past its time and with older_than_ns too: it may be that file's last verified data (the maintainer, 2026-12-09 and 2026-12-10). Unbacked alone, its file deleted or replaced since, it goes at its time, as a deleted entry does. unbacked and live, optional and false when left out, say nothing of the other reasons, and live alone says nothing. With older_than_ns: what was trashed at least that long ago, and nothing for room. full lists the disks whose trash still holds more than max_size once those are gone. With clock_behind, the wall clock earlier than the newest time the catalog saw (specs.md \u00a715.6), nothing goes for its age, expires_ns or older_than_ns; what goes for room still goes.",
   "cases": [
     {
       "now_ns": 1000,
@@ -1759,6 +1759,169 @@
         "t1"
       ],
       "note": "what stays past its time still counts: the disk's trash is full"
+    },
+    {
+      "now_ns": 1000,
+      "older_than_ns": null,
+      "max_size": "5%",
+      "clock_behind": true,
+      "disks": [
+        {
+          "id": "t1",
+          "capacity": 100000
+        }
+      ],
+      "entries": [
+        {
+          "disk": "t1",
+          "op": 1,
+          "reason": "deleted",
+          "size": 1000,
+          "deleted_ns": 0,
+          "expires_ns": 500,
+          "held": false
+        },
+        {
+          "disk": "t1",
+          "op": 2,
+          "reason": "overwritten",
+          "size": 1000,
+          "deleted_ns": 0,
+          "expires_ns": 1000,
+          "held": false
+        }
+      ],
+      "purge": [],
+      "full": [],
+      "note": "the clock guard stands: what has reached its time by that clock stays"
+    },
+    {
+      "now_ns": 1000,
+      "older_than_ns": null,
+      "max_size": "5%",
+      "clock_behind": false,
+      "disks": [
+        {
+          "id": "t1",
+          "capacity": 100000
+        }
+      ],
+      "entries": [
+        {
+          "disk": "t1",
+          "op": 1,
+          "reason": "deleted",
+          "size": 1000,
+          "deleted_ns": 0,
+          "expires_ns": 500,
+          "held": false
+        },
+        {
+          "disk": "t1",
+          "op": 2,
+          "reason": "overwritten",
+          "size": 1000,
+          "deleted_ns": 0,
+          "expires_ns": 1000,
+          "held": false
+        }
+      ],
+      "purge": [
+        {
+          "op": 1,
+          "why": "expired"
+        },
+        {
+          "op": 2,
+          "why": "expired"
+        }
+      ],
+      "full": [],
+      "note": "the same trash with the clock not behind: both have reached their time"
+    },
+    {
+      "now_ns": 1000,
+      "older_than_ns": 100,
+      "max_size": "5%",
+      "clock_behind": true,
+      "disks": [
+        {
+          "id": "t1",
+          "capacity": 100000
+        }
+      ],
+      "entries": [
+        {
+          "disk": "t1",
+          "op": 1,
+          "reason": "deleted",
+          "size": 1000,
+          "deleted_ns": 0,
+          "expires_ns": 500,
+          "held": false
+        },
+        {
+          "disk": "t1",
+          "op": 2,
+          "reason": "surplus",
+          "size": 1000,
+          "deleted_ns": 900,
+          "expires_ns": 2000,
+          "held": false
+        }
+      ],
+      "purge": [],
+      "full": [],
+      "note": "the clock guard stands: --older-than reaches nothing, an age read from that clock too"
+    },
+    {
+      "now_ns": 1000,
+      "older_than_ns": null,
+      "max_size": "5%",
+      "clock_behind": true,
+      "disks": [
+        {
+          "id": "t1",
+          "capacity": 100000
+        }
+      ],
+      "entries": [
+        {
+          "disk": "t1",
+          "op": 1,
+          "reason": "deleted",
+          "size": 3000,
+          "deleted_ns": 0,
+          "expires_ns": 500,
+          "held": false
+        },
+        {
+          "disk": "t1",
+          "op": 2,
+          "reason": "overwritten",
+          "size": 2000,
+          "deleted_ns": 10,
+          "expires_ns": 600,
+          "held": false
+        },
+        {
+          "disk": "t1",
+          "op": 3,
+          "reason": "overwritten",
+          "size": 2000,
+          "deleted_ns": 20,
+          "expires_ns": 2000,
+          "held": false
+        }
+      ],
+      "purge": [
+        {
+          "op": 2,
+          "why": "max-size"
+        }
+      ],
+      "full": [],
+      "note": "the clock guard stands and the trash holds too much: what goes for room goes, the oldest first, past its time or not, and counted as if nothing had gone for its age; a deleted entry stays"
     }
   ]
 }

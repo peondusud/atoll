@@ -170,6 +170,11 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		return err
 	}
+	// The clock guard stands: no change time is judged, and nothing is read (specs.md §15.4, §15.6).
+	if p.clockBehind {
+		p.clockHolds(in)
+		return nil
+	}
 	// Held by the mass-modification guard of its disk: nothing is read until someone answers (specs.md §15.6).
 	first := firstChanged(in)
 	if first != nil && p.heldBefore(first.Disk, ctimes[first.Disk]) {
@@ -238,6 +243,20 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 	}
 	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+}
+
+// clockHolds counts the changed copies of a file the clock guard holds, each due, as waiting until the clock reaches
+// the newest time the catalog saw (specs.md §15.4, §15.6). It marks no disk unsettled: as under the mass-modification
+// guard, the wait may last, and the disks of the file's other copies stay in mergerfs's branches meanwhile.
+func (p *pass) clockHolds(in *solver.ModInput) {
+	for i := range in.Copies {
+		if isChanged(&in.Copies[i]) {
+			p.clockWaiting++
+			p.copiesWaiting++
+			p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.newestSeen, Valid: true})
+			p.out.Held = true
+		}
+	}
 }
 
 // unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
@@ -555,6 +574,7 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	}
 	defer session.Close()
 	p.session = session
+	p.readClock()
 	planned, err := catalog.PlannedOps(ctx, db)
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalog: %w", err)

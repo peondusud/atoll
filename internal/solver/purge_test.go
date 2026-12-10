@@ -11,8 +11,10 @@ import (
 )
 
 type purgeVector struct {
-	NowNS       *int64  `json:"now_ns"`
-	OlderThanNS *int64  `json:"older_than_ns"`
+	NowNS       *int64 `json:"now_ns"`
+	OlderThanNS *int64 `json:"older_than_ns"`
+	// ClockBehind is optional, false when left out.
+	ClockBehind bool    `json:"clock_behind"`
 	MaxSize     *string `json:"max_size"`
 	Disks       []struct {
 		ID       *string `json:"id"`
@@ -53,7 +55,7 @@ func TestPurgeVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("vector %d: %v", i, err)
 		}
-		in := PurgeInput{NowNS: *v.NowNS, OlderThanNS: v.OlderThanNS, MaxSize: maxSize}
+		in := PurgeInput{NowNS: *v.NowNS, ClockBehind: v.ClockBehind, OlderThanNS: v.OlderThanNS, MaxSize: maxSize}
 		for j := range v.Disks {
 			d := &v.Disks[j]
 			if d.ID == nil {

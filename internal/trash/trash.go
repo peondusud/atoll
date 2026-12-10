@@ -73,10 +73,14 @@ type Session struct {
 	writes    bool
 	now       int64
 	retention time.Duration
-	slots     map[string]*slot
-	verdicts  []disks.Verdict
-	changed   bool
-	lost      bool
+	// newest is the newest time the catalog saw when the session opened, and behind whether the clock was earlier
+	// then: the clock guard stands (specs.md §15.6).
+	newest   int64
+	behind   bool
+	slots    map[string]*slot
+	verdicts []disks.Verdict
+	changed  bool
+	lost     bool
 	// reprised holds, by path, the restore this run's reprise finished: an entry from before it is
 	// what it was asked for, and one from after it is not.
 	reprised map[string]int64
@@ -116,6 +120,9 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		return nil, fmt.Errorf("trash.retention: %w", err)
 	}
 	s.retention = retention
+	if s.newest, s.behind, err = catalog.ClockBehind(ctx, db, s.now); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	if s.verdicts, err = watch.CheckDisks(ctx, db, c, m, s.now); err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
@@ -599,6 +606,9 @@ func (s *Session) Finish(ctx context.Context) error {
 type Summary struct {
 	Applied bool
 	Bytes   int64
+	// ClockHeld counts, for a purge, the entries that would have gone, and stay as the clock guard stands (specs.md
+	// §15.6).
+	ClockHeld int
 	// ToDo counts what it would have done, had it been allowed to write.
 	ToDo int
 	// Stayed counts what stayed where it is.
@@ -1278,6 +1288,9 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 	}
 	used := solver.TrashUsed(in.Entries)
 	summary := &Summary{Applied: s.apply}
+	if summary.ClockHeld, err = clockHeld(in, choice); err != nil {
+		return nil, err
+	}
 	for i := range entries {
 		e := &entries[i]
 		if why[e.OpID] == "" {
@@ -1574,6 +1587,10 @@ func purgeInput(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64, 
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	in := &solver.PurgeInput{NowNS: nowNS, MaxSize: maxSize, Disks: make([]solver.TrashDisk, 0, len(rows)), Entries: make([]solver.TrashEntry, 0, len(entries))}
+	// While the clock is behind the newest time the catalog saw, nothing goes for its age (specs.md §15.6).
+	if _, in.ClockBehind, err = catalog.ClockBehind(ctx, db, nowNS); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	listed := make(map[string]bool, len(rows))
 	for i := range rows {
 		d := &rows[i]
@@ -1601,9 +1618,16 @@ func purgeInput(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64, 
 // verified copy of its file is not due: what has reached its time is read a page at a time until one is, so that the
 // daemon checks no disk, after each pass, for entries that wait.
 func PurgeDue(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64) (bool, error) {
-	due, err := catalog.TrashDue(ctx, db, nowNS)
+	// While the clock guard stands, nothing has reached its time: only what goes for room is due (specs.md §15.6).
+	_, behind, err := catalog.ClockBehind(ctx, db, nowNS)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
+	}
+	due := false
+	if !behind {
+		if due, err = catalog.TrashDue(ctx, db, nowNS); err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
 	}
 	present, err := presentByCatalog(ctx, db, c)
 	if err != nil {
@@ -1742,6 +1766,39 @@ func FullOncePurged(ctx context.Context, db *sql.DB, c *config.Config, nowNS int
 	return full, nil
 }
 
+// ClockBehind gives the newest time the catalog saw when the session opened, and whether the clock was earlier then:
+// the clock guard stands (specs.md §15.6).
+func (s *Session) ClockBehind() (newestNS int64, behind bool) {
+	return s.newest, s.behind
+}
+
+// clockHeld counts the entries a purge leaves for the clock guard alone: those that would go with the clock not
+// behind, and that this purge, which chose under the guard, does not take for room (specs.md §15.6). It reads the
+// catalog only: an entry the look before a purge by age would have kept (§17) counts too, as no look is taken for an
+// entry that does not go.
+func clockHeld(in *solver.PurgeInput, chosen *solver.PurgeResult) (int, error) {
+	if !in.ClockBehind {
+		return 0, nil
+	}
+	free := *in
+	free.ClockBehind = false
+	choice, err := solver.ChoosePurge(&free)
+	if err != nil {
+		return 0, fmt.Errorf("%w", err)
+	}
+	goes := make(map[int64]bool, len(chosen.Purge))
+	for _, c := range chosen.Purge {
+		goes[c.OpID] = true
+	}
+	held := 0
+	for _, c := range choice.Purge {
+		if !goes[c.OpID] {
+			held++
+		}
+	}
+	return held, nil
+}
+
 // PurgeUntil purges as Purge does without an age, until the time until, and says whether it stopped there with entries
 // left: the daemon purges by slices, so that no command waits for a large purge, as the day a mass deletion reaches
 // its retention (specs.md §15.13, §17). It never lists the whole trash: what has reached its time is read through the
@@ -1771,7 +1828,8 @@ func (s *Session) PurgeUntil(ctx context.Context, until int64, each func(*EntryI
 		return nil
 	}
 	afterNS, afterRow := int64(math.MinInt64), int64(0)
-	for {
+	// While the clock guard stands, nothing goes for its age (specs.md §15.6).
+	for !s.behind {
 		page, err := catalog.TrashExpired(ctx, s.db, s.now, afterNS, afterRow)
 		if err != nil {
 			return nil, false, fmt.Errorf("catalog: %w", err)

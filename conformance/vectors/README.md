@@ -309,6 +309,7 @@ What standard error, the human text of `atoll rules check` and the message of a 
 |---|---|---|
 | `now_ns` | integer | the time of the purge |
 | `older_than_ns` | integer or null | `--older-than`, in nanoseconds; null for the retention and `max_size` |
+| `clock_behind` | boolean | the clock guard stands (§15.6): nothing goes for its age, `expires_ns` or `older_than_ns`. Optional, `false` when left out |
 | `max_size` | string | `trash.max_size`, a percentage (§29.5) |
 | `disks` | array of objects | `id`, and `capacity` as the catalog last recorded it, null when none was |
 | `entries` | array of objects | the trash, in any order: `disk`, `op`, `reason`, `size` (null when unknown), `deleted_ns`, `expires_ns`, `held` for an entry that reached the trash in this run's reprise, and, for a `surplus`, `rebalance` or `renamed` entry, `unbacked` when the catalog has no verified copy of a file that holds its version on another disk that can be read, and `live` when the catalog still has a file with its version: `unbacked` alone, it never goes for room; with `live` too, it goes for no reason. The three are optional, and false when left out |

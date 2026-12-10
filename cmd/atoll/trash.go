@@ -57,6 +57,9 @@ func exitOf(f *writeFlags, s *trash.Summary) int {
 		return exitConfirm
 	case s.Stayed > 0 || s.DiskLost:
 		return exitPartial
+	case s.ClockHeld > 0:
+		// The clock guard kept entries that would have gone for their age (specs.md §15.6).
+		return exitConfirm
 	default:
 		return exitOK
 	}

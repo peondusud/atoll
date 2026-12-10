@@ -84,9 +84,11 @@ type TrashDisk struct {
 
 // PurgeInput is the whole trash. With OlderThanNS, what was trashed at least that long ago goes, and nothing for
 // room; without it, what has reached its time, then what goes for room. An entry that waits for a verified copy of
-// its file's version goes in neither.
+// its file's version goes in neither. With ClockBehind, the clock guard stands, and nothing goes for its age: neither
+// what has reached its time nor what OlderThanNS asks for (specs.md §15.6).
 type PurgeInput struct {
 	NowNS       int64
+	ClockBehind bool
 	OlderThanNS *int64
 	MaxSize     value.Percent
 	Disks       []TrashDisk
@@ -125,7 +127,7 @@ func ChoosePurge(in *PurgeInput) (*PurgeResult, error) {
 	for i := range in.Entries {
 		e := &in.Entries[i]
 		switch {
-		case e.Held, e.waits():
+		case e.Held, e.waits(), in.ClockBehind:
 		case in.OlderThanNS != nil:
 			if e.DeletedNS <= subtractClamped(in.NowNS, *in.OlderThanNS) {
 				chosen[e.OpID] = PurgeOlderThan

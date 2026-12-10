@@ -6,8 +6,12 @@ Description=Atoll: file-level redundancy for a media library
 Documentation=https://github.com/peondusud/atoll/blob/main/specs.md
 # The disks are mounted first; the network is for the alerts, and for a UPS read through NUT on another machine; upsd
 # first when NUT runs here (specs.md §20). An After= on a unit that is not installed asks nothing.
-After=local-fs.target remote-fs.target network-online.target nut-server.service
-Wants=network-online.target
+# The clock is set first: what leaves the trash for its age, and what is taken for a change no user made, are read from
+# it (specs.md §15.6). time-sync.target waits for the clock only where a service holds it until then, as
+# systemd-time-wait-sync.service does for systemd-timesyncd and chrony-wait.service for chrony: enable the one that
+# goes with the machine's time service. With none, the target is reached at once.
+After=local-fs.target remote-fs.target network-online.target nut-server.service time-sync.target
+Wants=network-online.target time-sync.target
 
 [Service]
 Type=notify
