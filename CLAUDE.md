@@ -48,6 +48,7 @@ go test ./...           # unit and property tests, including conformance/vectors
 go test -race ./...     # mandatory before any commit touching jobs, ops, watch, integrity or catalog
 make conformance        # black-box runner: conformance/scenarios against a conformance build
 make model-check        # the TLA+ models of conformance/models/ by TLC, 2 workers, with only Docker (test/tla/run.sh)
+make model-by-hand      # the instances the CI leaves out, of the rules the gate of specs.md §21.2 makes unreachable: about an hour and a half, before a commit that changes ViewNames.tla or what those rules do
 make test-integration   # disks simulated with directories
 sudo make test-loopdev  # ext4, NTFS, XFS, btrfs on loop devices; USB drops with dm-error / dm-flakey
 make test-qemu          # the same as root in qemu, on Linux 6.12 and 7.3, with only Docker on the host (test/qemu/README.md)
@@ -107,14 +108,14 @@ docs/research/         research reports behind open design decisions (not contra
 11. Never propagate Atoll's own operations (recorded in `ops`) or view operations (mergerfs process) as user actions. Before treating a missing copy as deleted, look for it in Atoll's own `trash/` and `tmp/`. With the link guard, a copy whose data only its link in `links/` holds was removed by someone else: a deletion like any other, whose data goes to the trash from the link (specs.md §17).
 12. Catalog: SQLite WAL with `synchronous=FULL`; a filesystem operation never runs before its `ops` row is committed.
 13. Never two copies of a file on the same physical disk.
-14. Atoll's own view presents the in-sync copy with the oldest creation time, never a stale, corrupt or unavailable copy. With mergerfs, move stale and corrupt copies out of `<root>/` (to the trash) as soon as they are found.
+14. Atoll's own view presents the in-sync copy with the oldest creation time, never a stale, corrupt or unavailable copy, but a file's last copy, corrupt, which it presents as mergerfs does. With mergerfs, move stale and corrupt copies out of `<root>/` (to the trash) as soon as they are found.
 15. Never alter a file name. A name incompatible with a target filesystem → another disk, or the `name-incompatible` state. The logical key is the exact path, never normalized; NFC/NFD and case folding serve only to detect collisions (`lpath_key`) and to match rules (specs.md §11.3), never to name or identify a file.
 16. No automatic disk adoption.
 17. Every operation that moves or deletes offers `--dry-run` and asks for confirmation (`--yes`). The daemon takes no `--yes`: starting it is the consent, and the mass-deletion guard is the safety (specs.md §15.12).
 18. Only the `solver` decides placement. No other module moves files on its own initiative.
 
 ## Rust-rewrite readiness
-- The contracts are frozen at format version 1 (specs.md §29.3): `conformance/frozen/v1.json` pins them and `TestContractsKeepFormatVersion1` checks it. Never write that file again, never edit migrations 0001–0019; a change that does not keep version 1 is format version 2, the maintainer's decision.
+- The contracts are frozen at format version 1 (specs.md §29.3): `conformance/frozen/v1.json` pins them and `TestContractsKeepFormatVersion1` checks it. Never write that file again, never edit migrations 0001–0027, nor write `conformance/frozen/v0.1.0.json` again; a change that does not keep version 1 is format version 2, the maintainer's decision.
 - Persisted and exchanged formats follow specs.md §29.3: SQL migration files, TOML configuration with a JSON Schema, OpenAPI for the local API, JSON schemas for `--json`, documented exit codes. Never `gob` or any other language-specific encoding.
 - Paths are BLOBs in SQLite; times are integer Unix nanoseconds UTC; in JSON, `path` or `path_b64`.
 - Pure core packages (`config`, `rules`, `glob`, `names`, `solver`, `value`, hashing in `integrity`) have no I/O and no global state, and load their test cases from `conformance/vectors/`.
