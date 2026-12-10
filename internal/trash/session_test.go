@@ -121,6 +121,31 @@ func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 	}
 }
 
+// A disk whose tmp/ holds only names that move no counter is opened without the catalog's write lock: nothing is
+// written for them, and a command in the middle of a transaction of its own is not waited for (cleanTmp; specs.md §9).
+func TestNamesThatMoveNoCounterTakeNoLockOfTheCatalog(t *testing.T) {
+	b := newBench(t)
+	tmp := filepath.Join(b.dirs["t2"], "Atoll", "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"x.part", "12.swap"} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte("no part of an operation"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := b.opened()
+	// Every transaction of the catalog takes its write lock as it begins.
+	tx, err := b.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if h, err := s.Handle(t.Context(), "t2"); h == nil || err != nil {
+		t.Errorf("t2, the catalog's write lock held elsewhere: %v, %v", h, err)
+	}
+}
+
 // A name at catalog.MaxNamedID, the highest id a name moves a counter to, gives the next operation an id past it: that
 // operation is Atoll's own, and a rebuild lists its entry of the trash again, as it does every one up to catalog.MaxID,
 // the highest id a catalog gives, under an id the catalog gives then (catalog.ListTrashRenumbered). Had a rebuild left out

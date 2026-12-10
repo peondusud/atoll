@@ -89,6 +89,31 @@ func TestTheGuardLinksMoreThanOneBatch(t *testing.T) {
 	}
 }
 
+// Copies that fill a batch to its last one make no batch more: the batch is journaled once, the crash point after it
+// met once, where a turn more would journal and sync nothing again (linkOps; specs.md §17, §26).
+func TestCopiesThatFillABatchMakeNoBatchMore(t *testing.T) {
+	b := newBench(t)
+	for i := range linkBatch - 1 {
+		b.write("t3", "many/"+strconv.Itoa(i), "m")
+	}
+	if _, err := watch.Scan(t.Context(), b.db, b.config, b, watch.Options{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	b.points = nil
+	if items, lost := b.guarded("t3", true); len(items) != 0 || lost {
+		t.Fatalf("%+v, lost %v", items, lost)
+	}
+	journaled := 0
+	for _, point := range b.points {
+		if point == "journaled" {
+			journaled++
+		}
+	}
+	if done := b.count("SELECT count(*) FROM ops WHERE kind = 'link' AND state = 'done'"); done != linkBatch || journaled != 1 {
+		t.Errorf("%d links done, journaled %d times, want %d and once", done, journaled, linkBatch)
+	}
+}
+
 // TestTheGuardLinksEachCopy: a link at links/<file id>, to the copy's own inode, journaled; the folder private; the
 // copy's row still what the disk holds, as the link moved its change time; and nothing more at the next run.
 func TestTheGuardLinksEachCopy(t *testing.T) {

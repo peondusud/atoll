@@ -24,12 +24,18 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   - `internal/jobs/viewops.go:889:24`: `TestAFileAtTheNewNameIsNoFolderRenamedPastTheView`, a file on the inode the journal keyed, at the name the folder was found renamed to.
   - `internal/jobs/replicate.go:472:20`: `TestACopyDoesNotWaitForItsOwnSourceLostBesideIt`; the mutant waits for the copy's own source as for a disk away.
 - **A mistake of this work, found before any push**: those last two were first taken for killed by tests there were, and their entries for wrong, in the commit `7c5044d`. Their mutants had been typed from the text, `a || b && c`, which Go reads `a || (b && c)`; gremlins keeps the tree of the expression, `(a || b) && c`, as both entries said and as the re-reading of 2026-12-09 had noted (LESSONS.md). Typed from the tree, both lived, and each got its test in the commit after. The mutant of `viewops.go:472:24` had been typed from the text too; typed from the tree, its test kills it as well. Every other mutant of this entry was checked against its tree.
+- **The four entries read sound are tests too**: the re-reading had left them in the list with an argument to complete, as each mutant makes a call more; a call more is a difference, and each has its test, seen passing on the code and failing on its mutant:
+  - `internal/trash/linkguard.go:246:24`: `TestCopiesThatFillABatchMakeNoBatchMore`, a thousand links, the batch's size; the mutant journals and syncs a batch of nothing after it, the crash point met twice.
+  - `internal/trash/trash.go:569:44`: `TestNamesThatMoveNoCounterTakeNoLockOfTheCatalog`; the mutant asks the catalog to move its counter past 0, a transaction that takes the write lock, and fails after the 5 s of the busy timeout where another command holds it.
+  - `internal/trash/trash.go:883:12`: `TestAFolderAtACopysPathIsNotTheCopy`, a folder whose size, times and inode the copy's row says; the mutant reads it as the copy, unchanged.
+  - `internal/trash/trash.go:1301:38`: `TestAnEntryOnADiskTheSessionDoesNotHoldCollidesWithNothing`; the mutant dereferences nil.
+- **Three arguments of `jobs` cited another entry by a line that had moved** (`pass.go:1417:4`, `replicate.go:1031:59` `INVERT_NEGATIVES`, `:1036:23`): each says its own reason now, and cites no line.
 - **Argued again, one**: `internal/jobs/replicate.go:493:22`. The mutant looks once more at the folder on the copy's source and target; the argument now says what that look costs when it fails.
 - **Not an equivalent, one, out of the list**: `internal/jobs/modify.go:434:31`. A write within one tick of the filesystem's clock changes a size and leaves the change time, so the mutant differs from the code. No test makes that without a seam that changes what `Info` gives (TODO.md, the faults that cannot be injected). It counts as a mutant that lives in `jobs`' measure, whose gate has 16 of margin.
 - **A fault found on the way, fixed** (`internal/jobs/scrub.go`): a scrub that found a copy corrupt and no row of its file ended with the error `catalog: %!w(<nil>)`, a nil error wrapped. Only a dry run can meet it: it takes no lock, so a pass may remove the file between the scrub's read of the copy's row and its read of the file. The test first, seen failing on that text; the error now names the copy and its disk. The scrub still ends there, as before.
-- **The list**: 180 entries from 200; `test/ci/mutation-equivalents.sh` passes.
+- **The list**: 176 entries from 200; `test/ci/mutation-equivalents.sh` passes.
 - **Choice made alone, to confirm**: the scrub's dry run still ends with an error on a file removed under it, where it could pass over that copy and go on.
-- **Left** (TODO.md): four entries read sound whose argument does not say the call more their mutant makes, and three arguments of `jobs` that cite lines that moved.
+- **Left** (TODO.md): `internal/jobs/modify.go:434:31` alone, living until a test can change what `Info` gives.
 
 ## The API's socket stays where something still answers on it, 2026-12-10 (specs.md §25.1)
 
