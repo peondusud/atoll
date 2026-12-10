@@ -1067,6 +1067,20 @@ func (p *pass) positions(ctx context.Context) (map[string]int, error) {
 	return out, nil
 }
 
+// diskStates gives each disk's state as the catalog has it: with a file's copies, it says which are set aside
+// (watch.AsideDisks; specs.md §7).
+func (p *pass) diskStates(ctx context.Context) (map[string]solver.DiskState, error) {
+	rows, err := catalog.Disks(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	out := make(map[string]solver.DiskState, len(rows))
+	for i := range rows {
+		out[rows[i].ID] = solver.DiskState(rows[i].State)
+	}
+	return out, nil
+}
+
 // decide goes over the files with a copy whose name no longer holds it, a page at a time. Files that
 // hold each other's target come together, at the turn of the first (specs.md §15.12).
 func (p *pass) decide(ctx context.Context) error {

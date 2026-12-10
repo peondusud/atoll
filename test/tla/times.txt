@@ -7,12 +7,16 @@
 # it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, and for TrashLooks. An
 # instance this file does not name weighs a minute. A time that is no longer right only makes the parts less even:
 # take it again from a run's log when one part grows past the others.
+1 AdoptionChmod
 1 AdoptionOne
 2 AdoptionOneSizes
 2 AdoptionPool
 2 AdoptionRoom
 2 AdoptionRoomSizes
 2 AdoptionSizes
+3 AdoptionTouch
+1 AdoptionTouchOne
+3 AdoptionTouchSizes
 7 AttributionInotify
 20 AttributionKept
 30 AttributionLive

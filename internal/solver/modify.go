@@ -21,8 +21,14 @@ type ModCopy struct {
 	// CtimeNotLater says that a changed copy's change time, as its look found it, is not later than its row's: no
 	// user changed it, as any change moves the change time forward and no program can set it back.
 	CtimeNotLater bool
-	Readable      bool   // its disk can be read in this pass
-	Hash          []byte // what a read gave, nil until it is read
+	Readable      bool // its disk can be read in this pass
+	// Aside says that the copy is set aside (SetAside): no read has verified it, and it may hold an older version of
+	// the file, of its size, that a disk added brought (specs.md §7).
+	Aside bool
+	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
+	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
+	MtimeMoved bool
+	Hash       []byte // what a read gave, nil until it is read
 }
 
 // ModInput is a file a copy of which may have changed. Hash is the file's, nil when it has none, and Running says
@@ -115,8 +121,23 @@ func Modify(in *ModInput) (ModDecision, error) {
 		}
 		return d, nil
 	}
+	// A copy set aside was never read, so nothing says that it held the file's version before its change (specs.md
+	// §7). Where nothing but the metadata of such copies moved, the same files at the file's size with the modification
+	// time their rows have, as a chmod or a chown leaves them, another content was there before: an older version a disk
+	// added brought, which no user's write made the file's. A conflict, both versions kept where they are (the
+	// maintainer, 2026-12-09); decided as modified, it went over the pool's verified copies, theirs to the trash.
+	if changed[0].Size == in.Size && !slices.ContainsFunc(changed, func(c *ModCopy) bool { return !metadataOfAside(c) }) {
+		d.Kind = ModConflict
+		return d, nil
+	}
 	d.Kind, d.Stale, d.Hash = ModModified, disksOf(others), content
 	return d, nil
+}
+
+// metadataOfAside says that a changed copy is one set aside whose metadata alone moved, as far as a look tells: the
+// same file, not another at its name, with the modification time its row has.
+func metadataOfAside(c *ModCopy) bool {
+	return c.Aside && c.Verdict == VerdictEdited && !c.MtimeMoved
 }
 
 // ModifyGate says what Modify says before anything depends on a size: ModNone with nothing to decide, ModWait

@@ -56,11 +56,15 @@ func (p *pass) modify(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return err
+	}
 	for _, n := range list {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("modify: %w", err)
 		}
-		if err := p.modifyFile(ctx, finder, n.id, positions); err != nil {
+		if err := p.modifyFile(ctx, finder, n.id, positions, states); err != nil {
 			return err
 		}
 		if p.sinkErr != nil {
@@ -91,7 +95,7 @@ func isChanged(c *solver.ModCopy) bool {
 
 // modInput says what a modification needs of a file, but for the size a changed copy has now, which takes a look.
 // What is not due yet counts in waiting.
-func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int) (*solver.ModInput, map[string]int64, error) {
+func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int, states map[string]solver.DiskState) (*solver.ModInput, map[string]int64, error) {
 	running, err := finder.Running(ctx, f.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalog: %w", err)
@@ -105,6 +109,8 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	settle := p.config.Policy(f.Path, &size).Settle.Nanoseconds()
 	in := &solver.ModInput{State: solver.State(f.State), Size: f.Size, Hash: f.Hash, Running: running}
 	ctimes := map[string]int64{}
+	// A copy set aside is one no read has verified: what it held before a change, nothing says (specs.md §7, §15.4).
+	aside := watch.AsideDisks(f, states)
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		// A pending copy is nothing on its disk yet (specs.md §14.1).
@@ -116,6 +122,7 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
 			Readable: p.looked(c.Disk) && p.session.Readable(c.Disk),
 		}
+		mc.Aside = slices.Contains(aside, c.Disk)
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
 			mc.Verdict = solver.VerdictUncertain
@@ -140,7 +147,7 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	return in, ctimes, nil
 }
 
-func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int) error {
+func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int, states map[string]solver.DiskState) error {
 	f, err := finder.ByID(ctx, id)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -152,7 +159,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
 		return nil
 	}
-	in, ctimes, err := p.modInput(ctx, finder, f, positions)
+	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
 	if err != nil {
 		return err
 	}
@@ -181,6 +188,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			return err
 		}
 		mc.Size = look.Size
+		// A row with no modification time bounds nothing: as one that moved.
+		row := copyOn(f, mc.Disk)
+		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
@@ -575,6 +585,10 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	if err != nil {
 		return nil, nil, err
 	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	left = pending
 	for len(left) > 0 && m.Now() < until {
 		if err := ctx.Err(); err != nil {
@@ -586,7 +600,7 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		if err := p.lookAtFile(ctx, finder, next.FileID); err != nil {
 			return nil, nil, err
 		}
-		if err := p.modifyFile(ctx, finder, next.FileID, positions); err != nil {
+		if err := p.modifyFile(ctx, finder, next.FileID, positions, states); err != nil {
 			return nil, nil, err
 		}
 		if p.sinkErr != nil {
