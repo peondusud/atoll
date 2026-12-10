@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "1ca4bf4b75224e894a1bc48286a40355d73e7674f7e4e206cc21ed51325e01b0"
+      "sha256": "2eb918444f021298359dd684dcbad79465e65f030240ba930c9fd752fabc8b6c"
     },
     {
       "section": "10",
@@ -150,12 +150,12 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "0af52dc252c4dbd6b784d33ff1667fdbbab68aa0d2024b6c89c3df6a4473bf2b"
+      "sha256": "dc32a75fe4dce6f03387b8bddd28b2601042d24b3281dcbcca63a99ea15bff9e"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "efeb59d647529d452fff057dd446e9bc265a29e384c2e13adb35a9e6b60c0d7f"
+      "sha256": "fafc3c524f1fcc9b2fa0888b2dde7d1d3be6487ee291519e9a895790aa92d2da"
     },
     {
       "section": "17.2",
@@ -200,7 +200,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "83339fbfe4fd8675bd8a7775437604fbdf4517a5c0cf713ecec958bae9a5db1c"
+      "sha256": "f3d5c54558255a5d4468bd98a54930982a476ecabc7000b3e3abf369fb400d48"
     },
     {
       "section": "22",

@@ -60,11 +60,14 @@ type ViewOp struct {
 	OpID  int64
 	State string
 	AtNS  int64
-	// Disk2 is, for a move, the full disk the file leaves; OpKind the kind of the operation of ops OpID names, and
-	// OpFileKey its file_key, as OpenViewOps reads them: of a replacement, the inode of the copy it sent to the trash.
+	// Disk2 is, for a move, the full disk the file leaves; OpKind the kind of the operation of ops OpID names,
+	// OpFileKey its file_key and OpDisk its disk, as OpenViewOps reads them: of a replacement, the inode of the copy it
+	// sent to the trash, and the disk of that trash, which is another than Disk where the rename's disk held no copy at
+	// the new name (TrashDisk; specs.md §21.2).
 	Disk2     string
 	OpKind    string
 	OpFileKey string
+	OpDisk    string
 	// Asker is who asked it, as the kernel named the caller of its FUSE request: nil for a row written outside one,
 	// and for one from before migration 0025 (specs.md §9, §21.2).
 	Asker *ViewAsker
@@ -176,8 +179,10 @@ func BeginViewOp(ctx context.Context, db *sql.DB, v *ViewOp) error {
 	return nil
 }
 
-// BeginViewTrash journals a deletion or a replacement through the view: its own row, the operation that sends the
-// copy presented to the trash, that copy's trash row and the event, in one transaction (specs.md §17.1, §21.2).
+// BeginViewTrash journals a deletion or a replacement through the view: its own row, the operation that sends a copy
+// to the trash, that copy's trash row and the event, in one transaction (specs.md §17.1, §21.2). The copy is on the
+// disk s names: the row's, or, for a replacement whose disk holds no copy at the new name, the disk that name is
+// presented from.
 func BeginViewTrash(ctx context.Context, db *sql.DB, v *ViewOp, s *TrashStart) (*Op, error) {
 	var op *Op
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
@@ -185,7 +190,7 @@ func BeginViewTrash(ctx context.Context, db *sql.DB, v *ViewOp, s *TrashStart) (
 		if op, err = beginTrashTx(ctx, tx, s); err != nil {
 			return err
 		}
-		v.OpID, v.State = op.ID, OpPlanned
+		v.OpID, v.OpDisk, v.State = op.ID, s.Disk, OpPlanned
 		return insertViewOp(ctx, tx, v)
 	})
 	if err != nil {
@@ -216,7 +221,7 @@ func FinishViewOp(ctx context.Context, db *sql.DB, v *ViewOp, state string, warn
 			return fmt.Errorf("trash: %w", err)
 		}
 		if warn {
-			op := &Op{ID: v.OpID, Disk: v.Disk, Kind: OpTrash, Path: v.Path2OrPath(), FileKey: v.FileKey}
+			op := &Op{ID: v.OpID, Disk: v.TrashDisk(), Kind: OpTrash, Path: v.Path2OrPath(), FileKey: v.FileKey}
 			return writeEvent(ctx, tx, nowNS, "warning", "op-undone", op, "")
 		}
 		return nil
@@ -715,6 +720,17 @@ func ReleaseViewOps(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
+// TrashDisk is the disk of the copy a deletion or a replacement sent to the trash: Disk, or, for a replacement whose
+// disk held no copy at the new name, the disk that name was presented from, which its operation of ops names (specs.md
+// §9, §21.2; the maintainer's decision 8 of 2026-12-09). Of any other operation it is Disk: a move's operation of ops
+// is on the disk it leaves once its part is at its name (ViewMoveTrash), which Disk2 says.
+func (v *ViewOp) TrashDisk() string {
+	if v.Kind == ViewReplace && v.OpDisk != "" {
+		return v.OpDisk
+	}
+	return v.Disk
+}
+
 // Path2OrPath is the path of the copy an operation sent to the trash: the name a replacement landed on, the path
 // of a deletion.
 func (v *ViewOp) Path2OrPath() string {
@@ -727,12 +743,14 @@ func (v *ViewOp) Path2OrPath() string {
 const openViewOpsSQL = `
 	SELECT id, kind, disk_id, lpath, COALESCE(lpath2, x''), folder, COALESCE(file_key, ''), COALESCE(op_id, 0), state, at_ns,
 		COALESCE(disk2_id, ''), COALESCE((SELECT o.kind FROM ops o WHERE o.id = view_ops.op_id), ''),
-		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid
+		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid,
+		COALESCE((SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id), '')
 	FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id`
 
 // viewOpsOnSinceSQL is openViewOpsSQL for every operation on a disk journaled at or after a time, taken in or not,
-// undone or not.
-var viewOpsOnSinceSQL = strings.Replace(openViewOpsSQL, "taken_ns IS NULL AND state <> 'undone'", "disk_id = ? AND at_ns >= ?", 1)
+// undone or not: those made on it, and a replacement made on another whose copy went to this one's trash (TrashDisk).
+var viewOpsOnSinceSQL = strings.Replace(openViewOpsSQL, "taken_ns IS NULL AND state <> 'undone'",
+	"(disk_id = ?1 OR kind = 'replace' AND (SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id) = ?1) AND at_ns >= ?2", 1)
 
 // ViewFolderKey gives the inode, in decimal, of the folder the last folder's rename of the view from one name to
 // another, done, taken in or not, keyed on a disk before it renamed it there (view_holders.folder_key): "" when no such
@@ -814,7 +832,7 @@ func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]
 		var v ViewOp
 		var path, path2 []byte
 		var uid, pid sql.NullInt64
-		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid); err != nil {
+		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid, &v.OpDisk); err != nil {
 			return nil, fmt.Errorf("view journal: %w", err)
 		}
 		v.Path, v.Path2 = string(path), string(path2)

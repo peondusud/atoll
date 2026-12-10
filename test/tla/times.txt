@@ -6,7 +6,8 @@
 # and on 2026-12-10 for the three of flaw 71 and the five others whose moves go through tmp/ or whose states grew with
 # it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, for TrashLooks, and for the
 # four of Trash.tla that restore, with the act op, and for the 53 twins with the gate, Gated*, of the instances of
-# ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand. An instance this file
+# ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand, and for the six of a rename
+# onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -219,7 +220,7 @@
 41 GatedFlawViewRmdirLostMadePast
 74 GatedFlawViewRmdirStoppedLive
 115 GatedFlawViewWaitedOldName
-15 GatedViewFolders
+70 GatedViewFolders
 10 GatedViewFoldersLive
 18 GatedViewFoldersUser
 7 GatedViewFoldersUserLive
@@ -335,3 +336,9 @@
 6 ViewParallel
 142 ViewParallelDelete
 69 ViewParallelLost
+187 ViewReplaceAcross
+21 ViewReplaceAcrossLive
+223 ViewReplaceAcrossRestore
+118 ViewReplaceApart
+33 ViewReplaceApartLive
+171 ViewReplaceApartRestore
