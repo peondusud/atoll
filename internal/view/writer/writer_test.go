@@ -36,6 +36,8 @@ type machine struct {
 	crash  int
 	// crashAt stops the view at the first crash point of that name, "" at none.
 	crashAt string
+	// atNow runs once, the next time the view asks the time: what another process does to the catalog then.
+	atNow func()
 }
 
 // crashed is what a crash point a test asks for panics with.
@@ -99,6 +101,13 @@ func (m *machine) passed() []string {
 }
 func (m *machine) Now() int64 {
 	// A part's end is written apart from the program, and asks the time too.
+	m.mu.Lock()
+	then := m.atNow
+	m.atNow = nil
+	m.mu.Unlock()
+	if then != nil {
+		then()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.now += 1_000_000_000

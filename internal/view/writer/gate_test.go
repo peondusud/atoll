@@ -164,6 +164,23 @@ func TestAFolderIsNotRenamedWhileAnOperationOfTheViewBelowItIsNotTakenIn(t *test
 	}
 }
 
+// What the daemon, another process, records of a folder's names while the view renames it comes before the gate's
+// look, which then holds the rename back, or after the rename's row of the journal, which the daemon's own
+// transaction then reads (catalog.ErrViewHolds): the look and the row are one transaction of the catalog (specs.md
+// §21.2, the gate; the review of 2026-12-09). Before, they were two, and the view asked the time between them: a copy
+// below the folder a pass found stale then, the rename went all the same, the gate having read nothing of it.
+func TestWhatComesToWaitAsAFolderIsRenamedIsReadByItsGate(t *testing.T) {
+	b := newBench(t, "ext4")
+	b.machine.atNow = func() { b.exec("UPDATE copies SET state = 'stale' WHERE disk_id = 't2'") }
+	if err := b.w.Rename(t.Context(), "Films", "Movies", false, root); !errors.Is(err, ErrWaits) {
+		t.Fatalf("a folder's rename as a copy below it comes to wait answers %v, want ErrWaits", err)
+	}
+	if n := b.count("SELECT count(*) FROM copies WHERE state = 'stale'"); n != 1 {
+		t.Fatalf("%d stale copies: the catalog was not written as the view asked the time", n)
+	}
+	b.nothingRenamed()
+}
+
 // The writer without its gate renames as before: what the tests of what follows the gate use.
 func TestAWriterWithoutItsGateRenamesAsBefore(t *testing.T) {
 	b := newBench(t, "ext4")

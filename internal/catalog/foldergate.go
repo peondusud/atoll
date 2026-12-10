@@ -42,6 +42,46 @@ func FolderWaits(ctx context.Context, db *sql.DB, names ...string) (bool, error)
 		return false, fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	return folderWaits(ctx, tx, names...)
+}
+
+// BeginFolderRename journals the view's rename of a folder, planned, once its gate lets it through (specs.md §21.2):
+// gate is told whether anything waits at or below either name (FolderWaits) and, when nothing does, the disks that
+// hold a copy or an entry below the folder (DisksBelow); what it answers but nil is returned as it is, and nothing
+// is journaled. The gate's look and the journal's row are one transaction, and a transaction of the catalog holds
+// every other writer out from its start: what another process records of those names, it records before, where the
+// gate reads it, or after, where its own transaction reads the rename's row (ErrViewHolds). gate runs with the
+// catalog held: it waits for nothing.
+func BeginFolderRename(ctx context.Context, db *sql.DB, v *ViewOp, gate func(waits bool, below []string) error) error {
+	v.State = OpPlanned
+	var refused error
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		waits, err := folderWaits(ctx, tx, v.Path, v.Path2)
+		if err != nil {
+			return err
+		}
+		var below []string
+		if !waits {
+			if below, err = DisksBelow(ctx, tx, v.Path, ""); err != nil {
+				return err
+			}
+		}
+		if refused = gate(waits, below); refused != nil {
+			return refused
+		}
+		return insertViewOp(ctx, tx, v)
+	})
+	switch {
+	case refused != nil:
+		return refused
+	case err != nil:
+		return fmt.Errorf("%q: %w", v.Path, err)
+	}
+	return nil
+}
+
+// folderWaits is FolderWaits in a transaction.
+func folderWaits(ctx context.Context, tx *sql.Tx, names ...string) (bool, error) {
 	ops, err := queryAll(ctx, tx, func(rows *sql.Rows) ([2]string, error) {
 		var path, path2 []byte
 		err := rows.Scan(&path, &path2)

@@ -311,6 +311,10 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"BeginViewOp", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(BeginViewOp(ctx, db, &ViewOp{Kind: ViewRename, Disk: "u1", Path: "A/a", Path2: "A/z", FileKey: "11", AtNS: 100}))
 		}},
+		{"BeginFolderRename", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			v := &ViewOp{Kind: ViewRename, Disk: "u1", Path: "C", Path2: "D", Folder: true, AtNS: 100}
+			return none(BeginFolderRename(ctx, db, v, func(bool, []string) error { return nil }))
+		}},
 		{"BeginViewTrash", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return BeginViewTrash(ctx, db, &ViewOp{Kind: ViewUnlink, Disk: "u1", Path: "A/b", FileKey: "12", AtNS: 100},
 				&TrashStart{Disk: "u1", Path: "A/b", FileKey: "12", Size: sql.NullInt64{Int64: 10, Valid: true}, Reason: "deleted", NowNS: 100, ExpiresNS: 200})

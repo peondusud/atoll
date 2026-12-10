@@ -1451,10 +1451,6 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		return err
 	}
 	if n.Kind == view.NodeDir {
-		if err := w.gate(ctx, a, holders, from, to); err != nil {
-			return err
-		}
-		w.abandonAt(from, "renamed")
 		return w.renameFolder(ctx, holders, from, to, who, a)
 	}
 	if a.blind[n.Disk] {
@@ -1495,26 +1491,35 @@ func (w *Writer) replacedOn(ctx context.Context, a *asker, disk, to string, t *v
 // of the view, or had none when the rename's checks looked there, though the view took one since: they looked at
 // nothing there (the second review of 2026-12-09 of the day's fixes, its items 1 and 2). What follows the gate stays
 // for what it cannot know: a holder lost during the rename, a user acting directly on a disk, atoll mount stopped
-// short. It runs under mu, so that what it read still holds at the rename.
-func (w *Writer) gate(ctx context.Context, a *asker, holders []string, from, to string) error {
+// short. It runs under mu, so that what it read of the view still holds at the rename, and it journals the rename, v,
+// in the transaction that reads the catalog (catalog.BeginFolderRename), so that what it read there does too: the
+// daemon, another process, writes nothing of those names between the two (the review of 2026-12-09). Before, the look
+// and the journal's row were two transactions, and a copy below the folder a pass found changed between them, or a
+// job it started there, did not hold the rename back. The disks the view may write to are read before the
+// transaction: a handle's lock is never waited for with the catalog held, which a use of that handle may wait for.
+func (w *Writer) gate(ctx context.Context, v *catalog.ViewOp, who Caller, a *asker) error {
 	if w.ungated {
+		return w.journal(ctx, v, who)
+	}
+	v.AtNS = w.now()
+	v.Asker = who.asker()
+	up := map[string]bool{}
+	for _, id := range w.handles.Disks() {
+		up[id] = !a.blind[id]
+	}
+	err := catalog.BeginFolderRename(ctx, w.db, v, func(waits bool, below []string) error {
+		if waits {
+			return ErrWaits
+		}
+		for _, id := range append(slices.Clone(v.Holders), below...) {
+			if !up[id] {
+				return ErrHolderAway
+			}
+		}
 		return nil
-	}
-	waits, err := catalog.FolderWaits(ctx, w.db, from, to)
-	switch {
-	case err != nil:
-		return fmt.Errorf("%w", err)
-	case waits:
-		return ErrWaits
-	}
-	below, err := catalog.DisksBelow(ctx, w.db, from, "")
+	})
 	if err != nil {
 		return fmt.Errorf("%w", err)
-	}
-	for _, id := range append(slices.Clone(holders), below...) {
-		if a.blind[id] || !w.handles.Has(id) {
-			return ErrHolderAway
-		}
 	}
 	return nil
 }
@@ -1686,9 +1691,11 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 	// Its journal names the disks that hold the folder now: one that holds none of it never follows it, and a folder a
 	// user makes at the old name there since stays theirs (specs.md §21.2; the maintainer's remedy, 2026-12-04).
 	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: holders[0], Path: from, Path2: to, Folder: true, Holders: slices.Clone(holders)}
-	if err := w.journal(ctx, v, who); err != nil {
+	if err := w.gate(ctx, v, who, a); err != nil {
 		return err
 	}
+	// Once the gate let the rename through, and not before: a rename held back drops no part.
+	w.abandonAt(from, "renamed")
 	moved := 0
 	var failed, unreached error
 	// lost and lostKey: the first holder lost during its rename once the journal named it, and its folder's inode there.

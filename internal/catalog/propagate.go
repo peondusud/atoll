@@ -866,8 +866,9 @@ func folderRange(folder string) (lo, hi []byte) {
 	return []byte(folder + "/"), []byte(folder + "0")
 }
 
-// DisksBelow gives the disks that hold a copy or an entry below a folder, but for one.
-func DisksBelow(ctx context.Context, db *sql.DB, folder, except string) ([]string, error) {
+// DisksBelow gives the disks that hold a copy or an entry below a folder, but for one, as the catalog or a transaction
+// of it says.
+func DisksBelow(ctx context.Context, db rowsQuerier, folder, except string) ([]string, error) {
 	lo, hi := folderRange(folder)
 	rows, err := db.QueryContext(ctx, disksBelowSQL, lo, hi, except)
 	if err != nil {
