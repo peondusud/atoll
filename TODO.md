@@ -23,7 +23,7 @@ A review of the whole project on `beta` at `299ff65`, by fifteen reviewers each 
 
 Sixteen answers in five dialogs, the last four at about 18:55 and 19:00 UTC, each the recommended remedy. Each item keeps its place in this file, marked decided, and is built alone, a failing test first, in this order:
 
-1. The register of what waits for him ("Documents", below).
+1. The register of what waits for him ("Documents", below): written on 2026-12-10, `CONFIRM.md`.
 2. Two limits to write: a folder whose own scans outlast a slow Plex's budget (§21.5), and observation 17 (§21.2).
 3. Observation 20: one rule more marked behind the gate, `ViewFolders` leaving `replace` to its gated twin or expecting the violation; `make model-by-hand` passes again.
 4. Flaw 74: the mark of the folders tidied stops below the first operation `trash` or `rename` still `planned` when the look began (§17.5, `Rename.tla`).
@@ -149,7 +149,7 @@ Each was put to him with its remedies, and he took the one named first below (DO
 ### Documents
 
 - The release the README has a user install, v0.1.0, is 298 commits behind `main`: flaws 18 to 68 and scrutineer's findings 9 to 14 are fixed after it, and no document says so.
-- No register says what waits for the maintainer (decided by him on 2026-12-10: a short register first, one choice a line with its alternative; those that touch data or a contract are put to him in dialogs, the rest confirmed in a block): his confirmations of 2026-12-02 to 2026-12-04 are recorded nowhere in the repository; about 26 marks "to confirm" in `TODO.md`, `specs.md` and `DONE.md` are stale.
+- The register of what waits for the maintainer is written (`CONFIRM.md`, 2026-12-10, DONE.md): its lines are still to put to him, those marked `[data]` or `[contract]` one by one, the rest in a block.
 - The 24 h soak ran 439 commits ago; the last peak measured, 189.6 MiB, is 1.1 MiB under the soft limit, while ROADMAP.md and `specs.md` say 185.7; §26's 200 MB has no gate, and its CPU and throughput figures no measure.
 - README.md does not say that a deletion through mergerfs, the default engine, removes every copy with no trash. `specs.md:2171` says four copies at once on an SSD by default, `specs.md:589` and the schema one.
 - `specs.md` as a text: §15.12 (lines 990–1031) and §21.2 (lines 1400–1416) hold each rule and its history in the same sentences, in paragraphs of up to 16,224 characters; §26 and §27 are logs of measures; a third of §30 is stale; lines 596 and 606 against 641 (what `tmp/` keeps), 597 against 611. CLAUDE.md's invariants 2, 11, 12 and 14 are behind the wording of `specs.md` (his to edit).
