@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,6 +42,8 @@ type sweepCase struct {
 	// quiet names the calls, as the sweep lists them, whose failure the operation may leave unsaid, as nothing it does
 	// depends on them: any other that fails with EIO must give an error.
 	quiet map[string]bool
+	// reaches names kinds of calls the operation must make with nothing failing: what the case is there to fail.
+	reaches []string
 }
 
 // swept is an operation a sweep runs, and what tells whether it did its work.
@@ -108,6 +111,18 @@ func runSwept(t *testing.T, c *sweepCase, mount string, at int, inject error) (c
 // syncs are the calls whose failure is the disk lost, whatever it says (specs.md §17.1).
 var syncs = map[string]bool{"sync": true, "syncentry": true, "filesync": true, "syncfs": true}
 
+// closes are the calls whose failure an operation may leave unsaid, whatever it is: close(2) lets go of its descriptor
+// whatever it returns, what it says of a file written the sync before it has said, and of a folder or of a file only
+// read it says nothing. A sweep fails each of them all the same: nothing is lost, no error still means the operation
+// done, and one that does tell of a close tells the cause as for any call.
+var closes = map[string]bool{"close": true, "fileclose": true}
+
+// closing says whether a call, as a sweep lists it, is a close.
+func closing(call string) bool {
+	kind, _, _ := strings.Cut(call, " ")
+	return closes[kind]
+}
+
 func sweep(t *testing.T, c sweepCase) {
 	t.Helper()
 	t.Run(c.name, func(t *testing.T) {
@@ -122,6 +137,11 @@ func sweep(t *testing.T, c sweepCase) {
 		if len(calls) == 0 {
 			t.Fatal("no call went through the disk's top")
 		}
+		for _, kind := range c.reaches {
+			if !slices.ContainsFunc(calls, func(call string) bool { return strings.HasPrefix(call, kind+" ") }) {
+				t.Fatalf("the operation made no %q: %q", kind, calls)
+			}
+		}
 		for i, call := range calls {
 			kind := strings.Fields(call)[0]
 			for _, inject := range []error{syscall.EIO, syscall.EACCES} {
@@ -135,8 +155,8 @@ func sweep(t *testing.T, c sweepCase) {
 						t.Errorf("%s: no error, and the operation is not done", where)
 					}
 					// A disk that fails a step is said, never taken for one that did it, but where the case
-					// names that step as one whose failure costs nothing.
-					if errors.Is(inject, syscall.EIO) && !c.quiet[call] {
+					// names that step as one whose failure costs nothing, and but a close.
+					if errors.Is(inject, syscall.EIO) && !c.quiet[call] && !closes[kind] {
 						t.Errorf("%s: no error", where)
 					}
 					continue

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"syscall"
 	"testing"
@@ -91,6 +92,9 @@ func TestTheFaultLayerFailsOneCallOfAFolder(t *testing.T) {
 		done func(x *faultFixture) bool
 	}{
 		{"names ", func(d Dir) error { _, err := d.Names(); return err }, nil},
+		{"info ", func(d Dir) error { _, err := d.Info(); return err }, nil},
+		{"setowner ", func(d Dir) error { return d.SetOwner(uint32(os.Getuid()), uint32(os.Getgid())) }, nil},   //nolint:gosec // an account's number
+		{"lchown l", func(d Dir) error { return d.Lchown("l", uint32(os.Getuid()), uint32(os.Getgid())) }, nil}, //nolint:gosec // an account's number
 		{"stat f", func(d Dir) error { _, err := d.Stat("f"); return err }, nil},
 		{"readlink l", func(d Dir) error { _, err := d.ReadLink("l"); return err }, nil},
 		{"opendir sub", func(d Dir) error { return closeDir(d.OpenDir("sub")) }, nil},
@@ -297,6 +301,113 @@ func TestTheFaultLayerFailsOneCallOfAFile(t *testing.T) {
 				t.Errorf("nothing failing: %v", err)
 			}
 		})
+	}
+}
+
+// A close can fail too, about the name of what it closes, and it closes what the layer wraps whatever it answers, as
+// close(2) lets go of its descriptor whatever it returns: a test that fails every call of a disk leaves no folder and
+// no file open. Once nothing fails, a close goes through.
+func TestTheFaultLayerFailsACloseAndStillCloses(t *testing.T) {
+	for _, tc := range []struct {
+		fault string
+		// open gives the close of what it opened, and a call that must fail once it is closed underneath.
+		open func(t *testing.T, d Dir) (shut func() error, use func() error)
+	}{
+		{"close sub", func(t *testing.T, d Dir) (func() error, func() error) {
+			sub, err := d.OpenDir("sub")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sub.Close, func() error { _, err := sub.Names(); return err }
+		}},
+		{"fileclose f", func(t *testing.T, d Dir) (func() error, func() error) {
+			f, err := d.OpenFile("f")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f.Close, func() error { _, err := f.Info(); return err }
+		}},
+		{"fileclose f", func(t *testing.T, d Dir) (func() error, func() error) {
+			f, err := d.OpenWritable("f")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f.Close, func() error { _, err := f.Info(); return err }
+		}},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			x := newFaultFixture(t)
+			shut, use := tc.open(t, x.dir)
+			if err := use(); err != nil {
+				t.Fatalf("before it is closed: %v", err)
+			}
+			x.failing = tc.fault
+			if err := shut(); err != errInjected { //nolint:errorlint // it must come back as it is
+				t.Fatalf("failing: %v", err)
+			}
+			x.failing = ""
+			if err := use(); err == nil || errors.Is(err, errInjected) {
+				t.Errorf("a close that failed left it open underneath: %v", err)
+			}
+			if !slices.Contains(x.calls, tc.fault) {
+				t.Errorf("the layer was asked about %q, not %q", x.calls, tc.fault)
+			}
+			shut, _ = tc.open(t, x.dir)
+			if err := shut(); err != nil {
+				t.Errorf("nothing failing: %v", err)
+			}
+		})
+	}
+}
+
+// Every call of a folder, of a file open for reading and of a copy in progress is asked of the layer, once, before it
+// reaches what the layer wraps: none is left to the folder underneath, where no test could make it fail (CLAUDE.md,
+// "Testing rules": fault injection at each step). A call added to one of the three and not to the layer fails here.
+// The layer wraps nothing in this test, so a call it leaves out panics before it asks, and so does a close after it
+// asked, as it closes what it wraps whatever the answer.
+func TestTheFaultLayerLeavesNoCallOut(t *testing.T) {
+	for _, tc := range []struct {
+		of    reflect.Type
+		layer func(fail func(call, name string) error) any
+	}{
+		{reflect.TypeFor[Dir](), func(fail func(call, name string) error) any { return &faultDir{name: "n", fail: fail} }},
+		{reflect.TypeFor[File](), func(fail func(call, name string) error) any { return &faultFile{name: "n", fail: fail} }},
+		{reflect.TypeFor[WritableFile](), func(fail func(call, name string) error) any { return &faultWritable{name: "n", fail: fail} }},
+	} {
+		if tc.of.NumMethod() == 0 {
+			t.Fatalf("%s has no call", tc.of.Name())
+		}
+		for i := range tc.of.NumMethod() {
+			m := tc.of.Method(i)
+			t.Run(tc.of.Name()+"."+m.Name, func(t *testing.T) {
+				var asked []string
+				layer := reflect.ValueOf(tc.layer(func(call, name string) error {
+					asked = append(asked, call+" "+name)
+					return errInjected
+				}))
+				args := make([]reflect.Value, m.Type.NumIn())
+				for j := range args {
+					args[j] = reflect.Zero(m.Type.In(j))
+				}
+				var out []reflect.Value
+				func() {
+					defer func() { _ = recover() }()
+					out = layer.MethodByName(m.Name).Call(args)
+				}()
+				if len(asked) != 1 {
+					t.Fatalf("the layer was asked %q before the call reached what it wraps", asked)
+				}
+				if m.Name == "Close" {
+					return
+				}
+				if out == nil {
+					t.Fatal("a call that the layer fails reached what it wraps")
+				}
+				if err, _ := out[len(out)-1].Interface().(error); err != errInjected { //nolint:errorlint // it must come back as it is
+					t.Errorf("the call answered %v", err)
+				}
+			})
+		}
 	}
 }
 

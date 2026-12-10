@@ -2,7 +2,8 @@ package fsx
 
 // Fault wraps a folder so that a test can make any call fail (CLAUDE.md, "Testing rules"). fail
 // gets the name of the call and the name it is about, and gives the error to return, or nil. A call on
-// a folder itself is about the name it was opened by, which the top does not have.
+// a folder itself is about the name it was opened by, which the top does not have. A call that fails
+// does not reach the folder underneath, but a close, which closes it whatever it answers.
 func Fault(d Dir, fail func(call, name string) error) Dir {
 	return &faultDir{Dir: d, fail: fail}
 }
@@ -21,6 +22,13 @@ func (d *faultDir) Names() ([]string, error) {
 		return nil, err
 	}
 	return d.Dir.Names()
+}
+
+func (d *faultDir) Info() (Stat, error) {
+	if err := d.fail("info", d.name); err != nil {
+		return Stat{}, err
+	}
+	return d.Dir.Info()
 }
 
 func (d *faultDir) Stat(name string) (Stat, error) {
@@ -71,6 +79,14 @@ func (d *faultDir) Symlink(target, name string) error {
 		return err
 	}
 	return d.Dir.Symlink(target, name)
+}
+
+// Lchown and LchownIf share a name, as a read and a read at an offset do: they are the same call of the system.
+func (d *faultDir) Lchown(name string, uid, gid uint32) error {
+	if err := d.fail("lchown", name); err != nil {
+		return err
+	}
+	return d.Dir.Lchown(name, uid, gid)
 }
 
 func (d *faultDir) LchownIf(name string, uid, gid uint32, is func(*Stat) bool) (bool, error) {
@@ -189,10 +205,37 @@ func (d *faultDir) SetMode(mode uint32) error {
 	return d.Dir.SetMode(mode)
 }
 
+func (d *faultDir) SetOwner(uid, gid uint32) error {
+	if err := d.fail("setowner", d.name); err != nil {
+		return err
+	}
+	return d.Dir.SetOwner(uid, gid)
+}
+
+// Close closes the folder underneath whatever it answers, as close(2) lets go of its descriptor whatever it returns.
+func (d *faultDir) Close() error {
+	return closeFaulty(d.fail("close", d.name), d.Dir.Close)
+}
+
+// closeFaulty closes what a layer wraps, and gives the failure a test asked for before the close's own.
+func closeFaulty(injected error, shut func() error) error {
+	err := shut()
+	if injected != nil {
+		return injected
+	}
+	return err
+}
+
 type faultFile struct {
 	File
 	name string
 	fail func(call, name string) error
+}
+
+// Close is about the file's name, for a file open for reading and for a copy in progress alike, and closes the file
+// underneath whatever it answers.
+func (f *faultFile) Close() error {
+	return closeFaulty(f.fail("fileclose", f.name), f.File.Close)
 }
 
 func (f *faultFile) Read(p []byte) (int, error) {
@@ -283,6 +326,10 @@ type faultWritable struct {
 	WritableFile
 	name string
 	fail func(call, name string) error
+}
+
+func (f *faultWritable) Close() error {
+	return closeFaulty(f.fail("fileclose", f.name), f.WritableFile.Close)
 }
 
 func (f *faultWritable) Write(p []byte) (int, error) {

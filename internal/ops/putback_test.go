@@ -75,6 +75,10 @@ func TestAnExchangeThatTookAnotherFileIsExchangedBack(t *testing.T) {
 		t.Fatalf("the exchange back made %q", back)
 	}
 	for i, call := range back {
+		// A close that fails says nothing: each name and each folder was synced before it (closes).
+		if closing(call) {
+			continue
+		}
 		where := fmt.Sprintf("call %d of %d (%s) of the exchange back failing", i+1, len(back), call)
 		mount, _, err := run(i + 1)
 		if errors.Is(err, ErrExchangedBack) || !errors.Is(err, ErrGone) {

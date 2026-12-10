@@ -143,7 +143,7 @@ func newPool(t *testing.T, prepare func(mount string)) *pool {
 // disk opens the pool's disk, its calls through fail.
 func (p *pool) disk(fail func(call, name string) error) *Disk {
 	p.t.Helper()
-	m := &poolMachine{onDisk: onDisk{fail: fail}, uuid: p.machine.uuid}
+	m := &poolMachine{onDisk: onDisk{fail: onceOpen(fail)}, uuid: p.machine.uuid}
 	d, err := Open(m, &p.config.Disks[0], 0)
 	if err != nil {
 		p.t.Fatal(err)
@@ -811,10 +811,11 @@ func TestARepriseLosesNothingWhereverItFails(t *testing.T) {
 					t.Errorf("%s: the data is gone", where)
 				}
 				state := p.opState(op.ID)
-				// Once resolved, the folders of the trash left empty are looked for, and removed: those calls alone.
-				tidying := state != "planned" && (strings.HasPrefix(call, "rmdir ") || strings.HasPrefix(call, "opendir "))
+				// Once resolved, the folders of the trash left empty are looked for, and removed: those calls alone, each
+				// folder opened, looked at and removed. A close may fail unsaid anywhere (closes).
+				tidying := state != "planned" && (strings.HasPrefix(call, "rmdir ") || strings.HasPrefix(call, "opendir ") || strings.HasPrefix(call, "info "))
 				switch {
-				case err == nil && !tidying:
+				case err == nil && !tidying && !closing(call):
 					t.Errorf("%s: no error, and the operation is %s", where, state)
 				case err != nil && !errors.Is(err, syscall.EIO):
 					t.Errorf("%s: the cause is lost: %v", where, err)

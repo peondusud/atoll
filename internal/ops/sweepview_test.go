@@ -197,7 +197,10 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 			kept: func() bool { return holding(mount, "media/Series/e02", "other") },
 		}
 	}})
-	sweep(t, sweepCase{name: "attributes changed", prepare: func(t *testing.T, mount string) swept {
+	// The look at each folder on the way, the mount's check of the operation, and each change of owner, of a file, of
+	// a folder and of a link, fail in their turn, and each close.
+	owning := []string{"info", "setowner", "lchown", "close", "fileclose"}
+	sweep(t, sweepCase{name: "attributes changed", reaches: owning, prepare: func(t *testing.T, mount string) swept {
 		put(t, mount, "media/Series/e01", "episode")
 		mkdir(t, mount, "media/Series/S01")
 		symlink(t, mount, "media/Series/latest", "e01")

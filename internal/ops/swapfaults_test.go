@@ -595,8 +595,8 @@ func TestASwapPutBackThatFailsGoesToTheTable(t *testing.T) {
 	}
 	p.resolvedPutBack("nothing failing", a, b)
 	for i, call := range settle {
-		// A look at a's name that fails says nothing: the sync of what is there tells.
-		if strings.HasPrefix(call, "stat ") {
+		// A look at a's name that fails says nothing: the sync of what is there tells. Nor does a close (closes).
+		if strings.HasPrefix(call, "stat ") || closing(call) {
 			continue
 		}
 		where := fmt.Sprintf("call %d of %d (%s) of the put back failing", i+1, len(settle), call)

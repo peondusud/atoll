@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/trash"
 )
 
@@ -165,6 +166,79 @@ func TestACopyThatMovesDuringItsRead(t *testing.T) {
 	}
 	if got := b.count("SELECT count(*) FROM copies WHERE state = 'ok' AND verified_ns IS NOT NULL"); got != 2 {
 		t.Errorf("%d copies verified", got)
+	}
+}
+
+// grownDir gives a file a byte more than it holds, with the times it had, once the handle that asks has read from it:
+// what a write that lands during the read, within one tick of its filesystem's clock, leaves. looks counts the times
+// it did.
+type grownDir struct {
+	fsx.Dir
+	looks *int
+}
+
+func (d *grownDir) Unwrap() fsx.Dir { return d.Dir }
+
+func (d *grownDir) OpenDir(name string) (fsx.Dir, error) {
+	sub, err := d.Dir.OpenDir(name)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a test double
+	}
+	return &grownDir{Dir: sub, looks: d.looks}, nil
+}
+
+func (d *grownDir) OpenFile(name string) (fsx.File, error) {
+	f, err := d.Dir.OpenFile(name)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a test double
+	}
+	return &grownFile{File: f, looks: d.looks}, nil
+}
+
+type grownFile struct {
+	fsx.File
+	read  bool
+	looks *int
+}
+
+func (f *grownFile) Read(p []byte) (int, error) {
+	f.read = true
+	return f.File.Read(p) //nolint:wrapcheck // a test double
+}
+
+func (f *grownFile) ReadAt(p []byte, off int64) (int, error) {
+	f.read = true
+	return f.File.ReadAt(p, off) //nolint:wrapcheck // a test double
+}
+
+func (f *grownFile) Info() (fsx.Stat, error) {
+	st, err := f.File.Info()
+	if err == nil && f.read {
+		st.Size++
+		*f.looks++
+	}
+	return st, err //nolint:wrapcheck // a test double
+}
+
+// A copy whose size alone moves during its read is still being written too: a write within one tick of the clock of
+// its filesystem changes neither of its times, and what was read is not what the file holds (specs.md §15.4). The
+// size, the modification time and the change time each say so alone.
+func TestACopyWhoseSizeAloneMovesDuringItsRead(t *testing.T) {
+	b := edited(t)
+	looks := 0
+	b.tops[b.dirs["t1"]] = func(top fsx.Dir) fsx.Dir { return &grownDir{Dir: top, looks: &looks} }
+	out := b.pass()
+	if looks == 0 {
+		t.Fatal("the copy was not looked at once read")
+	}
+	if len(out.Decisions) != 0 || len(out.Operations) != 0 || out.Partial {
+		t.Fatalf("%+v", out)
+	}
+	if got := b.text("SELECT state FROM copies WHERE disk_id = 't2'"); got != "ok" {
+		t.Errorf("t2 is %s", got)
+	}
+	if b.read("t2", "a") == "y" {
+		t.Error("the other copy was refreshed with what was read of a file still written")
 	}
 }
 
