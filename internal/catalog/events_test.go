@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"bytes"
 	"database/sql"
 	"regexp"
 	"slices"
@@ -58,23 +59,74 @@ func TestTheTrashIsReadThroughItsIndexes(t *testing.T) {
 	}
 }
 
-// Whether another disk holds a surplus or rebalance entry's version is asked through the unique index of the files'
-// paths, then the copies of that one file, never over the whole catalog: a purge for room asks it of each entry it
-// would take (specs.md §17; flaw 28 of conformance/models/README.md).
-func TestBackedIsAskedOfOneFile(t *testing.T) {
+// The files that hold the version of an entry of the trash, where its file is no longer at its path, are read once for
+// a whole list of hashes, and the copies of each through their primary key, with no sort: a purge asks it of a page of
+// entries together (specs.md §17). No index holds the files by their hash.
+func TestTheFilesHoldingAVersionAreReadOnce(t *testing.T) {
 	b := openForOps(t)
-	plan := planOf(t, b.sql(), "backed", backedSQL)
-	var file, copies bool
+	plan := planOf(t, b.sql(), "files holding", filesHoldingSQL(3))
+	var files, copies int
 	for _, step := range plan {
-		// The one row EXISTS answers with is no table.
-		if strings.HasPrefix(step, "SCAN") && step != "SCAN CONSTANT ROW" {
-			t.Errorf("a table is read whole: %q", plan)
+		switch {
+		case strings.HasPrefix(step, "SCAN files"):
+			files++
+		case strings.HasPrefix(step, "SEARCH c USING PRIMARY KEY (file_id=?)") || strings.HasPrefix(step, "SEARCH c USING INDEX sqlite_autoindex_copies_1 (file_id=?)"):
+			copies++
+		case strings.HasPrefix(step, "SCAN") || strings.Contains(step, "TEMP B-TREE"):
+			t.Errorf("a table is read whole, or the rows sorted: %q", plan)
 		}
-		file = file || strings.HasPrefix(step, "SEARCH f USING INDEX sqlite_autoindex_files_1 (lpath=?)")
-		copies = copies || strings.HasPrefix(step, "SEARCH k USING PRIMARY KEY (file_id=?")
 	}
-	if !file || !copies {
+	if files != 1 || copies != 1 {
 		t.Errorf("%q", plan)
+	}
+}
+
+// FilesHolding gives each file that holds one of the hashes asked, once, with its copies, by id, and none for a hash no
+// file holds, past 500 hashes too (specs.md §17).
+func TestFilesHoldingGivesEachFileOnce(t *testing.T) {
+	b := openForOps(t)
+	db := b.sql()
+	hash := func(n int) []byte { return bytes.Repeat([]byte{byte(n)}, 32) }
+	for i, id := range []string{"t1", "t2"} {
+		b.exec(`INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state) VALUES (?, ?, 'ext4', ?, 'media', 'Atoll', 'data', ?, '[]', 'online')`,
+			id, id, "/"+id, i)
+	}
+	for i, f := range []struct {
+		path string
+		hash []byte
+	}{{"a", hash(1)}, {"b", hash(2)}, {"c", hash(1)}, {"d", nil}} {
+		b.exec("INSERT INTO files(id, lpath, size, mtime_ns, blake3, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (?, ?, 1, 1, ?, 1, 'deferred', 'ok', 1, 1)",
+			100+i, []byte(f.path), f.hash)
+	}
+	for i, c := range []struct {
+		file int
+		disk string
+	}{{100, "t2"}, {100, "t1"}, {102, "t1"}} {
+		b.exec("INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, created_by, first_seen_ns, state) VALUES (?, ?, ?, 1, 1, 1, 1, 'user', 1, 'ok')",
+			c.file, c.disk, strconv.Itoa(i+1))
+	}
+	asked := [][]byte{hash(9), hash(1)}
+	for i := range 600 {
+		asked = append(asked, append(hash(200), byte(i>>8), byte(i)))
+	}
+	asked = append(asked, hash(2), hash(1))
+	got, err := FilesHolding(t.Context(), db, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	for i := range got {
+		line := got[i].Path
+		for j := range got[i].Copies {
+			line += " " + got[i].Copies[j].Disk
+		}
+		told = append(told, line)
+	}
+	if want := []string{"a t1 t2", "b", "c t1"}; !slices.Equal(told, want) {
+		t.Errorf("%q, want %q", told, want)
+	}
+	if got, err := FilesHolding(t.Context(), db, nil); err != nil || len(got) != 0 {
+		t.Errorf("of no hash: %v, %v", got, err)
 	}
 }
 

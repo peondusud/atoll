@@ -210,27 +210,6 @@ func TestTheLookBeforeAPurgeForRoom(t *testing.T) {
 	}
 }
 
-// The purge by age looks at nothing: what reached its time goes, whatever the other disks hold, and wakes none of them.
-func TestAPurgeByAgeLooksAtNothing(t *testing.T) {
-	b := newBench(t)
-	b.goneAtJournal()
-	b.prunedSurplus()
-	b.overFull()
-	b.elapsed += int64(31 * 24 * time.Hour)
-	looked := 0
-	for _, id := range []string{"t1", "t2"} {
-		b.fail[b.dirs[id]] = func(call, name string) error {
-			if call == "stat" && name == "a" {
-				looked++
-			}
-			return nil
-		}
-	}
-	if got := b.purgedWhy(); !slices.Equal(got, []string{"expired purged"}) || looked != 0 {
-		t.Errorf("%v, %d looks", got, looked)
-	}
-}
-
 // The SSD cache's transfer (Trash.tla, FlawTrashSurplusAtOnce): its purge at once looks at the data copies; one it finds
 // gone, or a stop before its look, leaves the copy in the cache's trash, surplus, which a purge for room then takes only
 // once a look finds its version on a data disk (specs.md §17, §19).

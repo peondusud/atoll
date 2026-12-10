@@ -135,7 +135,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "545fe608a30367458e9e68f3efe4f586843fbe81bfbf97df2c1b53de95b3f065"
+      "sha256": "079c5e33f71ca30f95fb38233181c4493839ee3c0addc4d4b2ebbf8bf74667f0"
     },
     {
       "section": "16",
@@ -150,7 +150,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "6741d9de276038dcf7d663814df9378d44990d5649afc2d95ae984d7a9794f6a"
+      "sha256": "0e71cd2e0e17f535f28d5b078d9fafd11723b40b060d119645bceeadb2898855"
     },
     {
       "section": "17.1",
@@ -165,12 +165,12 @@
     {
       "section": "17.3",
       "title": "### 17.3 `atoll prune`",
-      "sha256": "464cd684e957c26f823603ffabf1c1a3da6f3c57a580f823d52bcd55454f8258"
+      "sha256": "a7bc1a59695066aa3101c7619f4d3fe871fd14cfa547d7ab00708705c7960d58"
     },
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "709319226fd596494c0a40461dc8043e208e10b6239043da3fc2f4e4fcfd15fc"
+      "sha256": "c62c2a2694cc973d10987dc7a7240df3ae4c910cba4cdcf326e57446f2355f32"
     },
     {
       "section": "17.5",

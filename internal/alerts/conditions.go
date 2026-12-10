@@ -385,8 +385,9 @@ func Describe(ctx context.Context, db *sql.DB, f *Facts, h Holding) (*Message, e
 		}
 		m.Title = fmt.Sprintf("Atoll: the trash of disk %s is full", id)
 		m.Body = fmt.Sprintf("The trash of disk %s holds %d bytes, more than trash.max_size (%s) of its %d bytes, once purged: "+
-			"what is left there, deleted or renamed files, waits for its retention. atoll trash list shows it; "+
-			"atoll trash purge --older-than <duration> --yes purges it sooner.", id, d.Used, f.MaxSize, d.Capacity)
+			"what is left there waits for its retention, deleted or renamed files, or for a verified copy of its file on "+
+			"another disk. atoll trash list shows it; atoll trash purge --older-than <duration> --yes purges sooner "+
+			"what waits for its retention.", id, d.Used, f.MaxSize, d.Capacity)
 	case strings.HasPrefix(h.Key, KeyVersions):
 		id := strings.TrimPrefix(h.Key, KeyVersions)
 		var first []string

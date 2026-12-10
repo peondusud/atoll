@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"testing"
@@ -232,6 +233,9 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"DueFiles", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(DueFiles(ctx, NewFileReader(db))) }},
 		{"FileAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileAt(ctx, db, "A/a")) }},
 		{"FileByID", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileByID(ctx, db, 3)) }},
+		{"FilesHolding", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(FilesHolding(ctx, db, [][]byte{make([]byte, 32), bytes.Repeat([]byte{1}, 32)}))
+		}},
 		{"FileFinder", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			f, err := NewFileFinder(ctx, db)
 			if err != nil {

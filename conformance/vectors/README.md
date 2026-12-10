@@ -311,7 +311,7 @@ What standard error, the human text of `atoll rules check` and the message of a 
 | `older_than_ns` | integer or null | `--older-than`, in nanoseconds; null for the retention and `max_size` |
 | `max_size` | string | `trash.max_size`, a percentage (§29.5) |
 | `disks` | array of objects | `id`, and `capacity` as the catalog last recorded it, null when none was |
-| `entries` | array of objects | the trash, in any order: `disk`, `op`, `reason`, `size` (null when unknown), `deleted_ns`, `expires_ns`, and `held` for an entry that reached the trash in this run's reprise |
+| `entries` | array of objects | the trash, in any order: `disk`, `op`, `reason`, `size` (null when unknown), `deleted_ns`, `expires_ns`, `held` for an entry that reached the trash in this run's reprise, and, for a `surplus`, `rebalance` or `renamed` entry, `unbacked` when the catalog has no verified copy of a file that holds its version on another disk that can be read, and `live` when the catalog still has a file with its version: `unbacked` alone, it never goes for room; with `live` too, it goes for no reason. The three are optional, and false when left out |
 | `purge` | array of objects | what goes, by operation: `op` and `why`, one of `expired`, `older-than` and `max-size` |
 | `full` | array of strings | the disks whose trash still holds more than `max_size` of their capacity once those are gone, by id in byte order |
 | `error` | boolean | `true` when a reason is outside the closed list, a size, a capacity or the age is negative, an operation id is below 1 or appears twice, or a disk is unlisted or listed twice |

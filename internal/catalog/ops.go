@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -912,23 +913,48 @@ func TrashEntryByRow(ctx context.Context, db *sql.DB, row int64) (TrashEntry, bo
 	return list[0], true, nil
 }
 
-// backedSQL asks whether another disk holds a copy of the file at a path, with a hash, that the catalog calls ok, at
-// that path and not found gone: through the unique index of the files' paths, then the copies of that file.
-const backedSQL = `SELECT EXISTS(SELECT 1 FROM files f JOIN copies k ON k.file_id = f.id
-	WHERE f.lpath = ?1 AND f.blake3 = ?2 AND k.disk_id <> ?3 AND k.state = 'ok' AND k.gone_ns IS NULL AND k.old_lpath IS NULL)`
+// hashesAtOnce is how many hashes FilesHolding asks of the files at once.
+const hashesAtOnce = 500
 
-// Backed says whether the catalog has a copy of an entry's file that holds its version on another disk: what a surplus
-// or rebalance entry needs to go for room, a look then finding it so (specs.md §17; conformance/models/README.md, flaw
-// 28, the maintainer's remedy surplus-looked). An entry with no hash holds a version nothing can be compared with.
-func Backed(ctx context.Context, db *sql.DB, e *TrashEntry) (bool, error) {
-	if len(e.Hash) == 0 {
-		return false, nil
+// filesHoldingSQL reads the files whose hash is one of those of a list, each with its copies. No index holds the files
+// by their hash, so the files are read once for each list, whatever its length, and the copies of those found through
+// their primary key: nothing is sorted, as the files come by id and the copies of each by disk.
+func filesHoldingSQL(hashes int) string {
+	return "SELECT " + fileColumns + " FROM (SELECT * FROM files WHERE blake3 IN (?" + strings.Repeat(",?", hashes-1) + ")) f" +
+		" LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.id, c.disk_id"
+}
+
+// FilesHolding gives the files whose hash is one of those given, each with its copies, by id: what holds the version
+// of an entry of the trash whose file is no longer at its path, as one a rename left at the old name, or whose file
+// was renamed since (specs.md §15.3, §17). It reads the files once for each 500 hashes, so a purge asks it of all the
+// entries of a page together, never of each.
+func FilesHolding(ctx context.Context, db *sql.DB, hashes [][]byte) ([]FileRow, error) {
+	var out []FileRow
+	r := NewFileReader(db)
+	for chunk := range slices.Chunk(hashes, hashesAtOnce) {
+		list, err := r.holding(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
 	}
-	var backed bool
-	if err := db.QueryRowContext(ctx, backedSQL, []byte(e.Path), e.Hash, e.Disk).Scan(&backed); err != nil {
-		return false, fmt.Errorf("%q: %w", e.Path, err)
+	// A file once, whichever lists its hash was in.
+	slices.SortFunc(out, func(a, b FileRow) int { return cmp.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(out, func(a, b FileRow) bool { return a.ID == b.ID }), nil
+}
+
+// holding reads the files whose hash is one of a list of at most hashesAtOnce.
+func (r *FileReader) holding(ctx context.Context, hashes [][]byte) ([]FileRow, error) {
+	args := make([]any, len(hashes))
+	for i := range hashes {
+		args[i] = hashes[i]
 	}
-	return backed, nil
+	rows, err := r.db.QueryContext(ctx, filesHoldingSQL(len(hashes)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("files: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return r.readFiles(rows, 1)
 }
 
 // TrashEntryOfOp gives the entry an operation sent to the trash from a path, and false when it is gone, or the
