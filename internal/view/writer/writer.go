@@ -75,6 +75,10 @@ type Writer struct {
 	// §21.2). writing holds, by path, each file Create made that is still open through the handle it gave, under mu.
 	moveOnENOSPC bool
 	writing      map[string]*File
+	// tmpMade holds the disks whose <workdir>/tmp/ Create found or made in this run, and tmpRefused those that could
+	// not make it, said once, under mu (ensureTmp).
+	tmpMade    map[string]bool
+	tmpRefused map[string]bool
 	// ungated lets a folder's rename go without its gate (Ungated).
 	ungated bool
 	// held holds the rows of view_ops that work under way still answers for, though the writer's lock does not cover
@@ -194,6 +198,7 @@ func New(db *sql.DB, c *config.Config, m disks.Machine, tree *view.Tree, handles
 	moveOnENOSPC, _ := c.Effective()["view.move_on_enospc"].(bool)
 	return &Writer{db: db, config: c, machine: m, tree: tree, handles: handles, retention: retention, minFree: minFree, log: log,
 		par: &parts{files: map[string]*parallel{}, rooms: map[string]*roomOf{}}, moveOnENOSPC: moveOnENOSPC, writing: map[string]*File{},
+		tmpMade: map[string]bool{}, tmpRefused: map[string]bool{},
 		held: map[int64]bool{}, opened: map[int64]int{}, files: map[*File]struct{}{}}, nil
 }
 
@@ -337,6 +342,9 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 		err = w.handles.Use(disk, func(d *ops.Disk) error {
 			var err error
 			f, st, err = d.CreateUserFile(path, mode, who.UID, who.GID, w.like(ctx), a.checked(disk))
+			if err == nil {
+				w.ensureTmp(d, disk)
+			}
 			return err //nolint:wrapcheck // ops says what failed
 		})
 		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
@@ -363,6 +371,25 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 		w.writing[path] = file
 	}
 	return file, view.NodeOfStat(disk, &st, ""), nil
+}
+
+// ensureTmp makes <workdir>/tmp/ on a disk Create just made a new file on, once a run, with view.move_on_enospc: a
+// write that runs out of space may move that file, and the removal of the copy it leaves, where the trash has no room
+// for it, goes through tmp/, which a disk full by then cannot make (specs.md §21.2). After the file, so that a disk
+// with one inode left gives it to the file. A disk that cannot make it is said once: a copy left there would stay.
+func (w *Writer) ensureTmp(d *ops.Disk, disk string) {
+	if !w.moveOnENOSPC || w.tmpMade[disk] {
+		return
+	}
+	if err := d.EnsureTmp(); err != nil {
+		if !w.tmpRefused[disk] {
+			w.tmpRefused[disk] = true
+			w.log.Warn("no tmp/ on a disk the view writes a new file to: a copy a move for room leaves there would stay at its path",
+				"disk", disk, "error", err)
+		}
+		return
+	}
+	w.tmpMade[disk] = true
 }
 
 // Mkdir makes a new folder, where a new file would go.

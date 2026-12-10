@@ -459,14 +459,21 @@ func (w *Writer) removeHere(ctx context.Context, d *ops.Disk, v *catalog.ViewOp,
 		return true, catalog.EndViewMove(ctx, w.db, v, catalog.OpUndone, catalog.OpDone, true, w.now()) //nolint:wrapcheck // the catalog says what failed
 	}
 	w.machine.Checkpoint("move-target-looked")
-	switch err := d.RemoveLeft(here, row); {
+	// The target looked at again right before the copy's name goes for good, as late as that look can be.
+	switch err := d.RemoveLeft(here, row, func() bool { return w.targetHolds(v, placed) }); {
 	case err == nil:
 		w.log.Info("the copy a moved file left is removed at its path: its trash had no room for it", "disk", v.Disk2, "path", v.Path, "reason", why)
 		return true, catalog.EndViewMove(ctx, w.db, v, catalog.OpDone, catalog.OpDone, false, w.now()) //nolint:wrapcheck // the catalog says what failed
-	case errors.Is(err, ops.ErrDiskLost):
+	case errors.Is(err, ops.ErrDiskLost), errors.Is(err, ops.ErrWaitsInTmp):
+		// A disk lost, or what the removal took from the path still in tmp/, which only its reprise puts back: planned.
 		return true, err //nolint:wrapcheck // ops says what failed
+	case errors.Is(err, ops.ErrLeftKept):
+		w.log.Warn("the copy a moved file left stays at its path: the disk it moved to no longer holds the moved copy as it was placed",
+			"disk", v.Disk2, "path", v.Path, "target", v.Disk)
+		return true, catalog.EndViewMove(ctx, w.db, v, catalog.OpUndone, catalog.OpDone, true, w.now()) //nolint:wrapcheck // the catalog says what failed
 	default:
-		// Changed since it was copied, or gone: what is there stays, beside the moved copy.
+		// Changed since it was copied, or gone, or another file at its name, which stays; or no room for its name in
+		// tmp/: what is there stays, beside the moved copy.
 		w.log.Warn("the copy a moved file left stays at its path", "disk", v.Disk2, "path", v.Path, "error", err)
 		return true, catalog.EndViewMove(ctx, w.db, v, catalog.OpUndone, catalog.OpDone, errors.Is(err, ops.ErrGone), w.now()) //nolint:wrapcheck // the catalog says what failed
 	}

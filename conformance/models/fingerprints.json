@@ -25,7 +25,7 @@
     {
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
-      "sha256": "504e430ee74964f94ff3532a552aa0d23822e4b3df84234e108ddd6341f9ba02"
+      "sha256": "2dec1b05d758b5c4e74e5bbbd080ef4355c0558959496df8f88132d672fcd3d1"
     },
     {
       "section": "7",
@@ -200,7 +200,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "fb47fb56696e445e14a015b3c9e673ff800ffa29d55ac983fb44f5ed2c7d5a76"
+      "sha256": "e0a4d2d41ac2ed700ee832d764c84a710416588d6db722652a93a38dbb3fcd09"
     },
     {
       "section": "22",

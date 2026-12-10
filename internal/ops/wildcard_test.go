@@ -93,7 +93,7 @@ func TestAWildcardNameIsLeftOnTheTypeNTFS(t *testing.T) {
 				{"the view's rename", func() error { return d.RenameUser("Who?/q?.mkv", "q.mkv", false, key, like, nil) }},
 				{"the view's removal", func() error { return d.RemoveUser("Who?/q?.mkv", false, nil) }},
 				{"the view's removal of what it left", func() error {
-					return d.RemoveLeft(&Op{ID: 11, Disk: "t1", Kind: catalog.OpUnlink, Path: "Who?/q?.mkv", FileKey: key}, row)
+					return d.RemoveLeft(&Op{ID: 11, Disk: "t1", Kind: catalog.OpUnlink, Path: "Who?/q?.mkv", FileKey: key}, row, nil)
 				}},
 			}
 			if driver == "ntfs" {

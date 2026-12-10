@@ -82,6 +82,7 @@
 6 FlawGuardRejectSuperseded
 2 FlawJobDroppedGone
 4 FlawJobDroppedPlan
+8 FlawLeftSaved
 3 FlawLinkReprise
 12 FlawLinkSaved
 3 FlawMergerfsBackChanged
@@ -257,7 +258,7 @@
 5 ViewFoldersUserLive
 80 ViewLive
 45 ViewLiveLost
-2 ViewMove
+3 ViewMove
 2 ViewMoveLive
 246 ViewNames
 8 ViewNamesLive

@@ -26,7 +26,11 @@ import (
 // the file on the disk it went to and takes the view's operations in. Two small disks, so that what the full one can
 // still make does not depend on its last free blocks, which differ from one kernel to the next:
 //   - with no inode left once the file is made there, no folder of the trash can be made, and the copy the move left is
-//     removed at its path (the maintainer, 2026-11-21), an unlink with no place in the trash;
+//     removed from its path (the maintainer, 2026-11-21), an unlink with no place in the trash, through <workdir>/tmp/
+//     (the maintainer, 2026-12-10), which the view made on that disk when it made a first file there, while the disk
+//     had an inode for it;
+//   - the same on a disk the view made no file on before, which has no tmp/ and no inode to make it: the copy left
+//     stays at its path, beside the moved one, its unlink undone, never removed by an unlink of its name;
 //   - with inline_data, a new folder holds its few names in its inode and needs no block, so the trash's folders are
 //     made with no block free, and the copy left goes to the trash, then is purged from there.
 func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
@@ -36,10 +40,14 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 		mkfs []string
 		// noInode fills the small disk's inodes but one, which the file takes.
 		noInode bool
-		// here says that the copy left is removed at its path, not from the trash.
-		here bool
+		// first says that the view made a first file on the small disk while it had room, and with it <workdir>/tmp/.
+		first bool
+		// here says that the copy left is removed at its path, not from the trash; stays, that it stays there.
+		here  bool
+		stays bool
 	}{
-		{name: "no folder can be made", mkfs: []string{"-N", "128"}, noInode: true, here: true},
+		{name: "no folder can be made", mkfs: []string{"-N", "128"}, noInode: true, first: true, here: true},
+		{name: "no folder can be made, tmp neither", mkfs: []string{"-N", "128"}, noInode: true, here: true, stays: true},
 		{name: "the trash's folders need no block", mkfs: []string{"-O", "inline_data", "-I", "256"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,6 +69,15 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 				served.stop()
 				mustDo(t, served.wait())
 			}()
+			if tc.first {
+				mustDo(t, os.WriteFile(filepath.Join(point, "First.mkv"), []byte("a first film"), 0o644))
+				if _, err := os.Stat(filepath.Join(b.keep, "media", "First.mkv")); err != nil {
+					t.Fatalf("the first file is not on the small disk: %v", err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(b.keep, "Atoll", "tmp")); tc.first != (err == nil) {
+				t.Fatalf("the small disk's tmp/ before its inodes go: %v, a first file made there: %v", err, tc.first)
+			}
 			if tc.noInode {
 				fillInodes(t, b.keep, 1)
 			}
@@ -88,8 +105,18 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 			if !bytes.Equal(moved, want) {
 				t.Fatalf("the disk it moved to holds %d bytes of other content", len(moved))
 			}
-			if _, err := os.Stat(filepath.Join(b.keep, "media", "Big.mkv")); !errors.Is(err, fs.ErrNotExist) {
+			if tc.stays {
+				// The copy left, as the program wrote it before the move: the start of what it wrote.
+				left, err := os.ReadFile(filepath.Join(b.keep, "media", "Big.mkv"))
+				mustDo(t, err)
+				if len(left) == 0 || len(left) >= len(want) || !bytes.Equal(left, want[:len(left)]) {
+					t.Errorf("the copy left holds %d bytes, want the start of the %d the program wrote", len(left), len(want))
+				}
+			} else if _, err := os.Stat(filepath.Join(b.keep, "media", "Big.mkv")); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("the small disk still holds it: %v", err)
+			}
+			if in, err := os.ReadDir(filepath.Join(b.keep, "Atoll", "tmp")); len(in) != 0 || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the small disk's tmp/ holds %d names: %v", len(in), err)
 			}
 			left := 0
 			_ = filepath.WalkDir(filepath.Join(b.keep, "Atoll", "trash"), func(_ string, e fs.DirEntry, err error) error {
@@ -105,10 +132,17 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 			if tc.here {
 				want2 = "k>v done unlink done at its path"
 			}
+			if tc.stays {
+				want2 = "k>v done unlink undone at its path"
+			}
 			if got := b.text("SELECT group_concat(v.disk2_id || '>' || v.disk_id || ' ' || v.state || ' ' || o.kind || ' ' || o.state || ' ' || CASE WHEN o.path2 IS NULL THEN 'at its path' ELSE 'in the trash' END, ', ') FROM view_ops v JOIN ops o ON o.id = v.op_id WHERE v.kind = 'move'"); got != want2 {
 				t.Errorf("the moves: %q, want %q", got, want2)
 			}
 
+			if tc.stays {
+				// What a pass makes of two copies that differ is not this test's.
+				return
+			}
 			b.settle()
 			if got := b.text("SELECT group_concat(c.disk_id || ' ' || c.created_by, ', ') FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'Big.mkv'"); got != "v user" {
 				t.Errorf("the copies the pass recorded: %q", got)

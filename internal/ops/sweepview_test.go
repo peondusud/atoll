@@ -183,7 +183,7 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 		gone := false
 		return swept{
 			op: func(d *Disk) error {
-				if err := d.RemoveLeft(op, row); err != nil {
+				if err := d.RemoveLeft(op, row, nil); err != nil {
 					return err
 				}
 				var err error
