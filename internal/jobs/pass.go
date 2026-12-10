@@ -2089,7 +2089,7 @@ func (p *pass) findWaits(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
-			waits = !holdsSeen(f, id, s)
+			waits = leftWaiting(f, id, s)
 		}
 		if waits {
 			p.out.WaitDisks = append(p.out.WaitDisks, id)
@@ -2114,7 +2114,7 @@ func (p *pass) waitingNames(ctx context.Context, id string) ([]watch.Named, erro
 			if err != nil {
 				return nil, fmt.Errorf("catalog: %w", err)
 			}
-			if f == nil || holdsSeen(f, id, s) {
+			if f == nil || !leftWaiting(f, id, s) {
 				continue
 			}
 			at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == id })
@@ -2137,6 +2137,16 @@ func (p *pass) waitingNames(ctx context.Context, id string) ([]watch.Named, erro
 	}
 	slices.SortFunc(out, func(a, b watch.Named) int { return strings.Compare(a.Path, b.Path) })
 	return slices.CompactFunc(out, func(a, b watch.Named) bool { return a.Path == b.Path && a.Folder == b.Folder }), nil
+}
+
+// leftWaiting says that a changed copy a look found on a disk is left for a later look: its row does not hold the
+// change time found. Not one of a file in conflict: its changed copies count in nothing until the conflict is
+// resolved, their rows take no look, and the command that resolves it looks at each itself (specs.md §15.4, §15.7).
+func leftWaiting(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
+	if f != nil && f.State == string(solver.StateConflict) {
+		return false
+	}
+	return !holdsSeen(f, disk, s)
 }
 
 // holdsSeen says that a file's row on a disk holds the change time a look found of a changed copy there.
