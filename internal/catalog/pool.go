@@ -300,14 +300,17 @@ type Disk struct {
 // lists is retired, after the others, and what the catalog knows about a disk's copies is never read
 // against another disk.
 func SyncDisks(ctx context.Context, db *sql.DB, list []Disk) error {
-	return inTransaction(ctx, db, func(tx *sql.Tx) error {
-		for i := range list {
-			if err := syncOne(ctx, tx, &list[i]); err != nil {
-				return fmt.Errorf("disk %q: %w", list[i].ID, err)
-			}
+	return inTransaction(ctx, db, func(tx *sql.Tx) error { return syncAll(ctx, tx, list) })
+}
+
+// syncAll records the list, and retires every other disk.
+func syncAll(ctx context.Context, tx *sql.Tx, list []Disk) error {
+	for i := range list {
+		if err := syncOne(ctx, tx, &list[i]); err != nil {
+			return fmt.Errorf("disk %q: %w", list[i].ID, err)
 		}
-		return retireOthers(ctx, tx, list)
-	})
+	}
+	return retireOthers(ctx, tx, list)
 }
 
 // TrySyncDisks says whether SyncDisks would take the list, and writes nothing: atoll disk add asks before it
@@ -318,12 +321,22 @@ func TrySyncDisks(ctx context.Context, db *sql.DB, list []Disk) error {
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // nothing it did may stay
-	for i := range list {
-		if err := syncOne(ctx, tx, &list[i]); err != nil {
-			return fmt.Errorf("disk %q: %w", list[i].ID, err)
-		}
+	return syncAll(ctx, tx, list)
+}
+
+// DisksIfSynced gives every disk as Disks would once SyncDisks had recorded the list, and writes nothing: what a run
+// that records nothing reads of the disks its mount check found, atoll scrub --dry-run, which takes no lock
+// (specs.md §25). It refuses what SyncDisks refuses.
+func DisksIfSynced(ctx context.Context, db *sql.DB, list []Disk) ([]Disk, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin: %w", err)
 	}
-	return retireOthers(ctx, tx, list)
+	defer func() { _ = tx.Rollback() }() // nothing it did may stay
+	if err := syncAll(ctx, tx, list); err != nil {
+		return nil, err
+	}
+	return disksOf(ctx, tx)
 }
 
 func syncOne(ctx context.Context, tx *sql.Tx, d *Disk) error {

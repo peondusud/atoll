@@ -9,9 +9,11 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
+	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/ops"
 	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
@@ -570,4 +572,46 @@ func TestADiskLostWhileOpenedTakesNoWrite(t *testing.T) {
 			t.Error("a copy was written on a disk lost")
 		}
 	})
+}
+
+// A session that records nothing reads its disks as its mount check finds them, one mounted read-only since as one it
+// cannot write to, and leaves every row of the catalog's disks as it was: its state, its room, when it was last seen.
+// atoll scrub --dry-run is one, which takes no lock (specs.md §25). It confirms no disk, as a session that applies
+// nothing does not.
+func TestASessionThatRecordsNothing(t *testing.T) {
+	b := newBench(t)
+	rows := func() string {
+		return b.text("SELECT group_concat(id || ' ' || state || ' ' || last_seen_ns || ' ' || capacity_bytes, ', ') FROM (SELECT * FROM disks ORDER BY id)")
+	}
+	before := rows()
+	b.elapsed = int64(time.Hour)
+	b.capacity = 1 << 20
+	b.ro[b.dirs["t1"]] = true
+	b.confirm = map[string]int{}
+	s, err := OpenUnrecorded(t.Context(), b.db, b.config, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v := s.VerdictOf(0); v.State != disks.Readonly {
+		t.Errorf("t1's verdict: %+v", v)
+	}
+	if !s.Readable("t1") || s.Writable("t1") || !s.Writable("t2") {
+		t.Errorf("t1 readable %t, writable %t; t2 writable %t", s.Readable("t1"), s.Writable("t1"), s.Writable("t2"))
+	}
+	if h, err := s.Handle(t.Context(), "t3"); h == nil || err != nil || b.confirm[b.dirs["t3"]] != 0 {
+		t.Errorf("a handle: %v, %v, confirmed %d times", h, err, b.confirm[b.dirs["t3"]])
+	}
+	if after := rows(); after != before {
+		t.Errorf("a session that records nothing wrote the disks' rows: %s, then %s", before, after)
+	}
+	// A session that records, even one that applies nothing, writes them.
+	recording, err := Open(t.Context(), b.db, b.config, b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recording.Close()
+	if after := rows(); after == before || b.text("SELECT state FROM disks WHERE id = 't1'") != "readonly" {
+		t.Errorf("a session that records left the disks' rows: %s", after)
+	}
 }

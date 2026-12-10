@@ -135,12 +135,16 @@ func Scrub(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, o
 		}
 	}
 	// Without Quarantine it writes to no disk, and so resolves nothing of what a crash left (specs.md §17.2): it only
-	// has its disks confirmed, to read through them.
+	// has its disks confirmed, to read through them. Without Apply it records nothing either, not even what its mount
+	// check finds of the disks: it takes no lock (specs.md §25).
 	var session *trash.Session
-	if opts.Apply && !opts.Quarantine {
+	switch {
+	case !opts.Apply:
+		session, err = trash.OpenUnrecorded(ctx, db, c, m)
+	case !opts.Quarantine:
 		session, err = trash.OpenToRead(ctx, db, c, m)
-	} else {
-		session, err = trash.Open(ctx, db, c, m, opts.Apply)
+	default:
+		session, err = trash.Open(ctx, db, c, m, true)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)

@@ -244,6 +244,21 @@ func CheckDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	return verdicts, nil
 }
 
+// CheckUnrecorded is CheckDisks for a run that records nothing: the verdicts, and every disk's row as that check would
+// have left it, which a session reads its disks from. Nothing is written, not even when a disk was last seen: atoll
+// scrub --dry-run takes no lock (specs.md §25).
+func CheckUnrecorded(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, []catalog.Disk, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := catalog.DisksIfSynced(ctx, db, diskRows(c, verdicts, m, now))
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalog: %w", err)
+	}
+	return verdicts, rows, nil
+}
+
 func sortPaths(r *Report) {
 	for _, list := range [][]string{r.Changed, r.Absent, r.PathTaken, r.Unreadable, r.OtherMounts, r.TooLong} {
 		slices.Sort(list)

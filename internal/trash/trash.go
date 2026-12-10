@@ -101,18 +101,26 @@ type Session struct {
 
 // Open checks every disk and, when it is going to write, resolves what a crash left.
 func Open(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool) (*Session, error) {
-	return openSession(ctx, db, c, m, apply, apply)
+	return openSession(ctx, db, c, m, apply, apply, true)
+}
+
+// OpenUnrecorded opens a session that writes nothing, to no disk and not to the catalog: what its mount check finds
+// of the disks, which every other session records, is only read by it. atoll scrub --dry-run is one, which takes no
+// lock: it "reads, and records nothing" (specs.md §25).
+func OpenUnrecorded(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) (*Session, error) {
+	return openSession(ctx, db, c, m, false, false, false)
 }
 
 // OpenToRead opens a session that confirms each disk it reads through, as one that writes does, and writes to none: it
 // resolves nothing of what a crash left, and cleans no tmp/ (specs.md §17.2). A scrub that was not told --yes is one:
 // it reads copies through confirmed handles, and records what it finds.
 func OpenToRead(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) (*Session, error) {
-	return openSession(ctx, db, c, m, true, false)
+	return openSession(ctx, db, c, m, true, false, true)
 }
 
-// openSession is Open, with whether the session may write to the disks: only one that may runs the reprise.
-func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply, writes bool) (*Session, error) {
+// openSession is Open, with whether the session may write to the disks: only one that may runs the reprise; and
+// whether it records what its mount check finds of the disks.
+func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply, writes, records bool) (*Session, error) {
 	s := &Session{
 		db: db, config: c, machine: m, apply: apply, writes: writes, now: m.Now(), slots: map[string]*slot{},
 		reprised: map[string]int64{}, repriseTrashed: map[int64]bool{}, emptied: map[string]map[string]bool{}, full: map[string]bool{},
@@ -129,12 +137,9 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	if s.began, err = catalog.IDsGiven(ctx, db); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	if s.verdicts, err = watch.CheckDisks(ctx, db, c, m, s.now); err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
-	rows, err := catalog.Disks(ctx, db)
+	rows, err := s.checkDisks(ctx, records)
 	if err != nil {
-		return nil, fmt.Errorf("catalog: %w", err)
+		return nil, err
 	}
 	for i := range rows {
 		s.slots[rows[i].ID] = &slot{state: solver.DiskState(rows[i].State), precision: rows[i].TimePrecisionNS, markerSeen: rows[i].MarkerSeen}
@@ -157,6 +162,29 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		}
 	}
 	return s, nil
+}
+
+// checkDisks runs the session's mount check, and gives every disk's row after it: as the check recorded it, or, for a
+// session that records nothing, as it would have.
+func (s *Session) checkDisks(ctx context.Context, records bool) ([]catalog.Disk, error) {
+	if !records {
+		verdicts, rows, err := watch.CheckUnrecorded(ctx, s.db, s.config, s.machine, s.now)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
+		}
+		s.verdicts = verdicts
+		return rows, nil
+	}
+	verdicts, err := watch.CheckDisks(ctx, s.db, s.config, s.machine, s.now)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	s.verdicts = verdicts
+	rows, err := catalog.Disks(ctx, s.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return rows, nil
 }
 
 // VerdictOf says what the mount check found of a disk of the configuration, by its order there, and what a

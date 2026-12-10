@@ -393,6 +393,16 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 				{ID: "u3", UUID: "d", FS: "xfs", Mount: "/d", Root: "media", Workdir: "Atoll", Role: "data", Position: 1, State: "online"},
 			}))
 		}},
+		{"DisksIfSynced", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			list, err := DisksIfSynced(ctx, db, []Disk{
+				{ID: "u1", UUID: "a", FS: "ext4", Mount: "/a", Root: "media", Workdir: "Atoll", Role: "data", Position: 0, Tags: []string{"x"}, State: "online"},
+				{ID: "u3", UUID: "d", FS: "xfs", Mount: "/d", Root: "media", Workdir: "Atoll", Role: "data", Position: 1, State: "online"},
+			})
+			if list == nil {
+				return nil, err
+			}
+			return list, err
+		}},
 	}
 	writers = append(writers, writer{"checkMeta, keys of another version", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 		return none(checkMeta(ctx, db, "p"))

@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a716, \u00a725",
-  "description": "A copy is due once it has gone integrity.scrub_every without being verified: a scrub reads each due copy whole, checks each chunk, and verifies it. A copy changed since its row is a modification, left for the next pass, and is never called corrupt. --disk and --path keep part of the pool; --dry-run reads and records nothing.",
+  "description": "A copy is due once it has gone integrity.scrub_every without being verified: a scrub reads each due copy whole, checks each chunk, and verifies it. A copy changed since its row is a modification, left for the next pass, and is never called corrupt. --disk and --path keep part of the pool; --dry-run reads and records nothing, not even when it last saw a disk.",
   "disks": [
     {
       "id": "t1",
@@ -131,6 +131,15 @@
           }
         ]
       }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM disks WHERE last_seen_ns = 1767225600000000000",
+      "rows": [
+        [
+          2
+        ]
+      ]
     },
     {
       "do": "atoll",
