@@ -7,7 +7,8 @@
 # it, for flaw 72's FlawLeftSaved and ViewMove, for the three of Scrub.tla's other read, for TrashLooks, and for the
 # four of Trash.tla that restore, with the act op, and for the 53 twins with the gate, Gated*, of the instances of
 # ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand, and for the six of a rename
-# onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it. An instance this file
+# onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it, and for
+# ViewFoldersNoReplace and its twin, of observation 20. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -222,6 +223,7 @@
 115 GatedFlawViewWaitedOldName
 70 GatedViewFolders
 10 GatedViewFoldersLive
+11 GatedViewFoldersNoReplace
 18 GatedViewFoldersUser
 7 GatedViewFoldersUserLive
 21 GatedViewNamesMadePast
@@ -320,6 +322,7 @@
 4 ViewDeleteLost
 40 ViewFolders
 9 ViewFoldersLive
+32 ViewFoldersNoReplace
 38 ViewFoldersUser
 5 ViewFoldersUserLive
 80 ViewLive

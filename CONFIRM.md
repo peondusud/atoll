@@ -23,4 +23,7 @@ None waits.
 
 ## Part 2: choices made alone, to confirm
 
-None waits.
+From "Observation 20 is a rule marked behind the gate" (`DONE.md`, 2026-12-10):
+
+1. `ViewFolders.cfg` expects observation 20's violation by its name, `ViewReadable`. Else: it loses its replacement, and no instance pins the observation.
+2. A second instance by hand, `ViewFoldersNoReplace.cfg`, checks the rest of it without the gate, with the twin in the CI that the test asks of every instance by hand. Else: no such instance, or an exception in the test for an instance with no twin.

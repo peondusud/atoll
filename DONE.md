@@ -2,6 +2,21 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 20 is a rule marked behind the gate, 2026-12-10 (specs.md §21.2; the maintainer's remedy (a) of that day)
+
+Without the gate, a folder renamed through the view above a replacement of two disks left `planned` takes its source to another name, and the reprise ends the replacement `done`, nothing renamed, the view presenting a name no disk holds (`conformance/models/README.md`, Observation 20). The binary cannot reach it: the gate refuses that rename.
+
+- **No code changed.** `writer.resolveReplace` stays as it is, a defense as the other marked rules are.
+- **specs.md §21.2** marks the rule where the reprise of a replacement of two disks is told, "behind the gate, never by a folder's rename", and the paragraph "Behind the gate" names it among what a folder renamed above a file's operation starts. The section's fingerprint follows.
+- **The model**: nothing of `ViewNames.tla` moves, as `BehindTheGate` already keeps a folder's rename from the names of a replacement not taken in. Three instances:
+  - `ViewFolders.cfg`, its bounds as they were, expects `ViewReadable`: the observation by its name, so that a change that moved it shows;
+  - `ViewFoldersNoReplace.cfg`, new, by hand: the same instance whose view renames a file and the folder and replaces nothing. TLC stops `ViewFolders` at its violation, and this one checks what is left of it without the gate;
+  - `GatedViewFoldersNoReplace.cfg`, new, in the CI: its twin, which `byhand_test.go` asks of every instance by hand. It reaches nothing `GatedViewFolders` does not, and costs the CI about 11 s.
+- **Run** in a copy (`test/tla/run.sh`, 2 workers): `ViewFolders` `ViewReadable` at 503,395 states, `ViewFoldersNoReplace` passes at 376,140, `GatedViewFoldersNoReplace` at 88,746, `GatedViewFolders` at 614,794 as before. `go test ./conformance/models` passes, the twins' test with it. The 54 instances by hand are run whole on this commit, about an hour and a half, their result written after it.
+- **To confirm**, choices made alone within his remedy, which offered both forms:
+  - `ViewFolders` expects the violation, rather than losing its replacement, so that the observation stays pinned by an instance;
+  - a second instance by hand without the replacement, and the twin the test asks for with it, rather than an exception in the test for an instance with no twin.
+
 ## Two limits the maintainer kept are written with his decision, 2026-12-10 (specs.md §21.2, §21.5; his answers of that day)
 
 - **A folder whose own scans outlast a slow Plex's budget** (§21.5): the section now says what the next try of a notification asks for, the rest alone, a folder told once every one of its scans was asked, the fewest scans first, one asked in part asked again whole, which the code has done since that morning's fix (below), and the limit that follows: a folder whose own scans do not fit the time is never told whole. It takes both a Plex slower than its budget for good and a folder above dozens of libraries, and Plex's own scans find the files. Not built: the scans a try got through remembered, or a longer budget for the next try.
