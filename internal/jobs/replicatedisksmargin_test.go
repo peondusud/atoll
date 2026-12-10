@@ -174,7 +174,11 @@ func TestACopyWhoseSourceWasLostBesideItJournalsNothing(t *testing.T) {
 	p.fault("t1", func(call, name string) error {
 		switch {
 		case call == "read" && name == "f00":
-			once.Do(func() { close(failed) })
+			// The disk no longer confirms: a read that fails on one that does is its copy's fault alone.
+			once.Do(func() {
+				p.noLongerConfirms("t1", true)
+				close(failed)
+			})
 			return syscall.EIO
 		case call == "openfile" && name == "f01":
 			waited.Do(func() {
@@ -297,6 +301,8 @@ func TestASourceLostMidCopyIsUndoneWhateverItsTargetThenDoes(t *testing.T) {
 	var failed atomic.Bool
 	b.fail[b.dirs["t1"]] = func(call, name string) error {
 		if call == "read" && name == "a" {
+			// The disk no longer confirms: a read that fails on one that does is its copy's fault alone.
+			b.unread[b.dirs["t1"]] = true
 			failed.Store(true)
 			return syscall.EIO
 		}

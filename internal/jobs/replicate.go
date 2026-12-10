@@ -675,7 +675,7 @@ func (c *copier) copy(ctx context.Context, resume bool) (*ops.Moved, error) {
 		return nil, c.sourceFailed(ctx, err)
 	}
 	defer func() { _ = source.Close() }()
-	if err := c.fill(ctx, part, source, start, read.Size, resume); err != nil {
+	if err := c.fill(ctx, part, source, start, &read, resume); err != nil {
 		return nil, err
 	}
 	c.r.machine.Checkpoint("copied")
@@ -797,7 +797,7 @@ func (c *copier) kept(ctx context.Context, part *ops.Part) (int, error) {
 	for ; good*integrity.HashSize < len(recorded); good++ {
 		n, err := part.ReadAt(buf, int64(good)*integrity.ChunkSize)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return 0, classifyDisk(err)
+			return 0, c.partUnread(ctx, good, err)
 		}
 		sum := integrity.ChunkSum(buf[:n])
 		if n == 0 || string(sum[:]) != string(recorded[good*integrity.HashSize:(good+1)*integrity.HashSize]) {
@@ -816,7 +816,8 @@ func (c *copier) kept(ctx context.Context, part *ops.Part) (int, error) {
 // that reads as zeros, is not written to a new part, which keeps the hole and takes its size from ftruncate at the end
 // (scrutineer's finding 14, the maintainer's remedy). Either way, the re-read without cache checks every chunk against
 // the source's hashes afterwards (specs.md §14, steps 3 and 5).
-func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, start int, size int64, compare bool) error {
+func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, start int, read *fsx.Stat, compare bool) error {
+	size := read.Size
 	buf := make([]byte, integrity.ChunkSize)
 	var held []byte
 	if compare {
@@ -833,6 +834,8 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 	// data is where the source's data goes on, as its last look found it: a chunk that ends before it is a hole. zero
 	// is a chunk of zeros, and zeroSum its hash, once a hole needs them.
 	data := int64(-1)
+	// blind says that the source's holes cannot be looked for, on a disk that confirms: it is read as data from there.
+	blind := false
 	var zero []byte
 	var zeroSum *[integrity.HashSize]byte
 	record := func() error {
@@ -855,20 +858,29 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 		}
 		off := int64(idx) * integrity.ChunkSize
 		want := min(integrity.ChunkSize, size-off)
-		if data < off {
+		if data < off && !blind {
 			next, err := source.NextData(off)
 			if err != nil {
-				return c.sourceFailed(ctx, err)
+				if err := c.holesUnread(ctx, idx, err); err != nil {
+					return err
+				}
+				blind = true
 			}
 			data = next
 		}
+		if blind {
+			data = off
+		}
 		n, err := source.ReadAt(buf[:want], off)
-		switch {
-		case int64(n) < want && (err == nil || errors.Is(err, io.EOF)):
+		if err != nil && !errors.Is(err, io.EOF) {
+			// A read that fails is read once more past the cache, on a disk that still confirms.
+			if n, err = c.readAgain(ctx, source, read, buf[:want], off, idx, err); err != nil {
+				return err
+			}
+		}
+		if int64(n) < want {
 			// Shorter than when it was opened: it changed meanwhile.
 			return c.drop(ctx, trash.OutcomeChanged, true)
-		case err != nil && !errors.Is(err, io.EOF):
-			return c.sourceFailed(ctx, err)
 		}
 		// A hole is one only if it reads as zeros: a filesystem that called data a hole, as OpenZFS did for data not yet
 		// written out (2023), loses nothing.
@@ -883,7 +895,7 @@ func (c *copier) fill(ctx context.Context, part *ops.Part, source fsx.File, star
 		if compare {
 			m, err := part.ReadAt(held[:n], off)
 			if err != nil && !errors.Is(err, io.EOF) {
-				return classifyDisk(err)
+				return c.partUnread(ctx, idx, err)
 			}
 			// A hole is what the part holds when that reads as zeros as far as it goes: past it, the ftruncate below
 			// gives zeros.
@@ -1018,7 +1030,7 @@ func (c *copier) verify(ctx context.Context, part *ops.Part, size int64) ([]byte
 		}
 		n, err := part.ReadAt(buf[:min(integrity.ChunkSize, size-off)], off)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, classifyDisk(err)
+			return nil, c.partUnread(ctx, idx, err)
 		}
 		sum := integrity.ChunkSum(buf[:n])
 		if n == 0 || (idx+1)*integrity.HashSize > len(recorded) || string(sum[:]) != string(recorded[idx*integrity.HashSize:(idx+1)*integrity.HashSize]) {
@@ -1154,10 +1166,16 @@ func obstacleOutcome(target string) string {
 // waiting may help, not before settle when its source changed, or ends with its pending copy when it may
 // not (specs.md §14.1, §14.2).
 func (c *copier) drop(ctx context.Context, outcome string, retry bool) error {
+	return c.dropSaying(ctx, outcome, retry, false)
+}
+
+// dropSaying is drop, with an op-undone event when it is told to warn: what names the disk of a part that could not be
+// read back (specs.md §9, §14.2).
+func (c *copier) dropSaying(ctx context.Context, outcome string, retry, warn bool) error {
 	if err := c.dst.DropPart(c.op.Path2); err != nil {
 		return err
 	}
-	if err := c.dst.Undo(ctx, c.r.db, c.op, false, c.r.now); err != nil {
+	if err := c.dst.Undo(ctx, c.r.db, c.op, warn, c.r.now); err != nil {
 		return fmt.Errorf("%w: %w", errCatalog, err)
 	}
 	var err error
@@ -1191,6 +1209,120 @@ func (c *copier) sourceFailed(ctx context.Context, cause error) error {
 	}
 	slog.Warn("a source cannot be read", "disk", c.job.Src, "path", c.row.Path, "error", cause)
 	return c.waitAgain(ctx)
+}
+
+// readAgain says what a read of a chunk of the source that failed leaves, as the scrub says it of a copy it reads
+// (specs.md §14.2, §16; the maintainer, 2026-12-09): the source's disk is confirmed, and one that does not confirm is
+// lost, the copy waiting with its part. On one that confirms, the fault is the chunk's: the source is looked at, and one
+// that changed drops the copy as changed; the chunk is read again past the page cache, and a read that gives it was a
+// bad read, which the copy goes on from. A chunk that cannot be read again is its copy's: unreadable says what it makes
+// of the copy and its file. It gives the bytes the second read gave.
+func (c *copier) readAgain(ctx context.Context, source fsx.File, read *fsx.Stat, buf []byte, off int64, idx int, cause error) (int, error) {
+	for try := 0; ; try++ {
+		if !fsx.IsDiskLost(cause) {
+			return 0, c.sourceFailed(ctx, cause)
+		}
+		confirmed, err := c.r.on.Confirms(ctx, c.job.Src, cause)
+		switch {
+		case err != nil:
+			return 0, fmt.Errorf("%w: %w", errCatalog, err)
+		case !confirmed:
+			slog.Warn("a source cannot be read", "disk", c.job.Src, "path", c.row.Path, "error", cause)
+			return 0, c.waitAgain(ctx)
+		case try == 1:
+			return 0, c.unreadable(ctx, idx, cause)
+		}
+		switch still, err := c.src.SourceStill(c.row.Path, read); {
+		case err != nil:
+			return 0, c.sourceFailed(ctx, err)
+		case !still:
+			return 0, c.drop(ctx, trash.OutcomeChanged, true)
+		}
+		if err := source.DropCache(); err != nil {
+			return 0, c.sourceFailed(ctx, err)
+		}
+		n, err := source.ReadAt(buf, off)
+		if err == nil || errors.Is(err, io.EOF) {
+			slog.Warn("a chunk of a source could not be read once, then read past the cache", "disk", c.job.Src, "path", c.row.Path, "chunk", idx)
+			return n, nil
+		}
+		cause = err
+	}
+}
+
+// holesUnread says what a look for the source's holes that failed leaves: its disk is confirmed, as after a read that
+// failed, and one that does not confirm is lost, the copy waiting with its part. On one that confirms nothing is
+// concluded of the look: the source is read as data from that chunk on, and a chunk that cannot be read then is its
+// copy's fault (readAgain). Taken for the disk's, it lost the disk at each run, as a read that failed did.
+func (c *copier) holesUnread(ctx context.Context, idx int, cause error) error {
+	if !fsx.IsDiskLost(cause) {
+		return c.sourceFailed(ctx, cause)
+	}
+	confirmed, err := c.r.on.Confirms(ctx, c.job.Src, cause)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %w", errCatalog, err)
+	case !confirmed:
+		slog.Warn("a source cannot be read", "disk", c.job.Src, "path", c.row.Path, "error", cause)
+		return c.waitAgain(ctx)
+	}
+	slog.Warn("the holes of a source cannot be looked for, on a disk that confirms: it is read as data", "disk", c.job.Src, "path", c.row.Path,
+		"chunk", idx, "error", cause)
+	return nil
+}
+
+// unreadable records that a chunk of the source cannot be read, on a disk that confirms, and drops the copy that was to
+// be made from it, with its part and its job: the next plan chooses another source, where there is one. The source is
+// corrupt, and its file with it, with the event first, as a copy the scrub finds (specs.md §16); when its file has a
+// hash, and the copy was never verified or its times cannot tell an edit from rot, the file is a conflict instead, every
+// version kept, as §16 says of a chunk that does not match. A file with no hash yet has no other version to be: its
+// copy is corrupt (the maintainer, 2026-12-10). The scrub of its disk takes a corrupt copy again, and repairs it from a
+// healthy one or sends it to the trash.
+func (c *copier) unreadable(ctx context.Context, idx int, cause error) error {
+	kind := integrity.MismatchCorrupt
+	if c.file.Hash != nil {
+		kind = integrity.MismatchConflict
+		for i := range c.file.Copies {
+			if cp := &c.file.Copies[i]; cp.Disk == c.job.Src && cp.CtimeNS.Valid {
+				kind = integrity.ScrubMismatch(cp.VerifiedNS.Valid, beganOf(cp.VerifyBeganNS), cp.CtimeNS.Int64, c.r.on.TimePrecision(c.job.Src))
+			}
+		}
+	}
+	var err error
+	if kind == integrity.MismatchConflict {
+		slog.Warn("a chunk of a source cannot be read, on a disk that confirms, in a copy nothing tells from another version: a conflict",
+			"disk", c.job.Src, "path", c.row.Path, "chunk", idx, "error", cause)
+		err = catalog.WriteHashes(ctx, c.r.db, c.r.now, &catalog.HashWrite{FileID: c.job.FileID, Conflict: true})
+	} else {
+		slog.Warn("a chunk of a source cannot be read, on a disk that confirms: a corrupt copy",
+			"disk", c.job.Src, "path", c.row.Path, "chunk", idx, "error", cause)
+		err = catalog.MarkCopyCorrupt(ctx, c.r.db, c.job.FileID, c.job.Src, c.row.Path, c.r.now)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errCatalog, err)
+	}
+	c.r.on.MarkChanged()
+	return c.drop(ctx, trash.OutcomeIOError, false)
+}
+
+// partUnread says what a read of the part that failed leaves (specs.md §14.2; the maintainer, 2026-12-10): the target
+// is confirmed, and one that does not confirm is lost, the operation left planned for the reprise. On one that
+// confirms, the fault is the part's: it is removed, its operation undone with an event that names the disk, and the
+// job queued again to make it from nothing, the run going on with the other jobs of that disk.
+func (c *copier) partUnread(ctx context.Context, idx int, cause error) error {
+	if !fsx.IsDiskLost(cause) {
+		return classifyDisk(cause)
+	}
+	confirmed, err := c.r.on.Confirms(ctx, c.op.Disk, cause)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %w", errCatalog, err)
+	case !confirmed:
+		return classifyDisk(cause)
+	}
+	slog.Warn("a part cannot be read back, on a disk that confirms: it is made again", "disk", c.op.Disk, "path", c.job.Path, "op", c.op.ID,
+		"chunk", idx, "error", cause)
+	return c.dropSaying(ctx, trash.OutcomeIOError, true, true)
 }
 
 // waitForModel leaves a copy to wait for the disk that may hold the model of one of its parents (specs.md §14.2), as a

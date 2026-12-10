@@ -367,14 +367,15 @@ func TestACopyWithNoHoleAtItsEndTakesNoFtruncate(t *testing.T) {
 	only(t, items, OutcomeReplicated)
 }
 
-// A source whose holes cannot be looked for fails as one that cannot be read: the copy waits, and its disk is the one
-// looked at (specs.md §14, invariant 4).
+// A source whose holes cannot be looked for fails as one that cannot be read, when its disk does not confirm then: the
+// copy waits, and its disk is the one lost (specs.md §14, invariant 4).
 func TestASourceWhoseDataCannotBeFoundFailsAsARead(t *testing.T) {
 	results := map[string][4]string{}
 	for _, call := range []string{"read", "nextdata"} {
 		b := replicatePool(t)
 		b.fail[b.dirs["t1"]] = func(c, name string) error {
 			if c == call && name == "a" {
+				b.unread[b.dirs["t1"]] = true
 				return syscall.EIO
 			}
 			return nil
@@ -386,7 +387,32 @@ func TestASourceWhoseDataCannotBeFoundFailsAsARead(t *testing.T) {
 		results[call] = [4]string{items[0].Outcome, b.text("SELECT state FROM disks WHERE id = 't1'"),
 			b.text("SELECT count(*) FROM copies WHERE disk_id = 't2' AND state = 'ok'"), b.text("SELECT coalesce(group_concat(state), '') FROM jobs")}
 	}
-	if results["nextdata"] != results["read"] || results["read"][0] == OutcomeReplicated {
-		t.Errorf("a failed look for data gives %v, a failed read %v", results["nextdata"], results["read"])
+	if want := [4]string{"io-error", "missing", "0", "queued"}; results["nextdata"] != want || results["read"] != want {
+		t.Errorf("a failed look for data gives %v, a failed read %v, want %v", results["nextdata"], results["read"], want)
+	}
+}
+
+// On a disk that still confirms, a look for the source's holes that fails concludes nothing: the source is read as
+// data from there, and the copy is made (specs.md §14.2; the maintainer, 2026-12-09). It lost the disk at each run.
+func TestASourceWhoseHolesCannotBeLookedForIsReadAsData(t *testing.T) {
+	b := replicatePool(t)
+	looks := 0
+	b.fail[b.dirs["t1"]] = func(c, name string) error {
+		if c == "nextdata" && name == "a" {
+			looks++
+			return syscall.EIO
+		}
+		return nil
+	}
+	items, _ := b.replicate("a", ReplicateOptions{Now: true})
+	only(t, items, OutcomeReplicated)
+	if got := b.text("SELECT state FROM disks WHERE id = 't1'"); got != "online" {
+		t.Errorf("the source's disk is %s", got)
+	}
+	if got := b.read("t2", "a"); got != "content" {
+		t.Errorf("the copy holds %q", got)
+	}
+	if looks != 1 {
+		t.Errorf("the holes were looked for %d times, want once", looks)
 	}
 }

@@ -34,6 +34,10 @@
      copy sent to the trash, its copy made again by the next pass; without auto_repair (Mode "off"), quarantined: sent
      to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub;
    - the reprise of a repair left planned (§16.1, Reprise);
+   - another read than the scrub's (§14.2, §15.10, OtherRead): a copy that is made, of this copy as its source, or a
+     read for the hashes, a full scan's or atoll replicate --force's, that meets a chunk it cannot read on a disk that
+     confirms, asks what the scrub asks, and says what the scrub says: the copy corrupt, left in the root for the next
+     scrub of its disk, or its file a conflict;
    - a pass (§15.4), which takes a copy changed against its row in as a modification, its content the file's version,
      the other copies sent to the trash and made again from it, or waits, as a guard holds it; it decides nothing of a
      file corrupt or in conflict, and makes again a copy that went to the trash; the copy it reads verified by a read
@@ -60,7 +64,10 @@
    it could not be read, the copy corrupt in the root for good. torn-foreign and unread-found, the maintainer's remedies of
    2026-11-26, are what every instance does; torn-index, checked and holding not, is gone from the model.
 
-   What it leaves out: a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here it waits), the
+   What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it; a conflict
+   held under a corrupt file, so that every reader here takes a copy of a file that is ok only; the part of a copy that
+   cannot be read back, made again (§14.2); a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here
+   it waits), the
    pipeline of a copy (Replication.tla's: one step here), the trash's purge (Trash.tla's), renames and inodes (an
    atomic save is a new inode, which every look sees), the scrub's time windows, scrub_every and the order of disks,
    files of another size: see README.md. *)
@@ -78,7 +85,7 @@ CONSTANTS
     WorldActs,   \* some of "rot", "sector", "flip", "lose"
     WorldDisks,  \* the disks the world acts on
     MaxWorld,
-    AtollActs,   \* some of "scrub", "pass", "budget", "kill"
+    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read"
     MaxKill,
     Fixes        \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
 
@@ -92,7 +99,7 @@ ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Old \subseteq Disks /\ Un
        /\ Mode \in {"chunk", "file", "off"}
        /\ UserActs \subseteq {"edit", "keep"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"rot", "sector", "flip", "lose"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
-       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill"} /\ MaxKill \in Nat
+       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read"} /\ MaxKill \in Nat
        /\ Fixes \subseteq FixNames
 
 VARIABLES
@@ -451,12 +458,32 @@ Reprise(d) ==
     /\ UNCHANGED pc
 
 -----------------------------------------------------------------------------
+(* Another read than the scrub's (§14.2, §15.10; the maintainer, 2026-12-09 and 2026-12-10): a copy that is made, of
+   this copy as its source, or a read for the hashes, a full scan's or atoll replicate --force's, meets a chunk it
+   cannot read, on a disk that confirms. The copy's name, size and times looked at, the chunk read again past the page
+   cache, then the scrub's rule (jobs.copier.unreadable, watch.hashWriter.unreadable): the copy corrupt, or its file a
+   conflict for a copy never verified or whose times cannot tell an edit. One step, as the run does nothing else
+   between those; nothing is healed then, and the corrupt copy stays in the root for the next scrub of its disk to take
+   again. A disk that does not confirm is lost, nothing concluded, which is this step not taken. The copy of a file
+   that has no hash yet, corrupt whatever read it before, is not here: the model's file has its hashes. *)
+OtherRead(d, i) ==
+    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
+    /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
+    /\ i \in w.bad[d]
+    /\ IF ~cat.ver[d] \/ Unvouched(d)
+       THEN cat' = [cat EXCEPT !.fst = "conflict"] /\ UNCHANGED ghost
+       ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
+            /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
+    /\ UNCHANGED <<w, pc>>
+
+-----------------------------------------------------------------------------
 (* A pass (§15.4): a copy changed against its row taken in as a modification, its content the file's version; each
    other copy at its path sent to the trash, overwritten, and made again from it; a copy that went made again. It decides
    nothing of a file corrupt or in conflict. A guard may hold the change: the pass then waits, which is its not running. *)
 PassModify(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
-    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ d \notin w.bad[d]
+    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] = {}
     /\ \A x \in Disks : ~cat.op[x].on
     /\ \A x \in Disks \ {d} : w.up[x]
     /\ LET v == w.ch[d]  others == Disks \ {d} IN
@@ -530,6 +557,7 @@ Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJourna
          \/ RTimes \/ RCommit
 Atoll == \/ Steps
          \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassMake(d)
+         \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
 World == \/ Kill \/ RTear \/ Tick
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
          \/ \E d \in Disks, i \in Chunks : Rot(d, i) \/ Sector(d, i) \/ Flip(d, i)

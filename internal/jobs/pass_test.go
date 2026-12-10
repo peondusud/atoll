@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -39,11 +40,14 @@ type bench struct {
 	pastCache map[string]int
 	// bare gives, by mount, the folder a walk finds at the root's path in place of the disk's: what its mount point
 	// holds while the disk is away, until the walk has opened it.
-	bare   map[string]string
-	unread map[string]bool
-	ro     map[string]bool
-	gone   map[string]bool
-	at     map[string]func()
+	bare map[string]string
+	// unread makes, by mount, the read of a disk's head past the cache fail: the disk does not confirm. A test whose
+	// copies run at once sets it through noLongerConfirms, as a fault's hook runs in a copy while another confirms.
+	unread   map[string]bool
+	unreadMu sync.Mutex
+	ro       map[string]bool
+	gone     map[string]bool
+	at       map[string]func()
 	// precision is how finely a disk holds a time, by id, as its head would say: 1 ns for a disk it leaves out, and 0
 	// set says nothing.
 	precision map[string]int64
@@ -98,9 +102,20 @@ func (b *bench) Device(_ names.Filesystem, entry *disks.MountEntry) disks.Device
 	return b.identity(entry)
 }
 
+// noLongerConfirms makes a disk fail its confirmation from now on, or confirm again: what a fault's hook calls where
+// copies run at once.
+func (b *bench) noLongerConfirms(id string, gone bool) {
+	b.unreadMu.Lock()
+	defer b.unreadMu.Unlock()
+	b.unread[b.dirs[id]] = gone
+}
+
 func (b *bench) ReadPastCache(_ names.Filesystem, entry *disks.MountEntry) disks.DeviceSeen {
+	b.unreadMu.Lock()
 	b.pastCache[entry.MountPoint]++
-	if b.unread[entry.MountPoint] {
+	unread := b.unread[entry.MountPoint]
+	b.unreadMu.Unlock()
+	if unread {
 		return disks.DeviceSeen{Device: disks.DeviceUnreadable, Note: "EIO"}
 	}
 	return b.identity(entry)

@@ -1268,6 +1268,12 @@ func (l *loop) hash(ctx context.Context) {
 	}
 	l.hashPending = out.Left
 	l.keepUnopened(out.Refused)
+	if out.Found {
+		// A copy found corrupt, as one that cannot be read on a disk that confirms: a pass is due, whose alerts tell of
+		// it, and whose plan no longer counts on that copy (specs.md §16, §23). The slices after it read nothing of it.
+		now := l.opt.Machine.Now()
+		l.passDue = &now
+	}
 }
 
 // unopenedKept is how many files a read could not open the daemon keeps for a disk. Past it, the alert tells of that

@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "a3c23749370da4b6869e558ead622fa7151d9c82f7fbaa8921cda4ae1fd637c1"
+      "sha256": "2b2689325a172ef4b618792bbfbf7c66ff81434264148f589b6b213f2c41754a"
     },
     {
       "section": "10",
@@ -65,7 +65,7 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "bad5065ce4d0bac51c9ba4feaff81ce8beb06a46d2c5b334ff0b8019fa0c15ce"
+      "sha256": "d633c9803f124357680b5223869271c9cd5c41c24719b7b40c7add320005940d"
     },
     {
       "section": "14.1",
@@ -75,7 +75,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "a93377d0ca6bf3c3bf7ac428fec96a41f8e463adbef8a1aca679d8f9ab0de539"
+      "sha256": "d88b27e858c800846096ee564de496297ad97cdc09202f448cdc3c179590a7d3"
     },
     {
       "section": "14.3",
@@ -125,7 +125,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "d790c1d0a4694fce40020bb0a9e50ceb0a13791e4f7c25d002baf5e8927a0508"
+      "sha256": "fb1bebb0324dc4b1da0d9a90f5acffcc6a40d8dac184f7e789c1f49d6c3f731c"
     },
     {
       "section": "15.12",
@@ -135,17 +135,17 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "7a5bd209dd5506b32bd48e25334696ee5c2a1ad3a419164d0d90c74c752b8afa"
+      "sha256": "545fe608a30367458e9e68f3efe4f586843fbe81bfbf97df2c1b53de95b3f065"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "8ecd3a13a631682030928feacddf7546b786c8f772101c0f95e4595b51970bd5"
+      "sha256": "f03049b11117e4d85362bea5c6d393a244847a46e3caf5a0c6c2f200a88636fe"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "b6d9d7fae08fccd91b09c77acd176c6df888ab3c7f82d51f8c2c720286057f68"
+      "sha256": "10936ead2120c4a4378d7de8d24656be149715deac20ba71d062537acb4394ce"
     },
     {
       "section": "17",

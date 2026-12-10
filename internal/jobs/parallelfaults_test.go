@@ -64,6 +64,9 @@ func TestADiskLostStopsTheCopiesBesideIt(t *testing.T) {
 				}
 				if tc.lost == "t1" && call == "read" && name == "f00" {
 					waitSecond()
+					// The disk no longer confirms: a read that fails on one that does is its copy's fault alone
+					// (specs.md §14.2).
+					p.noLongerConfirms("t1", true)
 					return syscall.EIO
 				}
 				return nil
@@ -107,6 +110,7 @@ func TestADiskLostStopsTheCopiesBesideIt(t *testing.T) {
 			}
 			p.fault("t1", nil)
 			p.fault("t2", nil)
+			p.noLongerConfirms("t1", false)
 			p.now += 3_600_000_000_000
 			if items, err := p.replicateAll(); err != nil || outcomes(items)[OutcomeReplicated] != 2 {
 				t.Fatalf("%+v, %v", items, err)

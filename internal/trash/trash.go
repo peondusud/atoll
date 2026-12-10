@@ -219,16 +219,27 @@ func (s *Session) Handle(ctx context.Context, id string) (*ops.Disk, error) {
 // A disk that does is there, and the read that failed is its copy's fault (§16). One that does not is lost, as a
 // disk that fails always was, and Confirms records it.
 func (s *Session) Confirms(ctx context.Context, id string, why error) (bool, error) {
+	confirmed, cause := s.StillConfirms(id, why)
+	if cause != nil {
+		return false, s.lose(ctx, id, cause)
+	}
+	return confirmed, nil
+}
+
+// StillConfirms asks what Confirms asks, and records nothing: a disk that no longer confirms comes with why it does
+// not, for whoever shares the session to lose it once nothing under way uses its handle (specs.md §14). A disk the
+// session holds no handle on confirms nothing, and has nothing to lose.
+func (s *Session) StillConfirms(id string, why error) (bool, error) {
 	sl := s.slots[id]
 	if sl == nil || sl.config == nil || sl.handle == nil {
 		return false, nil
 	}
 	verdict := disks.Confirm(s.machine, sl.config)
 	if verdict.State == disks.Missing {
-		return false, s.lose(ctx, id, fmt.Errorf("%w: after a read that failed, %s: %s", why, verdict.Reason, verdict.Message))
+		return false, fmt.Errorf("%w: after a read that failed, %s: %s", why, verdict.Reason, verdict.Message)
 	}
 	if err := sl.handle.Verify(); err != nil {
-		return false, s.lose(ctx, id, err)
+		return false, err //nolint:wrapcheck // ops says what the handle found
 	}
 	return true, nil
 }

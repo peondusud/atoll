@@ -1418,6 +1418,8 @@ type hashWriter struct {
 	states  map[string]solver.DiskState
 	pending []catalog.HashWrite
 	since   int64
+	// found says that a copy was found corrupt, or a file in conflict, by a copy that cannot be read (specs.md §16).
+	found bool
 }
 
 // newHashWriter gives a run of reads its writer, with the disks' states the catalog holds.
@@ -1487,8 +1489,9 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 			continue
 		}
 		reader := &diskReader{report: report, skip: pathSet(report.Changed, report.Absent, movedFrom(report)),
-			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong)}
+			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong), machine: m}
 		if d := diskOf(c, report.ID); d != nil {
+			reader.disk = d
 			reader.root, err = m.OpenRoot(d.Mount, d.Root)
 			if err != nil {
 				reader.fail(err)
@@ -1535,6 +1538,9 @@ type HashSlice struct {
 	// Refused holds, by disk, the files it could not open, for a reason that says nothing of their disk, in the order
 	// it tried them: the alert no-access counts them (specs.md §23).
 	Refused map[string][]string
+	// Found says that it found a copy corrupt, or a file in conflict, by a copy that cannot be read on a disk that
+	// confirms: a pass is due, whose alerts tell of it (specs.md §15.13, §16).
+	Found bool
 }
 
 // HashNew reads the copies of the files that have no hash yet, on the disks that pass their mount check, until
@@ -1571,7 +1577,8 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		if verdicts[i].State == disks.Missing || d.State == config.DiskFailed {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{}}
+		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{},
+			disk: d, machine: m}
 		if reader.root, err = m.OpenRoot(d.Mount, d.Root); err != nil {
 			reader.fail(err)
 		}
@@ -1584,6 +1591,7 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 				out.Refused[id] = r.report.Refused
 			}
 		}
+		out.Found = w.found
 		return out
 	}
 	files := catalog.NewFileReader(db)
@@ -1633,6 +1641,11 @@ type diskReader struct {
 	// lead to a file of that mount.
 	notReached map[string]bool
 	failed     bool
+	// disk and machine are what confirms the disk after a read that failed, and precision how finely it holds a time,
+	// as that confirmation's head says (specs.md §9, §10).
+	disk      *config.Disk
+	machine   disks.Machine
+	precision int64
 }
 
 func (r *diskReader) fail(err error) {
@@ -1674,7 +1687,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		if !readable(d.ID) {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}}
+		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
 		root, err := m.OpenRoot(d.Mount, d.Root)
 		if err != nil {
 			reader.fail(err)
@@ -1728,8 +1741,10 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	}
 	copies := make([]*catalog.CopyRow, 0, len(f.Copies))
 	for i := range f.Copies {
-		// A pending copy has nothing on its disk to read yet (specs.md §14.1).
-		if f.Copies[i].State != string(solver.CopyPending) {
+		// A pending copy has nothing on its disk to read yet (specs.md §14.1), and a corrupt one holds another content
+		// than its file's by what found it so: the scrub and the repair settle it (§16.1). Read as an unverified copy
+		// with another hash, it made its file hold a conflict, which a repair then left it with, its copies all alike.
+		if state := f.Copies[i].State; state != string(solver.CopyPending) && state != string(solver.CopyCorrupt) {
 			copies = append(copies, &f.Copies[i])
 		}
 	}
@@ -1744,29 +1759,41 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		return cmp.Compare(asideRank(aside, a), asideRank(aside, b))
 	})
 	var read []copyHash
+	var bad []*catalog.CopyRow
 	for _, cp := range copies {
 		// Read alone, a copy set aside would give its file no hash, and be read whole again at each pass for nothing
 		// while the copies that stand for the file cannot be: it is read only beside one of them.
 		if len(read) == 0 && slices.Contains(aside, cp.Disk) {
-			return nil
+			break
 		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
 		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
 			continue
 		}
-		hash, ok, err := readCopy(ctx, reader, place, cp)
+		hash, got, err := readCopy(ctx, reader, place, cp)
 		if err != nil {
 			return err
 		}
-		if ok {
+		switch got {
+		case copyRead:
 			read = append(read, hash)
+		case copyUnreadable:
+			bad = append(bad, cp)
+		}
+	}
+	write := catalog.HashWrite{FileID: f.ID}
+	for _, cp := range bad {
+		if err := w.unreadable(ctx, f, cp, readers[cp.Disk].precision, &write); err != nil {
+			return err
 		}
 	}
 	if len(read) == 0 {
-		return nil
+		if !write.Conflict {
+			return nil
+		}
+		return w.add(ctx, &write, alone)
 	}
-	write := catalog.HashWrite{FileID: f.ID}
 	reference := f.Hash
 	if reference == nil {
 		// The reference is the original's copy, when it was read, or the first read, which stands for the file; never a
@@ -1804,23 +1831,24 @@ func asideRank(aside []string, c *catalog.CopyRow) int {
 	return 0
 }
 
-// readCopy reads one copy to its end. It says false when that gives no hash to use: the name can
+// readCopy reads one copy to its end. It says copyNothing when that gives no hash to use: the name can
 // no longer be reached, or cannot be opened, or the copy moved during the read, or the disk stopped
-// answering. Only a canceled context is an error, and a process that can open no more files.
-func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow) (copyHash, bool, error) {
+// answering; and copyUnreadable for a copy a part of which cannot be read on a disk that confirms, which is the
+// copy's fault (invariant 4). Only a canceled context is an error, and a process that can open no more files.
+func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow) (copyHash, int, error) {
 	file, err := fsx.OpenFileAt(reader.root, path)
 	switch {
 	case err == nil:
 	case fsx.IsUnreadableName(err):
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	case fsx.IsDiskLost(err):
 		// An I/O error alone says that the disk cannot be relied on (invariant 4).
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	case fsx.IsOutOfFiles(err):
 		// Nothing else opens either, on this disk or another: the reading stops, and no disk is the worse for it.
-		return copyHash{}, false, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
+		return copyHash{}, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
 	default:
 		// It refuses the account that asks, as EACCES, or its key is not loaded, ENOKEY: that says nothing of its
 		// disk, whose other files are read. It stopped them, and each slice of the daemon stopped at it again, the
@@ -1828,40 +1856,48 @@ func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.
 		slog.Warn("a file cannot be opened to read it: it stays without a hash", "disk", reader.report.ID, "path", path, "error", err)
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
 		reader.report.Refused = append(reader.report.Refused, path)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
 	// A file only read, whose close failing changes nothing that was read from it.
 	defer func() { _ = file.Close() }()
 	before, err := file.Info()
 	if err != nil {
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
 	// Before a byte of it is read: a copy that is no longer what its row says is the next pass's to look at, and a
 	// file still being written would otherwise be read from end to end, each time, to be left aside.
 	if !matchesRow(&before, cp) {
 		reader.report.Changed = append(reader.report.Changed, path)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
-	sum, chunks, err := integrity.HashReader(ctx, file)
+	source := &copyReader{reader: reader, file: file, before: &before, path: path}
+	sum, chunks, err := integrity.HashReader(ctx, source)
 	switch {
 	case ctx.Err() != nil:
-		return copyHash{}, false, fmt.Errorf("scan: %w", ctx.Err())
+		return copyHash{}, copyNothing, fmt.Errorf("scan: %w", ctx.Err())
+	case err != nil && source.unread == partBad:
+		// The disk confirmed, twice: the read that fails is the copy's fault, and its disk's other files are read.
+		slog.Warn("a copy cannot be read, on a disk that confirms", "disk", reader.report.ID, "path", path, "error", err)
+		return copyHash{}, copyUnreadable, nil
+	case err != nil && source.unread == partMoved:
+		reader.report.Changed = append(reader.report.Changed, path)
+		return copyHash{}, copyNothing, nil
 	case err != nil:
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
 	after, err := file.Info()
 	if err != nil {
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
 	reader.report.Hashed++
 	if !sameVersion(&before, &after) {
 		reader.report.Changed = append(reader.report.Changed, path)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
-	return copyHash{cp: cp, file: sum, chunks: chunks}, true, nil
+	return copyHash{cp: cp, file: sum, chunks: chunks}, copyRead, nil
 }
 
 // sameVersion compares two looks at one open file.

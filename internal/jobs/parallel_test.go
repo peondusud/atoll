@@ -465,11 +465,23 @@ func TestFaultsWithCopiesAtOnce(t *testing.T) {
 		{"an I/O error on the source several copies read", func(p *parallel, n *countOf) {
 			p.fault("t1", func(call, name string) error {
 				if call == "read" && n.add() == 3 {
+					// The disk no longer confirms: a read that fails on one that does is its copy's fault alone.
+					p.noLongerConfirms("t1", true)
 					return syscall.EIO
 				}
 				return nil
 			})
 		}, "t1", trash.OutcomeIOError, false},
+		// The disk confirms, and the chunk is read again past the cache while the other copies read on: a bad read, and
+		// every copy is made (specs.md §14.2).
+		{"a read of a source that fails once, its disk confirming", func(p *parallel, n *countOf) {
+			p.fault("t1", func(call, name string) error {
+				if call == "read" && n.add() == 3 {
+					return syscall.EIO
+				}
+				return nil
+			})
+		}, "", OutcomeReplicated, false},
 		{"stopped, as SIGTERM or a low battery stops it", func(p *parallel, n *countOf) {
 			p.fault("t2", func(call, name string) error {
 				if call == "write" && n.add() == 3 {
@@ -512,6 +524,18 @@ func TestFaultsWithCopiesAtOnce(t *testing.T) {
 			if tc.outcome != "" && outcomes(items)[tc.outcome] == 0 {
 				t.Errorf("no copy %s: %v", tc.outcome, outcomes(items))
 			}
+			if tc.outcome == OutcomeReplicated {
+				// A read that failed once, on a disk that confirms, stops no copy and loses no disk.
+				if got := outcomes(items); got[OutcomeReplicated] != len(paths) {
+					t.Errorf("the copies: %v, want every one made", got)
+				}
+				if got := p.count("SELECT count(*) FROM disks WHERE state <> 'online'"); got != 0 {
+					t.Errorf("%d disks are no longer online", got)
+				}
+				if got := p.count("SELECT count(*) FROM events WHERE kind = 'corrupt'"); got != 0 {
+					t.Errorf("%d copies called corrupt for a read that failed once", got)
+				}
+			}
 			for i := 1; i < len(items); i++ {
 				if items[i].Path <= items[i-1].Path {
 					t.Errorf("the lines are not in the order of the queue: %+v", items)
@@ -541,6 +565,7 @@ func TestFaultsWithCopiesAtOnce(t *testing.T) {
 			// The next run, with nothing failing, makes what is left: the reprise first.
 			p.fault("t1", nil)
 			p.fault("t2", nil)
+			p.noLongerConfirms("t1", false)
 			p.now += 3_600_000_000_000
 			for range 3 {
 				if _, err := p.replicateAll(); err != nil {
