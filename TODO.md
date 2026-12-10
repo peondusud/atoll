@@ -21,7 +21,7 @@ A review of the whole project on `beta` at `299ff65`, by fifteen reviewers each 
 
 ### Decided by the maintainer on 2026-12-10, about 18:45 UTC, to build
 
-Twenty-six answers to build, in dialogs from about 18:45 to 20:20 UTC, each the recommended remedy. What he confirmed and is not to build is in DONE.md, "The maintainer's answers of 2026-12-10". Each item keeps its place in this file, marked decided, and is built alone, a failing test first, in this order:
+Twenty-six answers to build, in dialogs from about 18:45 to 20:10 UTC, each the recommended remedy. What he confirmed and is not to build is in DONE.md, "The maintainer's answers of 2026-12-10". Each item keeps its place in this file, marked decided, and is built alone, a failing test first, in this order:
 
 1. The register of what waits for him ("Documents", below): written on 2026-12-10, `CONFIRM.md`.
 2. Two limits to write: a folder whose own scans outlast a slow Plex's budget (§21.5), and observation 17 (§21.2).
@@ -43,7 +43,7 @@ Twenty-six answers to build, in dialogs from about 18:45 to 20:20 UTC, each the 
 18. The kinds of events (answered at about 20:10 UTC): one list in the code, a test that reads it against the kinds the code writes and against §29.3, and the frozen file of the next release takes it. Not: a schema of its own.
 19. The instances run by hand, each week, in a workflow of its own on `beta`. Not: by hand alone.
 20. Three sentences of `CLAUDE.md`, which his answer lets be written, and no other, in a commit of their own: "never edit migrations 0001–0027, nor write `conformance/frozen/v0.1.0.json` again"; invariant 14's exception, a file's last copy, corrupt, presented as mergerfs does; and a line for `make model-by-hand`.
-21. A copy set aside, the wider rule (answered at about 20:15 UTC): every change of a copy set aside is a conflict, every version kept, but for the copy a `trash restore --to` just made, told apart by its operation in `ops`, a write into which stays an edit (his remedy of 2026-12-02). It replaces the narrower rule built on 2026-12-10. §15.4, the models.
+21. A copy set aside, the wider rule (answered at about 20:10 UTC): every change of a copy set aside is a conflict, every version kept, but for the copy a `trash restore --to` just made, told apart by its operation in `ops`, a write into which stays an edit (his remedy of 2026-12-02). It replaces the narrower rule built on 2026-12-10. §15.4, the models.
 22. Observation 18: a copy that is not set aside is the reference first, and another content than a reference set aside is a conflict.
 23. Observation 19: a copy adopted stays set aside while a copy that is not has a row, whatever its disk's state.
 24. A changed copy that a pass cannot read, on a disk that confirms: the file is a conflict, every version kept, and its disk is no longer lost at each pass. Not: a state of its own, nor a limit.

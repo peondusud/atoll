@@ -2,7 +2,7 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
-## The maintainer's answers of 2026-12-10, from about 18:45 to 20:20 UTC (`TODO.md`, `CONFIRM.md`)
+## The maintainer's answers of 2026-12-10, from about 18:45 to 20:10 UTC (`TODO.md`, `CONFIRM.md`)
 
 Put to him in dialogs that evening, each answer the remedy recommended. What is to build is numbered in `TODO.md`, "Decided by the maintainer on 2026-12-10, about 18:45 UTC, to build", and is built one at a time, a failing test first. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").
 
@@ -24,7 +24,7 @@ Put to him in dialogs that evening, each answer the remedy recommended. What is 
   - a `retired` disk row does not count in the rule of the light plan (§15.13);
   - a copy whose part verifies and is not the file's hash: as the scrub, the source read again whole past the cache, `corrupt` or a conflict by the scrub's rules, or the copy run again (§14);
   - a job put back waits `settle` times 2 to the power of its attempts less one, an hour at most (§12.3).
-- **To build, the register's questions** (about 20:00 to 20:15 UTC):
+- **To build, the register's questions** (about 20:00 to 20:10 UTC):
   - the view's writer reads the names that tell a catalog older than its disks as it opens a disk to write, and refuses the write with `EROFS`;
   - an alert `catalog-older`, of high priority: one value more in the closed list of the alerts, a contract change this answer approves;
   - the kinds of events: one list in the code and a test, the next release's frozen file taking it;
@@ -38,7 +38,7 @@ Put to him in dialogs that evening, each answer the remedy recommended. What is 
   - a scrub's dry run passes over a copy removed under it and goes on.
 - **Answered, and nothing to build**: a disk added, or back after a rebuild that missed it, whose names are past the catalog's, stays refused, a second rebuild the way out; no command accepts the clock, the way out of a clock once ahead being to wait or to rebuild; `integrity.manifest` stays as it is, with its warning and no phase.
 - **Confirmed, the 135 choices made alone that the register listed**, from the 27 entries below, down to "`disk fail` counts what depends on a disk":
-  - the 90 with no mark, in a block (about 20:15 UTC);
+  - the 90 with no mark, in a block (about 20:10 UTC);
   - the 45 marked `[data]` or `[contract]`, by entry, each as built: decision 8's two (which copy goes, and `EROFS` with no handle on the copy's disk); decision 15's five (`restore --op`: exit code 1 for a number that names no entry, the list's text, a path and `--op` excluding each other, the number's form, and the limit of an entry this run's reprise finished); decision 14's three (a name made by hand under a number stops the daemon until a rebuild, `scan` and `scrub --yes` refused too, exit code 1 and no code of its own); decision 13's four (an entry dated the newest time under the guard, `--older-than` waiting too, exit 3, and the conflict that stays once the guard ends); decision 11's two (a file for each release, and the rules with their `judged` list); decision 9's three (the numbers pinned by the vectors, v0.1.0's numbers changing once, a rebuild drawing a new key); decision 7's three (the open falls over too, the look on both sides at a read, a corrupt copy stood for and a stale one not); flaw 73's remedy, fixed at once without his: confirmed; decision 6's two (what "last" means, and a write through the view into the corrupt copy); decision 4's five and the stricter reading of an entry whose own file is gone; decision 3's three (a never-hashed file's unreadable copy `corrupt`, the existing kinds used, the scan's report naming no such copy); flaw 72's two and flaw 71's one (the look once more before the name in `tmp/` goes, `tmp/` made ahead by the view, a file saved at the source's name once the copy is linked at its target staying); `disk fail --yes` recording nothing; and which lines the register marked.
   - Decision 5's two marked choices, the narrower rule and a tagger's write made a conflict, are replaced by the wider rule above.
 - **One thing said to him that was not read in the code first**: the question on the scrub's dry run said that a scrub that may write passes over a copy removed under it. `DONE.md` only says that the dry run "could pass over that copy and go on". It is to check before that item is built, and he is told if it is otherwise.
