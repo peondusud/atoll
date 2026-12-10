@@ -31,8 +31,8 @@ import (
 // TestReadonlyMount: what atoll mount runs (specs.md §21.2), at a point where views whose process stopped short were
 // left mounted: one that died before the kernel's first request was answered, and one killed while it served. Each is
 // detached, and the view mounted there reads each file from its original. A second one at the same point is refused
-// while the first serves. A disk unmounted is read from no more, and once mounted again is read
-// from its new mount, within a check. A stop unmounts the view; the view unmounted by another process ends it with an
+// while the first serves. A disk unmounted is read from no more, a file whose copy in sync another disk holds being
+// read from that one (the maintainer, 2026-12-09), and once mounted again is read from its new mount, within a check. A stop unmounts the view; the view unmounted by another process ends it with an
 // error; anything else mounted at the point is refused.
 func TestReadonlyMount(t *testing.T) {
 	needRoot(t)
@@ -44,6 +44,9 @@ func TestReadonlyMount(t *testing.T) {
 	write(t, b.at, "Films/B.mkv", "from v")
 	b.scan(false)
 	catchUp(b)
+	b.scan(false)
+	// C.mkv has v's copy alone: written once the copies are made, and no pass after it.
+	write(t, b.at, "Films/C.mkv", "only v")
 	b.scan(false)
 	point := mountPoint(t)
 	mustDo(t, os.MkdirAll(point, 0o755))
@@ -75,20 +78,31 @@ func TestReadonlyMount(t *testing.T) {
 		t.Errorf("a second view at the point: %v", err)
 	}
 
-	// B.mkv's original is v's copy: v unmounted, it fails; mounted again, it reads from the new mount.
+	// v unmounted: C.mkv, whose only copy is v's, fails. B.mkv, whose original is v's copy, is read from k's copy in
+	// sync, rather than an error while one is sound (specs.md §21.2; the maintainer, 2026-12-09): until that day's
+	// decision was built this test asked EIO of B.mkv, and since then met it only for the moment the kernel still
+	// held the node of v's copy once the view presented k's, which the CI's run of 2026-12-10 on Linux 6.12 never
+	// met in 5 s. Mounted again, v is read from its new mount.
 	must(t, "umount", "-l", at)
-	eventually(t, "B.mkv fails with EIO once v is unmounted", func() bool {
-		_, err := os.ReadFile(filepath.Join(point, "Films", "B.mkv"))
+	eventually(t, "C.mkv fails with EIO once v is unmounted", func() bool {
+		_, err := os.ReadFile(filepath.Join(point, "Films", "C.mkv"))
 		return errors.Is(err, syscall.EIO)
+	})
+	eventually(t, "B.mkv is read from k's copy with v away", func() bool {
+		data, err := os.ReadFile(filepath.Join(point, "Films", "B.mkv"))
+		return err == nil && string(data) == "from v"
 	})
 	if data, err := os.ReadFile(filepath.Join(point, "Films", "A.mkv")); err != nil || string(data) != "from k" {
 		t.Errorf("A.mkv with v away: %q, %v", data, err)
 	}
 	must(t, "mount", v.device, at)
-	eventually(t, "B.mkv reads once v is mounted again", func() bool {
-		data, err := os.ReadFile(filepath.Join(point, "Films", "B.mkv"))
-		return err == nil && string(data) == "from v"
+	eventually(t, "C.mkv reads once v is mounted again", func() bool {
+		data, err := os.ReadFile(filepath.Join(point, "Films", "C.mkv"))
+		return err == nil && string(data) == "only v"
 	})
+	if data, err := os.ReadFile(filepath.Join(point, "Films", "B.mkv")); err != nil || string(data) != "from v" {
+		t.Errorf("B.mkv with v mounted again: %q, %v", data, err)
+	}
 
 	first.stop()
 	if err := first.wait(); err != nil {
