@@ -19,7 +19,7 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 
 ## Part 1: questions and limits that are his
 
-None waits.
+1. **Observation 21** (`conformance/models/README.md`): a folder Atoll made for a rename that then is not made stays, empty. (a), recommended: the limit written in §17.5; (b) a run also looks at the folder of an operation `mkdir` done since the record; (c) a whole scan looks at every folder Atoll made that holds nothing.
 
 ## Part 2: choices made alone, to confirm
 
@@ -27,3 +27,10 @@ From "Observation 20 is a rule marked behind the gate" (`DONE.md`, 2026-12-10):
 
 1. `ViewFolders.cfg` expects observation 20's violation by its name, `ViewReadable`. Else: it loses its replacement, and no instance pins the observation.
 2. A second instance by hand, `ViewFoldersNoReplace.cfg`, checks the rest of it without the gate, with the twin in the CI that the test asks of every instance by hand. Else: no such instance, or an exception in the test for an instance with no twin.
+
+From "A folder goes once a reprise finished the move that emptied it" (`DONE.md`, 2026-12-10):
+
+3. A look at the folders reads the journal once more before it records, from where its run last read it: an operation that another process finished beside the run, as Atoll's own view sends a copy to the trash beside a pass, is looked at. A defect of the rule §17.5 already gave, fixed beside flaw 74 without a remedy asked. Else: the record passes such an operation unread, and the folder it left stays.
+4. The record may go down once, in a catalog whose record an earlier version left past an operation still planned: the look then records the last below it, and the folders of the operations done since are looked at again, nothing removed twice. Else: the record never goes down, and that one folder stays.
+5. `Rename.tla` looks only at the folders a session holds, as the code does, where it took every folder Atoll made that held nothing. Else: the model keeps a look no code makes, and cannot tell flaw 74. This showed observation 21 (Part 1).
+6. `EventuallyTidied` leaves out a journal at its bound (`nextOp > MaxOps`), where the model cannot journal a removal. Else: a larger bound in `RenameLive`, and a longer run.

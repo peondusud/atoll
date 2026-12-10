@@ -93,8 +93,10 @@ type Session struct {
 	// before its end left, as the journal says (specs.md §17.5).
 	emptied map[string]map[string]bool
 	// tidying says that this run took in the folders earlier runs left, so that its look at them may be recorded, and
-	// untidy that a folder of a disk it could not write to was left unlooked at, by any of its looks.
+	// untidy that a folder of a disk it could not write to was left unlooked at, by any of its looks. journalRead is
+	// the last operation up to which it read the journal for them.
 	tidying, untidy bool
+	journalRead     int64
 	// full holds the disks that had no room for a move to their trash in this run (Full).
 	full map[string]bool
 }

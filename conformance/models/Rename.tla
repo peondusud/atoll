@@ -84,11 +84,16 @@ VARIABLES
     sess,    \* the mount each disk had when this session confirmed it, plus 1; 0 for none
     cnt,     \* how many of each event of the world so far
     nver,    \* the last version a user wrote
-    ghost    \* for the invariants: versions written and destroyed by users, and flags
+    ghost,   \* for the invariants: versions written and destroyed by users, flags, and the folders a rename left
+    tidied,  \* meta.folders_tidied_op: the last operation through which a run looked at the folders the journal
+             \* names (specs.md §9, §17.5)
+    emp      \* the folders this session holds to look at, a disk and a folder each: those its own renames left, and
+             \* those the journal names since tidied, read once its reprise is over (trash.Session.emptied)
 
-vars == <<objs, fv, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, ops, nextOp, pc, sess, cnt, nver, ghost>>
+vars == <<objs, fv, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, ops, nextOp, pc, sess, cnt, nver, ghost, tidied, emp>>
 disk == <<objs, fv, fd, dv, dd, dstat, mgen>>
 cat == <<cf, cc, ce, cdisk, ops, nextOp>>
+tidy == <<tidied, emp>>
 
 -----------------------------------------------------------------------------
 (* Helpers *)
@@ -186,7 +191,9 @@ Init ==
     /\ sess = NoSess
     /\ cnt = [user |-> 0, crash |-> 0, cut |-> 0, drop |-> 0]
     /\ nver = 1
-    /\ ghost = [written |-> {1}, udest |-> {}, flags |-> {}, umoved |-> {}, taken |-> {}, left |-> {}]
+    /\ ghost = [written |-> {1}, udest |-> {}, flags |-> {}, umoved |-> {}, taken |-> {}, left |-> {}, owed |-> {}]
+    /\ tidied = 0
+    /\ emp = {}
 
 -----------------------------------------------------------------------------
 (* The world. A user acts on one disk, durably, with what came before on that disk, as in Replication.tla. A folder
@@ -205,7 +212,7 @@ UserMoves(d, objs1, fv1, dv1, gone, newv, moves) ==
                         THEN @ \cup {gone} ELSE @,
               !.left = @ \cup TakenAtNew(d, fv1, gone),
               !.umoved = @ \cup moves]
-       /\ UNCHANGED <<dstat, mgen, cat, pc, sess>>
+       /\ UNCHANGED <<dstat, mgen, cat, pc, sess, tidy>>
 
 UserAct(d, objs1, fv1, dv1, gone, newv) == UserMoves(d, objs1, fv1, dv1, gone, newv, {})
 
@@ -264,7 +271,7 @@ Drop(d) ==
     /\ cnt.drop < MaxDrop /\ Up(d)
     /\ dstat' = [dstat EXCEPT ![d] = "gone"]
     /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
-    /\ UNCHANGED <<objs, fv, fd, dv, dd, mgen, cat, pc, sess, nver, ghost>>
+    /\ UNCHANGED <<objs, fv, fd, dv, dd, mgen, cat, pc, sess, nver, tidy, ghost>>
 
 Return(d) ==
     /\ dstat[d] = "gone"
@@ -273,21 +280,21 @@ Return(d) ==
     /\ fv' = [fv EXCEPT ![d] = fd[d]]
     /\ dv' = [dv EXCEPT ![d] = dd[d]]
     /\ objs' = [o \in DOMAIN objs |-> IF objs[o].d = d THEN [objs[o] EXCEPT !.ver = objs[o].dver, !.mode = objs[o].dmode] ELSE objs[o]]
-    /\ UNCHANGED <<fd, dd, cat, pc, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<fd, dd, cat, pc, sess, cnt, nver, tidy, ghost>>
 
 Crash ==
     /\ cnt.crash < MaxCrash /\ pc # Idle
-    /\ pc' = Idle /\ sess' = NoSess
+    /\ pc' = Idle /\ sess' = NoSess /\ emp' = {}
     /\ cnt' = [cnt EXCEPT !.crash = @ + 1]
-    /\ UNCHANGED <<disk, cat, nver, ghost>>
+    /\ UNCHANGED <<disk, cat, nver, tidied, ghost>>
 
 PowerCut ==
     /\ cnt.cut < MaxCut
     /\ fv' = fd /\ dv' = dd
     /\ objs' = [o \in DOMAIN objs |-> [objs[o] EXCEPT !.ver = objs[o].dver, !.mode = objs[o].dmode]]
-    /\ pc' = Idle /\ sess' = NoSess
+    /\ pc' = Idle /\ sess' = NoSess /\ emp' = {}
     /\ cnt' = [cnt EXCEPT !.cut = @ + 1]
-    /\ UNCHANGED <<fd, dd, dstat, mgen, cat, nver, ghost>>
+    /\ UNCHANGED <<fd, dd, dstat, mgen, cat, nver, tidied, ghost>>
 
 World ==
     \/ \E d \in Disks, p \in Paths, m \in Modes : URename(d, p, m) \/ UCreate(d, p, m) \/ UMkdir(d, p, m)
@@ -303,7 +310,7 @@ PassStart ==
     /\ cdisk' = [d \in Disks |-> IF Up(d) THEN "online" ELSE "missing"]
     /\ sess' = [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
     /\ pc' = [ph |-> "reprise", d |-> NextIn(0, {d \in Disks : Up(d)})]
-    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
 
 (* §17.2: a rename, by the identity of §15.1 (the object); a folder made, by the inode its operation journaled right
    after the mkdir: that folder finishes, and takes the mode its operation journaled while it holds nothing, recorded
@@ -342,7 +349,7 @@ RepOp ==
                  IN /\ dd' = IF fin THEN [dd EXCEPT ![d][op.p] = 0] ELSE dd
                     /\ pc' = [ph |-> "repcommit", d |-> d, o |-> o, out |-> IF fin THEN "done" ELSE "undone"]
                     /\ UNCHANGED <<objs, fv, fd, dv, ghost>>
-    /\ UNCHANGED <<dstat, mgen, cat, sess, cnt, nver>>
+    /\ UNCHANGED <<dstat, mgen, cat, sess, cnt, nver, tidy>>
 
 (* The commit: a rename finished gives the copy of that inode on that disk its place, old_lpath NULL when the target
    is its file's path now (§17.2); a folder made is recorded Atoll's own; a folder removed loses its row. *)
@@ -360,20 +367,25 @@ RepCommit ==
           /\ ce' = CASE op.k = "mkdir" /\ pc.out = "done" -> [ce EXCEPT ![d][op.p] = [obj |-> pc.obj, by |-> "atoll"]]
                      [] op.k = "rmdir" /\ pc.out = "done" -> [ce EXCEPT ![d][op.p] = NoEntry]
                      [] OTHER -> ce
-          /\ ghost' = Flag(ghost, "inv7", op.k = "rename" /\ pc.out = "done" /\ ~NamesDurable(d, op.p, op.q, op.key))
+          /\ ghost' = Flag(IF op.k = "rename" /\ pc.out = "done" THEN [ghost EXCEPT !.owed = @ \cup {<<d, op.p>>}] ELSE ghost,
+                           "inv7", op.k = "rename" /\ pc.out = "done" /\ ~NamesDurable(d, op.p, op.q, op.key))
     /\ pc' = [ph |-> "reprise", d |-> pc.d]
-    /\ UNCHANGED <<disk, cf, cdisk, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<disk, cf, cdisk, nextOp, sess, cnt, nver, tidy>>
 
 RepNext ==
     /\ pc.ph = "reprise" /\ pc.d <= NDisks /\ (~Ok(pc.d) \/ ToResolve(pc.d) = {})
     /\ IF Ok(pc.d) THEN UNCHANGED <<sess, cdisk>> ELSE Lose(pc.d)
     /\ pc' = [ph |-> "reprise", d |-> NextIn(pc.d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
 
+(* §17.5: its reprise over, the session takes in the folders that the renames done since the record left, as the
+   journal names them (trash.leftByEarlierRuns): those of a run stopped before its look, and the one of a rename that
+   this reprise or an earlier one finished. *)
 RepEnd ==
     /\ pc.ph = "reprise" /\ pc.d > NDisks
     /\ pc' = [ph |-> "walk", d |-> NextIn(0, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, cat, sess, cnt, nver, ghost>>
+    /\ emp' = {<<ops[o].d, ops[o].p>> : o \in {o \in OpIds : o > tidied /\ ops[o].k = "rename" /\ ops[o].st = "done"}}
+    /\ UNCHANGED <<disk, cat, sess, cnt, nver, tidied, ghost>>
 
 -----------------------------------------------------------------------------
 (* §15.12 step 3, §15.10: the walk of each disk of the session, then its confirmation, then the verdicts and what is
@@ -388,7 +400,7 @@ WalkStart ==
     /\ pc' = [ph |-> "walkend", d |-> pc.d, mg |-> mgen[pc.d], real |-> Up(pc.d),
               fs |-> IF Up(pc.d) THEN fv[pc.d] ELSE [p \in Paths |-> 0],
               ds |-> IF Up(pc.d) THEN dv[pc.d] ELSE [p \in Paths |-> 0]]
-    /\ UNCHANGED <<disk, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cat, sess, cnt, nver, tidy, ghost>>
 
 WalkCommit(d, fs, ds) ==
     LET verdict(f) ==
@@ -435,12 +447,12 @@ WalkEnd ==
        ELSE /\ Lose(d)
             /\ UNCHANGED <<cf, cc, ce, ghost>>
     /\ pc' = [ph |-> "walk", d |-> NextIn(pc.d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, ops, nextOp, cnt, nver>>
+    /\ UNCHANGED <<disk, ops, nextOp, cnt, nver, tidy>>
 
 WalkDone ==
     /\ pc.ph = "walk" /\ pc.d > NDisks
     /\ pc' = [ph |-> "decide"]
-    /\ UNCHANGED <<disk, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cat, sess, cnt, nver, tidy, ghost>>
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions, in one step: a file with a copy moved takes its target when no other file row holds
@@ -481,7 +493,7 @@ Decide ==
                            \E f \in FileIds : renames(f) /\ target(f) # cf[f].path
                                               /\ <<cc[f][Min(movers(f))].obj, target(f)>> \notin ghost.umoved)
     /\ pc' = [ph |-> "rename", d |-> NextIn(0, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, ce, cdisk, ops, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<disk, ce, cdisk, ops, nextOp, sess, cnt, nver, tidy>>
 
 -----------------------------------------------------------------------------
 (* §15.12, On each writable disk: each copy behind, one at a time. *)
@@ -505,7 +517,7 @@ RenPick ==
                   ELSE IF src = 0 /\ tgt = r.obj
                   THEN /\ cc' = [cc EXCEPT ![f][d].old = 0] /\ pc' = [ph |-> "rename", d |-> d] /\ UNCHANGED <<sess, cdisk>>
                   ELSE /\ pc' = next /\ UNCHANGED <<cc, sess, cdisk>>
-    /\ UNCHANGED <<disk, cf, ce, ops, nextOp, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, ce, ops, nextOp, cnt, nver, tidy, ghost>>
 
 (* Step 3: a missing parent is an operation mkdir, with the mode of the same folder on the first disk whose copy is at
    the target, or on any disk when none of those holds it, and 0755 (open) when none does; a disk that may hold it and
@@ -538,7 +550,7 @@ RenParent ==
                /\ pc' = [ph |-> "mkdir", d |-> d, f |-> f, o |-> nextOp]
                \* a folder made open while another disk holds that folder private (NDisks = 2)
                /\ ghost' = Flag(ghost, "folder-opened", m = "open" /\ \E e \in Disks \ {d} : dv[e][q] # 0 /\ objs[dv[e][q]].mode = "private")
-    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, sess, cnt, nver>>
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, sess, cnt, nver, tidy>>
 
 (* The folder made, with that mode, never replacing anything: one there since is EEXIST, undone (makeParents); its
    inode journaled, which the model takes in the same step, the stop between them being the reprise's undone; then
@@ -557,21 +569,21 @@ MkMake ==
                /\ dv' = [dv EXCEPT ![d][q] = n]
                /\ ops' = [ops EXCEPT ![o].key = n]
                /\ pc' = [ph |-> "mksync", d |-> d, f |-> pc.f, o |-> o, obj |-> n]
-    /\ UNCHANGED <<fv, fd, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<fv, fd, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 MkSync ==
     /\ pc.ph = "mksync" /\ Ok(pc.d)
     /\ dd' = [dd EXCEPT ![pc.d][ops[pc.o].p] = dv[pc.d][ops[pc.o].p]]
     /\ objs' = SyncObjs(objs, {dv[pc.d][ops[pc.o].p]} \ {0})
     /\ pc' = [pc EXCEPT !.ph = "mkcommit"]
-    /\ UNCHANGED <<fv, fd, dv, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<fv, fd, dv, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 MkCommit ==
     /\ pc.ph = "mkcommit"
     /\ ops' = [ops EXCEPT ![pc.o].st = "done"]
     /\ ce' = [ce EXCEPT ![pc.d][ops[pc.o].p] = [obj |-> pc.obj, by |-> "atoll"]]
     /\ pc' = [ph |-> "journal", d |-> pc.d, f |-> pc.f]
-    /\ UNCHANGED <<disk, cf, cc, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 (* Step 4: the operation rename journaled, then the look right before, the move without replacing anything (or link,
    its sync, the look at the source, unlink), the look after, which must find the copy by its identity or the move is
@@ -586,7 +598,7 @@ RenJournal ==
                                                    !.key = cc[f][d].obj, !.st = "planned"]]
                /\ nextOp' = nextOp + 1
                /\ pc' = [ph |-> "rstep", d |-> d, f |-> f, o |-> nextOp, s |-> "journaled"]
-    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, sess, cnt, nver, tidy, ghost>>
 
 RenLook ==
     /\ pc.ph = "rstep" /\ pc.s = "journaled" /\ Ok(pc.d)
@@ -595,7 +607,7 @@ RenLook ==
        THEN /\ pc' = [pc EXCEPT !.s = "looked"] /\ UNCHANGED ops
        ELSE /\ ops' = [ops EXCEPT ![pc.o].st = "undone"]
             /\ pc' = [ph |-> "rename", d |-> NextIn(pc.d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 RenMove ==
     /\ pc.ph = "rstep" /\ pc.s = "looked" /\ Ok(pc.d)
@@ -616,7 +628,7 @@ RenMove ==
                /\ fv' = [fv EXCEPT ![d][op.q] = src, ![d][op.p] = 0]
                /\ pc' = [ph |-> "rstep", d |-> d, f |-> pc.f, o |-> pc.o, s |-> "after", moved |-> src]
                /\ UNCHANGED ops
-    /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 (* §17.1, Without RENAME_NOREPLACE, steps 2 and 3: the look at the name in tmp/, where nothing else writes, then the link
    from it to the new name, which replaces nothing and so never holds another file than the copy that look found.
@@ -634,14 +646,14 @@ RenTmpLook ==
                /\ fd' = [fd EXCEPT ![d][Park(pc.o)] = 0]
                /\ ops' = [ops EXCEPT ![pc.o].st = "undone"]
                /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 RenLinkSync ==
     /\ pc.ph = "rstep" /\ pc.s = "linked" /\ Ok(pc.d)
     /\ fd' = [fd EXCEPT ![pc.d][ops[pc.o].q] = fv[pc.d][ops[pc.o].q]]
     /\ objs' = SyncObjs(objs, {fv[pc.d][ops[pc.o].q]} \ {0})
     /\ pc' = [pc EXCEPT !.s = "lsynced"]
-    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 (* Step 5: the name in tmp/ removed, the copy durable at its new name, then a look at the old name. Nothing there, or
    another file: it stays as it is, and the move is made. The copy: its name is taken, in a step of its own, so that a
@@ -655,7 +667,7 @@ RenLetGo ==
           \* the old name no longer the copy's: nothing to take, and tmp/ is synced (ops.takeName)
           /\ fd' = IF fv[d][op.p] = op.key THEN fd ELSE [fd EXCEPT ![d][Park(pc.o)] = 0]
           /\ pc' = [pc EXCEPT !.s = IF fv[d][op.p] = op.key THEN "srclooked" ELSE "after"]
-    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 (* Step 6: a plain rename of the old name to <op id>.part, which takes what that name holds when it runs. *)
 RenTake ==
@@ -670,7 +682,7 @@ RenTake ==
                /\ pc' = [pc EXCEPT !.s = "taken"]
                /\ UNCHANGED fd
     /\ ghost' = [ghost EXCEPT !.taken = @ \cup ({fv[pc.d][ops[pc.o].p]} \ {0, ops[pc.o].key})]
-    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver>>
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, sess, cnt, nver, tidy>>
 
 (* Step 6, the look at what arrived in tmp/. The copy: its name there goes. Another file, which a program saved at the
    old name since the look: it goes back to that name, by a link, which replaces nothing, synced there, and its name in
@@ -695,7 +707,7 @@ RenGive ==
                /\ objs' = SyncObjs(objs, {x})
                /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
                /\ UNCHANGED fv
-    /\ UNCHANGED <<dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<dv, dd, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 (* The look after: the target holds the copy, by its identity; otherwise the table of §17.2, at once, but that what the
    move itself took from the copy's old name, a file that took that name between the look right before and the move,
@@ -716,7 +728,7 @@ RenAfter ==
                /\ objs' = IF back THEN SyncObjs(objs, {fv[d][op.q]}) ELSE objs
                /\ ghost' = Flag(ghost, "name-altered", taken /\ ~back)
                /\ pc' = [ph |-> "rename", d |-> NextIn(d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<dv, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy>>
 
 RenSync ==
     /\ pc.ph = "rstep" /\ pc.s \in {"moved", "tsynced"} /\ Ok(pc.d)
@@ -725,33 +737,45 @@ RenSync ==
        IN /\ fd' = [fd EXCEPT ![pc.d][n] = fv[pc.d][n]]
           /\ objs' = SyncObjs(objs, {fv[pc.d][n]} \ {0})
     /\ pc' = [pc EXCEPT !.s = IF pc.s = "moved" THEN "tsynced" ELSE "ssynced"]
-    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 RenCommit ==
     /\ pc.ph = "rstep" /\ pc.s = "ssynced"
     /\ LET op == ops[pc.o] IN
        /\ ops' = [ops EXCEPT ![pc.o].st = "done"]
        /\ cc' = [cc EXCEPT ![pc.f][pc.d].old = IF cf[pc.f].path = op.q THEN 0 ELSE op.q]
-       /\ ghost' = Flag(ghost, "inv7", ~NamesDurable(pc.d, op.p, op.q, op.key))
+       /\ emp' = emp \cup {<<pc.d, op.p>>}
+       /\ ghost' = Flag([ghost EXCEPT !.owed = @ \cup {<<pc.d, op.p>>}], "inv7", ~NamesDurable(pc.d, op.p, op.q, op.key))
     /\ pc' = [ph |-> "rename", d |-> pc.d]
-    /\ UNCHANGED <<disk, cf, ce, cdisk, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<disk, cf, ce, cdisk, nextOp, sess, cnt, nver, tidied>>
 
 (* Any step on a disk that cannot be relied on: the operation stays planned, the disk missing. *)
 RenLost ==
     /\ pc.ph \in {"parent", "mkdir", "mksync", "journal", "rstep"} /\ ~Ok(pc.d)
     /\ Lose(pc.d)
     /\ pc' = [ph |-> "rename", d |-> NextIn(pc.d, {e \in Disks : InSess(e)})]
-    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
+
+(* §17.5: what a look may record, read when it begins: the last operation there is, or the last below the first
+   rename still planned then, whose folder the journal names only once a reprise finishes it (trash.lookedThrough;
+   README.md, flaw 74, fixed on 2026-12-10: the record once passed such an operation, and the folder it left was
+   never looked at). The second read of the journal that the code makes there, for what another process finished
+   beside the run, brings nothing here, where Atoll is one process. *)
+PlannedMoves == {o \in OpIds : ops[o].k = "rename" /\ ops[o].st = "planned"}
+LookedThrough == IF PlannedMoves = {} THEN nextOp - 1 ELSE Min(PlannedMoves) - 1
 
 RenEnd ==
     /\ pc.ph = "rename" /\ pc.d > NDisks
-    /\ pc' = [ph |-> "tidy", done |-> {}]
-    /\ UNCHANGED <<disk, cat, sess, cnt, nver, ghost>>
+    /\ pc' = [ph |-> "tidy", done |-> {}, rec |-> LookedThrough]
+    /\ UNCHANGED <<disk, cat, sess, cnt, nver, tidy, ghost>>
 
 -----------------------------------------------------------------------------
 (* §17.5: a folder Atoll made, its row saying so, that the catalog holds nothing of below on its disk, goes: an
    operation rmdir, its inode the row's, the name looked at (that folder, empty: unlinkat with AT_REMOVEDIR), removed,
-   its parent synced, and the commit. One a step; one that is not that folder or not empty stays, undone. *)
+   its parent synced, and the commit. One a step; one that is not that folder or not empty stays, undone. The look is
+   at the folders the session holds (emp), never at every folder of the pool; once each on a disk of the session was
+   looked at, the record takes what the look read when it began (pc.rec), and stays where it is otherwise, a folder
+   of a disk lost being for a later run. *)
 Tidyable(d, q) ==
     /\ InSess(d) /\ ce[d][q].by = "atoll" /\ ce[d][q].obj # 0
     /\ ~\E f \in FileIds : cf[f].on /\ cc[f][d].st = "ok" /\ Place(f, d) = q
@@ -759,16 +783,21 @@ Tidyable(d, q) ==
 
 Tidy ==
     /\ pc.ph = "tidy"
-    /\ LET T == {<<d, q>> \in Disks \X Paths : Tidyable(d, q) /\ <<d, q>> \notin pc.done} IN
+    /\ LET T == {t \in emp : Tidyable(t[1], t[2]) /\ t \notin pc.done}
+           looked == {t \in emp : InSess(t[1]) /\ (t \in pc.done \/ ~Tidyable(t[1], t[2]))}
+       IN
        IF T = {} \/ nextOp > MaxOps
-       THEN /\ pc' = Idle /\ sess' = NoSess /\ UNCHANGED <<ops, nextOp>>
+       THEN /\ pc' = Idle /\ sess' = NoSess /\ emp' = {}
+            /\ tidied' = IF T = {} /\ (\A t \in emp : InSess(t[1])) THEN pc.rec ELSE tidied
+            /\ ghost' = [ghost EXCEPT !.owed = @ \ looked]
+            /\ UNCHANGED <<ops, nextOp>>
        ELSE LET t == CHOOSE t \in T : \A u \in T : t[1] < u[1] \/ (t[1] = u[1] /\ t[2] <= u[2]) IN
             /\ ops' = [ops EXCEPT ![nextOp] = [NoOp EXCEPT !.k = "rmdir", !.d = t[1], !.p = t[2], !.key = ce[t[1]][t[2]].obj,
                                                !.st = "planned"]]
             /\ nextOp' = nextOp + 1
-            /\ pc' = [ph |-> "rmdir", d |-> t[1], o |-> nextOp, done |-> pc.done \cup {t}]
-            /\ UNCHANGED sess
-    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, cnt, nver, ghost>>
+            /\ pc' = [ph |-> "rmdir", d |-> t[1], o |-> nextOp, done |-> pc.done \cup {t}, rec |-> pc.rec]
+            /\ UNCHANGED <<sess, tidy, ghost>>
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, cnt, nver>>
 
 RmRemove ==
     /\ pc.ph = "rmdir" /\ Ok(pc.d)
@@ -780,28 +809,28 @@ RmRemove ==
                /\ ghost' = Flag(ghost, "folder-taken", objs[op.key].by = "user")
                /\ UNCHANGED ops
           ELSE /\ ops' = [ops EXCEPT ![pc.o].st = "undone"]
-               /\ pc' = [ph |-> "tidy", done |-> pc.done]
+               /\ pc' = [ph |-> "tidy", done |-> pc.done, rec |-> pc.rec]
                /\ UNCHANGED <<dv, ghost>>
-    /\ UNCHANGED <<objs, fv, fd, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<objs, fv, fd, dd, dstat, mgen, cf, cc, ce, cdisk, nextOp, sess, cnt, nver, tidy>>
 
 RmSync ==
     /\ pc.ph = "rmsync" /\ Ok(pc.d)
     /\ dd' = [dd EXCEPT ![pc.d][ops[pc.o].p] = dv[pc.d][ops[pc.o].p]]
-    /\ pc' = [ph |-> "rmcommit", d |-> pc.d, o |-> pc.o, done |-> pc.done]
-    /\ UNCHANGED <<objs, fv, fd, dv, dstat, mgen, cat, sess, cnt, nver, ghost>>
+    /\ pc' = [ph |-> "rmcommit", d |-> pc.d, o |-> pc.o, done |-> pc.done, rec |-> pc.rec]
+    /\ UNCHANGED <<objs, fv, fd, dv, dstat, mgen, cat, sess, cnt, nver, tidy, ghost>>
 
 RmCommit ==
     /\ pc.ph = "rmcommit"
     /\ ops' = [ops EXCEPT ![pc.o].st = "done"]
     /\ ce' = [ce EXCEPT ![pc.d][ops[pc.o].p] = NoEntry]
-    /\ pc' = [ph |-> "tidy", done |-> pc.done]
-    /\ UNCHANGED <<disk, cf, cc, cdisk, nextOp, sess, cnt, nver, ghost>>
+    /\ pc' = [ph |-> "tidy", done |-> pc.done, rec |-> pc.rec]
+    /\ UNCHANGED <<disk, cf, cc, cdisk, nextOp, sess, cnt, nver, tidy, ghost>>
 
 RmLost ==
     /\ pc.ph \in {"rmdir", "rmsync"} /\ ~Ok(pc.d)
     /\ Lose(pc.d)
-    /\ pc' = [ph |-> "tidy", done |-> pc.done]
-    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, ghost>>
+    /\ pc' = [ph |-> "tidy", done |-> pc.done, rec |-> pc.rec]
+    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
 
 -----------------------------------------------------------------------------
 
@@ -863,6 +892,12 @@ OneRowAnObject ==
 TypeOK ==
     /\ \A o \in OpIds : ops[o].st \in {"none", "planned", "done", "undone"}
     /\ nextOp \in 1..(MaxOps + 1)
+    /\ tidied \in 0..MaxOps
+    /\ emp \subseteq Disks \X Paths
+
+(* §17.5: the record of the folders looked at never passes a rename still planned, whose folder the journal names
+   only once it is done (README.md, flaw 74). *)
+RecordBelowPlanned == \A o \in PlannedMoves : o > tidied
 
 (* Liveness: every copy follows its file's rename, and no operation stays planned. *)
 Followed ==
@@ -870,5 +905,10 @@ Followed ==
     /\ \A o \in OpIds : ops[o].st # "planned"
 
 EventuallyFollowed == <>[]Followed
+
+(* Liveness, §17.5: every folder a rename of Atoll left is looked at by a run, whatever stopped the one that
+   journaled it, a kill or a disk lost, and whichever run's reprise finished it: looked at, one Atoll made and that
+   holds nothing goes, and any other stays. The journal's bound apart, where a removal could not be journaled. *)
+EventuallyTidied == <>[](ghost.owed = {} \/ nextOp > MaxOps)
 
 =============================================================================

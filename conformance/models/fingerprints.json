@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "2eb918444f021298359dd684dcbad79465e65f030240ba930c9fd752fabc8b6c"
+      "sha256": "1685274b2652ed23679e9cec552a834ee6a31f2f5d3c4f8eb024934d534a46f6"
     },
     {
       "section": "10",
@@ -150,7 +150,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "dc32a75fe4dce6f03387b8bddd28b2601042d24b3281dcbcca63a99ea15bff9e"
+      "sha256": "c61947f7ef3d0ccd0eafcf53cfa4ba8b7330b13e13e4b10d0f6f5c9aad24edd0"
     },
     {
       "section": "17.1",
@@ -175,7 +175,7 @@
     {
       "section": "17.5",
       "title": "### 17.5 Atoll's own empty folders",
-      "sha256": "4eaed6719c827181f722af98344fbeff62c8c27a38b2634d972207097a6a2a1a"
+      "sha256": "70fb0bc4321e6246b17927b2c51ff96ceecc105dab353d473f3aa2b5f9c0a2c8"
     },
     {
       "section": "18",

@@ -178,6 +178,51 @@ func TestLeftSinceReadsItsRange(t *testing.T) {
 	}
 }
 
+// The first move still planned is looked for among the planned operations, which their index holds, never over the
+// whole journal: every run that writes asks at each of its looks at the folders (specs.md §17.5).
+func TestFirstPlannedMoveReadsThePlannedOnes(t *testing.T) {
+	plan := planOf(t, openForOps(t).sql(), "first planned move", firstPlannedMoveQuery)
+	if len(plan) != 1 || !strings.Contains(plan[0], "USING INDEX ops_planned") {
+		t.Errorf("%q", plan)
+	}
+}
+
+// The first move still planned is a move to the trash or a rename, the kinds whose place the journal names as left
+// once they are done (specs.md §17.5): no other kind, no other state, and 0 when there is none.
+func TestFirstPlannedMove(t *testing.T) {
+	b := openForOps(t)
+	first := func() int64 {
+		t.Helper()
+		id, err := FirstPlannedMove(t.Context(), b.sql())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	if got := first(); got != 0 {
+		t.Errorf("an empty journal: %d", got)
+	}
+	row := "INSERT INTO ops(id, disk_id, kind, path, path2, started_ns, state) VALUES (?, 't1', ?, CAST('d/a' AS BLOB), CAST('b' AS BLOB), 1, ?)"
+	// Neither another kind left planned, nor a move resolved, is one.
+	for i, kind := range []string{OpCreate, "rmdir", OpMkdir, OpRestore, OpUnlink, OpLink} {
+		b.exec(row, 1+i, kind, "planned")
+	}
+	b.exec(row, 7, OpTrash, "done")
+	b.exec(row, 8, OpRename, "undone")
+	if got := first(); got != 0 {
+		t.Errorf("no move planned: %d", got)
+	}
+	b.exec(row, 12, OpRename, "planned")
+	if got := first(); got != 12 {
+		t.Errorf("a rename planned: %d, want 12", got)
+	}
+	b.exec(row, 10, OpTrash, "planned")
+	b.exec(row, 11, OpTrash, "planned")
+	if got := first(); got != 10 {
+		t.Errorf("a move to the trash planned before it: %d, want 10", got)
+	}
+}
+
 // The files a plan reads as leaving are looked for over its page of paths, and their jobs by file, never over the
 // whole catalog or every job: a plan reads every file at each pass (specs.md §13.4).
 func TestLeavingReadsItsPage(t *testing.T) {

@@ -279,11 +279,11 @@
 14 RebuildThree
 3 RebuildViewData
 31 RebuildWorld
-2 RenameFolder
-15 RenameLink
+3 RenameFolder
+21 RenameLink
 8 RenameLinkBack
-4 RenameLive
-96 RenameUsers
+5 RenameLive
+159 RenameUsers
 2 ScrubCoarse
 1 ScrubEdit
 2 ScrubFile

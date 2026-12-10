@@ -409,6 +409,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		}},
 		{"FoldersTidiedThrough", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FoldersTidiedThrough(ctx, db)) }},
 		{"HighestOp", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(HighestOp(ctx, db)) }},
+		{"FirstPlannedMove", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FirstPlannedMove(ctx, db)) }},
 		{"LeftSince", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			var got []string
 			if err := LeftSince(ctx, db, 0, 20, func(disk, place string) { got = append(got, disk+":"+place) }); err != nil {

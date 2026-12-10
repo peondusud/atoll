@@ -44,6 +44,21 @@ func HighestOp(ctx context.Context, db *sql.DB) (int64, error) {
 	return id, nil
 }
 
+// firstPlannedMoveQuery reads the first operation still planned that takes something away from a place below a root,
+// among the planned ones alone, which their index holds (ops_planned).
+const firstPlannedMoveQuery = "SELECT coalesce(min(id), 0) FROM ops WHERE state = 'planned' AND kind IN ('trash', 'rename')"
+
+// FirstPlannedMove gives the first operation trash or rename still planned, 0 when none is: the journal names the
+// folder such an operation left only once it is done, so the record of the folders looked at stops below it (specs.md
+// §17.5).
+func FirstPlannedMove(ctx context.Context, db *sql.DB) (int64, error) {
+	var id int64
+	if err := db.QueryRowContext(ctx, firstPlannedMoveQuery).Scan(&id); err != nil {
+		return 0, fmt.Errorf("ops: %w", err)
+	}
+	return id, nil
+}
+
 // leftSinceQuery reads the operations done after an id, up to another, that took something away from a place below a
 // root: a move to the trash and a rename, which name that place as their path.
 const leftSinceQuery = "SELECT disk_id, path FROM ops WHERE id > ? AND id <= ? AND kind IN ('trash', 'rename') AND state = 'done' ORDER BY id"

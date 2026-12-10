@@ -2,6 +2,26 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A folder goes once a reprise finished the move that emptied it, 2026-12-10 (specs.md §17.5; flaw 74, the maintainer's remedy (a) of that day)
+
+Flaw 74 of `conformance/models/README.md`: a folder Atoll made stayed for good, empty, where a reprise finished the move to the trash, or the rename, that emptied it. The run that left that operation `planned`, its disk lost, recorded the folders as looked at through it, and the journal is read from after the record.
+
+- **The remedy, (a)**: a look records the last operation it read, or the last below the first operation `trash` or `rename` still `planned` when it began (`trash.lookedThrough`, `catalog.FirstPlannedMove`, read among the planned operations alone, which `ops_planned` holds). The run after the reprise reads that operation from the journal, done, and looks at its folder.
+- **A second defect of the same rule, found while the remedy was read into the code, fixed with it**: the journal was read when a run began, and the record took the last operation there was at its look. An operation another process finished in between, as Atoll's own view sends a copy to the trash beside a pass, was passed unread, and its folder stayed. A look now reads the journal once more, from where its run last read it, before it records.
+- **Tests first**, each seen failing on the code as it was: `TestAFolderGoesOnceAReprisFinishedTheMoveThatEmptiedIt`, `TestAMoveLeftPlannedHoldsTheRecordOfTheFoldersLookedAt` and `TestAFolderEmptiedBesideARunIsLookedAt` (`internal/trash/foldersmark_test.go`). With the fix: `TestAFolderGoesOnceAReprisFinishedTheRenameThatEmptiedIt` (`internal/jobs`, the form of a rename, through a pass), `TestFirstPlannedMove` and `TestFirstPlannedMoveReadsThePlannedOnes` (`internal/catalog`), and two for what the fix must not change, a folder a user emptied staying: `TestAFolderAUserEmptiedStaysAtTheNextRun` and `TestALaterLookOfARunReadsTheJournalFromTheLookBefore`.
+- **specs.md** §17.5, the rule of the record, and §9, the `meta` row's words; their fingerprints, and §17's. `Rename.tla` updated (below); the other models that cite §9 or §17 confirmed unchanged, none of them holding the record.
+- **The model**: `Rename.tla` holds the record and the folders a session holds to look at, and looks at those alone. `RecordBelowPlanned`, an invariant of its seven instances, and `EventuallyTidied`, a liveness property of `RenameLive`. TLC, in a copy, 2 workers, beside another run: the seven pass (`RenameFolder` 22,071 states, `RenameLink` 658,190, `RenameLinkBack` 264,913, `RenameLive` 22,275, `RenameUsers` 5,270,134 in 2 min 39 s, `FlawRenameFileTaken` 4,217, `FlawRenameFolderTaken` 24,424; 3 min 22 s in all). With the old rule put back in a copy: `RecordBelowPlanned` fails at once, and without it `EventuallyTidied` fails in `RenameLive` on the flaw's own trace. `test/tla/times.txt` follows: `RenameUsers` 96 s to 159 s, the CI's `tla` job about 75 s longer.
+- **Mutants by hand**, fifteen, in a copy: fourteen killed, two of them only by the two tests of a folder a user emptied, written for them. One argued, not killed: without `if !s.tidying`, a run that may not write (a scrub that only reads) would read the whole journal at its look, remove nothing, as no disk is writable to it, and record nothing: a cost, no other difference.
+
+Choices made alone, to confirm (`CONFIRM.md`):
+
+- the second read of the journal at each look, a defect fixed beside the flaw with no remedy asked, as §17.5 already said which folders a run looks at;
+- the record may go down once, in a catalog whose record an earlier version left past an operation still planned;
+- `Rename.tla` looks only at the folders a session holds, as the code does;
+- `EventuallyTidied` leaves out a journal at its bound.
+
+Found while doing it, for the maintainer: **observation 21** (`conformance/models/README.md`, `TODO.md`, `CONFIRM.md` Part 1), a folder Atoll made for a rename that then is not made stays, empty; read in the model and the code, not shown by TLC nor by a test.
+
 ## Observation 20 is a rule marked behind the gate, 2026-12-10 (specs.md §21.2; the maintainer's remedy (a) of that day)
 
 Without the gate, a folder renamed through the view above a replacement of two disks left `planned` takes its source to another name, and the reprise ends the replacement `done`, nothing renamed, the view presenting a name no disk holds (`conformance/models/README.md`, Observation 20). The binary cannot reach it: the gate refuses that rename.

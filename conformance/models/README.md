@@ -397,7 +397,7 @@ The second test is of the same function, a mistake of 2026-12-10 found before an
 
 ### Flaw 74: a folder Atoll made stays for good, empty, where a reprise finished the move that emptied it
 
-Found on 2026-12-10 by a test written for a named equivalent of `trash.Left`, not by TLC: `Rename.tla` plans each `rmdir` in the pass that left the folder and has no `meta.folders_tidied_op`. Open: it waits for the maintainer's remedy. No copy is at stake; an empty folder stays on a disk, which the merged view presents where no other disk holds that folder.
+Found on 2026-12-10 by a test written for a named equivalent of `trash.Left`, not by TLC: `Rename.tla` then planned each `rmdir` in the pass that left the folder and had no `meta.folders_tidied_op`. Fixed on 2026-12-10 with the remedy the maintainer chose that day, (a) below: `specs.md` §17.5 and §9, `trash.lookedThrough`, `catalog.FirstPlannedMove`, the tests of `internal/trash/foldersmark_test.go`, of `internal/jobs/foldersmark_test.go` for the form of a rename, and of `internal/catalog/events_test.go`, and the model (below). No copy is at stake; an empty folder stays on a disk, which the merged view presents where no other disk holds that folder.
 
 1. Disk 3 holds `d/z`, a surplus copy, in a folder `d` that Atoll made. A prune journals its move to the trash and moves it; the sync that follows fails, the disk is `missing`, and the operation stays `planned`.
 2. That run ends with its look at the folders. Nothing waits on a disk it could not write to, as a move records the folder it left only once it is done, so the run records "the last operation there was when its own look began" (§17.5) in `meta.folders_tidied_op`: the planned one.
@@ -412,7 +412,24 @@ Seen on the code as it is, by a test in a copy not kept (`internal/trash`, the b
 - **(b) the reprise that finishes a `trash` or a `rename` records the folder it left**, as the run that journaled it would have. The mark's rule stays. A run whose reprise finished it and that then cannot write to that disk at its look, lost again, leaves the folder for good, the mark being past it.
 - **(c) both.**
 
-Whichever is chosen: its test first, the one above; `specs.md` §17.5 and its fingerprint; and `Rename.tla`, which would need the mark and a move left planned to say anything of it.
+The remedy as built, (a): a look records the last operation it read, or the last below the first operation `trash` or `rename` still `planned` when it began. Beside it, a second defect of the same rule, found while the remedy was read into the code and fixed with it, to confirm: the journal was read when a run began, but the record took the last operation there was at its look, so an operation that another process finished in between, as Atoll's own view sends a copy to the trash beside a pass, was passed unread and its folder stayed. A look now reads the journal once more, from where the run last read it, before it records (`TestAFolderEmptiedBesideARunIsLookedAt`).
+
+In the model, 2026-12-10: `Rename.tla` holds the record (`tidied`) and the folders a session holds to look at (`emp`: those its own renames left, and those the journal names since the record, read once its reprise is over), and its look is at those folders alone, where it took every folder Atoll made that held nothing, at each pass, which no code does. Two properties say the rule: `RecordBelowPlanned`, an invariant of its seven instances, the record never past a rename still planned; and `EventuallyTidied`, a liveness property of `RenameLive`, every folder a rename left looked at by a run, whichever run finished that rename. With the old rule put back in a copy, `RecordBelowPlanned` fails at once (`RenameLive`, 5,407 states; `RenameFolder`, 5,393), and without that invariant `EventuallyTidied` fails in `RenameLive` (22,417 states) on this flaw's own trace: a rename left planned of a disk lost, the look recording it, the next run's reprise finishing it, and no run looking at the folder it left. The second read of the journal brings nothing in a model where Atoll is one process: no instance holds it, the test above does. A first draft of the look's action left the two new variables unchanged and set them, so the look could never end where a session held a folder: no invariant fails on an action that is never enabled, and `EventuallyTidied` told it, a run stuttering at its look.
+
+
+### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
+
+Found while the record of the folders looked at was put in `Rename.tla` (flaw 74, above), by reading the model and the code, not by TLC nor by a test: no property of the model says that such a folder goes. Until then the model's look took every folder Atoll made that held nothing, at each pass; the code looks only at the folders its own operations `trash` and `rename` left (§17.5: "for each folder a copy left in that run"; `Session.Left`, `catalog.LeftSince`), and the model now does the same. It waits for the maintainer.
+
+1. A user renames `A/x` to `B/x` on disk 1. A pass makes `B` on disk 2, an operation `mkdir`, done, the folder Atoll's own.
+2. Before disk 2's copy is renamed, Atoll is killed, or disk 2 is lost; the user renames the file back to `A/x` on disk 1.
+3. The next pass has nothing to rename on disk 2. `B` on disk 2 holds nothing, and no operation `trash` or `rename` left it: no run looks at it. It stays, empty, `created_by = atoll`.
+
+No copy is at stake: an empty folder on one disk, which the merged view presents where no other disk holds that folder. §17.5 promises no more: a folder goes "once Atoll left it empty", and this one never held anything. The remedies:
+
+- **(a) the limit written in §17.5**, recommended, the code as it is: a folder Atoll made for a rename that was not made stays until a copy passes through it, or its user removes it.
+- **(b) a run also looks at the folder of an operation `mkdir` done since the record**, as the journal names it. A folder made for a rename that waits, its disk lost, would go and be made again, each a journaled operation.
+- **(c) a whole scan looks at every folder Atoll made that holds nothing.**
 
 ## Modelling mistakes, found by TLC and fixed
 
@@ -487,13 +504,13 @@ A model of its own, `Rename.tla` with `MCRename.tla` (2026-11-22), as renames ne
 
 | Instance | Expects | What it explores | States | Time |
 |---|---|---|---|---|
-| `RenameFolder` | pass | a file renamed on one disk into a folder made for it, private or open, that the other disk lacks; Atoll killed once, a disk lost once | 18,421 | 5 s |
-| `RenameUsers` | pass | two user actions of every kind on either disk, Atoll killed once, the power cut once, a disk lost once | 4,419,668 | 2 min 2 s |
-| `RenameLink` | pass | two disks without `RENAME_NOREPLACE`, two user actions (renames, replacements, deletions, edits), Atoll killed once, a disk lost once | 630,352 | 18 s |
-| `RenameLive` | pass | liveness: a file renamed on one disk into a folder the other lacks, Atoll killed once, a disk lost once | 18,673 | 9 s |
-| `FlawRenameFolderTaken` | pass | flaw 6, fixed: its trace, with the remedy; a folder a user makes where an operation `mkdir` was journaled, Atoll killed in between | 22,994 | 4 s |
-| `FlawRenameFileTaken` | pass | flaw 7, fixed: its trace, with the remedy; a file saved at a copy's old name between the look right before its rename and the rename | 4,255 | 2 s |
-| `RenameLinkBack` | pass | flaw 71, fixed (above): two disks without `RENAME_NOREPLACE`, three user actions, renames and replacements, Atoll killed once; a file saved at a copy's old name as its rename lets go of it, and the copy moved back there by a user | 273,373 | 8 s |
+| `RenameFolder` | pass | a file renamed on one disk into a folder made for it, private or open, that the other disk lacks; Atoll killed once, a disk lost once | 22,071 | 3 s |
+| `RenameUsers` | pass | two user actions of every kind on either disk, Atoll killed once, the power cut once, a disk lost once | 5,270,134 | 2 min 39 s |
+| `RenameLink` | pass | two disks without `RENAME_NOREPLACE`, two user actions (renames, replacements, deletions, edits), Atoll killed once, a disk lost once | 658,190 | 21 s |
+| `RenameLive` | pass | liveness: a file renamed on one disk into a folder the other lacks, Atoll killed once, a disk lost once; and the folder its rename left is looked at by a run (`EventuallyTidied`, flaw 74) | 22,275 | 5 s |
+| `FlawRenameFolderTaken` | pass | flaw 6, fixed: its trace, with the remedy; a folder a user makes where an operation `mkdir` was journaled, Atoll killed in between | 24,424 | 3 s |
+| `FlawRenameFileTaken` | pass | flaw 7, fixed: its trace, with the remedy; a file saved at a copy's old name between the look right before its rename and the rename | 4,217 | 2 s |
+| `RenameLinkBack` | pass | flaw 71, fixed (above): two disks without `RENAME_NOREPLACE`, three user actions, renames and replacements, Atoll killed once; a file saved at a copy's old name as its rename lets go of it, and the copy moved back there by a user | 264,913 | 8 s |
 
 Flaws 6 and 7 are fixed, and `Fixes` is empty. `NDisks` is 2: `FolderNeverOpened` compares with the other disk, as the rule chooses the model among the others.
 
