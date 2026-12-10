@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/names"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -119,6 +120,86 @@ func TestWatcherOnEachDriver(t *testing.T) {
 				must(t, "umount", at)
 			})
 		}
+	}
+}
+
+// TestAnOverflowEndsAWatchFolderByFolder: with the kernel's own queue of fanotify. On a disk marked folder by folder,
+// as ntfs-3g is, a queue that overflows ends the watch, which says why: a folder made meanwhile has no mark, and
+// nothing tells the watch of it. Watched again, as the daemon's next mount check does, every folder is marked from
+// the root, and a file put into the last folder of the burst is heard. A filesystem mark has no folder to mark: its
+// overflow is told, and its watch goes on (specs.md §15.1; the maintainer, 2026-12-10).
+func TestAnOverflowEndsAWatchFolderByFolder(t *testing.T) {
+	needRoot(t)
+	const queued = "/proc/sys/fs/fanotify/max_queued_events"
+	// More folders than the watcher keeps events while nobody reads them: its reader waits, and the kernel's queue,
+	// one event long, overflows.
+	const burst = 5000
+	last := fmt.Sprintf("Burst/d%d", burst)
+	for _, tc := range []struct {
+		name   string
+		fs     names.Filesystem
+		driver string
+		how    string
+	}{{"ext4", names.Ext4, "", watch.HowFilesystem}, {"ntfs-3g", names.NTFS, "ntfs-3g", watch.HowFolders}} {
+		t.Run(tc.name, func(t *testing.T) {
+			options := driverOptions(t, tc.driver)
+			v := newVolume(t, tc.fs)
+			at := mountPoint(t)
+			mountVolume(t, v, tc.driver, at, options...)
+			mustDo(t, os.MkdirAll(filepath.Join(at, "media", "Burst"), 0o755))
+			w := watch.NewWatcher(watch.WatcherOptions{Now: func() int64 { return time.Now().UnixNano() }})
+			defer w.Close()
+			d := diskOf(v, at)
+			// A group takes the length of its queue when it is made: one event for this watch, the kernel's own again
+			// for the next.
+			was, err := os.ReadFile(queued)
+			mustDo(t, err)
+			setKernel(t, queued, "1")
+			how, err := w.Watch(t.Context(), d, watch.Unbounded)
+			mustDo(t, os.WriteFile(queued, was, 0o644))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if how != tc.how {
+				t.Fatalf("watched by %s, want %s", how, tc.how)
+			}
+			r := &recorder{t: t, events: w.Events(), at: at}
+			r.step(fmt.Sprintf("mkdir $(seq -f 'media/Burst/d%%g' 1 %d)", burst), "", watch.KindOverflow, watch.OriginUnknown)
+			put := "printf f > media/" + last + "/f.mkv"
+			if tc.how == watch.HowFilesystem {
+				if err := w.Ended(d.ID); err != nil || !w.Alive(d.ID) {
+					t.Fatalf("a filesystem mark whose queue overflowed: ended with %v, alive %v", err, w.Alive(d.ID))
+				}
+				r.step(put, last+"/f.mkv", watch.KindWritten, watch.OriginUser)
+				if err := w.Ended(d.ID); err != nil || !w.Alive(d.ID) {
+					t.Errorf("a filesystem mark whose queue overflowed: ended with %v, alive %v", err, w.Alive(d.ID))
+				}
+				return
+			}
+			// The reader may wait for its events to be read before it ends.
+			for deadline := time.After(60 * time.Second); w.Ended(d.ID) == nil; {
+				select {
+				case e := <-r.events:
+					r.all = append(r.all, e)
+				case <-time.After(100 * time.Millisecond):
+				case <-deadline:
+					t.Fatal("the watch did not end after its queue overflowed")
+				}
+			}
+			if why := w.Ended(d.ID); !strings.Contains(why.Error(), "overflowed") {
+				t.Errorf("the watch ended with %v, want its overflow", why)
+			}
+			if w.Alive(d.ID) {
+				t.Error("the watch is still alive after its queue overflowed")
+			}
+			if _, err := w.Watch(t.Context(), d, watch.Unbounded); err != nil {
+				t.Fatal(err)
+			}
+			r.step(put, last+"/f.mkv", watch.KindWritten, watch.OriginUser)
+			if err := w.Ended(d.ID); err != nil || !w.Alive(d.ID) {
+				t.Errorf("watched again: ended with %v, alive %v", err, w.Alive(d.ID))
+			}
+		})
 	}
 }
 

@@ -132,7 +132,9 @@ func (s *inotifySource) drain(buf []byte) ([]change, []int32, error) {
 			out = append(out, s.changes(&records[i])...)
 		}
 		if perr != nil {
+			// What could not be read is lost, as what an overflow dropped is.
 			out = append(out, change{kind: KindOverflow})
+			s.failed = overflowed(s.failed)
 		}
 		if s.ended {
 			// The root's folder was removed, or its filesystem unmounted: what is at that path now is watched by
@@ -146,6 +148,7 @@ func (s *inotifySource) drain(buf []byte) ([]change, []int32, error) {
 func (s *inotifySource) changes(r *inotifyRecord) []change {
 	switch {
 	case r.mask&unix.IN_Q_OVERFLOW != 0:
+		s.failed = overflowed(s.failed)
 		return []change{{kind: KindOverflow}}
 	case r.mask&unix.IN_IGNORED != 0:
 		switch n := s.tree.nodes[r.wd]; n {

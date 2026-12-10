@@ -577,7 +577,7 @@ func nodeAt[K comparable](tree *folderTree[K], path string) *folderNode[K] {
 }
 
 // What one read of inotify says: an interrupted read is read again; an overflow, and what cannot be parsed, look at the
-// whole disk; a read that fails ends the watch with what it read; the watch of a folder that went goes with it, and the
+// whole disk, and end the watch once the read is done (TestAnOverflowEndsAWatchFolderByFolder); a read that fails ends the watch with what it read; the watch of a folder that went goes with it, and the
 // root's ends the watch; a watch no longer known says nothing (specs.md §15.1).
 func TestWhatAnInotifyReadSays(t *testing.T) {
 	root := t.TempDir()
@@ -603,7 +603,7 @@ func TestWhatAnInotifyReadSays(t *testing.T) {
 	)
 	sc.steps = []readStep{{err: unix.EINTR}, {data: batch}, {data: inotifyEvent(rootWD, unix.IN_CREATE, 0, "g")[:20]}}
 	out, pids, err := s.drain(buf)
-	if err != nil || pids != nil {
+	if !errors.Is(err, errOverflowed) || pids != nil {
 		t.Fatalf("%+v, %v, %v", out, pids, err)
 	}
 	want := []change{{path: "a/f", kind: KindWritten}, {path: "c", folder: true, kind: KindDeleted}, {kind: KindOverflow}, {kind: KindOverflow}}

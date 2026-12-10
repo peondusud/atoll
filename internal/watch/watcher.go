@@ -741,6 +741,22 @@ func unwatched(at string, err error) error {
 	return fmt.Errorf("the folder %q is not watched: %w", at, err)
 }
 
+// errOverflowed is what ends a watch folder by folder whose queue overflowed, or lost a record another way: a folder
+// made meanwhile has no mark or watch, and nothing tells its source of it, the walk the overflow asks for recording
+// it in the catalog alone. What is written into it later would be heard by nothing while its disk counts as
+// watched, until the next whole walk, maintenance.rescan_every later. So the watch ends, as for a folder it could
+// not mark (unwatched), and the daemon watches the disk again at its next mount check, every folder marked from
+// the root (specs.md §15.1; the maintainer, 2026-12-10). A filesystem mark has no folder to mark, and goes on.
+var errOverflowed = errors.New("its queue overflowed, and a folder made meanwhile is not watched")
+
+// overflowed gives what ends a watch folder by folder once its queue overflowed: failed, with errOverflowed once.
+func overflowed(failed error) error {
+	if errors.Is(failed, errOverflowed) {
+		return failed
+	}
+	return errors.Join(failed, errOverflowed)
+}
+
 // below marks the folders below one it holds open, depth levels below the last folder it opened from the root.
 func (m *treeMarker[K]) below(ctx context.Context, dir fsx.Dir, node *folderNode[K], prefix string, found *[]change, depth int) error {
 	return eachEntry(ctx, dir, m.mountID, prefix, found, m.limits, func(listing fsx.Dir, name, path string) error {
@@ -821,6 +837,9 @@ func (s *foldersSource) drain(buf []byte) ([]change, []int32, error) {
 		}
 		for i := range records {
 			r := &records[i]
+			if r.mask&fanQOverflow != 0 {
+				s.failed = overflowed(s.failed)
+			}
 			for _, c := range fanChanges(r, s.resolve) {
 				out, pids = append(out, c), append(pids, r.pid)
 			}

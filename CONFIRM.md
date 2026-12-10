@@ -54,3 +54,8 @@ From "A warning for an address no request can be sent to" (`DONE.md`, 2026-12-10
 18. An address that would also send a secret in clear gets two warnings at the one key. Else: one, the other left out.
 19. `telemetry.otlp_endpoint` is not read by the table: the decision names `notify.<server>.url`, `alerts.ntfy` and `alerts.gotify`. Else: it is read too.
 20. The warning says which line of the table refused the address, in six wordings no vector pins, and quotes nothing of the address. Else: one wording for all.
+
+From "An overflow ends a watch folder by folder" (`DONE.md`, 2026-12-10):
+
+21. A record of a watch folder by folder that cannot be read ends the watch as an overflow does: the code already told it as an overflow. Else: it has the disk looked at whole, and the watch goes on.
+22. What ends a watch is said once in the daemon's log, with what kept a folder from its mark when both came in one read. Else: the first alone.

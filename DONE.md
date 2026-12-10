@@ -2,6 +2,22 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## An overflow ends a watch folder by folder, 2026-12-10 (specs.md §15.1; the maintainer's remedy (a) of 2026-12-10)
+
+After a queue that overflowed, a watch folder by folder went on: the folders made meanwhile had no mark, nothing told the watch of them, and what was written into them later was heard by nothing until the next whole walk, `maintenance.rescan_every` later, their disk counted as watched all along.
+
+- **The remedy, (a)**: an overflow ends a watch folder by folder, by inotify (`IN_Q_OVERFLOW`) or by fanotify where a filesystem mark is refused (`FAN_Q_OVERFLOW`, ntfs-3g and lowntfs-3g), as a folder it could not mark already did (`errOverflowed`, `overflowed`, `internal/watch/watcher.go`). The read gives what it read, the overflow among it, for the disk to be looked at whole, then what ends the watch. The daemon's next mount check finds the watch ended, says why in its log, and watches the disk again, every folder marked from `<root>`: the path a watch that ended already took, the daemon unchanged.
+- **A filesystem mark goes on** after its overflow: it has no folder to mark.
+- **§15.1** has one sentence more, and its fingerprint is written again. The models that cite §15.1, `Attribution.tla`, `Folders.tla` and `Rename.tla`, take from it who made an event and the identity of a file: none tells of a watch's end, and they are confirmed unchanged.
+- **Tests first**: `TestAnOverflowEndsAWatchFolderByFolder` and `TestAWatchFolderByFolderThatOverflowedIsNotAlive` (`internal/watch/overflowends_test.go`) failed on the code as it was, the read ending with no error and one overflow told where two are. `TestAnInotifyQueueThatOverflowsEndsItsWatch` fills the kernel's own inotify queue, `fs.inotify.max_queued_events` events that nobody reads, makes a folder once it is full, and checks that the watch ends, that this folder had no watch, and that the disk watched again hears a file put into it. `TestWhatAnInotifyReadSays` now expects its read to end the watch.
+- **On loop devices**: `TestAnOverflowEndsAWatchFolderByFolder` (`test/loopdev/watcher_test.go`) overflows fanotify's own queue, one event long for the watch it makes, by 5,000 folders made at once: on ntfs-3g the watch ends with its overflow and, watched again, hears a file put into the last folder; on ext4 the filesystem mark tells the overflow and goes on.
+- **Ten mutants by hand**, each killed: each of the three places that end the watch taken out, the fanotify test inverted, the record cut short no longer told as an overflow, the overflow said once more at each, said never, what kept a folder from its mark forgotten, and a filesystem mark that ends too.
+
+Chosen alone, to confirm:
+
+1. A record that cannot be read ends a watch folder by folder as an overflow does: the code already told it as an overflow, what it held being lost the same way. Else: it has the disk looked at whole and the watch goes on.
+2. What ends the watch is said once in the daemon's log, with what kept a folder from its mark when both happened in one read. Else: the first alone.
+
 ## A warning for an address no request can be sent to, 2026-12-10 (specs.md §24.4, §29.5; the maintainer's remedy (a) of that day)
 
 An address that cannot be sent to loaded with no warning: the schema takes anything after `http://` or `https://` that holds no space, and each notification or alert then failed.
