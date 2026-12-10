@@ -154,6 +154,18 @@ func (f *File) Truncate(size int64) error {
 	return f.WritableFile.Truncate(size) //nolint:wrapcheck // fsx says what failed
 }
 
+// Flushed says what the close of one of a program's descriptors of the file answers, the file itself staying open
+// until the last of them is closed: EIO for a file let go of, as what was written to it may not be on its disk, and
+// nothing otherwise (specs.md §21.2). A call under way on the file ends first.
+func (f *File) Flushed() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lost {
+		return ErrLetGo
+	}
+	return nil
+}
+
 // Close closes the original, then ends the parts: the program closed the file. A move under way ends first. One let go
 // of is closed already, its parts gone: its close answers EIO, as what was written to it may not be on its disk.
 func (f *File) Close() error {

@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The close of a file the view let go of answers EIO, 2026-12-10 (specs.md §21.2)
+
+- **What it was** (TODO.md, the review of 2026-12-09): §21.2 says that a file open to write on a disk the view's check found lost is let go of, every call on it failing from then on, "the close of a file open to write answering `EIO`" (the maintainer, 2026-12-05). The calls did; the close answered 0. The kernel gives `close(2)` what the view answers to FLUSH, and nothing of what it answers to RELEASE, and the view's `Flush` answered 0 whatever the file (`internal/view/fusefs/writes.go`), the error of a file let go being kept for `Release`, where it reached the log alone. A program whose last write went through before the disk was lost, and that then checks its close, took what it wrote for kept.
+- **The fix**: `Flush` asks the file (`writer.File.Flushed`), which answers `ErrLetGo`, `EIO`, once it is let go of, and nothing otherwise. Nothing else changes: the file stays its program's until its last descriptor is closed, `Release` ends it as before, and its row of `view_ops` is let go of then.
+- **Tests**, the first seen failing on the code as it was: `TestTheCloseOfAFileLetGoAnswersEIO` (`internal/view/fusefs`), a file made through the view, written, its close answering 0, then let go of, each close answering `EIO`; `Flushed` in `TestAFileOpenToWriteOnADiskFoundLostIsLetGo` (`internal/view/writer`), before and after; and on a real kernel `TestTheCloseOfAFileTheViewLetGoOfAnswersEIO` (`test/loopdev`): the view served as `atoll mount` serves it, a file held open to write on a disk unmounted under it, its writes then its `close(2)` answering `EIO`.
+- **Choices made alone, to confirm**:
+  - the answer is given at each close of a descriptor of the file, a duplicate's or a child's too, as the kernel asks at each: every program that holds the file learns it;
+  - `Flush` waits for a call under way on the file, as every other call on it does, where it answered at once before: a close then answers `EIO` as soon as the check found the disk lost, and never 0 beside a write that is failing. The price is a close that waits behind a long call of another thread or process on the same open file, a move for room among them;
+  - a file that is not let go of answers 0 at its close whatever its disk does, as before and as on any filesystem: a close promises nothing of the disk, `fsync` does, and its errors are the program's.
+- **No model changes**: the text of §21.2 is as it was, and no model has the close's answer.
+
 ## The named equivalents the re-reading found wrong or unproven are tests now, 2026-12-10 (specs.md §27)
 
 - **What it was** (TODO.md, the re-reading of 2026-12-09): 21 entries of `test/ci/mutation-equivalents.txt` left a mutant out of its package's measure on an argument that did not hold, or that left a case out. None was a fault of the code. Each was to be killed by a test or argued again against both sides of its mutant.

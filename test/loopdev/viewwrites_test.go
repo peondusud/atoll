@@ -169,3 +169,43 @@ func inodeOf(t *testing.T, path string) uint64 {
 	}
 	return st.Ino
 }
+
+// TestTheCloseOfAFileTheViewLetGoOfAnswersEIO: a program holds a file open to write through the view, on a disk then
+// unmounted under it. The view's check finds the disk lost and lets go of the file (specs.md §21.2, §22; the
+// maintainer, 2026-12-05): its writes answer EIO from then on, and so does its close, which the kernel takes from the
+// view's answer to FLUSH and never from RELEASE. Before, the close answered 0, and a program that checks its close
+// alone took what it wrote for kept.
+func TestTheCloseOfAFileTheViewLetGoOfAnswersEIO(t *testing.T) {
+	needRoot(t)
+	v := newVolume(t, names.Ext4)
+	at := mountPoint(t)
+	mountVolume(t, v, "", at)
+	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
+	write(t, b.at, "Films/B.mkv", "from v")
+	b.scan(false)
+	catchUp(b)
+	b.scan(false)
+	point := mountPoint(t)
+	mustDo(t, os.MkdirAll(point, 0o755))
+	_, err := serveView(t, b, point, true)
+	mustDo(t, err)
+	// B.mkv is presented from v, where it was made: a program that writes it writes v's copy.
+	f, err := os.OpenFile(filepath.Join(point, "Films", "B.mkv"), os.O_WRONLY, 0)
+	mustDo(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	if _, err := f.WriteAt([]byte("F"), 0); err != nil {
+		t.Fatalf("a write through the view: %v", err)
+	}
+	if got := readOr(filepath.Join(at, "media", "Films", "B.mkv")); got != "From v" {
+		t.Fatalf("v holds %q: the view did not write its copy", got)
+	}
+	must(t, "umount", "-l", at)
+	eventually(t, "a write of the file fails with EIO once v is unmounted", func() bool {
+		_, err := f.WriteAt([]byte("f"), 0)
+		return errors.Is(err, syscall.EIO)
+	})
+	if err := f.Close(); !errors.Is(err, syscall.EIO) {
+		t.Errorf("the close of a file the view let go of: %v, want EIO", err)
+	}
+	must(t, "mount", v.device, at)
+}
