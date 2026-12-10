@@ -461,7 +461,8 @@ func poolKeys() map[string]string {
 
 // noEffect warns about what the file or the preset set and what else it set makes of no effect (specs.md §24.4):
 // read.classes with read.policy = "oldest", which reads the original alone (§7), walk.max_open with
-// walk.long_paths = "skip" (§15.8), and an OTLP endpoint with no signal to send there (§23.2), among others.
+// walk.long_paths = "skip" (§15.8), and an OTLP endpoint with no signal to send there (§23.2), among others; and
+// about integrity.manifest = true, which has none whatever else is set (§16).
 func noEffect(tree map[string]any, set map[string]any) []Problem {
 	var out []Problem
 	if _, classes := set["read.classes"]; classes && text(table(tree, "read"), "policy") == "oldest" {
@@ -494,6 +495,11 @@ func noEffect(tree map[string]any, set map[string]any) []Problem {
 		if set["view.xattrs_from_catalog"] == true && text(table(tree, "view"), "readonly_mount") == "" {
 			out = append(out, Problem{Key: "view.xattrs_from_catalog", Message: `no effect with view.engine = "mergerfs" and no view.readonly_mount: only Atoll's own view gives attributes from the catalog`})
 		}
+	}
+	// Nothing writes a disk's manifest, and a rebuild reads none: the key is version 1's, and stays (specs.md §16, §29.3;
+	// the maintainer, 2026-12-09).
+	if set["integrity.manifest"] == true {
+		out = append(out, Problem{Key: "integrity.manifest", Message: "no effect: nothing writes Atoll/manifest.b3sum yet, nor reads one"})
 	}
 	// An endpoint with neither signal sends nothing (specs.md §23.2).
 	if t := table(tree, "telemetry"); text(t, "otlp_endpoint") != "" && t["otlp_metrics"] != true && t["otlp_logs"] != true {

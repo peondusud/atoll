@@ -276,7 +276,7 @@
         "auto_repair": { "type": "boolean", "default": true },
         "repair_mode": { "enum": ["chunk", "file"], "default": "chunk" },
         "manifest": {
-          "description": "Write Atoll/manifest.b3sum on each disk.",
+          "description": "Write Atoll/manifest.b3sum on each disk. Nothing writes it yet: true has no effect, and gets a warning.",
           "type": "boolean",
           "default": false
         }

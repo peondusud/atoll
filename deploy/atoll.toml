@@ -106,7 +106,7 @@ window       = "02:00-06:00"
 scrub_budget = "4h"
 auto_repair  = true
 repair_mode  = "chunk"                  # chunk | file
-manifest     = false                    # Atoll/manifest.b3sum
+manifest     = false                    # Atoll/manifest.b3sum: not written yet, true gets a warning
 
 [trash]
 retention        = "30d"
