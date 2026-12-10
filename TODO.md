@@ -21,7 +21,7 @@ A review of the whole project on `beta` at `299ff65`, by fifteen reviewers each 
 
 ### Decided by the maintainer on 2026-12-10, about 18:45 UTC, to build
 
-Sixteen answers in five dialogs, the last four at about 18:55 and 19:00 UTC, each the recommended remedy. Each item keeps its place in this file, marked decided, and is built alone, a failing test first, in this order:
+Eighteen answers to build, in six dialogs from about 18:45 to 20:00 UTC, each the recommended remedy. Each item keeps its place in this file, marked decided, and is built alone, a failing test first, in this order:
 
 1. The register of what waits for him ("Documents", below): written on 2026-12-10, `CONFIRM.md`.
 2. Two limits to write: a folder whose own scans outlast a slow Plex's budget (§21.5), and observation 17 (§21.2).
@@ -38,6 +38,8 @@ Sixteen answers in five dialogs, the last four at about 18:55 and 19:00 UTC, eac
 13. A `retired` disk row does not count in the rule of the light plan (answered at about 19:00 UTC; "Work repeated at every pass", below): nothing changes with time on a disk out of the pool, whose copies count nowhere; one clause more in §15.13, its fingerprint, the models confirmed. Not: a written limit.
 14. A copy whose part verifies and is not the file's hash, as the scrub (answered at about 19:00 UTC; as decision 3 for a read that fails): the source is read again whole past the cache against the file's hashes, as the scrub reads it; a mismatch confirmed makes it `corrupt`, or a conflict, by the scrub's rules, with its event and its alert, and the next plan takes another source; a read that matches lets the copy run again. §14 to write, the models to update. Not: a wait that grows, nor a written limit.
 15. A job put back waits longer each time (answered at about 19:00 UTC): after each failure, `settle` times 2 to the power of its attempts less one, one hour at most; `attempts` is read at last, with no change of the schema, and `--now` and `--force` pass over that time as they do today. §12.3 to write. Not: a fixed wait of `settle`, nor a written limit.
+16. The view's writer refuses a write on a disk whose names tell a catalog older than its disks (answered at about 20:00 UTC; `CONFIRM.md`'s first question): it reads those names as it opens a disk to write, as the daemon does, and answers `EROFS`. Not: a refusal at the start of `atoll mount` alone, nor a limit.
+17. An alert `catalog-older` (answered at about 20:00 UTC), of high priority as the guards': a daemon that records nothing more must reach its user. One value more in the closed list of the alerts, a contract change this answer approves.
 
 ### Decided by the maintainer on 2026-12-09, about 18:30 UTC, to do
 

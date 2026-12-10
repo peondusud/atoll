@@ -17,10 +17,8 @@ Every choice marked "to confirm" in an entry of `DONE.md` dated before the eveni
 
 Each is told in full, with its remedies, where the line says.
 
-1. **A catalog older than its disks, the view's writer** (`DONE.md`, "A catalog older than what its disks hold"): `atoll mount` journals operations with no look at the names that tell such a catalog. (a) the writer reads them as it opens a disk to write, and refuses the write with `EROFS`; (b) `atoll mount` reads them once as it starts, and refuses to start its writer; (c) a limit, the daemon's refusal telling it.
-2. **The same, a disk added or back after a rebuild that missed it**, whose trash or links name ids past the catalog's: (a) refused as built, a second rebuild being the way out; (b) the counters moved past its names, which needs a row of `meta` a rebuild writes, a contract change.
-3. **The same, an alert `catalog-older`** **[contract]**: today the log and each command's exit code say it, and nothing reaches ntfy, Gotify or the mail. A new alert is a contract change.
-4. **The clock guard, a command that accepts the clock** **[contract]** (`DONE.md`, "A clock guard"): the way out of a clock once ahead is to wait or to rebuild the catalog. A command that says "the clock is right" would be a new value of the CLI.
+Answered on 2026-12-10, about 20:00 UTC, and gone from this list (`DONE.md`): the view's writer and a catalog older than its disks, a disk back after a rebuild that missed it, the alert `catalog-older`, and a command that accepts the clock.
+
 5. **`integrity.manifest`, whether the manifest is ever built** (`DONE.md`, "`integrity.manifest = true` gets a warning"): it has no phase in §28.
 6. **Three sentences of `CLAUDE.md`, his to write**: "never edit migrations 0001–0027, nor write `conformance/frozen/v0.1.0.json` again" (decision 11); invariant 14, "… never a stale, corrupt or unavailable copy, but a file's last copy, corrupt, which it presents as mergerfs does" (decision 6); and a line for `make model-by-hand` (decision 16).
 7. **The kinds of events are held by nothing** (`TODO.md`; decision 11): §29.3 names them a closed list, and no schema gives them. A list and a test, or a schema.
