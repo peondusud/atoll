@@ -43,11 +43,11 @@ type frozen struct {
 	Layout        map[string]string           `json:"layout"`
 }
 
-// shapesOf gives the shape of each place a JSON schema describes: an object's properties by name, joined by a dot, and
-// what an array holds as [].
-func shapesOf(doc map[string]any) map[string]shape {
+// walkSchema calls visit for each place a JSON schema describes, an object's properties by name, joined by a dot, and
+// what an array holds as []: once for each schema that describes the place, its alternatives among them, a reference
+// followed, with whether the place is required there.
+func walkSchema(doc map[string]any, visit func(path string, node map[string]any, required bool)) {
 	defs, _ := doc["$defs"].(map[string]any)
-	out := map[string]shape{}
 	var walk func(path string, node map[string]any, required bool, depth int)
 	walk = func(path string, node map[string]any, required bool, depth int) {
 		if depth > 32 {
@@ -67,32 +67,7 @@ func shapesOf(doc map[string]any) map[string]shape {
 				node = merged
 			}
 		}
-		s := out[path]
-		s.Required = s.Required || required
-		switch t := node["type"].(type) {
-		case string:
-			s.Types = appendNew(s.Types, t)
-		case []any:
-			for _, x := range t {
-				if name, ok := x.(string); ok {
-					s.Types = appendNew(s.Types, name)
-				}
-			}
-		}
-		if f, ok := node["format"].(string); ok {
-			s.Format = f
-		}
-		if enum, ok := node["enum"].([]any); ok {
-			for _, v := range enum {
-				text, _ := json.Marshal(v)
-				s.Enum = appendNew(s.Enum, string(text))
-			}
-		}
-		if c, ok := node["const"]; ok {
-			text, _ := json.Marshal(c)
-			s.Enum = appendNew(s.Enum, string(text))
-		}
-		out[path] = s
+		visit(path, node, required)
 		for _, key := range []string{"anyOf", "oneOf", "allOf"} {
 			if alts, ok := node[key].([]any); ok {
 				for _, alt := range alts {
@@ -122,6 +97,39 @@ func shapesOf(doc map[string]any) map[string]shape {
 		}
 	}
 	walk("", doc, true, 0)
+}
+
+// shapesOf gives the shape of each place a JSON schema describes.
+func shapesOf(doc map[string]any) map[string]shape {
+	out := map[string]shape{}
+	walkSchema(doc, func(path string, node map[string]any, required bool) {
+		s := out[path]
+		s.Required = s.Required || required
+		switch t := node["type"].(type) {
+		case string:
+			s.Types = appendNew(s.Types, t)
+		case []any:
+			for _, x := range t {
+				if name, ok := x.(string); ok {
+					s.Types = appendNew(s.Types, name)
+				}
+			}
+		}
+		if f, ok := node["format"].(string); ok {
+			s.Format = f
+		}
+		if enum, ok := node["enum"].([]any); ok {
+			for _, v := range enum {
+				text, _ := json.Marshal(v)
+				s.Enum = appendNew(s.Enum, string(text))
+			}
+		}
+		if c, ok := node["const"]; ok {
+			text, _ := json.Marshal(c)
+			s.Enum = appendNew(s.Enum, string(text))
+		}
+		out[path] = s
+	})
 	for k, s := range out {
 		sort.Strings(s.Types)
 		sort.Strings(s.Enum)
@@ -256,6 +264,13 @@ func TestContractsKeepFormatVersion1(t *testing.T) {
 	if err := json.Unmarshal(data, &was); err != nil {
 		t.Fatal(err)
 	}
+	keepsFrozen(t, &was, now)
+}
+
+// keepsFrozen checks that what was pinned of the contracts still holds: at format version 1, and at each release
+// (frozen_release_test.go).
+func keepsFrozen(t *testing.T, was, now *frozen) {
+	t.Helper()
 	for name, sum := range was.Migrations {
 		if now.Migrations[name] != sum {
 			t.Errorf("migration %s was edited, or went: a frozen migration is never edited (specs.md §29.3)", name)
