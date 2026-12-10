@@ -155,7 +155,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
   - the instances by hand: 52 of the 53 give what they expect. `ViewFolders`, the only one of them whose view replaces, expects `pass` and violates `ViewReadable`: observation 20, open, with remedies (TODO.md);
   - how sensitive the nine instances that replace are, each of six parts of the change taken out of the model: four are held by an instance, three of them by liveness alone, and two by none, the wait of a walk of the copy's disk and the reprise's wait for a handle on it (`conformance/models/README.md`, "How sensitive the instances are"; open in TODO.md);
   - the race detector, every package, on the commit of the loop-device test's fix (`3f1d61a`): passed, 31 packages, 44 min 29 s;
-  - the loop-device replay, whole, in qemu on both kernels, on `3f1d61a`: started, and not read when this was written. It is read, or run again, before anything of this is pushed.
+  - the loop-device replay, whole, in qemu on both kernels (Linux 6.12 and 7.3), on `3f1d61a`: passed, each kernel's guest ending with exit 0, in 172 min 1 s, other runs sharing the machine.
 - **Choices made alone, to confirm**:
   - *which copy goes*: the one the rename lands on, on the source's disk; where that disk holds none at the new name, the one presented, on its own disk, and the others by the pass. The other form, every copy sent to the trash by the view at once, needs a handle on every disk and an operation of `ops` on each, which one row of `view_ops` cannot name;
   - *the copy's disk said by the operation of `ops`* the row names, read back with a join, rather than a new column: no migration, format version 1 kept;
