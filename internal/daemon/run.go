@@ -334,12 +334,11 @@ func Run(ctx context.Context, opt Options) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrStartup, err)
 	}
-	// The catalog must be there, and this pool's, before anything else.
-	db, err := catalog.OpenPool(ctx, set.catalog, opt.Config.PoolID)
+	// The catalog must be there, and this pool's, before anything else. It is looked at as it is, no lock being held:
+	// one a release before this one left is brought up to date below, under the lock, once the service manager was
+	// told, since a command may hold the lock for long (specs.md §9, §25).
+	behind, err := catalogBehind(ctx, set.catalog, opt.Config.PoolID)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrStartup, err)
-	}
-	if err := db.Close(); err != nil {
 		return fmt.Errorf("%w: %w", ErrStartup, err)
 	}
 	grouping, err := watch.NewGrouping(set.debounce.Nanoseconds())
@@ -365,6 +364,13 @@ func Run(ctx context.Context, opt Options) error {
 	defer stopReading()
 	go l.power.run(reading)
 	l.notify("READY=1")
+	if behind {
+		// Nothing looks at the catalog before: what takes no lock would be refused it.
+		if _, err := l.locked(ctx, func(*sql.DB) (*jobs.Outcome, error) { return nil, nil }); err != nil {
+			return fmt.Errorf("%w: %w", ErrStartup, err)
+		}
+		l.log.Info("the catalog of a release before this one is brought up to date")
+	}
 	l.check(ctx)
 	l.lookAtDevices(ctx)
 	for id, st := range l.disks {
@@ -678,7 +684,7 @@ func (l *loop) check(ctx context.Context) {
 // markersSeen reads which disks' own marker the catalog records seen, which the check asks of each disk (specs.md §10):
 // what it read last when the catalog cannot be read now, so that a disk whose marker went stays missing.
 func (l *loop) markersSeen(ctx context.Context) disks.Seen {
-	db, err := catalog.OpenPool(ctx, l.set.catalog, l.opt.Config.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, l.set.catalog, l.opt.Config.PoolID)
 	if err == nil {
 		var seen map[string]string
 		seen, err = catalog.MarkersSeen(ctx, db)
@@ -1547,6 +1553,22 @@ func (l *loop) versionsPurged(nowNS int64) []alerts.VersionsPurged {
 	return out
 }
 
+// catalogBehind looks at the catalog as it is, and says whether it is one that only the lock brings up to date:
+// whatever else refuses it stops the daemon as it starts.
+func catalogBehind(ctx context.Context, file, poolID string) (bool, error) {
+	db, err := catalog.OpenPoolAsItIs(ctx, file, poolID)
+	switch {
+	case errors.Is(err, catalog.ErrBehind):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("%w", err)
+	}
+	if err := db.Close(); err != nil {
+		return false, fmt.Errorf("%w", err)
+	}
+	return false, nil
+}
+
 // locked runs fn on the catalog, under its lock, which it takes after the others' and lets go of last. The lock is
 // the one a command takes, on a descriptor this process keeps open and never closes (specs.md §25): the daemon has
 // the catalog open for other uses meanwhile, as its API's answers, and closing a descriptor of the catalog's file,
@@ -1755,7 +1777,7 @@ func (l *loop) lookAtDevices(ctx context.Context) {
 	if !l.opt.Apply {
 		return
 	}
-	db, err := catalog.OpenPool(ctx, l.set.catalog, l.opt.Config.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, l.set.catalog, l.opt.Config.PoolID)
 	if err != nil {
 		l.log.Warn("the physical disks of the pool are not looked at", "error", err)
 		return

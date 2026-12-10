@@ -241,7 +241,7 @@ func verbOf(change string) string {
 // while its device fails every read, and the copy of a disk that reads nothing counted, with no pass since to find it
 // missing.
 func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk, record bool) (held []string, refusal, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}
@@ -312,7 +312,7 @@ func heldElsewhere(c *config.Config, verdicts []disks.Verdict, id string) (held 
 // every read (the maintainer, 2026-12-09; specs.md §25). The disk it marks keeps the verdict of its own check: one
 // whose confirmation fails while the catalog holds it online is one whose look fails, and stays in service.
 func lookBeforeFail(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk) (held []string, refusal, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}
@@ -364,7 +364,7 @@ func dropPlanned(ctx context.Context, c *config.Config, id string, nowNS int64) 
 // readHolds reads what the catalog knows the disk holds: what depends on it counted on the disks of held, or on those
 // the catalog last recorded holding a copy when held is nil.
 func readHolds(ctx context.Context, c *config.Config, id string, held []string, out *diskChangeOutput) (err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
@@ -508,7 +508,7 @@ func showDisk(ctx context.Context, c *config.Config, m disks.Machine, d *config.
 	if d.Domain != "" {
 		out.Domain = &d.Domain
 	}
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

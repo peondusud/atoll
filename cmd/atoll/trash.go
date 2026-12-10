@@ -249,7 +249,7 @@ func trashList(configPath string, args []string, stdout, stderr io.Writer) int {
 
 // writeTrash reads the catalog and touches no disk (specs.md §17.4), and writes as it reads.
 func writeTrash(ctx context.Context, c *config.Config, asJSON bool, stdout io.Writer) (err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}

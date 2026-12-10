@@ -106,7 +106,7 @@ func parseNamesCheck(args []string) (namesArgs, error) {
 
 // namesCheck reads every path of the catalog and gives the report. It looks at no disk.
 func namesCheck(ctx context.Context, c *config.Config, under string) (out *namesOutput, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

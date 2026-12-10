@@ -2,6 +2,28 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A command that takes no lock brings nothing up to date, 2026-12-10 (specs.md §9, §15.8, §21.2, §25; the maintainer's remedy (a) of that day)
+
+A command that only reads migrated the catalog when it opened it, outside the lock: after an upgrade of the package, the first `atoll status` brought the catalog to the new schema under the daemon of the release before, whose passes then all failed on a catalog newer than its binary. Every opening did the same of the keys of the names, computed again when another version had computed them: a write of every row, outside the lock.
+
+- **The remedy, (a)**: two openings. `catalog.OpenPool`, for what holds the catalog's lock, brings the schema and the keys up to date, as before. `catalog.OpenPoolAsItIs`, for what holds none, applies no migration and computes no key again: a catalog of a lower version, or whose `lpath_key_version` is another's, is refused with `catalog.ErrBehind`, exit code 1, and the CLI says what brings it up to date, a restart of the daemon or a command that takes the lock, after which a daemon of the release before refuses it (one message, with its French). It begins no transaction, where every opening took the catalog's write lock for its check of `meta`.
+- **Who opens as it is**: `atoll status`, `capacity`, `conflicts list`, `guard list`, `disk list`, `disk show`, `dupes`, `mergerfs-config`, `names check`, `rules check`, `trash list`, `catalog verify`, `scrub --dry-run`, each look of the disk commands, `atoll mount`, and what the daemon opens between its passes (the check of its disks, the devices at its start, the spin).
+- **The disk commands** take the lock for the configuration and looked at the catalog after, through functions their `--dry-run` shares: they now bring the catalog up to date once they have the lock (`upToDate`, in `lockedConfig`), and every look opens it as it is.
+- **The daemon** looks at the catalog as it is when it starts, and a catalog behind is brought up to date under its lock once the service manager was told `READY=1`, before the first check of the disks: a command may hold the lock for longer than the start may take.
+- **`atoll init` run again** migrated too, with no lock: `catalog.Create` now looks at a catalog that is there as it is, and leaves one that has its pool, behind or another pool's (which it migrated before it refused it). It still ends the making of a catalog with no `pool_id`, which nothing else opens.
+- **Tests first**: `cmd/atoll/catalogbehind_test.go` failed on the code as it was, each command exiting 0 with the keys computed again under no lock; it holds every command above on a catalog behind by its keys and by its schema, the view's opening, and the commands that take the lock bringing it up to date. `internal/catalog/asitis_test.go`: a catalog one migration behind, the keys, the refusals, no write lock taken. `internal/daemon/behind_test.go`: ready while a command holds the lock, up to date once it is free, and the checks leaving a catalog put behind under the daemon that runs.
+- **No conformance scenario**: the runner reaches the binary and the filesystem, and has no step that puts a catalog behind its binary.
+- **Mutants by hand**: 38 on a scratch copy of the tree, each a rule of the opening turned, a refusal dropped, or one opening put back to `OpenPool`. 36 killed at once; one more by a case added, `atoll disk remove --evacuate --dry-run`, the one command that reads what a disk holds before any other look. One argued, not killed: `atoll init` opens again, as it is, the catalog it just made whole, to start its operations past the disks' (`startPastTheDisks`); either opening gives the same there.
+- **To confirm**, each in `CONFIRM.md`:
+  1. The keys of the names are left too, beyond the words of the decision: computing them again is a write of every row under the daemon of the release before.
+  2. The key of the view's inode numbers is still drawn by the first command that opens a catalog up to date, with the lock or without: the rule of 2026-12-09, unchanged. A catalog that is refused is not given one.
+  3. `atoll init` run again leaves a catalog behind, exit code 1.
+  4. The daemon says it is ready before it waits for the lock.
+  5. The disk commands bring the catalog up to date where they take the lock, so a catalog that is not there, or another pool's, is refused there, before what the command checked first.
+  6. `atoll rules check` and `atoll disk list` go on without a catalog behind, as without one they cannot open.
+  7. `atoll mount` is refused a catalog behind, and its unit starts it again every 10 s until the daemon has brought the catalog up to date: after an upgrade the view serves nothing until the daemon is restarted.
+  8. A catalog of another pool says so before its version.
+
 ## A folder goes once a reprise finished the move that emptied it, 2026-12-10 (specs.md §17.5; flaw 74, the maintainer's remedy (a) of that day)
 
 Flaw 74 of `conformance/models/README.md`: a folder Atoll made stayed for good, empty, where a reprise finished the move to the trash, or the rename, that emptied it. The run that left that operation `planned`, its disk lost, recorded the folders as looked at through it, and the journal is read from after the record.

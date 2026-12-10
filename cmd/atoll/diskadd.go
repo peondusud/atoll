@@ -411,7 +411,7 @@ func (a *diskAdding) checkMarker(c *config.Config) error {
 // checkCatalogTakes asks the catalog whether it knows another disk by this id or this identifier, which holds
 // something, so that what it knows is never read against this one (specs.md §9).
 func checkCatalogTakes(ctx context.Context, c *config.Config, d *config.Disk) (err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}

@@ -60,7 +60,7 @@ func openView(ctx context.Context, c *config.Config) (db *sql.DB, release func()
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err = catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err = catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		release()
 		return nil, nil, fmt.Errorf("%w", err)

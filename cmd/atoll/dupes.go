@@ -65,7 +65,7 @@ func runDupes(configPath string, args []string, stdout, stderr io.Writer) int {
 }
 
 func dupes(ctx context.Context, c *config.Config, p *dupesArgs) (out *dupesOutput, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

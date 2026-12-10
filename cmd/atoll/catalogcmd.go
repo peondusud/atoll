@@ -202,7 +202,7 @@ func differs(list []scanDisk) bool {
 }
 
 func verifyCatalog(ctx context.Context, c *config.Config, m disks.Machine) (out *catalogVerifyOutput, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

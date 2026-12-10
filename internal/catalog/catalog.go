@@ -14,10 +14,15 @@ import (
 	"github.com/peondusud/atoll/schema"
 )
 
+// ErrBehind says that a catalog is not this version of Atoll's, by its schema or by what its meta rows hold, where the
+// process that opens it holds no lock to bring it up to date under (specs.md §9, §25).
+var ErrBehind = errors.New("it is behind this version of Atoll, and is brought up to date only under its lock")
+
 // Open opens the catalog at an absolute path, creating it if needed, and brings its schema up
-// to date. Every connection has the pragmas of specs.md §9, which Open checks: a filesystem
-// that cannot do WAL must fail here, not lose a journal entry later. A catalog from a newer
-// version is refused.
+// to date: the opening of a process that holds the catalog's lock, or that makes the catalog
+// (specs.md §9, §25). Every connection has the pragmas of specs.md §9, which Open checks: a
+// filesystem that cannot do WAL must fail here, not lose a journal entry later. A catalog from
+// a newer version is refused.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	db, err := connect(path)
 	if err != nil {
@@ -48,20 +53,26 @@ func connect(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// prepare checks the pragmas and applies the migrations. busy_timeout does not cover turning a
-// new file to WAL, measured with several processes opening one at once, so a busy catalog is
-// tried again here for up to about 5 s.
+// prepare checks the pragmas and applies the migrations.
 func prepare(ctx context.Context, db *sql.DB) error {
 	list, err := schema.Migrations()
 	if err != nil {
 		return err
 	}
+	return whileBusy(ctx, func() error {
+		if err := checkPragmas(ctx, db); err != nil {
+			return err
+		}
+		return migrate(ctx, db, list)
+	})
+}
+
+// whileBusy runs the first steps of an opening. busy_timeout does not cover turning a new file to WAL, measured with
+// several processes opening one at once, so a busy catalog is tried again here for up to about 5 s.
+func whileBusy(ctx context.Context, step func() error) error {
 	const sqliteBusy = 5
 	for attempt := 0; ; attempt++ {
-		err := checkPragmas(ctx, db)
-		if err == nil {
-			err = migrate(ctx, db, list)
-		}
+		err := step()
 		var failure *sqlite.Error
 		if err == nil || !errors.As(err, &failure) || failure.Code()&0xff != sqliteBusy || attempt == 100 {
 			return err
@@ -98,19 +109,27 @@ func checkPragmas(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// migrate applies the migrations a catalog does not have yet, each in its own transaction with
-// its user_version, so a failure leaves the catalog at the version before it.
-func migrate(ctx context.Context, db *sql.DB, list []schema.Migration) error {
-	var current int
+// versions reads the schema version of a catalog, and gives that of the last of the migrations: a catalog from a
+// newer version is refused.
+func versions(ctx context.Context, db *sql.DB, list []schema.Migration) (current, latest int, err error) {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
-		return fmt.Errorf("user_version: %w", err)
+		return 0, 0, fmt.Errorf("user_version: %w", err)
 	}
-	latest := 0
 	if len(list) > 0 {
 		latest = list[len(list)-1].Version
 	}
 	if current > latest {
-		return fmt.Errorf("schema version %d, newer than this version of Atoll (%d)", current, latest)
+		return 0, 0, fmt.Errorf("schema version %d, newer than this version of Atoll (%d)", current, latest)
+	}
+	return current, latest, nil
+}
+
+// migrate applies the migrations a catalog does not have yet, each in its own transaction with
+// its user_version, so a failure leaves the catalog at the version before it.
+func migrate(ctx context.Context, db *sql.DB, list []schema.Migration) error {
+	current, _, err := versions(ctx, db, list)
+	if err != nil {
+		return err
 	}
 	for _, m := range list {
 		if m.Version > current {

@@ -114,7 +114,7 @@ func knownChecks(ctx context.Context, c *config.Config, m disks.Machine, warn fu
 // knownOf reads what a check asks of the catalog: which disks' own marker it records seen, and which disks it holds
 // missing.
 func knownOf(ctx context.Context, c *config.Config) (seen disks.Seen, held disks.Held, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}

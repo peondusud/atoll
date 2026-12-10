@@ -258,11 +258,28 @@ func lockedConfig(ctx context.Context, configPath string, first *config.Config, 
 	if err == nil && catalogPath(c) != catalogPath(first) {
 		err = errors.New(T("the configuration names another catalog since this command started: nothing is changed, run it again"))
 	}
+	if err == nil {
+		err = upToDate(ctx, c)
+	}
 	if err != nil {
 		release()
 		return nil, nil, nil, err
 	}
 	return text, c, release, nil
+}
+
+// upToDate brings the catalog up to this version of Atoll for a command that holds its lock and looks at the catalog
+// after, each time as what holds no lock does, since its --dry-run holds none: its schema and the keys of its names
+// (specs.md §9, §25).
+func upToDate(ctx context.Context, c *config.Config) error {
+	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	return nil
 }
 
 // configInPlace says what a replacement of the configuration left (fsx.ReplaceFile): the new one in place, with a
@@ -282,6 +299,10 @@ func usage(stderr io.Writer, message string) int {
 
 func failure(stderr io.Writer, err error) int {
 	report(stderr, err.Error())
+	if errors.Is(err, catalog.ErrBehind) {
+		// What brings it up to date, in the user's language (specs.md §9, §25).
+		report(stderr, T("the catalog is that of a release of Atoll before this one, and this command, which takes no lock, leaves it so: restarting the daemon brings it up to date, as does a command that takes the catalog's lock, such as atoll scan, after which a daemon of the release before refuses it"))
+	}
 	if errors.Is(err, watch.ErrCatalogOlder) {
 		// What to do, in the user's language: the error itself comes from below the CLI (specs.md §9).
 		report(stderr, T("the catalog is older than what a disk holds, as a backup put back is: atoll catalog rebuild makes a new catalog from the disks"))

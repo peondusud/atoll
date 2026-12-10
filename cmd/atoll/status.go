@@ -147,7 +147,7 @@ func runStatus(configPath string, args []string, stdout, stderr io.Writer) int {
 }
 
 func writeStatus(ctx context.Context, c *config.Config, parsed statusArgs, stdout io.Writer) (err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}

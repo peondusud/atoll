@@ -87,7 +87,7 @@ func (l *loop) recordSpin(ctx context.Context) {
 	if len(todo) == 0 {
 		return
 	}
-	db, err := catalog.OpenPool(ctx, l.set.catalog, l.opt.Config.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, l.set.catalog, l.opt.Config.PoolID)
 	if err != nil {
 		l.log.Warn("which disks are in standby is not recorded: the next check tries again", "error", err)
 		return

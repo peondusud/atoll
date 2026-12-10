@@ -198,7 +198,7 @@ func (a *diskMarking) finish(ctx context.Context, configPath string, c *config.C
 
 // markerSeen says whether the catalog records the disk's own marker seen, on the filesystem the configuration gives it.
 func markerSeen(ctx context.Context, c *config.Config, d *config.Disk) (seen bool, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return false, fmt.Errorf("%w", err)
 	}

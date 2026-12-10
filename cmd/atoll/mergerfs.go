@@ -217,7 +217,7 @@ func omvText(o *view.OMV) string {
 // configuration, as the output of --json and as view gives it. An error is the configuration or the catalog that
 // cannot be used, or a pool mergerfs cannot take.
 func mergerfsConfig(ctx context.Context, file string, c *config.Config) (out *mergerfsOutput, m *view.Mergerfs, err error) {
-	db, err := catalog.OpenPool(ctx, file, c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, file, c.PoolID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}
