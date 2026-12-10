@@ -96,9 +96,12 @@ func TestKeptLockWaitsForACommand(t *testing.T) {
 	said := 0
 	got := make(chan error, 1)
 	var release func()
+	// The descriptor the first try opened, read where the wait says it waits: in the wait's own goroutine, as only the
+	// daemon's loop ever touches a kept lock, and read here once the wait has ended.
+	var first *os.File
 	go func() {
 		var err error
-		release, err = k.Wait(t.Context(), func() { said++ })
+		release, err = k.Wait(t.Context(), func() { said++; first = k.file })
 		got <- err
 	}()
 	time.Sleep(3 * lockRetry)
@@ -107,12 +110,11 @@ func TestKeptLockWaitsForACommand(t *testing.T) {
 		t.Fatalf("the lock was had while a command held it: %v", err)
 	default:
 	}
-	first := k.file
 	command()
 	if err := <-got; err != nil || said != 1 {
 		t.Fatalf("once free: %v, said %d times", err, said)
 	}
-	if k.file != first || !busy(t, file) {
+	if first == nil || k.file != first || !busy(t, file) {
 		t.Error("the lock had is not the one tried for, on its descriptor")
 	}
 	release()
