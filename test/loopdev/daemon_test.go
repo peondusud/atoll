@@ -431,9 +431,6 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 						t.Errorf("a read of the file held open through the view, once its disk was lost: %q, %v; want its copy in sync on the other disk",
 							data[:n], err)
 					}
-					if !strings.Contains(view.said(), "a read through the view failed, and goes on from another copy in sync") {
-						t.Errorf("the view does not say that the read fell over:\n%s", view.said())
-					}
 					if err := held.Close(); err != nil {
 						t.Errorf("its close: %v", err)
 					}
@@ -460,6 +457,10 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				}
 				if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {
 					t.Errorf("%s operations left planned", got)
+				}
+				// Asked last: what the view said is read once its process has ended, and asking ends it.
+				if said := view.said(); held != nil && !strings.Contains(said, "a read through the view failed, and goes on from another copy in sync") {
+					t.Errorf("the view does not say that the read fell over:\n%s", said)
 				}
 			})
 		}
