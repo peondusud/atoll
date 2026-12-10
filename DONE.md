@@ -2,6 +2,20 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The API's socket stays where something still answers on it, 2026-12-10 (specs.md §25.1)
+
+- **What it was** (the review of 2026-12-09, TODO.md): the daemon replaced whatever socket it found at `api.socket`, on its type alone (`fsx.ListenSocket`), with no look for a daemon that still listens there. A second daemon given the same path, as two pools left with the default `/run/atoll/atoll.sock`, took the first's place: the first went on running and answered nobody, and when the second stopped it removed the path.
+- **The test first**: `TestListenSocketLeavesASocketThatStillAnswers` (`internal/fsx`): a second listener at the path of one that still answers. Seen failing: the socket was replaced, and the first listener's path was gone once the second closed.
+- **The rule** (§25.1): a socket an earlier run left at that path, one that refuses a connection, is replaced. One that still answers is another daemon's, and stays. So does one that neither takes a connection nor refuses it, and anything else there; the socket is then off, with a line of the log, as before for a file at its path.
+- **The code**: `ListenSocket` asks the socket it finds, by a connection (`nobodyListens`): refused, `ECONNREFUSED`, nobody listens and it is replaced; made, it is closed at once and the path stays; any other answer, the path stays. A connection to a Unix socket is made or fails at once, a full queue included (`EAGAIN`), so nothing waits and no time limit is needed: a first form with one of 2 s was removed for want of a case that reaches it.
+- **Tests**: that one, with a socket nobody listens on replaced; `TestListenSocketLeavesASocketThatDoesNotSay`, a socket of another kind that something reads (`unixgram`) and one whose queue of connections is full, each left at its path, the answer at once; `TestTheAPISocket` (`cmd/atoll`) still replaces what an earlier run left.
+- **Mutants**: six by hand, all killed: a socket that still answers replaced; one that refuses not replaced, seen by `internal/fsx` and by the API's test; one that does not say replaced; no socket asked; a refusal told from no other error.
+- **Specs and models**: §25.1's sentence says the rule; no model cites §25.1. No scenario: the runner's daemon runs `--until-idle`, which opens no API.
+- **Choices made alone, to confirm**:
+  - a socket whose answer is neither a connection nor a refusal stays, where it was replaced: one of another account the daemon may not write to (`EACCES`), one of another kind, one whose queue is full. Its listener cannot be ruled out, and the cost is a socket off until the file is removed by hand;
+  - the daemon that finds another's socket runs on with its socket off, as for anything else at the path: it does not stop.
+- **Checked before the commit**: the whole tests of `internal/fsx` and `cmd/atoll`, golangci-lint on both, `go test ./conformance/models`. The loop-device tests start their daemon on a folder with no socket, where nothing changes: the replay in qemu of the commit before stands for this one.
+
 ## A scrub's dry run records nothing of the disks either, 2026-12-10 (specs.md §25)
 
 - **What it was** (TODO.md, read on 2026-12-09 and not measured then): `atoll scrub --dry-run` takes no lock on the catalog, and its line in §25 says it "reads, and records nothing". Its session opened with the mount check that records the disks' rows (`trash.Open`, `watch.CheckDisks`, `catalog.SyncDisks`): the state of each disk, its room, when it was last seen, and the retirement of a disk the configuration has no more. A dry run beside the daemon wrote the catalog outside the lock.
