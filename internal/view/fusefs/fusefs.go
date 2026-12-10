@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"log/slog"
 	"syscall"
@@ -18,11 +17,13 @@ import (
 	"github.com/peondusud/atoll/internal/view/writer"
 )
 
-// node is one path of the view; the root's path is "". w writes on a user's behalf, nil in a view read only.
+// node is one path of the view; the root's path is "". w writes on a user's behalf, nil in a view read only. numbers
+// gives each path its inode number, under the key of the pool's catalog.
 type node struct {
 	fs.Inode
-	tree *view.Tree
-	w    *writer.Writer
+	tree    *view.Tree
+	w       *writer.Writer
+	numbers *view.Numbers
 }
 
 var (
@@ -111,7 +112,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 
 // child is the node of a path below this one, which presents v.
 func (n *node) child(ctx context.Context, p string, v *view.Node) *fs.Inode {
-	return n.NewInode(ctx, &node{tree: n.tree, w: n.w}, stableOf(p, v))
+	return n.NewInode(ctx, &node{tree: n.tree, w: n.w, numbers: n.numbers}, stableOf(n.numbers, p, v))
 }
 
 // stableOf is how go-fuse knows the node of a path, whose Ino it gives the kernel as the path's inode number (specs.md
@@ -119,26 +120,14 @@ func (n *node) child(ctx context.Context, p string, v *view.Node) *fs.Inode {
 // view presents it from and that copy's file key, its inode there, so that the names of a hard link share their number
 // as on the disk, and programs that look for hard links by it find them; Gen, its path's, keeps each name a node of its
 // own, as go-fuse knows a node by all three, so that what is asked of either is made at its own path. Anything else is
-// numbered by its path. The numbers of a path and of a hard link are hashes of strings that never meet, as a path holds
-// no NUL.
-func stableOf(p string, v *view.Node) fs.StableAttr {
+// numbered by its path. Each number is the same at each lookup, so that go-fuse gives the kernel the node it already
+// knows once its 1 s are over, rather than a new one at each lookup, and is a keyed hash, under the key of the pool's
+// catalog: who makes a name cannot give it the number of another, which go-fuse would take for the same node.
+func stableOf(numbers *view.Numbers, p string, v *view.Node) fs.StableAttr {
 	if v.Kind == view.NodeFile && v.Nlink > 1 && v.FileKey != "" {
-		return fs.StableAttr{Mode: syscall.S_IFREG, Ino: inoOf("\x00" + v.Disk + "\x00" + v.FileKey), Gen: inoOf(p)}
+		return fs.StableAttr{Mode: syscall.S_IFREG, Ino: numbers.Link(v.Disk, v.FileKey), Gen: numbers.Path(p)}
 	}
-	return fs.StableAttr{Mode: kindMode(v.Kind), Ino: inoOf(p)}
-}
-
-// inoOf numbers a path, or a hard link's disk and key, the same at each lookup, so that go-fuse gives the kernel the
-// node it already knows once its 1 s are over, rather than a new one at each lookup: FNV-1a, past the numbers FUSE
-// reserves.
-func inoOf(p string) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(p))
-	ino := h.Sum64()
-	if ino <= fuse.FUSE_ROOT_ID || ino == ^uint64(0) {
-		ino += 2
-	}
-	return ino
+	return fs.StableAttr{Mode: kindMode(v.Kind), Ino: numbers.Path(p)}
 }
 
 func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
@@ -159,7 +148,7 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	dir := n.logical()
 	for i := range children {
 		c := &children[i]
-		entries = append(entries, fuse.DirEntry{Name: c.Name, Mode: kindMode(c.Node.Kind), Ino: stableOf(join(dir, c.Name), &c.Node).Ino})
+		entries = append(entries, fuse.DirEntry{Name: c.Name, Mode: kindMode(c.Node.Kind), Ino: stableOf(n.numbers, join(dir, c.Name), &c.Node).Ino})
 	}
 	return fs.NewListDirStream(entries), 0
 }
@@ -243,8 +232,9 @@ const Type = "fuse.atoll"
 const device = "/dev/fuse"
 
 // Mount serves the view at mount until Unmount, read only when w is nil, and writing through w otherwise: mounted by
-// mount(2) when the process holds CAP_SYS_ADMIN, as its units give it, and by fusermount otherwise.
-func Mount(tree *view.Tree, mount string, w *writer.Writer) (*Mounted, error) {
+// mount(2) when the process holds CAP_SYS_ADMIN, as its units give it, and by fusermount otherwise. numbers gives each
+// path its inode number.
+func Mount(tree *view.Tree, mount string, w *writer.Writer, numbers *view.Numbers) (*Mounted, error) {
 	// Said here: go-fuse would say only that fusermount failed, once mount(2) had.
 	if err := fsx.CanReadWrite(device); err != nil {
 		return nil, fmt.Errorf("%w: FUSE needs it readable and writable by this account, as udev makes it (mode 0666)", err)
@@ -255,7 +245,7 @@ func Mount(tree *view.Tree, mount string, w *writer.Writer) (*Mounted, error) {
 	if w != nil {
 		options = options[1:]
 	}
-	server, err := fs.Mount(mount, &node{tree: tree, w: w}, &fs.Options{
+	server, err := fs.Mount(mount, &node{tree: tree, w: w, numbers: numbers}, &fs.Options{
 		EntryTimeout: &second, AttrTimeout: &second, NegativeTimeout: &none,
 		MountOptions: fuse.MountOptions{
 			AllowOther: true, FsName: "atoll", Name: "atoll", DirectMount: true, Options: options,

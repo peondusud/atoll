@@ -158,11 +158,12 @@ type runBench struct {
 	o       Options
 	logs    *bytes.Buffer
 	logMu   *sync.Mutex
-	// served is what the view's mount gave, tree and writer what it was given.
-	served *fakeServed
-	tree   *view.Tree
-	w      *writer.Writer
-	mounts chan struct{}
+	// served is what the view's mount gave, tree, writer and numbers what it was given.
+	served  *fakeServed
+	tree    *view.Tree
+	w       *writer.Writer
+	numbers *view.Numbers
+	mounts  chan struct{}
 }
 
 // lockedBuffer is a log's writer that the view's loop and the test read at once.
@@ -235,8 +236,8 @@ func newRunBench(t *testing.T) *runBench {
 	}
 	b.o = Options{Config: c, DB: db, Machine: b.machine, Point: point, Every: 10 * time.Millisecond,
 		Log: slog.New(slog.NewTextHandler(lockedBuffer{mu: b.logMu, buf: b.logs}, nil)),
-		mount: func(tree *view.Tree, _ string, w *writer.Writer) (served, error) {
-			b.tree, b.w = tree, w
+		mount: func(tree *view.Tree, _ string, w *writer.Writer, numbers *view.Numbers) (served, error) {
+			b.tree, b.w, b.numbers = tree, w, numbers
 			b.mounts <- struct{}{}
 			return b.served, nil
 		}}
@@ -273,6 +274,46 @@ func (b *runBench) start(ctx context.Context) <-chan error {
 		b.t.Fatal("the view was never mounted")
 	}
 	return ended
+}
+
+// The view numbers its paths under the key the catalog holds, the same at each mount (specs.md §21.2); with no key in
+// the catalog, which every command that opens it draws, it mounts nothing.
+func TestTheViewIsNumberedUnderTheCatalogsKey(t *testing.T) {
+	var first uint64
+	b := newRunBench(t)
+	for range 2 {
+		ctx, stop := context.WithCancel(t.Context())
+		ended := b.start(ctx)
+		key, err := catalog.ViewNumberKey(t.Context(), b.o.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := view.NewNumbers(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := b.numbers.Path("Films/a.mkv")
+		if got != want.Path("Films/a.mkv") || (first != 0 && got != first) {
+			t.Errorf("Films/a.mkv has the number %d, want %d under the catalog's key, %d at the mount before", got, want.Path("Films/a.mkv"), first)
+		}
+		first = got
+		stop()
+		if err := <-ended; err != nil {
+			t.Fatalf("the view ended with %v", err)
+		}
+	}
+	if _, err := b.o.DB.ExecContext(t.Context(), "DELETE FROM meta WHERE key = 'view_number_key'"); err != nil {
+		t.Fatal(err)
+	}
+	err := Run(t.Context(), b.o)
+	if err == nil || !strings.Contains(err.Error(), "view_number_key") {
+		t.Errorf("with no key in the catalog: %v", err)
+	}
+	select {
+	case <-b.mounts:
+		t.Error("the view was mounted with no key")
+	default:
+	}
 }
 
 // The view read only (specs.md §21.2): mounted once its first check read every disk, each file read from its
@@ -358,7 +399,9 @@ func TestTheViewSaysWhatItsMountAndUnmountMet(t *testing.T) {
 	}
 
 	b = newRunBench(t)
-	b.o.mount = func(*view.Tree, string, *writer.Writer) (served, error) { return nil, errors.New("no device") }
+	b.o.mount = func(*view.Tree, string, *writer.Writer, *view.Numbers) (served, error) {
+		return nil, errors.New("no device")
+	}
 	if err := Run(t.Context(), b.o); err == nil || !strings.Contains(err.Error(), "mount at "+b.o.Point) {
 		t.Errorf("%v", err)
 	}

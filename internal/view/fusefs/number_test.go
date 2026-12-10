@@ -1,7 +1,9 @@
 package fusefs
 
 import (
+	"encoding/hex"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -11,21 +13,35 @@ import (
 )
 
 type numberVector struct {
+	Key   string `json:"key"`
 	Nodes []struct {
 		Path    string        `json:"path"`
 		Kind    view.NodeKind `json:"kind"`
 		Disk    string        `json:"disk"`
 		FileKey string        `json:"file_key"`
 		Nlink   int64         `json:"nlink"`
+		Number  string        `json:"number"`
 	} `json:"nodes"`
 	Same [][]int `json:"same"`
-	Note string  `json:"note"`
+	// Word and Number are a case of the word's number alone, which internal/view checks.
+	Word   string `json:"word"`
+	Number string `json:"number"`
+	Note   string `json:"note"`
 }
 
 // TestNumberVectors: which paths of the view share their inode number, the names of a hard link on the disk the view
 // presents it from, and no other (specs.md §21.2).
 func TestNumberVectors(t *testing.T) {
 	for i, v := range vectors.Load[numberVector](t, "view_number.json") {
+		if v.Word != "" {
+			continue
+		}
+		var key [32]byte
+		if n, err := hex.Decode(key[:], []byte(v.Key)); err != nil || n != len(key) {
+			t.Fatalf("vector %d (%s): the key %q: %d bytes, %v", i, v.Note, v.Key, n, err)
+		}
+		under, err := view.NewNumbers(key)
+		must(t, err)
 		group := map[int]int{}
 		for g, same := range v.Same {
 			for _, k := range same {
@@ -34,9 +50,12 @@ func TestNumberVectors(t *testing.T) {
 		}
 		numbers := make([]uint64, len(v.Nodes))
 		for k, n := range v.Nodes {
-			numbers[k] = stableOf(n.Path, &view.Node{Kind: n.Kind, Disk: n.Disk, FileKey: n.FileKey, Nlink: n.Nlink}).Ino
+			numbers[k] = stableOf(under, n.Path, &view.Node{Kind: n.Kind, Disk: n.Disk, FileKey: n.FileKey, Nlink: n.Nlink}).Ino
 			if numbers[k] <= fuse.FUSE_ROOT_ID || numbers[k] == ^uint64(0) {
 				t.Errorf("vector %d (%s): %s has %d, a number FUSE reserves", i, v.Note, n.Path, numbers[k])
+			}
+			if got := strconv.FormatUint(numbers[k], 10); got != n.Number {
+				t.Errorf("vector %d (%s): %q has the number %s, want %s", i, v.Note, n.Path, got, n.Number)
 			}
 		}
 		for a := range v.Nodes {
@@ -110,8 +129,8 @@ func TestTheNamesOfAHardLinkShareTheirNumber(t *testing.T) {
 	}
 	// A file of one name keeps its path's number, and the listing says each name's.
 	a, status := b.entry(films, "a.mkv")
-	if !status.Ok() || a.Ino != inoOf("Films/a.mkv") {
-		t.Errorf("a.mkv: %v, ino %d, want its path's %d", status, a.Ino, inoOf("Films/a.mkv"))
+	if !status.Ok() || a.Ino != b.numbers.Path("Films/a.mkv") {
+		t.Errorf("a.mkv: %v, ino %d, want its path's %d", status, a.Ino, b.numbers.Path("Films/a.mkv"))
 	}
 	stream, errno := b.node("Films").Readdir(as(t))
 	if errno != 0 {

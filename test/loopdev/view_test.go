@@ -3,6 +3,7 @@
 package loopdev
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/view"
 	"github.com/peondusud/atoll/internal/view/fusefs"
@@ -57,7 +59,7 @@ func TestViewMatchesMergerfs(t *testing.T) {
 			own := mountPoint(t)
 			mustDo(t, os.MkdirAll(own, 0o755))
 			tree := view.NewTree(b.db, roots, view.Owner{UID: uint32(os.Geteuid()), GID: uint32(os.Getegid())}, time.Now().UnixNano())
-			m, err := fusefs.Mount(tree, own, nil)
+			m, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
 			mustDo(t, err)
 			t.Cleanup(func() { _ = m.Unmount() })
 
@@ -125,9 +127,37 @@ func TestViewMatchesMergerfs(t *testing.T) {
 			if want, got := described(t, merged), described(t, own); got["Music/x.flac"] == "" || got["Music/x.flac"] != want["Music/x.flac"] {
 				t.Errorf("a file whose copies are all corrupt: the view %q, mergerfs %q", got["Music/x.flac"], want["Music/x.flac"])
 			}
+			// The inode numbers are the catalog's key's, the same at the next mount (specs.md §21.2), and two paths have two.
+			numbered := func() map[string]uint64 {
+				out := map[string]uint64{}
+				for _, p := range []string{"Films", "Films/A.mkv", "Music/x.flac"} {
+					var st syscall.Stat_t
+					mustDo(t, syscall.Lstat(filepath.Join(own, p), &st))
+					out[p] = st.Ino
+				}
+				return out
+			}
+			before := numbered()
 			mustDo(t, m.Unmount())
+			again, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
+			mustDo(t, err)
+			t.Cleanup(func() { _ = again.Unmount() })
+			if after := numbered(); !maps.Equal(after, before) || before["Films"] == before["Films/A.mkv"] || before["Films/A.mkv"] == before["Music/x.flac"] {
+				t.Errorf("the inode numbers of a mount %v, of the next %v", before, after)
+			}
+			mustDo(t, again.Unmount())
 		})
 	}
+}
+
+// viewNumbers is the inode numbers of the view under the key the pool's catalog holds, as atoll mount reads it.
+func viewNumbers(t *testing.T, db *sql.DB) *view.Numbers {
+	t.Helper()
+	key, err := catalog.ViewNumberKey(t.Context(), db)
+	mustDo(t, err)
+	numbers, err := view.NewNumbers(key)
+	mustDo(t, err)
+	return numbers
 }
 
 // TestViewBrowsesNoDisk: browsing the view reads the catalog alone (specs.md §21.2, §21.6). Once a disk's device
@@ -165,7 +195,7 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			own := mountPoint(t)
 			mustDo(t, os.MkdirAll(own, 0o755))
 			tree := view.NewTree(b.db, roots, view.Owner{UID: uint32(os.Geteuid()), GID: uint32(os.Getegid())}, time.Now().UnixNano())
-			mounted, err := fusefs.Mount(tree, own, nil)
+			mounted, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
 			mustDo(t, err)
 			t.Cleanup(func() { _ = mounted.Unmount() })
 			before := listedOnly(t, own)

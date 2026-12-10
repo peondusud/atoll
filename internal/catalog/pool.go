@@ -2,7 +2,9 @@ package catalog
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,15 +52,71 @@ func writeMeta(ctx context.Context, db *sql.DB, poolID string) error {
 		case current != nil && *current != poolID:
 			return fmt.Errorf("it belongs to the pool %q, and the configuration says %q", *current, poolID)
 		case current != nil:
-			return nil
+			return ensureNumberKey(ctx, tx)
 		}
 		for _, row := range [][2]string{{"pool_id", poolID}, {"lpath_key_version", names.CollisionKeyVersion}} {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO meta(key, value) VALUES (?, ?)", row[0], row[1]); err != nil {
 				return fmt.Errorf("meta: %w", err)
 			}
 		}
-		return nil
+		return ensureNumberKey(ctx, tx)
 	})
+}
+
+// numberKeyRow is the row of meta that holds the key of the inode numbers of Atoll's own view: 32 bytes drawn at
+// random when the catalog is made, in hexadecimal, lower case (specs.md §9, §21.2).
+const numberKeyRow = "view_number_key"
+
+// ensureNumberKey draws the key of the view's inode numbers where the catalog holds none, as one a release before the
+// key made, or holds what is no key. A key that is there stays: the numbers are the same from a mount to the next.
+func ensureNumberKey(ctx context.Context, tx *sql.Tx) error {
+	current, err := metaValue(ctx, tx, numberKeyRow)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		if _, ok := parseNumberKey(*current); ok {
+			return nil
+		}
+	}
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return fmt.Errorf("the key of the view's inode numbers: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", numberKeyRow, hex.EncodeToString(key[:])); err != nil {
+		return fmt.Errorf("meta: %w", err)
+	}
+	return nil
+}
+
+// parseNumberKey reads a key as its row holds it: 64 hexadecimal digits, lower case, which is what the key read
+// writes back.
+func parseNumberKey(text string) (key [32]byte, ok bool) {
+	raw, err := hex.DecodeString(text)
+	if err != nil || len(raw) != len(key) || hex.EncodeToString(raw) != text {
+		return key, false
+	}
+	copy(key[:], raw)
+	return key, true
+}
+
+// ViewNumberKey is the key of the inode numbers of Atoll's own view, which the catalog of a pool holds from the time
+// it is made, or from its first opening by a release that has the key (specs.md §9, §21.2). It is a secret of the
+// pool: who has it can make a name of the number of another, and no command prints it.
+func ViewNumberKey(ctx context.Context, db *sql.DB) ([32]byte, error) {
+	var text string
+	err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", numberKeyRow).Scan(&text)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return [32]byte{}, fmt.Errorf("meta: no %s: the catalog draws one when a command opens it", numberKeyRow)
+	case err != nil:
+		return [32]byte{}, fmt.Errorf("meta: %w", err)
+	}
+	key, ok := parseNumberKey(text)
+	if !ok {
+		return [32]byte{}, fmt.Errorf("meta: %s is not 64 hexadecimal digits: the catalog draws another when a command opens it", numberKeyRow)
+	}
+	return key, nil
 }
 
 func metaValue(ctx context.Context, tx *sql.Tx, key string) (*string, error) {
@@ -110,6 +168,9 @@ func checkMeta(ctx context.Context, db *sql.DB, poolID string) error {
 			return errors.New("it has no pool: run atoll init")
 		case *pool != poolID:
 			return fmt.Errorf("it belongs to the pool %q, and the configuration says %q", *pool, poolID)
+		}
+		if err := ensureNumberKey(ctx, tx); err != nil {
+			return err
 		}
 		version, err := metaValue(ctx, tx, "lpath_key_version")
 		if err != nil {

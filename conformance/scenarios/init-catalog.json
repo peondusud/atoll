@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a79, \u00a725",
-  "description": "With the configuration there, init creates the catalog, with its pool and the version of its keys. It may run again.",
+  "description": "With the configuration there, init creates the catalog, with its pool, the version of its keys and the key of the view's inode numbers, 32 bytes drawn at random, in hexadecimal. It may run again.",
   "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n",
   "steps": [
     {
@@ -36,6 +36,19 @@
         ],
         [
           "pool_id"
+        ],
+        [
+          "view_number_key"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT length(value), value GLOB '*[^0-9a-f]*' FROM meta WHERE key = 'view_number_key'",
+      "rows": [
+        [
+          64,
+          0
         ]
       ]
     },
