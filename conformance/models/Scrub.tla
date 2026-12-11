@@ -48,7 +48,10 @@
    - a pass (§15.4), which takes a copy changed against its row in as a modification, its content the file's version,
      the other copies sent to the trash and made again from it, or waits, as a guard holds it; it decides nothing of a
      file corrupt or in conflict, and makes again a copy that went to the trash; the copy it reads verified by a read
-     that began with the pass, each it makes by one that began before the rename that gave it its change time.
+     that began with the pass, each it makes by one that began before the rename that gave it its change time. A
+     changed copy a sector of which cannot be read, on a disk that confirms, is no modification, as nothing can hash
+     it, and not corrupt, as its times moved: its file is a conflict, every version kept (PassUnread; the maintainer,
+     2026-12-10). Before, the pass lost that disk at each pass and decided nothing, which is its not running.
    A user edits a chunk of a copy in place, directly or through the view, keeping its modification time (touch -r) or
    not; the world rots a chunk, makes a sector unreadable, makes a read through the cache come back wrong once, loses a
    disk and brings it back, and the clock ticks; Atoll's process may be killed between any two steps.
@@ -71,7 +74,8 @@
    it could not be read, the copy corrupt in the root for good. torn-foreign and unread-found, the maintainer's remedies of
    2026-11-26, are what every instance does; torn-index, checked and holding not, is gone from the model.
 
-   What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it; a conflict
+   What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it, a pass that
+   compares a changed copy with it among them (§15.4: the tests' of internal/jobs); a conflict
    held under a corrupt file, so that every reader here takes a copy of a file that is ok only and one copy at most is
    corrupt (OneCorrupt): the corrupt copy that waits for another, corrupt, that changed, and the one that joins the
    conflict its file holds (§16.1) are the tests' of internal/jobs; the part of a copy that
@@ -582,6 +586,19 @@ PassModify(d) ==
                              !.rct = [x \in Disks |-> IF x = d THEN w.ct[d] ELSE w.ct[x] + 1],
                              !.racy = [x \in Disks |-> IF x = d THEN ReadNow(d) ELSE "racy"]]
     /\ UNCHANGED <<pc, ghost>>
+(* A pass (§15.4; the maintainer, 2026-12-10): a changed copy a sector of which cannot be read, its disk there, which
+   is its confirming: read once more, it cannot be read again, as nothing but a write gives a sector back. Its file is a
+   conflict, every version kept: nothing is written to a disk, the copy loses its verification, and no row changes
+   otherwise. Whatever the other disks: nothing of them is read. ScrubPassUnread holds that the pass decides of
+   such a copy (EventuallyDecided). No instance holds that it says so of that copy alone, the guard on its sector,
+   which is the case itself, nor the verification the copy loses, as nothing here reads a copy of a file in
+   conflict: the tests of internal/jobs hold both (README.md). *)
+PassUnread(d) ==
+    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
+    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] # {}
+    /\ \A x \in Disks : ~cat.op[x].on
+    /\ cat' = [cat EXCEPT !.fst = "conflict", !.ver[d] = FALSE]
+    /\ UNCHANGED <<w, pc, ghost>>
 PassMake(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "none" /\ w.up[d] /\ ~w.at[d] /\ HealthyOf(d) # {}
@@ -636,7 +653,8 @@ Tick ==
 Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJournal \/ RSave \/ RLook \/ RWrite
          \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd
 Atoll == \/ Steps
-         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassMake(d) \/ WholeStart(d)
+         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassMake(d)
+                           \/ WholeStart(d)
          \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
 World == \/ Kill \/ RTear \/ Tick
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
@@ -650,6 +668,8 @@ Spec == Init /\ [][Next]_vars
    disk comes back. *)
 LiveSpec == /\ Spec /\ WF_vars(Steps)
             /\ \A d \in Disks : SF_vars(TakeAgain(d)) /\ SF_vars(Reprise(d)) /\ SF_vars(PassMake(d)) /\ WF_vars(Back(d))
+(* And a pass decides of a copy changed against its row once the lock lets it (§15.4). *)
+LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d))
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -697,4 +717,9 @@ OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt"
 Healed == \A d \in Disks : cat.cs[d] = "corrupt" =>
               ((HealthyOf(d) = {} /\ ~Another(d)) \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
 EventuallyHealed == <>[]Healed
+(* Liveness (§15.4; the maintainer, 2026-12-10): once the world is done, no copy changed against its row stays
+   undecided under a file that is ok, a sector of it unreadable or not: a pass took it in, or called its file a
+   conflict. Taken for its disk's, the read that failed left it so at each pass. *)
+Decided == \A d \in Disks : cat.fst = "ok" /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] => Times(d) = Row(d)
+EventuallyDecided == <>[]Decided
 =============================================================================

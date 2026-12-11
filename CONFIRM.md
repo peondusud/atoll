@@ -30,3 +30,11 @@ From "A copy a disk added brought stays set aside for the decision of a change, 
 
 106. `conformance/vectors/aside.json` takes an optional key, `aside_of_a_change`, the disks of `aside` when left out, and the solver a second function beside `SetAside`, which every other rule still asks. Else: a file of vectors of its own; or one function with the rule as an argument.
 107. The model: `PoolVersionStays` counts a copy of the pool's version on a failed disk too, `AdoptionTouchOne` checks `NoCopyGoesStale`, and the reference asks the wider notion, as the code does, which no instance can tell from the narrower, as the README argues; it has no disk retired. Else: a model with two disks added, a copy its user chose and a disk retired.
+
+From "A changed copy that a pass cannot read, on a disk that confirms, makes its file a conflict, and its disk is lost for it no more" (`DONE.md`, 2026-12-11):
+
+108. [data] The copy a changed one is compared with, of a file no read hashed yet, that a pass cannot read on a disk that confirms is `corrupt`, its file with it, as §15.10 says of such a copy for a read for the hashes, and nothing is decided of the changed copy; the scrub or a repair settles both, a conflict where no other copy is healthy (§16.1). His answer names a changed copy alone. Else: the file a conflict at once, which keeps a read for the hashes from giving the file its hash from a third copy; or the next copy read as the reference in the same pass.
+109. `unreadable` on a copy that is not changed is an error of a vector's input, as `ctime_not_later` is. Else: ignored there.
+110. A slice of the daemon's reads that found the reference corrupt brings a pass at once, for its alert, as a slice of the hashes does. Else: the alert at the next pass that comes anyway.
+111. A read that fails otherwise than by an I/O error, a copy that cannot be looked at once its read failed and a cache that cannot be dropped lose the disk for the pass, as any read that failed did. Else: nothing decided of the copy, its disk kept.
+112. The model: the pass's conflict is one step, held by a liveness under a fairness of its own (`LivePassSpec`, `EventuallyDecided`, `ScrubPassUnread`); its guard and the verification it takes are said held by no instance, and left to the tests. Else: a ghost variable for each.

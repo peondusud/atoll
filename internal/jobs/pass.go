@@ -152,6 +152,10 @@ type Outcome struct {
 	// ClockBehindNS is the newest time the catalog saw when the clock guard stood in this pass, the wall clock earlier
 	// than it, and 0 otherwise (specs.md §15.6); no part of the pass's output.
 	ClockBehindNS int64
+	// FoundCorrupt says that a read of this pass found a copy corrupt, the one a changed copy was to be compared with,
+	// a part of which cannot be read on a disk that confirms (specs.md §15.4): after a slice of the daemon's reads a
+	// pass follows, whose alerts tell of it (specs.md §15.13, §23). No part of the pass's output.
+	FoundCorrupt bool
 }
 
 // Scope holds the disks a pass of the daemon is asked to look at, by id (specs.md §15.13). The pass looks at those, and

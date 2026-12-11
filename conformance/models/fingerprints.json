@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "c5fc5c536132d5e076fe57981aaeae971a2cb306262ec2388f62b06346fb588f"
+      "sha256": "cd19e1519271b189dedd5beebe47878eb305aa40440fc0ff3a99737535afc2e0"
     },
     {
       "section": "10",
@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "580349954c22ba55655eebeba71886f3a6a0d08843259c4c35eb65fb6dc8fd0c"
+      "sha256": "3e6683d6333c4d0baae412dcf6f867db8d1759f8b73542fe309d8f2d1791e02f"
     },
     {
       "section": "15.5",
@@ -135,12 +135,12 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "804d2911e8eed47c46eb2aaef6b773e62d3089b7a979343ff7a73bf1d771cace"
+      "sha256": "d4fac6b55d4cf7672dee7434bee5c2429560158deed0d886b3c5cd7fab6c42a9"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "a24e75d8b53392284750cd525d6a2d644add5c02c752ce70a684c697aece5b7f"
+      "sha256": "396081b9b08dc4a41c5c1bab551b062c6abb7cea731d4d85467763f322ace263"
     },
     {
       "section": "16.1",

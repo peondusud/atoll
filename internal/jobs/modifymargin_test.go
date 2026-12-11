@@ -212,10 +212,12 @@ func TestASliceGoesPastACopyOnADiskItCannotGetTo(t *testing.T) {
 	}
 }
 
-// lostOnRead loses a disk at the first read of one name there: its look took it, and a read for a modification fails.
+// lostOnRead loses a disk at the first read of one name there: its look took it, a read for a modification fails,
+// and the disk does not confirm after it, where one that does leaves the fault to the copy (specs.md §15.4).
 func (b *bench) lostOnRead(id, name string) {
 	b.fail[b.dirs[id]] = func(call, n string) error {
 		if call == "read" && n == name {
+			b.unread[b.dirs[id]] = true
 			return syscall.EIO
 		}
 		return nil

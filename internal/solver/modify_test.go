@@ -28,6 +28,7 @@ type modVector struct {
 		Aside    bool         `json:"aside"`
 		Chosen   bool         `json:"chosen"`
 		Moved    bool         `json:"mtime_moved"`
+		Unread   bool         `json:"unreadable"`
 		Hash     *string      `json:"hash"`
 	} `json:"copies"`
 	Decision *struct {
@@ -60,7 +61,8 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		}
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
-			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, MtimeMoved: c.Moved, Hash: hashOf(c.Hash),
+			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, MtimeMoved: c.Moved, Unreadable: c.Unread,
+			Hash: hashOf(c.Hash),
 		})
 	}
 	return in

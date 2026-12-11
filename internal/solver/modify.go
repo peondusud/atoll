@@ -33,6 +33,8 @@ type ModCopy struct {
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
+	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
+	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
 }
 
@@ -73,7 +75,8 @@ type ModDecision struct {
 
 // Modify says what a pass does with a file whose copy is edited or replaced (specs.md §15.4). It reads nothing:
 // asked with copies not yet read, it says which to read, and asked again with what they gave, it decides. An error
-// means a value outside its closed list, a pending copy, or a disk or position that appears twice.
+// means a value outside its closed list, a pending copy, a disk or position that appears twice, or what only a changed
+// copy has on one that is not.
 func Modify(in *ModInput) (ModDecision, error) {
 	g, err := gate(in)
 	if err != nil || g.kind != "" {
@@ -82,8 +85,10 @@ func Modify(in *ModInput) (ModDecision, error) {
 	copies, changed, others := g.copies, g.changed, g.others
 	d := ModDecision{Changed: disksOf(changed)}
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
-	// power cut that left it empty or short, or a disk put back from an older image; or the changed copies differ.
-	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater }) ||
+	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
+	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
+	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ.
+	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater || c.Unreadable }) ||
 		slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
 		d.Kind = ModConflict
 		return d, nil
@@ -285,8 +290,8 @@ func checkMod(in *ModInput) error {
 		if c.Other && c.Verdict != VerdictReplaced {
 			return fmt.Errorf("modification: %q holds another file, and is %s", c.Disk, c.Verdict)
 		}
-		if c.CtimeNotLater && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
-			return fmt.Errorf("modification: %q has a change time to compare, and is not changed", c.Disk)
+		if (c.CtimeNotLater || c.Unreadable) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
+			return fmt.Errorf("modification: %q has a change time to compare, or a read that failed, and is not changed", c.Disk)
 		}
 		switch c.State {
 		case CopyOK, CopySurplus, CopyStale, CopyCorrupt, CopyUnavailable:

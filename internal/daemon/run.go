@@ -1287,8 +1287,8 @@ func (l *loop) remindAt(due *alerts.Due) {
 
 // readChanged reads, for a slice of time and under the catalog's lock, the changed copies the last pass left, and
 // decides their files as a pass would have (specs.md §15.4, §15.13). A slice runs no job: once nothing is left to read,
-// a pass follows when a slice left it something, the copies a modification made stale, a guard that tripped or a disk
-// lost, and its alerts with it. What a slice could not decide is the next pass's to find again.
+// a pass follows when a slice left it something, the copies a modification made stale, a guard that tripped, a disk
+// lost or a copy found corrupt, and its alerts with it. What a slice could not decide is the next pass's to find again.
 func (l *loop) readChanged(ctx context.Context) {
 	sink := &passSink{folders: map[string]bool{}}
 	var left []jobs.PendingRead
@@ -1317,7 +1317,7 @@ func (l *loop) readChanged(ctx context.Context) {
 		s.CopiedBytes += outcome.Copied
 	})
 	l.toRead = left
-	l.readDecided = l.readDecided || sink.decisions > 0 || outcome.Held || outcome.Partial
+	l.readDecided = l.readDecided || sink.decisions > 0 || outcome.Held || outcome.Partial || outcome.FoundCorrupt
 	if sink.decisions > 0 || sink.operations > 0 || outcome.Held {
 		l.log.Info("changed copies were read", "decisions", sink.decisions, "operations", sink.operations, "left", len(left), "waiting", outcome.Waiting,
 			"partial", outcome.Partial, "held", outcome.Held)

@@ -242,15 +242,11 @@ func TestACopyWhoseSizeAloneMovesDuringItsRead(t *testing.T) {
 	}
 }
 
-// A disk that fails a read is missing, as in a scan, and nothing is decided (specs.md §15.4, §15.10).
+// A disk that fails a read, and does not confirm right after, is missing, as in a scan, and nothing is decided
+// (specs.md §15.4, §15.10).
 func TestADiskThatFailsTheRead(t *testing.T) {
 	b := edited(t)
-	b.fail[b.dirs["t1"]] = func(call, name string) error {
-		if call == "read" && name == "a" {
-			return syscall.EIO
-		}
-		return nil
-	}
+	b.lostOnRead("t1", "a")
 	out := b.pass()
 	if len(out.Decisions) != 0 || len(out.Operations) != 0 || !out.Partial {
 		t.Fatalf("%+v", out)
