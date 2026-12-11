@@ -184,7 +184,8 @@ jobs:
   # runner half again as slow stays near 50. Since 2026-12-10 the 53 instances of ViewNames.tla without the gate that
   # rename folders are run by hand (test/tla/run.sh --by-hand, conformance/models/README.md, Behind the gate), 100
   # minutes of those 3 hours, FlawViewFolderBackThenOnLive among them, each with a twin with the gate in its place
-  # here: the six parts take about 19 minutes each by those times.
+  # here: the six parts take about 19 minutes each by those times. Since 2026-12-11 models-weekly.yml runs those by
+  # hand each week.
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest

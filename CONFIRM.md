@@ -164,3 +164,9 @@ From "The kinds of events are one list, held to the code and to the spec" (`DONE
 92. [contract] A release's file takes the kinds under `lists`, as `events.kind`, beside `events.level`, by the rule of the lists: a kind may be added, none goes. v0.1.0's file has none and is not written again; until the next release is frozen, the tests alone hold the list. Else: a field of its own in the file.
 93. The test holds the levels too, beyond his answer's words: each kind written at one level, `info` or `warning`, and §9's sentence of the levels read against the code.
 94. The test reads the code by its syntax tree, with the standard library alone, and fails on a kind it cannot follow to constants: a kind worked out at run time would have to be written another way. No vector and no scenario, as nothing of the binary changes; the models are confirmed unchanged.
+
+From "The instances by hand run each week" (`DONE.md`, 2026-12-11):
+
+95. The workflow runs on Saturdays at 04:37 UTC, the day before the weekly mutation's many jobs, in three parts of about 33 minutes by the recorded times, each a job of at most 100 minutes, with each instance's log kept 30 days. Else: one job of 100 minutes, or another day.
+96. A part that fails is told by GitHub alone, to whoever watches the repository's workflows: no alert of Atoll's nor an issue opened. Else: an issue opened by the workflow, which would take the right to write issues.
+97. `CLAUDE.md`'s sentence of the workflows names `mutation-weekly.yml` and `mediaservers.yml` as the weekly ones and not this one, as it does not name `collectors.yml`: his to write. §21.2 and §27 say it; the models are confirmed unchanged.

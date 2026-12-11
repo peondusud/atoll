@@ -32,6 +32,7 @@ model-check:
 # The instances of the model the CI leaves out, marked "by hand": those of ViewNames.tla without the gate of specs.md
 # §21.2 that rename folders, which check the rules no journal the gate wrote starts (conformance/models/README.md,
 # Behind the gate). About an hour and a half; before a commit that changes ViewNames.tla or what those rules do.
+# .github/workflows/models-weekly.yml runs them each week, on beta.
 model-by-hand:
 	bash test/tla/run.sh --by-hand
 

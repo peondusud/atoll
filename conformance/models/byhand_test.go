@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -134,5 +135,60 @@ func TestTheRunnerLeavesOutWhatRunsByHand(t *testing.T) {
 	}
 	if !strings.Contains(string(script), `grep -q '^\\\* by hand: ' "$cfg"`) {
 		t.Error(`test/tla/run.sh no longer reads the mark "\* by hand: " of an instance`)
+	}
+}
+
+// TestTheInstancesByHandRunEachWeek pins the workflow that runs them (the maintainer, 2026-12-10: each week, in a
+// workflow of its own on beta, not by hand alone): on a schedule of one day a week and on demand, never on a push; on
+// beta when the schedule starts it; by the runner with --by-hand, in the image the runner names, with nothing but
+// the right to read; and in parts that are every part.
+func TestTheInstancesByHandRunEachWeek(t *testing.T) {
+	read := func(name ...string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, name...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(data), "\r\n", "\n")
+	}
+	workflow := read(".github", "workflows", "models-weekly.yml")
+	image := regexp.MustCompile(`(?m)^image=(eclipse-temurin@sha256:[0-9a-f]{64}) # `).FindStringSubmatch(read("test", "tla", "run.sh"))
+	if image == nil {
+		t.Fatal("test/tla/run.sh names no image by its digest")
+	}
+	for _, want := range []string{
+		"\non:\n  schedule:\n",
+		"\n  workflow_dispatch:\n",
+		"\npermissions:\n  contents: read\n",
+		"\n    container: " + image[1] + " # ",
+		"\n          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}\n",
+		"\n          persist-credentials: false\n",
+		"\n      - run: bash test/tla/run.sh --inside --by-hand\n",
+		"\n      fail-fast: false\n",
+		"\n    timeout-minutes: ",
+	} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("models-weekly.yml lacks %q", want)
+		}
+	}
+	for _, never := range []string{"\n  push:", "pull_request", "contents: write", "secrets."} {
+		if strings.Contains(workflow, never) {
+			t.Errorf("models-weekly.yml has %q", never)
+		}
+	}
+	if crons := regexp.MustCompile(`(?m)^    - cron: "\d+ \d+ \* \* [0-6]"$`).FindAllString(workflow, -1); len(crons) != 1 || strings.Count(workflow, "cron:") != 1 {
+		t.Errorf("models-weekly.yml runs on %q: one day a week", crons)
+	}
+	parts := regexp.MustCompile(`(?m)^        part: \[([0-9, ]+)\]$`).FindStringSubmatch(workflow)
+	of := regexp.MustCompile(`(?m)^          TLA_PART: \$\{\{ matrix\.part \}\}/(\d+)$`).FindStringSubmatch(workflow)
+	if parts == nil || of == nil {
+		t.Fatalf("models-weekly.yml names its parts %q of %q", parts, of)
+	}
+	var every []string
+	for k := 1; len(every) < 16 && strings.Join(every, ", ") != parts[1]; k++ {
+		every = append(every, strconv.Itoa(k))
+	}
+	if strings.Join(every, ", ") != parts[1] || strconv.Itoa(len(every)) != of[1] {
+		t.Errorf("models-weekly.yml runs the parts [%s] of %s: every part of them, once", parts[1], of[1])
 	}
 }

@@ -1,0 +1,62 @@
+# The instances of the TLA+ model that ci.yml leaves out, those a line "\* by hand: <why>" of their comments marks
+# (test/tla/run.sh --by-hand, make model-by-hand; conformance/models/README.md, Behind the gate), each week and on
+# demand, never on a push (the maintainer, 2026-12-10): the instances of ViewNames.tla without the gate of specs.md
+# §21.2 that rename folders, which check the rules no journal the gate wrote starts. A change to ViewNames.tla, or to
+# what those rules say, that breaks one of them passes ci.yml, each having a twin with the gate there, and fails here
+# within a week. By TLC in the image of test/tla/run.sh, as ci.yml's tla-part, in parts that run at once
+# (TLA_PART): 100 minutes in all by the times of test/tla/times.txt on GitHub's runner, 33 for each of three, one of
+# them holding FlawViewFolderBackThenOnLive, 32 minutes alone. Each instance's log goes to an artifact. GitHub starts
+# a schedule from the default branch's file: this one runs each week once it is in main.
+name: Models by hand, weekly
+
+on:
+  schedule:
+    # Saturdays at 04:37 UTC, on beta, where the work is: the day before mutation-weekly.yml's many jobs.
+    - cron: "37 4 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in ci.yml: git trusts the checkout of a container job.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: "*"
+
+concurrency:
+  group: models-weekly
+  cancel-in-progress: false
+
+jobs:
+  by-hand:
+    name: by hand (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    container: eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
+    # Three times what a part takes by those times: a runner twice as slow still ends.
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      # A dispatch checks the branch it was started on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin/tla/tla2tools-*.jar
+          key: tla2tools-${{ hashFiles('test/tla/run.sh') }}
+          restore-keys: tla2tools-
+      - run: bash test/tla/run.sh --inside --by-hand
+        env:
+          TLA_PART: ${{ matrix.part }}/3
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: models-by-hand-${{ matrix.part }}
+          path: bin/tla/*.log
+          if-no-files-found: ignore
+          retention-days: 30
