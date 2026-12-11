@@ -9,7 +9,7 @@
 # ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand, and for the six of a rename
 # onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it, and for
 # ViewFoldersNoReplace and its twin, of observation 20, and on 2026-12-11 for ScrubWholeRead, for ScrubBesideAway
-# and ScrubBesideLive, for ConflictsCorrupt, whose states grew, and for ScrubPassUnread. An instance this file
+# and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -350,3 +350,4 @@
 118 ViewReplaceApart
 33 ViewReplaceApartLive
 171 ViewReplaceApartRestore
+20 ViewReplaceDirect

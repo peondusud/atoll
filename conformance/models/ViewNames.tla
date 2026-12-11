@@ -768,7 +768,10 @@ Resolve(v) ==
        THEN /\ SetSt(v, IF At(d, o.q) = o.key THEN "done" ELSE "undone", objs, root, FALSE)
             /\ UNCHANGED <<objs, root>>
        ELSE IF o.k = "replace"
-       \* its copy's disk is asked first, through its own handle: with none there, it stays planned (resolveTrash)
+       \* its copy's disk is asked first, through its own handle: with none there, it stays planned (resolveTrash).
+       \* A reprise with no handle there could only take the copy as not in the trash, or as in it: seven instances
+       \* tell each from the wait (README.md, 2026-12-11). None tells a reprise that reads trash[o.td] with no handle
+       \* there, as the variable holds what the code cannot read: it resolves as one with the disk there would.
        THEN IF ~VUp(o.td)
             THEN UNCHANGED <<objs, root, vops, ghost>>
             ELSE IF o.tkey \notin trash[o.td]
@@ -860,7 +863,16 @@ ViewSteps ==
    folder's rename planned on any disk its journal names as a holder too. *)
 
 (* The name a replacement lands on, on the disk whose copy it sends to the trash, when that is another than its
-   rename's (jobs.viewPlannedOn; the maintainer's decision 8 of 2026-12-09). *)
+   rename's (jobs.viewPlannedOn; the maintainer's decision 8 of 2026-12-09). What the wait there is for is the time
+   between the replacement's journal and its trash: a copy a user removed there directly then would read as the
+   view's own, its file deleted whatever deletes.direct says, and the replacement undone since (DirectKept, which
+   ViewReplaceDirect and the instances that replace with deletes.direct at restore check; README.md, 2026-12-11).
+   Once the copy is in the trash the wait only puts the walk's decision off: the walk reads the copy as the view's
+   own while the replacement is planned as once it is done (ThroughView), and a replacement whose copy is in the
+   trash is never undone (Resolve), nothing here taking a copy out of a trash. The wait stands in two places, Waited
+   and PlannedAtStart, and taken out of either alone no instance tells it: a walk that decides while the replacement
+   is planned finds it planned now, and planned when its pass began or journaled since, where a walk waits too
+   (SinceAt). Both are kept: the second is the code's, whose walk reads the operations once, when its pass begins. *)
 TrashAt(v, d, p) == vops[v].k = "replace" /\ vops[v].td = d /\ p = vops[v].q
 
 Waited(d, p) == \E v \in VIds :
@@ -1921,6 +1933,18 @@ NoUserDataLost == \A v \in ghost.written \ ghost.udest : Held(v)
 (* §21.2, The view's journal: an operation is done only once what it names happened on its disk, and undone only
    when it did not, so that the view presents, and a pass waits at, what is there. *)
 ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
+
+(* §21.2, "a copy the view sent to the trash", and §15.5: a walk reads a copy gone as the view's own, whose file's
+   deletion propagates whatever deletes.direct says, only of a copy the view sent to the trash (ThroughView). So with
+   deletes.direct at restore a walk takes a copy that was ok out of the catalog only when the trash of its disk holds
+   it: one a user removed directly is made again. Also at the new name of a replacement of the view, on the disk of
+   the copy it is to send to the trash, between its journal and its trash: read then, a copy a user removed directly
+   would be the view's own and its file deleted, the replacement undone since. That is what a walk's wait at that
+   name is for, on the rename's disk as on the copy's (Waited, TrashAt): a property of the steps, which the
+   instances that replace with deletes.direct at restore check (README.md). *)
+DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
+                     \A f \in FileIds : cc[f][pc.d].st = "ok" /\ cc'[f][pc.d].st = "none" =>
+                         cc[f][pc.d].obj \in trash[pc.d]]_vars
 
 (* §21.2, "a disk always holds a path at the path the view presents it at": while the view runs, between its
    operations, and as long as no user acted directly on a disk, a file the view presents can be opened there: what it

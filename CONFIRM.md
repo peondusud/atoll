@@ -42,3 +42,10 @@ From "A changed copy that a pass cannot read, on a disk that confirms, makes its
 From "A scrub's dry run passes over a corrupt copy whose file a pass removed under it, and goes on" (`DONE.md`, 2026-12-11):
 
 113. A copy a dry run finds corrupt, whose file a pass removed from the catalog meanwhile, is listed among `changed`, as a copy that left its name under a scrub is, and not among `corrupt`; nothing new in the report. Else: left out of the report; or a list of its own, a change of `api/schemas/scrub.schema.json`.
+
+From "The two parts of decision 8's model that no instance held are held, the walk's wait by a property of its own" (`DONE.md`, 2026-12-11):
+
+114. The walk's wait is held by a property added to `ViewNames.tla`, `DirectKept`, of the steps: with `deletes.direct = "restore"`, a walk takes a copy out of the catalog only when the trash of its disk holds it. His answer named instances, and the model's properties as they were could tell nothing there. Else: no property added, and the model saying that none of its own tells the wait.
+115. No new instance for the reprise's wait for a handle: the part taken out on 2026-12-10 read a trash the view holds no handle on, which the code cannot; taken out as the code could, the copy read as not in the trash or as in it, seven instances tell each. Else: an instance of its own all the same.
+116. `DirectKept` is checked by the four instances that already replaced with `deletes.direct = "restore"` and a user, beside the new one. Else: by `ViewReplaceDirect` alone.
+117. The walk's wait stays in both its places in the model, `Waited` and `PlannedAtStart`, though taken out of either alone no instance tells it, each covering with `SinceAt` what the other leaves; the model says so. Else: the one in `Waited` taken out, the code's alone kept.
