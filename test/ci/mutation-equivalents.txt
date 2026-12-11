@@ -91,7 +91,7 @@ internal/ops/xattr.go:167:4	INVERT_LOOPCTRL	break	continue: this test begins eac
 internal/rules/regex.go:316:11	CONDITIONALS_BOUNDARY	case hi > 0:	hi >= 0: hi == 0 is the case before
 internal/rules/regex.go:438:10	CONDITIONALS_BOUNDARY	if end < 0 {	end <= 0: the byte at p.i is the { just peeked, so the } is never at 0
 internal/rules/regex.go:488:9	CONDITIONALS_BOUNDARY	if end < 0 {	end <= 0: the byte at p.i is the {, checked just before, so the } is never at 0
-internal/solver/aside.go:51:5	INVERT_LOOPCTRL	break	continue: the copy is set aside once one copy stands for its file, and each copy after that one that stands for it sets it so again; the loop does nothing else
+internal/solver/aside.go:71:5	INVERT_LOOPCTRL	break	continue: the copy is set aside once one copy stands for its file, and each copy after that one that stands for it sets it so again; the loop does nothing else
 internal/solver/capacity.go:40:32	CONDITIONALS_BOUNDARY	if u := rest / int64(k-j); u < best {	u <= best: an equal value set again
 internal/solver/linkguard.go:124:28	CONDITIONALS_NEGATION	case c != nil && c.Inode != "" && c.Inode == l.Inode, copyInodes[l.Inode], in.Trash[l.Inode]:	c.Inode == "": a link that is a regular file has the inode it leads to (LinkEntry), so that c.Inode == "" == l.Inode never holds; and where the original's first condition holds, the case before not, the copy is there with that inode, which copyInodes then holds: the next condition says the same
 internal/solver/original.go:129:4	CONDITIONALS_BOUNDARY	) < 0	<= 0: two candidates compare equal only on their positions, which Original refuses twice, so never

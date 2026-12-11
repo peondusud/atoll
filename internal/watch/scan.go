@@ -1362,6 +1362,16 @@ func originalOf(f *catalog.FileRow, position map[string]int, state map[string]so
 // remedy of 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4, §15.10). The
 // state of each disk is the catalog's.
 func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	return asideDisks(f, state, solver.SetAside)
+}
+
+// AsideDisksOfAChange gives the same for the decision of a changed copy alone, where such a copy stays set aside
+// whatever the state of the disk of the copy that holds the file (solver.SetAsideOfAChange; specs.md §15.4).
+func AsideDisksOfAChange(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	return asideDisks(f, state, solver.SetAsideOfAChange)
+}
+
+func asideDisks(f *catalog.FileRow, state map[string]solver.DiskState, rule func(int64, []solver.AsideCopy) []bool) []string {
 	at := func(i int) solver.AsideCopy {
 		c := &f.Copies[i]
 		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
@@ -1381,7 +1391,7 @@ func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string 
 		copies[i] = at(i)
 	}
 	var out []string
-	for i, aside := range solver.SetAside(f.FirstSeenNS, copies) {
+	for i, aside := range rule(f.FirstSeenNS, copies) {
 		if aside {
 			out = append(out, f.Copies[i].Disk)
 		}

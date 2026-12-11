@@ -110,7 +110,8 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	in := &solver.ModInput{State: solver.State(f.State), Size: f.Size, Hash: f.Hash, Running: running}
 	ctimes := map[string]int64{}
 	// A copy set aside is one no read has verified: what it held before a change, nothing says (specs.md §7, §15.4).
-	aside := watch.AsideDisks(f, states)
+	// It stays so here whatever the state of the disk of the copy that holds the file, one failed too.
+	aside := watch.AsideDisksOfAChange(f, states)
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		// A pending copy is nothing on its disk yet (specs.md §14.1).

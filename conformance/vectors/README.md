@@ -512,6 +512,7 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `first_seen_ns` | integer | the file's `first_seen_ns` |
 | `copies` | array of objects | its copies, in the order given: `disk`, `state`, `disk_state`, `created_by` (`user` or `atoll`) and `first_seen_ns`, all required; `verified`, `true` for a copy a read verified (`copies.verified_ns` set), `false` when left out |
 | `aside` | array of strings | the disks of the copies set aside, in the order of `copies`: each a user copy first seen after its file and never verified, `ok`, `surplus` or `unavailable`, while another copy that is not one is `ok`, `surplus` or `unavailable` on a disk not `failed` or `retired` |
+| `aside_of_a_change` | array of strings | the disks of the copies set aside for the decision of a changed copy alone (§15.4), in the order of `copies`: the same, whatever the state of the other copy's disk, `failed` or `retired` too; the disks of `aside` when left out |
 
 ### `view_node.json` — what a path of Atoll's own view presents (§21.2)
 

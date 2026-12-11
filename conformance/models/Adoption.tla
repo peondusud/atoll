@@ -134,6 +134,14 @@ Eligible(d) == row[d] \in {"ok", "surplus"} /\ st[d] = "online"
    solver.SetAside). *)
 Adopted(d) == kind[d] = "user" /\ seen[d] > 1 /\ ~vfd[d]
 Aside(d) == Adopted(d) /\ \E x \in Disks \ {d} : Holds(x) /\ ~Adopted(x) /\ st[x] # "failed"
+(* For the decision of a changed copy alone (§15.4), a copy adopted stays set aside while a copy that is not holds its
+   file, whatever its disk's state, failed too (the maintainer, 2026-12-10, for observation 19 of README.md;
+   solver.SetAsideOfAChange): a failed disk's copy stands for nothing in the original, the sources and the level, but
+   the pool held its version. The model has no disk retired, which the rule takes as one failed. Of the reference
+   (RefAside) it tells nothing that Aside does not: where the two differ, each copy that is not adopted is on a failed
+   disk, so that each changed copy is adopted, set aside for this decision too, and the conflict is the changed copies'
+   own. The code leaves out of those a copy its user chose or made there, which the model does not have. *)
+AsideOfAChange(d) == Adopted(d) /\ \E x \in Disks \ {d} : Holds(x) /\ ~Adopted(x)
 
 (* §7: the oldest creation time, then the earliest first_seen, then the position. *)
 Older(a, b) ==
@@ -313,7 +321,7 @@ Touch(d) ==
 Changed == {d \in Disks : Rowed(d) /\ chg[d]}
 Others == {d \in Disks : Rowed(d) /\ ~chg[d]}
 RefCopies == {d \in Others : Holds(d) /\ st[d] = "online"}
-RefAside == hash = 0 /\ RefCopies # {} /\ Aside(Min(RefCopies))
+RefAside == hash = 0 /\ RefCopies # {} /\ AsideOfAChange(Min(RefCopies))
 ModRef == IF hash # 0 THEN hash ELSE IF RefCopies # {} THEN ver[Min(RefCopies)] ELSE 0
 Modify ==
     /\ ~conflict
@@ -325,7 +333,7 @@ Modify ==
            one == Cardinality(contents) = 1 /\ \A d \in Changed : row[d] # "stale"
            outcome == IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
-                      ELSE IF RefAside \/ \A d \in Changed : Aside(d) THEN "conflict"
+                      ELSE IF RefAside \/ \A d \in Changed : AsideOfAChange(d) THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
@@ -337,8 +345,7 @@ Modify ==
           /\ chg' = [d \in Disks |-> chg[d] /\ outcome = "conflict"]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Changed THEN "user" ELSE kind[d]]
           /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Others THEN "stale" ELSE row[d]]
-          /\ over' = (over \/ (outcome = "modified" /\ v # Cur
-                                 /\ \E d \in Others : ver[d] = Cur /\ st[d] # "failed"))
+          /\ over' = (over \/ (outcome = "modified" /\ v # Cur /\ \E d \in Others : ver[d] = Cur))
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch>>
 
 (* A stale copy goes to the trash, on a disk that answers (§15.4); the plan makes it again (Copy). *)
@@ -375,12 +382,12 @@ LevelHonest ==
         => Cardinality({d \in Disks : Counts(d) /\ ver[d] = Cur}) >= Level
 
 (* §15.4, the maintainer's decision of 2026-12-09: no user writes any content here, so that a modification that takes
-   another version than the pool's for the file's, while a copy of the pool's has a row on a disk that is not dead, puts
+   another version than the pool's for the file's, while a copy of the pool's has a row, on a failed disk too, puts
    an older version over it: that copy stale, sent to the trash to be made again from the older one. *)
 PoolVersionStays == ~over
 
 (* §15.4, the maintainer's decision of 2026-12-10 for observation 18: no user writes any content here, each change a
-   chmod or a chown, so that no modification is one, and no copy ever goes stale. Not held where the pool's only disk
-   is declared failed (AdoptionTouchOne: observation 19 of README.md). *)
+   chmod or a chown, so that no modification is one, and no copy ever goes stale, where the pool's only
+   disk is declared failed too (observation 19 of README.md). *)
 NoCopyGoesStale == \A d \in Disks : row[d] # "stale"
 =============================================================================

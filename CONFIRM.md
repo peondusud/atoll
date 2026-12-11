@@ -24,4 +24,9 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here. The next line takes the number 106: entries of `DONE.md` name the lines that were here by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives.
+The lines go on from 106: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives.
+
+From "A copy a disk added brought stays set aside for the decision of a change, whatever the state of the disk of the copy that holds the file" (`DONE.md`, 2026-12-11):
+
+106. `conformance/vectors/aside.json` takes an optional key, `aside_of_a_change`, the disks of `aside` when left out, and the solver a second function beside `SetAside`, which every other rule still asks. Else: a file of vectors of its own; or one function with the rule as an argument.
+107. The model: `PoolVersionStays` counts a copy of the pool's version on a failed disk too, `AdoptionTouchOne` checks `NoCopyGoesStale`, and the reference asks the wider notion, as the code does, which no instance can tell from the narrower, as the README argues; it has no disk retired. Else: a model with two disks added, a copy its user chose and a disk retired.

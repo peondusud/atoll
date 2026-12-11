@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/peondusud/atoll/internal/config"
 )
 
 // broughtOnADiskAdded gives a pool whose file a, t1's, read and verified, has on t2, a disk added since, a copy of its
@@ -245,5 +247,68 @@ func TestACopySetAsideChangedAsThePoolsCopyIsAModification(t *testing.T) {
 	}
 	if got := b.count("SELECT count(*) FROM trash"); got != 0 {
 		t.Errorf("%d entries in a trash, want none", got)
+	}
+}
+
+// besideADiskOut gives broughtOnADiskAdded's pool once t1, the pool's disk, is failed or retired, and a pass has found
+// it so: t2's copy, which a disk added brought, is then the only one that counts, set aside no more for the original,
+// the plan and the level (specs.md §7), each row as it was.
+func besideADiskOut(t *testing.T, text, how string) *bench {
+	t.Helper()
+	b := broughtOnADiskAdded(t, text)
+	switch how {
+	case "failed":
+		b.config.Disks[0].State = config.DiskFailed
+	case "retired":
+		b.withoutDisk("t1")
+	}
+	b.pass()
+	if got := b.text("SELECT state FROM disks WHERE id = 't1'"); got != how {
+		t.Fatalf("t1 is %s, want %s", got, how)
+	}
+	if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state || ':' || (verified_ns IS NOT NULL) AS c FROM copies ORDER BY disk_id)"); got != "t1:ok:1 t2:ok:0" {
+		t.Fatalf("copies %s, want each as it was", got)
+	}
+	return b
+}
+
+// For the decision of a change of it, a copy a disk added brought stays set aside while a copy that is not one has a
+// row that holds the file, whatever its disk's state (specs.md §15.4; the maintainer, 2026-12-10, for observation 19
+// of conformance/models/README.md). The pool's disk failed, or retired, a chmod of that copy is read against the
+// file's hash: another content, and the file is a conflict, every row as it was. It was a modification: the copy of
+// the pool's version stale, to go to the trash and be made again from the older version should its disk come back.
+func TestACopySetAsideBesideADiskFailedOrRetiredChangedIsAConflict(t *testing.T) {
+	for _, how := range []string{"failed", "retired"} {
+		t.Run(how, func(t *testing.T) {
+			b := besideADiskOut(t, "version 1", how)
+			b.chmod("t2", "a", 0o600, 0o640)
+			b.decided("t2")
+			if got := b.text("SELECT state FROM files"); got != "conflict" {
+				t.Errorf("the file is %s, want a conflict: copies %s, jobs %s", got, copiesOf(b), jobsOf(b))
+			}
+			if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state AS c FROM copies ORDER BY disk_id)"); got != "t1:ok t2:ok" {
+				t.Errorf("copies %s, want t1's and t2's as they were, none stale", got)
+			}
+			if trashed, jobs := b.count("SELECT count(*) FROM trash"), b.count("SELECT count(*) FROM jobs WHERE kind = 'trash'"); trashed != 0 || jobs != 0 {
+				t.Errorf("%d entries in a trash and %d trash jobs, want none: jobs %s", trashed, jobs, jobsOf(b))
+			}
+			if got := b.readMedia("t2", "a"); got != "version 1" {
+				t.Errorf("t2 holds %q, want what the disk added brought", got)
+			}
+		})
+	}
+}
+
+// The same copy holding the file's content: read, its change is of the metadata alone, as for any copy, and the read
+// verifies it. The failed disk's copy, which the new mode cannot reach, is another matter (specs.md §15.4).
+func TestACopySetAsideBesideAFailedDiskOfTheFilesContentIsMetadata(t *testing.T) {
+	b := besideADiskOut(t, "version 2", "failed")
+	b.chmod("t2", "a", 0o600, 0o640)
+	b.decided("t2")
+	if got := b.text("SELECT state FROM files"); got == "conflict" {
+		t.Fatalf("the file is in conflict: copies %s", copiesOf(b))
+	}
+	if got := b.text("SELECT state || ':' || (verified_ns IS NOT NULL) FROM copies WHERE disk_id = 't2'"); got != "ok:1" {
+		t.Errorf("t2's copy is %s, want it ok and verified by the read", got)
 	}
 }
