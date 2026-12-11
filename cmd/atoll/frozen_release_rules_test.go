@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/catalog"
 )
 
 // The rules a release's file is compared by (frozen_release_test.go), each on a change it must refuse and on the
@@ -249,6 +251,31 @@ func TestReadSynopsis(t *testing.T) {
 			if n := strings.Count(line, "--"); n != len(s.flags) {
 				t.Errorf("%s: %d flags read of %d", line, len(s.flags), n)
 			}
+		}
+	}
+}
+
+// The kinds of events are among the closed lists a release's file pins, as the code's list holds them (specs.md §9,
+// §29.3; the maintainer, 2026-12-10), though no CHECK of the schema holds them: a kind added keeps a release's file,
+// and a kind taken out does not.
+func TestAReleasePinsTheKindsOfEvents(t *testing.T) {
+	now := listsOf(t)
+	kinds := catalog.EventKinds()
+	if len(kinds) < 28 || !slices.Equal(now[eventKindsList], kinds) {
+		t.Fatalf("the lists hold %q of the kinds %q", now[eventKindsList], kinds)
+	}
+	if len(now["events.level"]) != 3 || len(now["ops.kind"]) == 0 {
+		t.Errorf("the lists of the schema: %q", now)
+	}
+	was := map[string][]string{eventKindsList: kinds}
+	more := map[string][]string{eventKindsList: append(slices.Clone(kinds), "zz-new")}
+	if got := listProblems(was, more); len(got) != 0 {
+		t.Errorf("a kind added: %q", got)
+	}
+	for i, gone := range kinds {
+		less := map[string][]string{eventKindsList: slices.Delete(slices.Clone(kinds), i, i+1)}
+		if got := listProblems(was, less); len(got) != 1 || !strings.Contains(got[0], "events.kind lost values") {
+			t.Errorf("%s taken out: %q", gone, got)
 		}
 	}
 }

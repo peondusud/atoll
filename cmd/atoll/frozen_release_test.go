@@ -21,7 +21,7 @@ import (
 // conformance/frozen/ named after it pins it: v0.1.0.json for v0.1.0. It holds what v1.json holds, read at the
 // release, the migrations the release shipped among it, and what v1.json's comparison leaves out: the limits the
 // schemas put on a value (its pattern, its bounds, its default), the metrics, the commands with their flags, and the
-// closed lists of the catalog's schema.
+// closed lists of the catalog: those of its schema, and the kinds of events, which the code's list holds.
 //
 // A file is written once, from the release's own tree, and never again: ATOLL_FREEZE_RELEASE=<tag> writes it, with
 // ATOLL_FREEZE_COMMIT=<commit>, and refuses when it is there.
@@ -39,7 +39,8 @@ type released struct {
 	// Flags is each command, a subcommand after its name, with its flags: "value" for one that takes a value, "" for
 	// one that takes none. The empty command is atoll itself.
 	Flags map[string]map[string]string `json:"flags"`
-	// Lists is each closed list of the catalog's schema, "<table>.<column>", with its values.
+	// Lists is each closed list of the catalog, "<table>.<column>", with its values: those a CHECK of its schema holds,
+	// and events.kind, which the code's list holds (specs.md §9).
 	Lists map[string][]string `json:"lists"`
 }
 
@@ -344,10 +345,14 @@ func flagProblems(was, now map[string]map[string]string) []string {
 	return out
 }
 
+// eventKindsList is the name the kinds of events have among the closed lists: no CHECK of the schema holds them.
+const eventKindsList = "events.kind"
+
 // closedList is a column of the catalog's schema that takes the values of a list alone.
 var closedList = regexp.MustCompile(`CHECK\s*\(\s*([a-z_]+)\s+IN\s*\(([^)]*)\)`)
 
-// listsOf gives each closed list of the catalog's schema, as a catalog made now holds it: every migration applied.
+// listsOf gives each closed list of the catalog: those of its schema, as a catalog made now holds it, every migration
+// applied, and the kinds of events, as the code's list holds them.
 func listsOf(t *testing.T) map[string][]string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "catalog.db")
@@ -381,6 +386,7 @@ func listsOf(t *testing.T) map[string][]string {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	out[eventKindsList] = catalog.EventKinds()
 	return out
 }
 

@@ -156,3 +156,11 @@ From "A catalog older than what a disk holds is an alert" (`DONE.md`, 2026-12-11
 87. The text gives the disk's id, the id its trash or its links name and what the catalog gave, and no path; the error of such a pass has a type for it (`watch.OlderError`), its text unchanged.
 88. [contract] The metrics tell of it, `atoll_alert{alert="catalog-older",disk=""} 1`, from the first pass that fails so, with a channel or with none, until a pass ends; with no channel nothing is recorded in `alerts`.
 89. No scenario, as the runner hears no alert: unit tests of `alerts`, `watch` and `daemon`, and four cases of `alerts_plan.json`. The models are confirmed unchanged.
+
+From "The kinds of events are one list, held to the code and to the spec" (`DONE.md`, 2026-12-11):
+
+90. [contract] §9's list of the kinds of events takes four kinds the code wrote and v0.1.0 shipped, each named until now by its own section alone: `conflict-resolve` (§15.7), `repair`, `repaired` and `repair-stopped` (§16.1); `repair-stopped` has the level `warning`, as the code writes it; §9 says what their `data` holds. Nothing changes in the code. Else: nothing, as the history of every pool holds them.
+91. Nothing refuses a kind at run time: the list is read by the tests alone, which read every call that writes an event. Else: the two functions that insert refuse a kind the list lacks, one more way for an operation to fail before it runs, against a mistake the test already stops.
+92. [contract] A release's file takes the kinds under `lists`, as `events.kind`, beside `events.level`, by the rule of the lists: a kind may be added, none goes. v0.1.0's file has none and is not written again; until the next release is frozen, the tests alone hold the list. Else: a field of its own in the file.
+93. The test holds the levels too, beyond his answer's words: each kind written at one level, `info` or `warning`, and §9's sentence of the levels read against the code.
+94. The test reads the code by its syntax tree, with the standard library alone, and fails on a kind it cannot follow to constants: a kind worked out at run time would have to be written another way. No vector and no scenario, as nothing of the binary changes; the models are confirmed unchanged.
