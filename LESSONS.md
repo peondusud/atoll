@@ -86,6 +86,7 @@ What this work taught, so the next change goes faster and breaks less. Finished 
 - **Lint a commit with every build tag before the next task begins.** An exported function removed still had a caller behind a build tag, which `go vet ./...` and the unit tests never build; the CI's lint found it one push later. `go vet` runs with `-tags loopdev`, `integration` and `conformance`, and `golangci-lint` with them, before the commit.
 - **A mutant killed only by a timeout is not killed.** A test that hangs until its deadline under a mutant says nothing of what the mutant broke, and costs the run its time: the mutant gets a test that fails.
 - **Never remake a scratch copy under a run that reads it.** A mutant run on `bin/<copy>` whose copy was made again for another check gave results of neither tree. One copy a run, removed when it ends.
+- **A rule that changes what every job does is checked by the whole package, not by its own tests.** A job put back after `io-error` or `no-room` was given a wait (2026-12-11), with tests, a scenario, vectors and twenty mutants of its own; an older test of a pass, `TestAPassCopyThatFails`, still asked that such a copy be due at once, and failed in the first whole run of `internal/jobs`, the race detector's, three commits later. The whole of a package runs, in the background on the commit's archive, before the next item is begun, whenever the change is to something every test of the package passes through: what a pass counts, when a job is due, what a look records.
 
 ## Unicode and normalization
 
