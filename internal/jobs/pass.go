@@ -1987,7 +1987,10 @@ func (p *pass) marked(context.Context) error {
 
 // planOnly works out what the plans of this pass take (specs.md §15.13): every file, unless the pass was given a scope,
 // walked no disk whole, and every disk is online or in standby, as a disk in any other state changes what its files
-// are, with time too; otherwise the files at the names its looks read, and those catalog.PlanSet adds.
+// are, with time too; otherwise the files at the names its looks read, and those catalog.PlanSet adds. A disk retired
+// counts for nothing there (the maintainer, 2026-12-10): it is out of the pool, nothing changes with time on it, and
+// its copies count nowhere, while its row stays for good. The pass that first finds a disk retired follows a start or
+// a reload of the configuration, and has no scope.
 func (p *pass) planOnly(ctx context.Context) error {
 	p.only = nil
 	if p.scope == nil {
@@ -2003,6 +2006,9 @@ func (p *pass) planOnly(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	for i := range list {
+		if list[i].State == string(solver.DiskRetired) {
+			continue
+		}
 		if list[i].State != string(solver.DiskOnline) && list[i].State != string(solver.DiskStandby) {
 			return nil
 		}

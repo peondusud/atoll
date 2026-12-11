@@ -2,6 +2,21 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A disk retired counts for nothing in the plan of some files, 2026-12-11 (specs.md §15.13; the maintainer, 2026-12-10)
+
+A pass of the daemon that walked no disk whole plans only what may have changed, when every disk is `online` or in `standby` (§15.13). A disk the configuration no longer lists keeps its row in the catalog for good, `retired`, and that row failed the rule: a pool that had taken a disk out once planned every file at every pass from then on, about a second for 50 000 files a disk where the plan of some files takes 12 ms.
+
+- **The rule** (`planOnly`, `internal/jobs/pass.go`): a row `retired` is passed over. It is out of the pool, nothing changes with time on it, and its copies count nowhere (§13.3). Every other state but `online` and `standby` still has every file planned.
+- **The pass that first finds a disk retired** plans every file without this rule's help: a disk leaves the configuration a daemon runs with only at a start or a reload, and the pass after either has no scope (`BecauseStart`, `BecauseReload`, `internal/daemon/wake.go`). Nothing in the pass checks it: see the choice below.
+- **§15.13** says it in one clause, and its fingerprint is written again. The seven models that cite §15.13 (`Adoption`, `Attribution`, `Balance`, `Disks`, `Mergerfs`, `Modes`, `Scrub`) have no plan of some files alone: each of their passes decides every file it models, so they are confirmed unchanged.
+- **Test first**: `TestAPlanOfSomeFilesWithADiskRetired` (`internal/jobs/planonly_test.go`), a pool with the row of a disk taken out, failed on the code before, the file no name led to planned again; `TestAPlanWithADiskAwayTakesEveryFile` still holds a disk `missing` to the plan of every file.
+- **Two mutants by hand**, both killed: the test of the state negated, and another state passed over in its place.
+- **Checked before the commit**, in the CI's image: `gofmt`, `go vet` with the tag `loopdev` and `golangci-lint` of `jobs`, no issue; the tests of the plan of some files; the named mutation equivalents, one of which moved with `pass.go`. The race detector on every package, `jobs` whole among them, lint and the scenarios run on the commit, before any push.
+
+Chosen alone, to confirm:
+
+1. The pass that first finds a disk `retired` is taken to follow a start or a reload, whose pass plans every file; nothing in the pass checks that. Else: the pass reads the disks' states before it writes them, and plans every file when one became `retired`.
+
 ## The daemon's loop-device test waits for the hash it asks, 2026-12-11
 
 `TestDaemonRunsForGood/ntfs-3g` failed once in qemu on Linux 6.12, on the commit that keeps a read of hashes past its slice (`e3edff4`): "solo/x.mkv: hash and verified 0 0, want both". It read as a regression of that commit, and was the test's own race.

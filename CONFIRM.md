@@ -87,3 +87,7 @@ From "An operation of the view given up at the removal of its disk" (`DONE.md`, 
 39. **[data]** A name another file took leaves the entry in the trash, with its row, as the table says. Else: nothing better, as Atoll never renames a file.
 40. The copy put back gets an `op-undone` event, as the table's own way back does; the name in the trash going, where both names hold the copy, gets none. The view's operations given up with no operation of `ops`, a rename or a folder made, get no event: the count `disk remove` gives says them. Else: an event for each, which needs a form for an event of the view's journal, a change of contract.
 41. No model takes a failed disk out under an operation of the view. Else: `ViewNames.tla` with a disk failed and taken out under a replacement of two disks, recorded as a model to write.
+
+From "A disk retired counts for nothing in the plan of some files" (`DONE.md`, 2026-12-11):
+
+42. The pass that first finds a disk `retired` is taken to follow a start or a reload, whose pass plans every file; nothing in the pass checks that. Else: the pass reads the disks' states before it writes them, and plans every file when one became `retired`.
