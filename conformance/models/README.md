@@ -419,7 +419,7 @@ In the model, 2026-12-10: `Rename.tla` holds the record (`tidied`) and the folde
 
 ### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
 
-Found while the record of the folders looked at was put in `Rename.tla` (flaw 74, above), by reading the model and the code, not by TLC nor by a test: no property of the model says that such a folder goes. Until then the model's look took every folder Atoll made that held nothing, at each pass; the code looks only at the folders its own operations `trash` and `rename` left (§17.5: "for each folder a copy left in that run"; `Session.Left`, `catalog.LeftSince`), and the model now does the same. It waits for the maintainer.
+Found while the record of the folders looked at was put in `Rename.tla` (flaw 74, above), by reading the model and the code, not by TLC nor by a test: no property of the model says that such a folder goes. Until then the model's look took every folder Atoll made that held nothing, at each pass; the code looks only at the folders its own operations `trash` and `rename` left (§17.5: "for each folder a copy left in that run"; `Session.Left`, `catalog.LeftSince`), and the model now does the same. The maintainer chose (a) on 2026-12-11: the limit is written in §17.5, the code as it is, and `Rename.tla` is confirmed unchanged, its look being the code's already.
 
 1. A user renames `A/x` to `B/x` on disk 1. A pass makes `B` on disk 2, an operation `mkdir`, done, the folder Atoll's own.
 2. Before disk 2's copy is renamed, Atoll is killed, or disk 2 is lost; the user renames the file back to `A/x` on disk 1.
@@ -427,7 +427,7 @@ Found while the record of the folders looked at was put in `Rename.tla` (flaw 74
 
 No copy is at stake: an empty folder on one disk, which the merged view presents where no other disk holds that folder. §17.5 promises no more: a folder goes "once Atoll left it empty", and this one never held anything. The remedies:
 
-- **(a) the limit written in §17.5**, recommended, the code as it is: a folder Atoll made for a rename that was not made stays until a copy passes through it, or its user removes it.
+- **(a) the limit written in §17.5**, chosen, the code as it is: a folder Atoll made for a rename that was not made stays until a copy passes through it, or its user removes it.
 - **(b) a run also looks at the folder of an operation `mkdir` done since the record**, as the journal names it. A folder made for a rename that waits, its disk lost, would go and be made again, each a journaled operation.
 - **(c) a whole scan looks at every folder Atoll made that holds nothing.**
 

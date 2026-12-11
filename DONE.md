@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A folder made for a rename that is not made stays: a limit written, 2026-12-11 (specs.md §17.5; the maintainer, 2026-12-11)
+
+Observation 21, found on 2026-12-10 by reading `Rename.tla` and the code, by no test and not by TLC: Atoll makes a folder on a disk for a rename, the rename is then not made, Atoll killed or the disk lost in between and the file renamed back, and the folder stays, empty, as no operation `trash` or `rename` left it and a run looks at those folders alone. No copy is at stake.
+
+- **His answer of 2026-12-11, (a)**: the limit written, the code as it is. Not (b), a run that also looks at the folder of each operation `mkdir` done since the record, nor (c), a whole scan that looks at every folder Atoll made that holds nothing.
+- **§17.5** has the limit as a bullet of its own; its fingerprint follows, and §17's, which holds it. `Rename.tla`, the one model that cites §17.5, is confirmed unchanged, as are the models that cite §17, which say nothing of these folders: its look takes the folders the operations `trash` and `rename` left, as the code's does, since flaw 74's remedy. The models' README says the choice at the observation.
+- **Nothing of the code changes**, and no test: the commit is the spec's sentence and the documents.
+
 ## A corrupt copy with no healthy copy makes its file a conflict when the file has another version, 2026-12-11 (specs.md §15.7, §16, §16.1; the maintainer, 2026-12-10 and 2026-12-11)
 
 A file had a copy found corrupt, and its user then wrote a new version into the copy that was the healthy one. Nothing took that version in: no repair reads from a copy that changed, so each repair answered `no-healthy-copy`; a pass decides nothing of a corrupt file (§15.4); the new version had one copy, never replicated, until its user removed the corrupt copy by hand. Nothing was lost, and nothing said what the file had become.
