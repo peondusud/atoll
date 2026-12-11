@@ -38,3 +38,7 @@ From "A changed copy that a pass cannot read, on a disk that confirms, makes its
 110. A slice of the daemon's reads that found the reference corrupt brings a pass at once, for its alert, as a slice of the hashes does. Else: the alert at the next pass that comes anyway.
 111. A read that fails otherwise than by an I/O error, a copy that cannot be looked at once its read failed and a cache that cannot be dropped lose the disk for the pass, as any read that failed did. Else: nothing decided of the copy, its disk kept.
 112. The model: the pass's conflict is one step, held by a liveness under a fairness of its own (`LivePassSpec`, `EventuallyDecided`, `ScrubPassUnread`); its guard and the verification it takes are said held by no instance, and left to the tests. Else: a ghost variable for each.
+
+From "A scrub's dry run passes over a corrupt copy whose file a pass removed under it, and goes on" (`DONE.md`, 2026-12-11):
+
+113. A copy a dry run finds corrupt, whose file a pass removed from the catalog meanwhile, is listed among `changed`, as a copy that left its name under a scrub is, and not among `corrupt`; nothing new in the report. Else: left out of the report; or a list of its own, a change of `api/schemas/scrub.schema.json`.

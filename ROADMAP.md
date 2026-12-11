@@ -96,7 +96,7 @@ Every item of phase 1b is done. What the beta still needs is the alpha's: the me
 
 ## Left, as of 2026-12-11
 
-Every phase up to 2b is done in the code and no flaw of the models is open. The review of 2026-12-09 and his answers to it, of 2026-12-09 and 2026-12-10, are what is being built, one item at a time, each with a failing test first, its models and its checks: of the twenty-six answers of 2026-12-10, twenty-four are built and two are left. What is left before the core is called finished, each detailed in TODO.md, whose first section says where things stand:
+Every phase up to 2b is done in the code and no flaw of the models is open. The review of 2026-12-09 and his answers to it, of 2026-12-09 and 2026-12-10, are what is being built, one item at a time, each with a failing test first, its models and its checks: of the twenty-six answers of 2026-12-10, twenty-five are built and one is left, item 25. What is left before the core is called finished, each detailed in TODO.md, whose first section says where things stand:
 
 - **The list of 2026-12-10** (TODO.md, "Decided by the maintainer on 2026-12-10"): built, items 1 to 21, pushed but items 11, 16 to 19 and 21, whose commits wait for their checks; left, observations 18 and 19 of a copy set aside (22, 23), a changed copy a pass cannot read (24), two instances of decision 8's model (25), a scrub's dry run (26).
 - **His to decide**: the choices made alone since 2026-12-10, in `CONFIRM.md`. He answered observation 21 and the two points item 12 turned up on 2026-12-11; its limit is written in §17.5.

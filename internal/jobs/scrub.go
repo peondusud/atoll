@@ -447,9 +447,6 @@ func (s *scrubber) conflict(ctx context.Context, d *config.Disk, cp *catalog.Scr
 }
 
 func (s *scrubber) corrupt(ctx context.Context, d *config.Disk, cp *catalog.ScrubCopy, sd *ScrubDisk) error {
-	sd.Corrupt = append(sd.Corrupt, cp.Path)
-	slog.Warn("a corrupt copy", "disk", d.ID, "path", cp.Path)
-	s.changed = true
 	if s.opts.Apply {
 		if err := catalog.MarkCopyCorrupt(ctx, s.db, cp.FileID, d.ID, cp.Path, s.now); err != nil {
 			return fmt.Errorf("catalog: %w", err)
@@ -460,9 +457,15 @@ func (s *scrubber) corrupt(ctx context.Context, d *config.Disk, cp *catalog.Scru
 		return fmt.Errorf("catalog: %w", err)
 	}
 	if f == nil {
-		// Only under a dry run, which takes no lock: a pass removed the file since the scrub read its copy's row.
-		return fmt.Errorf("scrub: the file of %q on %s is in the catalog no more", cp.Path, d.ID)
+		// Only under a dry run, which takes no lock: a pass removed the file since the scrub read its copy's row. The
+		// copy is passed over, as one removed under a scrub is, and the scrub goes on (specs.md §25; the maintainer,
+		// 2026-12-10: before, the dry run ended here with an error, and said nothing of the rest of its disks).
+		sd.Changed = append(sd.Changed, cp.Path)
+		return nil
 	}
+	sd.Corrupt = append(sd.Corrupt, cp.Path)
+	slog.Warn("a corrupt copy", "disk", d.ID, "path", cp.Path)
+	s.changed = true
 	healthy, err := findHealthy(ctx, s.session, f, d.ID, cp.Chunks)
 	if err != nil {
 		return err
