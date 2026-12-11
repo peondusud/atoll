@@ -45,7 +45,7 @@
     {
       "section": "12.3",
       "title": "### 12.3 Replication modes",
-      "sha256": "58f8c4f09d7b8dfe891780f94caaf5a04684139d6e5145a7a19b0f74065962fd"
+      "sha256": "e9892d7d5cd659af2b852d980fcff8bfad807ac43dc27d841bdf19aff964de4d"
     },
     {
       "section": "12.4",
@@ -65,12 +65,12 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "d633c9803f124357680b5223869271c9cd5c41c24719b7b40c7add320005940d"
+      "sha256": "b7528812c4d15faa9158dbfbfb59a1983867c55553010e94594143d3c19ed049"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "ce2466ebca2481ac9c0311b05a788e0df3e6b6ad8b40f6f33865dd6bfea3b702"
+      "sha256": "a0cf88ec1a2d6064bc8ca92148a54934daf3ff4a84b5104f32578e333e6c42f0"
     },
     {
       "section": "14.2",

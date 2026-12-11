@@ -2,6 +2,28 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A job put back waits longer each time, 2026-12-11 (specs.md §14.1; the maintainer, 2026-12-10)
+
+A copy that ended `io-error` or `no-room` was put back in the queue with one attempt more and no time of its own: every pass tried it again, an operation journaled and undone each time for a copy that finds no room. `attempts` was written and never read.
+
+- **The rule** (`waitAfter`, `internal/jobs/wait.go`; `putBackAt`, `internal/jobs/replicate.go`): after `io-error` or `no-room`, `not_before_ns` is, from the moment the job is put back, `settle` times 2 to the power of its attempts less one, this failure counted, and an hour at most: ten minutes, twenty, forty, then an hour each time with the default. The four places that put a job back so give it that time: a source that cannot be opened, before anything is journaled; a copy dropped, for no room or a part that reads back wrong; a copy that stops for now with its part kept, as when its source fails while it is read or the disk of a parent's model is away; and a job the reprise put back at once (`catalog.RetryJobAsLeft`, which takes the time).
+- **What stays**: `changed` waits `settle`, whatever the attempts; a pass counts a job not due among the copies that wait and says when the first is due, which the daemon wakes at (§15.12); `atoll replicate --now` and `--force` pass over `not_before_ns`; a job a run left as it was, `disk-unavailable` or its operation still planned, counts no attempt. With a `settle` of zero the job has no time of its own, as before.
+- **No change of the schema**: `attempts` and `not_before_ns` are columns of migration 0001.
+- **The wait is a pure function**, pinned by `conformance/vectors/job_wait.json`, 25 cases checked against the formula as they were written. It divides the hour by 2 to the doublings and compares `settle` with it, so nothing overflows whatever the attempts and no branch is left for a mutant to hide in: a first form, a loop that doubled, had two mutants no vector could tell from it.
+- **Scenario first**: `daemon-copy-put-back-waits-longer.json`, a copy that waits for the disk of its parent's model, tried at 01:01, 01:11 and 01:31 and left due at 02:11, a pass before each time trying nothing; it failed on the code before, the job with no time. `daemon-parent-model-away-waits.json` now lets ten minutes pass before its last pass, as its copy waits them.
+- **Tests first** (`internal/jobs/waitlonger_test.go`, `internal/catalog/replicate_test.go`): the wait growing over seven passes and the copy made at its time once there is room; `--now` passing over it; each of the four places; a changed source after a failure; no settle; and the row and the job read before the reprise in the catalog. Each failed on the code before but the one of no settle.
+- **§14.1 and §12.3**, and the fingerprints of 12.3, 14 and 14.1. The four models that cite them are confirmed unchanged: `Modes.tla` holds a job's time as `jdue`, false after `changed` until time passes, which is the very state a job put back after `io-error` is now in, and it has no action for a copy that fails otherwise; `Replication.tla`, `Copies.tla` and `ViewNames.tla` hold no time of a job.
+- **Twenty mutants by hand**, all killed, the last by a test added for it: `changed` given the growing wait lived until a changed source after a failure was tested.
+- **Checked before the commit**, in the CI's image: `gofmt`; `go vet` with the tags `loopdev`, `integration` and `conformance`; `golangci-lint`, no issue; `go test` whole of `catalog`, `daemon`, `cmd/atoll`, `vectors` and `conformance`; the 730 scenarios; the named mutation equivalents, four of which moved with `replicate.go`. The loop-device tests run their copies with `--now`, which passes over the wait. `jobs` whole, the race detector on every package and the loop-device tests in qemu run on the commit, before any push.
+
+Chosen alone, to confirm:
+
+1. [data] `changed` keeps its wait of `settle`, whatever the attempts; and a job's attempts count every time it was put back, `changed` among them, so an `io-error` after two `changed` waits four times `settle`. Else: `changed` grows too; or the failures are counted apart, which needs a column, a migration.
+2. [data] A job put back because its source's disk was lost while it was read, or because the disk that holds the model of one of its parents is away, waits out its time once that disk is back: up to an hour with the copy not made, where the next pass made it. Else: a disk that comes back makes the jobs that failed for it due at once.
+3. A `settle` past an hour waits an hour, the most, and not `settle`. Else: never less than `settle`.
+4. With a `settle` of zero the job has no time of its own, as before, and not the time it was put back at.
+5. The rule is written in §14.1, where what each outcome leaves of a job is, with a clause in §12.3; the question named §12.3.
+
 ## A disk retired counts for nothing in the plan of some files, 2026-12-11 (specs.md §15.13; the maintainer, 2026-12-10)
 
 A pass of the daemon that walked no disk whole plans only what may have changed, when every disk is `online` or in `standby` (§15.13). A disk the configuration no longer lists keeps its row in the catalog for good, `retired`, and that row failed the rule: a pool that had taken a disk out once planned every file at every pass from then on, about a second for 50 000 files a disk where the plan of some files takes 12 ms.

@@ -1,0 +1,32 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §14.1",
+  "description": "How long a job put back in the queue after io-error or no-room waits before it is due again (the maintainer, 2026-12-10): settle_ns times 2 to the power of attempts less one, attempts counting this failure, and an hour at most. No settle is no wait; attempts below one count as one. The result never overflows, whatever the attempts.",
+  "cases": [
+    {"note": "the first failure waits settle", "settle_ns": 600000000000, "attempts": 1, "wait_ns": 600000000000},
+    {"note": "the second waits twice that", "settle_ns": 600000000000, "attempts": 2, "wait_ns": 1200000000000},
+    {"note": "the third four times", "settle_ns": 600000000000, "attempts": 3, "wait_ns": 2400000000000},
+    {"note": "the fourth would wait eighty minutes: an hour", "settle_ns": 600000000000, "attempts": 4, "wait_ns": 3600000000000},
+    {"note": "and every one after it an hour", "settle_ns": 600000000000, "attempts": 5, "wait_ns": 3600000000000},
+    {"note": "thirty seconds: the eighth waits sixty-four minutes, an hour", "settle_ns": 30000000000, "attempts": 8, "wait_ns": 3600000000000},
+    {"note": "thirty seconds: the seventh waits thirty-two minutes", "settle_ns": 30000000000, "attempts": 7, "wait_ns": 1920000000000},
+    {"note": "a settle of an hour waits an hour at once", "settle_ns": 3600000000000, "attempts": 1, "wait_ns": 3600000000000},
+    {"note": "a settle past an hour waits an hour, not settle", "settle_ns": 7200000000000, "attempts": 1, "wait_ns": 3600000000000},
+    {"note": "one nanosecond short of an hour, once", "settle_ns": 3599999999999, "attempts": 1, "wait_ns": 3599999999999},
+    {"note": "one nanosecond short of an hour, twice: an hour", "settle_ns": 3599999999999, "attempts": 2, "wait_ns": 3600000000000},
+    {"note": "exactly half an hour, twice: an hour", "settle_ns": 1800000000000, "attempts": 2, "wait_ns": 3600000000000},
+    {"note": "one nanosecond past half an hour, twice: an hour", "settle_ns": 1800000000001, "attempts": 2, "wait_ns": 3600000000000},
+    {"note": "one nanosecond short of half an hour, twice", "settle_ns": 1799999999999, "attempts": 2, "wait_ns": 3599999999998},
+    {"note": "the largest settle whose fifteenth try stays below the hour, which 2 to the 14th does not divide", "settle_ns": 219726562, "attempts": 15, "wait_ns": 3599999991808},
+    {"note": "one nanosecond more: an hour", "settle_ns": 219726563, "attempts": 15, "wait_ns": 3600000000000},
+    {"note": "no settle, no wait", "settle_ns": 0, "attempts": 1, "wait_ns": 0},
+    {"note": "no settle, no wait, whatever the attempts", "settle_ns": 0, "attempts": 40, "wait_ns": 0},
+    {"note": "one nanosecond doubles", "settle_ns": 1, "attempts": 3, "wait_ns": 4},
+    {"note": "one nanosecond, forty-two times: an hour", "settle_ns": 1, "attempts": 43, "wait_ns": 3600000000000},
+    {"note": "one nanosecond, forty-one times: 2^41 ns, thirty-six minutes", "settle_ns": 1, "attempts": 42, "wait_ns": 2199023255552},
+    {"note": "attempts past what a shift holds: an hour", "settle_ns": 1, "attempts": 64, "wait_ns": 3600000000000},
+    {"note": "attempts far past it: an hour", "settle_ns": 600000000000, "attempts": 1000000, "wait_ns": 3600000000000},
+    {"note": "the largest attempts: an hour", "settle_ns": 3, "attempts": 9223372036854775807, "wait_ns": 3600000000000},
+    {"note": "no attempt counted yet waits as the first", "settle_ns": 600000000000, "attempts": 0, "wait_ns": 600000000000}
+  ]
+}

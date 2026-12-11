@@ -752,13 +752,14 @@ func RetryJob(ctx context.Context, db *sql.DB, job *ReplicateJob, notBefore sql.
 	return nil
 }
 
-// RetryJobAsLeft puts back in the queue, one attempt more, a job whose failed operation a reprise just resolved, its
-// payload as the reprise left it: the part it kept, or none when the file at the part's name was not the operation's,
-// another account's file put there included (specs.md §14.2). The job read before the reprise takes that payload back.
-func RetryJobAsLeft(ctx context.Context, db *sql.DB, job *ReplicateJob) error {
+// RetryJobAsLeft puts back in the queue, one attempt more and not before a time when one is given, a job whose failed
+// operation a reprise just resolved, its payload as the reprise left it: the part it kept, or none when the file at the
+// part's name was not the operation's, another account's file put there included (specs.md §14.2). The job read
+// before the reprise takes that payload back.
+func RetryJobAsLeft(ctx context.Context, db *sql.DB, job *ReplicateJob, notBefore sql.NullInt64) error {
 	var payload sql.NullString
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'queued', attempts = attempts + 1, not_before_ns = NULL WHERE id = ?", job.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'queued', attempts = attempts + 1, not_before_ns = ? WHERE id = ?", notBefore, job.ID); err != nil {
 			return fmt.Errorf("job: %w", err)
 		}
 		if err := tx.QueryRowContext(ctx, "SELECT payload FROM jobs WHERE id = ?", job.ID).Scan(&payload); err != nil {
@@ -773,7 +774,7 @@ func RetryJobAsLeft(ctx context.Context, db *sql.DB, job *ReplicateJob) error {
 	if err := job.readPayload(payload); err != nil {
 		return err
 	}
-	job.State, job.Attempts, job.NotBefore = JobQueued, job.Attempts+1, sql.NullInt64{}
+	job.State, job.Attempts, job.NotBefore = JobQueued, job.Attempts+1, notBefore
 	return nil
 }
 

@@ -396,13 +396,23 @@ func (r *replicator) sourceUnread(ctx context.Context, job *catalog.ReplicateJob
 	return r.waitAgain(ctx, job)
 }
 
-// waitAgain puts a job back in the queue for the next run, one attempt more and its part kept, and ends this one as
-// io-error.
+// waitAgain puts a job back in the queue, one attempt more and its part kept, and ends this one as io-error.
 func (r *replicator) waitAgain(ctx context.Context, job *catalog.ReplicateJob) (string, error) {
-	if err := catalog.RetryJob(ctx, r.db, job, sql.NullInt64{}, true); err != nil {
+	if err := catalog.RetryJob(ctx, r.db, job, r.putBackAt(job), true); err != nil {
 		return "", fmt.Errorf("catalog: %w", err)
 	}
 	return trash.OutcomeIOError, nil
+}
+
+// putBackAt says when a job put back after io-error or no-room is due again (specs.md §14.1; the maintainer,
+// 2026-12-10): once its wait is over, counted from now and with this attempt, and with no settle at any time, as a job
+// with no time of its own.
+func (r *replicator) putBackAt(job *catalog.ReplicateJob) sql.NullInt64 {
+	wait := waitAfter(settleOf(r.config, job), job.Attempts+1)
+	if wait <= 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: r.machine.Now() + wait.Nanoseconds(), Valid: true}
 }
 
 // errModelAway says that a disk away holds, as the catalog says, the folder a parent of a copy is to be made like.
@@ -633,7 +643,7 @@ func (r *replicator) failed(ctx context.Context, job *catalog.ReplicateJob, op *
 	}
 	// The reprise put the job back in the queue: this one counts as an attempt, and the job keeps what the reprise left
 	// of its part, never the part this run read before it: one the reprise dropped as not the operation's stays dropped.
-	if err := catalog.RetryJobAsLeft(ctx, r.db, job); err != nil {
+	if err := catalog.RetryJobAsLeft(ctx, r.db, job, r.putBackAt(job)); err != nil {
 		return "", fmt.Errorf("catalog: %w", err)
 	}
 	return trash.OutcomeIOError, nil
@@ -1185,7 +1195,7 @@ func (c *copier) dropSaying(ctx context.Context, outcome string, retry, warn boo
 	case outcome == trash.OutcomeChanged:
 		err = catalog.RetryJob(ctx, c.r.db, c.job, sql.NullInt64{Int64: c.r.machine.Now() + settleOf(c.r.config, c.job).Nanoseconds(), Valid: true}, false)
 	default:
-		err = catalog.RetryJob(ctx, c.r.db, c.job, sql.NullInt64{}, false)
+		err = catalog.RetryJob(ctx, c.r.db, c.job, c.r.putBackAt(c.job), false)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", errCatalog, err)
@@ -1337,7 +1347,7 @@ func (c *copier) waitAgain(ctx context.Context) error {
 	if err := c.dst.Undo(ctx, c.r.db, c.op, false, c.r.now); err != nil {
 		return fmt.Errorf("%w: %w", errCatalog, err)
 	}
-	if err := catalog.RetryJob(ctx, c.r.db, c.job, sql.NullInt64{}, true); err != nil {
+	if err := catalog.RetryJob(ctx, c.r.db, c.job, c.r.putBackAt(c.job), true); err != nil {
 		return fmt.Errorf("%w: %w", errCatalog, err)
 	}
 	return &errDropped{outcome: trash.OutcomeIOError}

@@ -91,3 +91,11 @@ From "An operation of the view given up at the removal of its disk" (`DONE.md`, 
 From "A disk retired counts for nothing in the plan of some files" (`DONE.md`, 2026-12-11):
 
 42. The pass that first finds a disk `retired` is taken to follow a start or a reload, whose pass plans every file; nothing in the pass checks that. Else: the pass reads the disks' states before it writes them, and plans every file when one became `retired`.
+
+From "A job put back waits longer each time" (`DONE.md`, 2026-12-11):
+
+43. [data] `changed` keeps its wait of `settle`, whatever the attempts; and a job's attempts count every time it was put back, `changed` among them, so an `io-error` after two `changed` waits four times `settle`. Else: `changed` grows too; or the failures are counted apart, which needs a column, a migration.
+44. [data] A job put back because its source's disk was lost while it was read, or because the disk that holds the model of one of its parents is away, waits out its time once that disk is back: up to an hour with the copy not made, where the next pass made it. Else: a disk that comes back makes the jobs that failed for it due at once.
+45. A `settle` past an hour waits an hour, the most, and not `settle`. Else: never less than `settle`.
+46. With a `settle` of zero the job has no time of its own, as before, and not the time it was put back at.
+47. The rule is written in §14.1, where what each outcome leaves of a job is, with a clause in §12.3; the question named §12.3.

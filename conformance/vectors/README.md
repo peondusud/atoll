@@ -671,6 +671,14 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 | `precision_ns` | integer | the precision; 0, unknown, and 1 compare exactly |
 | `same` | boolean | whether each, divided by the precision and rounded down, toward the past, gives the same number |
 
+### `job_wait.json` — how long a job put back waits (§14.1)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `settle_ns` | integer | the `settle` of the job's file, in nanoseconds |
+| `attempts` | integer | the job's attempts, this failure counted |
+| `wait_ns` | integer | how long it waits from the failure before it is due again |
+
 ### `min_free.json` — what `min_free` leaves to fill (§13.1)
 
 | Field | Type | Meaning |
