@@ -180,6 +180,12 @@ func TestAnOlderCatalogIsAnAlert(t *testing.T) {
 	if !slices.Equal(s, []string{title, title}) || strings.Contains(bodies[1], "lasted since") {
 		t.Errorf("sent: %q; %s", s, bodies[1])
 	}
+	// The loop records an alert once it went, then takes its next step: as one more pass fails, that one is recorded.
+	// Stopped between the two, a daemon records nothing, and its next start sends the alert as one that begins.
+	failsAgain("once the alert went again")
+	if s, _ := sent(); !slices.Equal(s, []string{title, title}) {
+		t.Errorf("after one more pass that failed: %q", s)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
