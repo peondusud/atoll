@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The daemon's test of a watch that ended waits for what ended it, 2026-12-11 (`internal/daemon/rearm_test.go`; the review of 2026-12-09, "A test of the daemon failed once under load")
+
+`TestACheckWatchesAgainADiskWhoseWatchEnded` failed once, on 2026-12-10 at about 21:23 UTC, in a run of five packages at once beside a race run, a TLC run and a mutant run: "the log does not say what ended the watch". Alone, and in its package whole, it passed. The test alone was wrong, and is fixed; no code changes.
+
+- **The cause**, read in the code, then shown. The test removes the root of its disk and makes it again, takes the first event of the watch, and waited while the watch was alive before it ran its check. An inotify watch is alive no more from the moment its root is another folder (`sameRoot`, the device and the inode at the path), a moment before its reader has read the kernel's word of it and returned; and `Watcher.Ended` gives what ended a watch only once its reader has returned, about 15 ms later on this machine. The root made again took, as a rule, the inode number the root removed had just left: the watch then stayed alive until its reader returned, and the wait was right by that alone. Under load, something made on that filesystem in between took the number: the root was another inode, the wait ended at once, and the check watched the disk again before its reader said why.
+- **Shown**: with a folder made between the removal and the root made again, which takes that inode number, the test as it was failed 9 times of 40, then 7 of 40, each with that very message.
+- **The fix**: the test keeps that folder, so that it no longer depends on what the filesystem gives a new folder, and waits for the watch to say what ended it, 30 s at most, before its check.
+- **The code is as it was**: a check that comes in that moment logs the end of the watch with no reason, and watches the disk again, looked at whole, as it does for a watch that went deaf without a word (`rearm`). To confirm (`CONFIRM.md`, 118).
+- **Checks**: the test 300 times, and 60 times under the race detector; `internal/daemon` whole under the race detector (88 s); gofmt, vet, `golangci-lint`, 0 issues.
+
 ## The two parts of decision 8's model that no instance held are held, the walk's wait by a property of its own, 2026-12-11 (`conformance/models/`; the maintainer, 2026-12-10)
 
 Item 25 of the list of 2026-12-10, the last of it. Decision 8 is a rename through the view onto a name presented from another disk: the copy replaced goes to the trash of its own disk, `td`, and the rename is made on the source's. On 2026-12-10 six parts of that change were each taken out of `ViewNames.tla` in a copy, and the nine instances that replace run on it: two parts were held by none, the wait of a walk of `td` at the new name while the replacement is planned (`TrashAt`), and the reprise leaving the replacement planned while the view holds no handle on `td` (`Resolve`). Why was not established.

@@ -49,3 +49,7 @@ From "The two parts of decision 8's model that no instance held are held, the wa
 115. No new instance for the reprise's wait for a handle: the part taken out on 2026-12-10 read a trash the view holds no handle on, which the code cannot; taken out as the code could, the copy read as not in the trash or as in it, seven instances tell each. Else: an instance of its own all the same.
 116. `DirectKept` is checked by the four instances that already replaced with `deletes.direct = "restore"` and a user, beside the new one. Else: by `ViewReplaceDirect` alone.
 117. The walk's wait stays in both its places in the model, `Waited` and `PlannedAtStart`, though taken out of either alone no instance tells it, each covering with `SinceAt` what the other leaves; the model says so. Else: the one in `Waited` taken out, the code's alone kept.
+
+From "The daemon's test of a watch that ended waits for what ended it" (`DONE.md`, 2026-12-11):
+
+118. A check of the daemon that comes in the moment before the reader of a watch that ended has returned, about 15 ms, logs that end with no reason, and watches the disk again all the same: the code is left as it is, and the test alone waits for the reason. Else: the reason kept where a check reads it from the watch's last event on, a change of `internal/watch`.

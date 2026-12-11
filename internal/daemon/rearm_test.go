@@ -93,6 +93,11 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 	if err := os.Remove(root); err != nil {
 		t.Fatal(err)
 	}
+	// Another folder takes the inode number the root left, as anything made on that filesystem meanwhile may: the
+	// root made again is then another inode, and the watch alive no more from then on, before its reader said why.
+	if err := os.Mkdir(filepath.Join(top, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +107,11 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 		l.add(e)
 	case <-time.After(5 * time.Second):
 	}
-	for deadline := time.Now().Add(5 * time.Second); l.watcher.Alive("t1") && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// Its reader has returned once the watch says what ended it. Waiting while the watch is alive is not enough: it
+	// is alive no more from the moment its root is another folder, a moment before its reader read that and returned,
+	// and a check in between watches the disk again with nothing said of why (Watcher.Alive, Watcher.Ended). This
+	// test failed so once, under load, on 2026-12-10, the root then made again under the inode number it had left.
+	for deadline := time.Now().Add(30 * time.Second); l.watcher.Ended("t1") == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 	}
 	l.check(t.Context())
 	if !l.disks["t1"].watched || !l.watcher.Alive("t1") {
