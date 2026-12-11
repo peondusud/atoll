@@ -170,7 +170,8 @@ func TestAnOverflowEndsAWatchFolderByFolder(t *testing.T) {
 				if err := w.Ended(d.ID); err != nil || !w.Alive(d.ID) {
 					t.Fatalf("a filesystem mark whose queue overflowed: ended with %v, alive %v", err, w.Alive(d.ID))
 				}
-				r.step(put, last+"/f.mkv", watch.KindWritten, watch.OriginUser)
+				// This watch keeps its queue of one event: the write is made again until it is heard.
+				r.until(put, last+"/f.mkv", watch.KindWritten, watch.OriginUser)
 				if err := w.Ended(d.ID); err != nil || !w.Alive(d.ID) {
 					t.Errorf("a filesystem mark whose queue overflowed: ended with %v, alive %v", err, w.Alive(d.ID))
 				}
@@ -223,6 +224,37 @@ func (r *recorder) step(script, path, kind, origin string) {
 	if kind != "" {
 		r.wait(path, kind, origin)
 	}
+}
+
+// until runs a shell command as step does, again and again until an event with that path and kind comes, twenty
+// times at most: on a queue one event long, an event is dropped whenever the one before it has not been read yet, as
+// the write of a file is behind its creation. The loop-device test of an overflow lost it so once in three runs.
+func (r *recorder) until(script, path, kind, origin string) {
+	r.t.Helper()
+	for range 20 {
+		cmd := exec.CommandContext(r.t.Context(), "sh", "-c", script)
+		cmd.Dir = r.at
+		if out, err := cmd.CombinedOutput(); err != nil {
+			r.t.Fatalf("%s: %v: %s", script, err, out)
+		}
+		quiet := time.After(500 * time.Millisecond)
+	heard:
+		for {
+			select {
+			case e := <-r.events:
+				r.all = append(r.all, e)
+				if e.Path == path && e.Kind == kind {
+					if e.Origin != origin {
+						r.t.Errorf("%s %s by %s, want %s", kind, path, e.Origin, origin)
+					}
+					return
+				}
+			case <-quiet:
+				break heard
+			}
+		}
+	}
+	r.t.Fatalf("no %s at %q after twenty tries; came: %s", kind, path, eventsText(r.all))
 }
 
 // wait reads events until one has that path and kind, and checks who made it: one of origins.
