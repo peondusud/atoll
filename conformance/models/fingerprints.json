@@ -115,7 +115,7 @@
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "5758a42f282d13bc835eade73a2d451d78bcfa5f160050acf1f4cebcd6fb3e4a"
+      "sha256": "d92740ac0433a819ec8b6f1eb38952ca526db0d1875dad6a0087513cea8c3c30"
     },
     {
       "section": "15.8",
@@ -140,12 +140,12 @@
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "9b020721d43a84935f83f4a8242d7f77370192311968aa0939429685112e1a1f"
+      "sha256": "a24e75d8b53392284750cd525d6a2d644add5c02c752ce70a684c697aece5b7f"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "10936ead2120c4a4378d7de8d24656be149715deac20ba71d062537acb4394ce"
+      "sha256": "fe5ba491d9196afd59b3b3c7fccd5b7edb338f026af95817bdfeb58ab8edc47f"
     },
     {
       "section": "17",

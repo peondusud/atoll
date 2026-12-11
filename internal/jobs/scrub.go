@@ -615,7 +615,16 @@ func (s *scrubber) takeAgain(ctx context.Context, d *config.Disk, cc *catalog.Co
 		case err != nil:
 			return err
 		case healthy == nil:
-			sd.Kept = append(sd.Kept, path)
+			// Kept, unless its file has another version, which makes the file a conflict, as a repair says it.
+			outcome, err := s.run.noHealthy(ctx, f, c)
+			if err != nil {
+				return err
+			}
+			if outcome == OutcomeConflict {
+				sd.Conflict = append(sd.Conflict, path)
+			} else {
+				sd.Kept = append(sd.Kept, path)
+			}
 		case !s.opts.Apply || !s.opts.Quarantine:
 			s.toMend(path, sd)
 		default:

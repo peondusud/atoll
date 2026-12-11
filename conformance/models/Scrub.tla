@@ -32,7 +32,9 @@
      again; a look that finds someone else's write stops the repair, the copy left as it is; a repair
      that stops otherwise resolved as §16.1 says, the run knowing whether it wrote; by file: the
      copy sent to the trash, its copy made again by the next pass; without auto_repair (Mode "off"), quarantined: sent
-     to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub;
+     to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub,
+     its file a conflict when it has no healthy copy while its file has another version, every other copy at hand
+     (§16.1);
    - the reprise of a repair left planned (§16.1, Reprise);
    - another read than the scrub's (§14.2, §15.10, OtherRead): a copy that is made, of this copy as its source, or a
      read for the hashes, a full scan's or atoll replicate --force's, that meets a chunk it cannot read on a disk that
@@ -70,7 +72,9 @@
    2026-11-26, are what every instance does; torn-index, checked and holding not, is gone from the model.
 
    What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it; a conflict
-   held under a corrupt file, so that every reader here takes a copy of a file that is ok only; the part of a copy that
+   held under a corrupt file, so that every reader here takes a copy of a file that is ok only and one copy at most is
+   corrupt (OneCorrupt): the corrupt copy that waits for another, corrupt, that changed, and the one that joins the
+   conflict its file holds (§16.1) are the tests' of internal/jobs; the part of a copy that
    cannot be read back, made again (§14.2); a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here
    it waits), the
    pipeline of a copy (Replication.tla's: one step here), the trash's purge (Trash.tla's), renames and inodes (an
@@ -157,6 +161,17 @@ Edited(d) == w.at[d] /\ \E i \in Chunks : w.ch[d][i] > 0 /\ w.ch[d][i] # cat.wan
 (* §16: a healthy copy: ok on a disk that can be read, read whole, every chunk the file's, its times its row's *)
 Healthy(e) == cat.cs[e] = "ok" /\ w.up[e] /\ Holds(e) /\ Times(e) = Row(e)
 HealthyOf(d) == {e \in Disks \ {d} : Healthy(e)}
+(* §16.1 (the maintainer, 2026-12-10): another copy, ok on a disk that can be read, whose name holds a file that is no
+   longer what its row says: someone changed it, nothing took the change in while the file is corrupt, and no repair
+   reads from it. Its settle is not here: a change still young is the step below not taken yet. AtHand (the
+   maintainer, 2026-12-11): every other copy is on a disk that can be read, where it may be looked at; the disks
+   failed or retired, which hold nothing back, are not here. Another: nothing can give the corrupt copy a healthy
+   one while its file has another version. One copy at most is corrupt here (OneCorrupt), as every reader takes a
+   copy of a file that is ok only: another corrupt copy that changed, settled first, and the conflict a file holds
+   while another copy is corrupt, which the corrupt copy joins, are left out. *)
+Beside(d) == {e \in Disks \ {d} : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e] /\ Times(e) # Row(e)}
+AtHand(d) == \A e \in Disks \ {d} : cat.cs[e] = "none" \/ w.up[e]
+Another(d) == HealthyOf(d) = {} /\ AtHand(d) /\ Beside(d) # {}
 First(S) == CHOOSE x \in S : \A y \in S : x <= y
 Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 (* the file's state once a copy's state is cs: corrupt while a copy is, then ok, but a conflict *)
@@ -248,21 +263,32 @@ ScrubEnd ==
 -----------------------------------------------------------------------------
 (* A corrupt copy healed (§16, §16.1): from the first healthy copy, by Mode; with none, it stays. A corrupt copy left in
    the root is taken again by the next scrub of its disk, unless it changed since it was found corrupt, which settles
-   into a conflict (Conflicts.tla's) and waits here. *)
+   into a conflict (Conflicts.tla's) and waits here. With no healthy copy while its file has another version, a copy
+   that changed since or the conflict the file already holds, its file is a conflict, every version kept (the
+   maintainer, 2026-12-10 and 2026-12-11; jobs.repairRun.noHealthy): the copy ok and never verified, its row as it is,
+   each changed copy no longer verified, its row as it is too, and nothing written. No other copy is corrupt here
+   (OneCorrupt). It waits while another copy is not at hand. *)
 TakeAgain(d) ==
     /\ "scrub" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "corrupt" /\ ~cat.op[d].on /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
-    /\ HealthyOf(d) # {}
+    /\ (HealthyOf(d) # {} \/ Another(d))
     /\ pc' = [Idle EXCEPT !.ph = "heal", !.d = d]
     /\ UNCHANGED <<w, cat, ghost>>
 
 Heal ==
     /\ pc.ph = "heal"
     /\ LET d == pc.d  H == HealthyOf(d) IN
-       /\ IF H = {} \/ ~w.up[d]
-          THEN pc' = Idle   \* no healthy copy, or its disk lost: it stays, corrupt
-          ELSE pc' = [pc EXCEPT !.ph = IF Mode = "chunk" THEN "bad" ELSE "move", !.e = First(H)]
-       /\ UNCHANGED <<w, cat, ghost>>
+       IF ~w.up[d] \/ (H = {} /\ ~Another(d))
+       \* its disk lost, or no healthy copy and nothing to say of its file yet: it stays, corrupt
+       THEN pc' = Idle /\ UNCHANGED <<cat, ghost>>
+       ELSE IF H # {}
+       THEN pc' = [pc EXCEPT !.ph = IF Mode = "chunk" THEN "bad" ELSE "move", !.e = First(H)] /\ UNCHANGED <<cat, ghost>>
+       ELSE /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.fst = "conflict",
+                                  !.ver = [x \in Disks |-> IF x = d \/ x \in Beside(d) THEN FALSE ELSE cat.ver[x]]]
+            /\ Flag(IF \E e \in Disks \ {d} : cat.cs[e] = "ok" /\ Holds(e) /\ Times(e) = Row(e)
+                    THEN {"conflict-beside-healthy"} ELSE {})
+            /\ pc' = Idle
+    /\ UNCHANGED w
 
 (* By file, or quarantined: the copy, looked at against its row right before, sent to the trash whole; the next pass
    makes it again from the healthy copy (§16, §16.1, §17.1). *)
@@ -634,7 +660,7 @@ TypeOK ==
     /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit",
                  "whole", "wend"}
     /\ ghost.flags \subseteq {"edit-called-corrupt", "edit-repaired", "unsaved", "bad-source", "verified-wrong", "last-moved",
-                              "sound-corrupt", "taken-torn"}
+                              "sound-corrupt", "taken-torn", "conflict-beside-healthy"}
 
 (* Invariant 9, §16: no user's edit is called corrupt, nor repaired away, by a write over it or a move of its copy to
    the trash. *)
@@ -656,12 +682,19 @@ NoUserTakenForTorn == "taken-torn" \notin ghost.flags
 (* Invariant 1, §16: a corrupt copy never leaves its path as the file's last copy at its path ("nothing is lost to a
    scrub"); the healthy copy found may be a user's newer version by then, which the next pass takes in. *)
 LastKept == "last-moved" \notin ghost.flags
+(* §16.1 (the maintainer, 2026-12-11): no conflict is said of a corrupt copy while another copy of its file, healthy,
+   is only away: at its return the corrupt copy is mended from it. *)
+NoConflictBesideHealthy == "conflict-beside-healthy" \notin ghost.flags
+(* What this model leaves out of §16.1 rests on it: one copy at most is corrupt in the catalog. *)
+OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt" => d = e
 
 (* Liveness: once the world is done, a corrupt copy with a healthy copy elsewhere is no longer corrupt; one without
-   stays at its path, reported. One whose times cannot tell an edit since the read that last verified it began, as a
+   stays at its path, reported, unless its file has another version and every other copy is at hand, which makes
+   its file a conflict (§16.1, the maintainer, 2026-12-10 and 2026-12-11): it is no longer corrupt then either. One
+   whose times cannot tell an edit since the read that last verified it began, as a
    repair that stopped once it wrote, or committed, leaves its row (racy-conflict, the maintainer's rule of 2026-12-05),
    settles into a conflict, every version kept, for the user to resolve: no read tells its rot from an edit then. *)
 Healed == \A d \in Disks : cat.cs[d] = "corrupt" =>
-              (HealthyOf(d) = {} \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
+              ((HealthyOf(d) = {} /\ ~Another(d)) \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
 EventuallyHealed == <>[]Healed
 =============================================================================

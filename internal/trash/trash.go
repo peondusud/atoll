@@ -210,6 +210,13 @@ func (s *Session) Readable(id string) bool {
 	return sl != nil && readable(sl.state)
 }
 
+// Away says whether a disk cannot be looked at in this session and may be again: missing, as its row says or as this
+// session found it. A disk failed or retired is out of the pool for good, and is not away.
+func (s *Session) Away(id string) bool {
+	sl := s.slots[id]
+	return sl != nil && sl.state == solver.DiskMissing
+}
+
 // Writable says whether a disk can still be written to in this session.
 func (s *Session) Writable(id string) bool {
 	return s.writable(id)

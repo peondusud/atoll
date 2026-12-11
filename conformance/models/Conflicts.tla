@@ -204,12 +204,21 @@ Replicate ==
    than its row says, was touched since it was found corrupt, and is settled before anything is written: holding the
    file's content it is ok; holding another, the file becomes a conflict, every version kept, the copy's row taking
    what the look found, nothing written. Unchanged, the bad chunks are written from the healthy copy, the copy
-   compared with its row right before the first write (step 4): one changed since stops the repair, nothing written. *)
+   compared with its row right before the first write (step 4): one changed since stops the repair, nothing written.
+   Unchanged with no healthy copy, disk 2's copy being another object or another version than its row says, changed
+   since and taken in by nothing while the file is corrupt, the file becomes a conflict too, every version kept, the
+   rows as they are, nothing written (the maintainer, 2026-12-10; jobs.repairRun.noHealthy); with disk 2's copy gone,
+   which is no version, the copy stays corrupt. *)
 RLook ==
     /\ Corrupt /\ fst = "corrupt" /\ rp = "idle" /\ up[1] /\ up[2] /\ AtPath(1) # 0
-    /\ LET o == AtPath(1) IN
+    /\ LET o == AtPath(1)
+           h == AtPath(2)
+       IN
        IF o = row[1] /\ objs[o].ver = 0
-       THEN /\ rp' = "write" /\ UNCHANGED <<fst, row, rver>>
+       THEN IF h # 0 /\ h = row[2] /\ objs[h].ver = rver[2]
+            THEN rp' = "write" /\ UNCHANGED <<fst, row, rver>>
+            ELSE /\ fst' = IF h # 0 THEN "conflict" ELSE fst
+                 /\ UNCHANGED <<rp, row, rver>>
        ELSE /\ fst' = IF objs[o].ver = rver[1] THEN "ok" ELSE "conflict"
             /\ row' = [row EXCEPT ![1] = o] /\ rver' = [rver EXCEPT ![1] = objs[o].ver]
             /\ UNCHANGED rp

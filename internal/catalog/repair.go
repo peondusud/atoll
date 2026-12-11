@@ -275,16 +275,51 @@ func SettleChanged(ctx context.Context, db *sql.DB, fileID int64, c *ChangedCopy
 		if n, err := res.RowsAffected(); err != nil || n == 0 || holds {
 			return err //nolint:wrapcheck // the driver's own, of a count
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE files SET
-				state = CASE WHEN EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state = 'corrupt') THEN 'corrupt' ELSE 'conflict' END,
-				conflict_held = EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state = 'corrupt'), updated_ns = ?2
-			WHERE id = ?1`, fileID, nowNS); err != nil {
+		if _, err := tx.ExecContext(ctx, holdConflictSQL, fileID, nowNS); err != nil {
 			return fmt.Errorf("file: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("copy of %d on %q: %w", fileID, c.Disk, err)
+	}
+	return nil
+}
+
+// holdConflictSQL makes file ?1 a conflict, which it holds, corrupt, while a copy of it still is (specs.md §4, §16).
+const holdConflictSQL = `UPDATE files SET
+		state = CASE WHEN EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state = 'corrupt') THEN 'corrupt' ELSE 'conflict' END,
+		conflict_held = EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state = 'corrupt'), updated_ns = ?2
+	WHERE id = ?1`
+
+// ConflictBeside records what a repair found of a copy in state corrupt that has no healthy copy because the other
+// copies of its file changed since, or are the versions of a conflict the file already holds, changed being empty
+// then: what they hold is another version, and nothing can say any more what this one held (specs.md §16.1). The
+// file becomes a conflict, every version kept (specs.md §15.7): the copy is ok, never verified, its row as it is,
+// and each copy that changed is no longer verified, its row as it is too, for conflicts resolve to look at, as a
+// pass leaves the copies of a conflict it finds. While another copy of the file is still corrupt, the file holds
+// the conflict instead. A copy no longer corrupt is left as it is.
+func ConflictBeside(ctx context.Context, db *sql.DB, fileID int64, disk string, changed []string, nowNS int64) error {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok', verified_ns = NULL WHERE file_id = ? AND disk_id = ? AND state = 'corrupt'", fileID, disk)
+		if err != nil {
+			return fmt.Errorf("copy: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err //nolint:wrapcheck // the driver's own, of a count
+		}
+		for _, id := range changed {
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, id); err != nil {
+				return fmt.Errorf("copy on %q: %w", id, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, holdConflictSQL, fileID, nowNS); err != nil {
+			return fmt.Errorf("file: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("copy of %d on %q: %w", fileID, disk, err)
 	}
 	return nil
 }
