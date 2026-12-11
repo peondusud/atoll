@@ -243,6 +243,18 @@ func TestDaemonRunsForGood(t *testing.T) {
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep, other}) {
 				t.Errorf("branches with the disk back: %v", got)
 			}
+			// The file of solo/ gets its hash from a slice of the daemon's, which has its turn once no check and no pass
+			// is due: the test waits for it, reading the catalog as a command that takes no lock does, before it stops
+			// the daemon. It stopped it right after the pass above, and a pass longer than the time between two checks
+			// left the slice no turn before it (once on Linux 6.12, in qemu beside another run).
+			const hashedSQL = "SELECT (f.blake3 IS NOT NULL) || ' ' || (c.verified_ns IS NOT NULL) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'solo/x.mkv'"
+			reading, err := catalog.OpenPoolAsItIs(t.Context(), b.catalog, "p")
+			mustDo(t, err)
+			waitFor(t, "a hash for solo/x.mkv from a slice of the daemon's", func() bool {
+				var hashed string
+				return reading.QueryRowContext(t.Context(), hashedSQL).Scan(&hashed) == nil && hashed == "1 1"
+			})
+			mustDo(t, reading.Close())
 			stop()
 
 			db, err := catalog.OpenPool(t.Context(), b.config.Effective()["catalog"].(string), "p")
@@ -260,7 +272,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 				t.Errorf("alerts in all: %q", got)
 			}
 			var hashed string
-			mustDo(t, db.QueryRowContext(t.Context(), "SELECT (f.blake3 IS NOT NULL) || ' ' || (c.verified_ns IS NOT NULL) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'solo/x.mkv'").Scan(&hashed))
+			mustDo(t, db.QueryRowContext(t.Context(), hashedSQL).Scan(&hashed))
 			if hashed != "1 1" {
 				t.Errorf("solo/x.mkv: hash and verified %s, want both", hashed)
 			}
