@@ -76,6 +76,13 @@ func bench(t *testing.T, more string) *config.Config {
 	return c
 }
 
+// windowAt gives a maintenance.window that begins that long from now and lasts two hours, in the machine's time zone,
+// which timezone takes when left out.
+func windowAt(from time.Duration) string {
+	now := time.Now()
+	return "[maintenance]\nwindow = \"" + now.Add(from).Format("15:04") + "-" + now.Add(from+2*time.Hour).Format("15:04") + "\"\n"
+}
+
 // The loop on a disk that is not mounted: it tells the service manager it is ready, runs its first pass, checks
 // again and again, takes no branch from a mergerfs that is not there, and stops with nil when asked, telling the
 // service manager first (specs.md §15.13).

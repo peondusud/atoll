@@ -55,9 +55,12 @@ func (s *said) holding(text string) []string {
 }
 
 // keysBy reads what the catalog says computed the keys of its names, as SQLite alone does, and with put writes it.
+// It waits for the catalog as Atoll's own openings do: the daemon beside it opens and closes the catalog at each
+// check, and the close of a last connection holds the file for a moment, which answered this one SQLITE_BUSY once
+// in eight runs.
 func keysBy(t *testing.T, file, put string) string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+file)
+	db, err := sql.Open("sqlite", "file:"+file+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +83,10 @@ func keysBy(t *testing.T, file, put string) string {
 // that takes none does: the check of its disks, at each step, brings nothing up to date (specs.md §9, §25; the
 // maintainer, 2026-12-10).
 func TestRunBringsACatalogBehindUpToDateUnderItsLock(t *testing.T) {
-	c := bench(t, "")
+	// Outside maintenance.window, whatever the hour the test runs at: inside it the daemon backs the catalog up after its
+	// first pass, under the lock, which brings a catalog behind up to date as its start did, and this test looks at what
+	// the daemon does without the lock. With the default window it failed between 02:00 and 06:00.
+	c := bench(t, windowAt(2*time.Hour))
 	logged := &said{}
 	opt := Options{Config: c, Apply: true, Log: slog.New(logged), CheckEvery: 50 * time.Millisecond}
 	set, err := readSettings(c, &opt)
