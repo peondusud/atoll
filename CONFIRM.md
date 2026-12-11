@@ -59,3 +59,13 @@ From "An overflow ends a watch folder by folder" (`DONE.md`, 2026-12-10):
 
 21. A record of a watch folder by folder that cannot be read ends the watch as an overflow does: the code already told it as an overflow. Else: it has the disk looked at whole, and the watch goes on.
 22. What ends a watch is said once in the daemon's log, with what kept a folder from its mark when both came in one read. Else: the first alone.
+
+From "A read of new files' hashes kept past the end of its slice" (`DONE.md`, 2026-12-11):
+
+23. A read begun inside `maintenance.window` goes on to its file's end outside it, and no file is started there: before, a file begun inside the window was always read to its end. Else: the read is let go when the window ends and its file read from its start at the next, which a file whose copies take longer to read than a window lasts would never end.
+24. **[data]** The copies a read kept verifies are recorded as verified, and as read, from when its first slice began: `verified_ns` and `verify_began_ns` take one time, as for every read of the hashes of new files. Else: `verified_ns` takes the time of the slice that ended the read.
+25. The whole row of the file must be as it was, each column of it and of its copies: a pass in between that changes any has the file read from its start. Else: only the columns the read uses.
+26. A copy is seen unchanged by its device too, beside the inode, the size and the two times of the remedy's words.
+27. One read is kept at a time, and the next slice goes on with it before any file, whatever files come before it by their path. Else: the files in the order of their paths, the read kept waiting for its turn.
+28. On battery the read is let go, and its file read from its start once on line: no slice is due then, and nothing is held open on a disk meanwhile. Else: it is kept through the time on battery.
+29. A copy found unreadable before the slice ended, on a disk that confirmed, is not read again by the slice that goes on while its disk answers: it is corrupt at the read's end, as in a read made in one go. Else: it is read again.

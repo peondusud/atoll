@@ -14,7 +14,7 @@ import (
 	"github.com/peondusud/atoll/internal/integrity"
 )
 
-// What reading a copy for its hashes gave (readCopy).
+// What reading a copy for its hashes gave (beginCopy, goOn).
 const (
 	// copyNothing is no hash to use, and nothing to say of the copy: its name, its disk or a change says why.
 	copyNothing = iota
@@ -22,6 +22,8 @@ const (
 	copyRead
 	// copyUnreadable is a copy a part of which cannot be read, on a disk that confirms.
 	copyUnreadable
+	// copyPaused is a copy whose read the end of a slice left, open, for the next slice to go on with.
+	copyPaused
 )
 
 // What a part of a copy that could not be read is (unread).

@@ -513,15 +513,15 @@ func TestHashNewReadsOnlyWhatItCan(t *testing.T) {
 		b.scan(Options{})
 	}
 	fresh()
-	if out, err := HashNew(t.Context(), b.db, b.config, b, b.now); err != nil || !out.Left || hashed() != 0 {
+	if out, err := oneSlice(t.Context(), b.db, b.config, b, b.now); err != nil || !out.Left || hashed() != 0 {
 		t.Errorf("at its time: %+v, %v, %d hashed", out, err, hashed())
 	}
-	if out, err := HashNew(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs["t1"]}, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") || !verified("t2") {
+	if out, err := oneSlice(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs["t1"]}, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") || !verified("t2") {
 		t.Errorf("t1 missing: %+v, %v, %d hashed, t1 verified %v, t2 %v", out, err, hashed(), verified("t1"), verified("t2"))
 	}
 	fresh()
 	m := &rootRefused{bench: b, mount: b.dirs["t1"]}
-	if out, err := HashNew(t.Context(), b.db, b.config, m, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") || !verified("t2") {
+	if out, err := oneSlice(t.Context(), b.db, b.config, m, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") || !verified("t2") {
 		t.Errorf("the root of t1 refused: %+v, %v, %d hashed, t1 verified %v, t2 %v", out, err, hashed(), verified("t1"), verified("t2"))
 	}
 }

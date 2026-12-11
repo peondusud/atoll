@@ -1490,6 +1490,23 @@ func (w *hashWriter) add(ctx context.Context, write *catalog.HashWrite, alone bo
 	return nil
 }
 
+// addBegun takes what reading one file gave, of a read that began at began: this run's time, as add takes it, or an
+// earlier one for a read a slice left and this run went on with. That file is committed alone at its own time, what
+// waits before it: the catalog records when the read that verified a copy began, at most (specs.md §16), and this
+// run's time is past the read of the file's first bytes.
+func (w *hashWriter) addBegun(ctx context.Context, write *catalog.HashWrite, alone bool, began int64) error {
+	if began == w.stamp {
+		return w.add(ctx, write, alone)
+	}
+	if err := w.flush(ctx); err != nil {
+		return err
+	}
+	if err := catalog.WriteHashes(ctx, w.db, began, write); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
 // flush commits what waits.
 func (w *hashWriter) flush(ctx context.Context) error {
 	if len(w.pending) == 0 {
@@ -1558,7 +1575,7 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("scan: %w", err)
 			}
-			if err := hashFile(ctx, w, &page[i], readers, order); err != nil {
+			if _, err := hashFile(ctx, w, &page[i], readers, order, nil); err != nil {
 				return err
 			}
 		}
@@ -1585,23 +1602,10 @@ type HashSlice struct {
 	Found bool
 }
 
-// HashNew reads the copies of the files that have no hash yet, on the disks that pass their mount check, until
-// the time until; it says whether it stopped there with some left, and which files it could not open (specs.md
-// §15.13). It walks nothing: a copy that is no longer what its row says is left as it is, for the next pass to look
-// at, and so is one on a disk that fails.
-func HashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64) (*HashSlice, error) {
-	w, err := newHashWriter(ctx, db, m, m.Now())
-	if err != nil {
-		return nil, err
-	}
-	out, err := hashNew(ctx, db, c, m, until, w)
-	if err = w.kept(ctx, err); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64, w *hashWriter) (*HashSlice, error) {
+// hashNew is a slice of the hashes of new files (HashKeeper.HashNew). It may end inside a file, whose read end's
+// keeper takes, and it goes on first with the read that keeper holds, whatever files come before it; without
+// startNew it reads nothing else, and says that some may be left.
+func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64, w *hashWriter, end *sliceEnd, startNew bool) (*HashSlice, error) {
 	verdicts, _, err := checkAll(ctx, db, c, m)
 	if err != nil {
 		return nil, err
@@ -1637,6 +1641,35 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		return out
 	}
 	files := catalog.NewFileReader(db)
+	// went is the file whose read this slice went on with: what it gave may still wait to be written, and the file is
+	// not one to start in the same slice.
+	went := ""
+	if end.keeper.kept != nil {
+		// The read kept goes on first, whatever files come before its own: one read is kept at a time.
+		went = end.keeper.kept.row.Path
+		f, err := catalog.FileAt(ctx, db, went)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || f.Hash != nil {
+			// It has its hash by now, or is gone: nothing takes its read up.
+			end.keeper.Drop()
+		} else {
+			left, err := hashFile(ctx, w, f, readers, order, end)
+			if err != nil {
+				return nil, err
+			}
+			if left {
+				out.Left = true
+				return said(), nil
+			}
+		}
+	}
+	if !startNew {
+		// No file is started: whether one waits is the next slice's to see.
+		out.Left = true
+		return said(), nil
+	}
 	for {
 		page, err := files.NextUnhashed(ctx)
 		if err != nil {
@@ -1650,8 +1683,16 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 				out.Left = true
 				return said(), nil
 			}
-			if err := hashFile(ctx, w, &page[i], readers, order); err != nil {
+			if went != "" && page[i].Path == went {
+				continue
+			}
+			left, err := hashFile(ctx, w, &page[i], readers, order, end)
+			if err != nil {
 				return nil, err
+			}
+			if left {
+				out.Left = true
+				return said(), nil
 			}
 		}
 	}
@@ -1706,6 +1747,8 @@ type copyHash struct {
 	cp     *catalog.CopyRow
 	file   [integrity.HashSize]byte
 	chunks []byte
+	// seen is the copy as the end of its read saw it.
+	seen fsx.Stat
 }
 
 // ReadReplicas re-reads the copies Atoll made of the files below a path, as a full scan reads a copy, on
@@ -1758,7 +1801,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("replicate: %w", err)
 			}
-			if err := hashFile(ctx, w, &f, readers, order); err != nil {
+			if _, err := hashFile(ctx, w, &f, readers, order, nil); err != nil {
 				return err
 			}
 		}
@@ -1773,12 +1816,15 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 	return nil
 }
 
-func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers map[string]*diskReader, order map[string]int) error {
+// hashFile reads the copies of a file and records what they say. With end, the end of a slice may leave the read
+// inside a copy, which hashFile says, the read given to end's keeper; and the read that keeper holds of this file is
+// gone on with, when it can be.
+func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers map[string]*diskReader, order map[string]int, end *sliceEnd) (bool, error) {
 	// A file of more than a chunk has a transaction of its own: what waits is committed before it is read.
 	alone := f.Size > integrity.ChunkSize
 	if alone {
 		if err := w.flush(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
 	copies := make([]*catalog.CopyRow, 0, len(f.Copies))
@@ -1800,6 +1846,21 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	slices.SortStableFunc(copies, func(a, b *catalog.CopyRow) int {
 		return cmp.Compare(asideRank(aside, a), asideRank(aside, b))
 	})
+	var kept *keptRead
+	var reading []string
+	if end != nil {
+		for _, cp := range copies {
+			reading = append(reading, cp.Disk)
+		}
+		kept = end.keeper.take(f, reading, aside, readers)
+	}
+	// When the read began: this run's time, or that of the slice a read it goes on with began in.
+	began := w.stamp
+	if kept != nil {
+		// The copy it was left in, should this slice not come to it.
+		defer kept.close()
+		began = kept.began
+	}
 	var read []copyHash
 	var bad []*catalog.CopyRow
 	for _, cp := range copies {
@@ -1813,11 +1874,41 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
 			continue
 		}
-		hash, got, err := readCopy(ctx, reader, place, cp)
+		var going *copyReading
+		if kept != nil {
+			if done, ok := kept.doneOn(cp.Disk); ok {
+				read = append(read, copyHash{cp: cp, file: done.file, chunks: done.chunks, seen: done.seen})
+				continue
+			}
+			if slices.Contains(kept.bad, cp.Disk) {
+				bad = append(bad, cp)
+				continue
+			}
+			if kept.cur != nil && kept.cur.disk == cp.Disk {
+				going, kept.cur = kept.cur, nil
+			}
+		}
+		if going == nil {
+			begun, got, err := beginCopy(reader, place, cp)
+			if err != nil {
+				return false, err
+			}
+			if begun == nil {
+				if got == copyUnreadable {
+					bad = append(bad, cp)
+				}
+				continue
+			}
+			going = begun
+		}
+		hash, got, err := going.goOn(ctx, reader, place, cp, end)
 		if err != nil {
-			return err
+			return false, err
 		}
 		switch got {
+		case copyPaused:
+			end.keeper.keep(f, reading, aside, read, bad, going, began)
+			return true, nil
 		case copyRead:
 			read = append(read, hash)
 		case copyUnreadable:
@@ -1827,14 +1918,14 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	write := catalog.HashWrite{FileID: f.ID}
 	for _, cp := range bad {
 		if err := w.unreadable(ctx, f, cp, readers[cp.Disk].precision, &write); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if len(read) == 0 {
 		if !write.Conflict {
-			return nil
+			return false, nil
 		}
-		return w.add(ctx, &write, alone)
+		return false, w.addBegun(ctx, &write, alone, began)
 	}
 	reference := f.Hash
 	if reference == nil {
@@ -1862,7 +1953,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 			write.Conflict = true
 		}
 	}
-	return w.add(ctx, &write, alone)
+	return false, w.addBegun(ctx, &write, alone, began)
 }
 
 // asideRank sorts a copy set aside after the others.
@@ -1873,24 +1964,24 @@ func asideRank(aside []string, c *catalog.CopyRow) int {
 	return 0
 }
 
-// readCopy reads one copy to its end. It says copyNothing when that gives no hash to use: the name can
-// no longer be reached, or cannot be opened, or the copy moved during the read, or the disk stopped
-// answering; and copyUnreadable for a copy a part of which cannot be read on a disk that confirms, which is the
-// copy's fault (invariant 4). Only a canceled context is an error, and a process that can open no more files.
-func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow) (copyHash, int, error) {
+// beginCopy opens a copy to read it for its hashes, and looks at it before a byte of it is read. It gives no read
+// for one that is not to be read, with copyNothing when that gives no hash to use: the name can no longer be reached,
+// or cannot be opened, or the copy is no longer what its row says, or the disk stopped answering. Only a process that
+// can open no more files is an error.
+func beginCopy(reader *diskReader, path string, cp *catalog.CopyRow) (*copyReading, int, error) {
 	file, err := fsx.OpenFileAt(reader.root, path)
 	switch {
 	case err == nil:
 	case fsx.IsUnreadableName(err):
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
-		return copyHash{}, copyNothing, nil
+		return nil, copyNothing, nil
 	case fsx.IsDiskLost(err):
 		// An I/O error alone says that the disk cannot be relied on (invariant 4).
 		reader.fail(err)
-		return copyHash{}, copyNothing, nil
+		return nil, copyNothing, nil
 	case fsx.IsOutOfFiles(err):
 		// Nothing else opens either, on this disk or another: the reading stops, and no disk is the worse for it.
-		return copyHash{}, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
+		return nil, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
 	default:
 		// It refuses the account that asks, as EACCES, or its key is not loaded, ENOKEY: that says nothing of its
 		// disk, whose other files are read. It stopped them, and each slice of the daemon stopped at it again, the
@@ -1898,23 +1989,43 @@ func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.
 		slog.Warn("a file cannot be opened to read it: it stays without a hash", "disk", reader.report.ID, "path", path, "error", err)
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
 		reader.report.Refused = append(reader.report.Refused, path)
-		return copyHash{}, copyNothing, nil
+		return nil, copyNothing, nil
 	}
-	// A file only read, whose close failing changes nothing that was read from it.
-	defer func() { _ = file.Close() }()
 	before, err := file.Info()
 	if err != nil {
+		_ = file.Close()
 		reader.fail(err)
-		return copyHash{}, copyNothing, nil
+		return nil, copyNothing, nil
 	}
 	// Before a byte of it is read: a copy that is no longer what its row says is the next pass's to look at, and a
 	// file still being written would otherwise be read from end to end, each time, to be left aside.
 	if !matchesRow(&before, cp) {
+		_ = file.Close()
 		reader.report.Changed = append(reader.report.Changed, path)
-		return copyHash{}, copyNothing, nil
+		return nil, copyNothing, nil
 	}
-	source := &copyReader{reader: reader, file: file, before: &before, path: path}
-	sum, chunks, err := integrity.HashReader(ctx, source)
+	hasher, err := integrity.NewHasher(integrity.ChunkSize)
+	if err != nil {
+		_ = file.Close()
+		return nil, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
+	}
+	return &copyReading{disk: reader.report.ID, place: path, file: file, before: before, hasher: hasher}, copyNothing, nil
+}
+
+// goOn reads the copy on, to its end, whose hashes it gives, the file closed; or, with end, to the end of the slice,
+// which it says with copyPaused, the file left open for the next slice. It says copyNothing when the read gives no
+// hash to use: the copy moved during the read, or the disk stopped answering; and copyUnreadable for a copy a part of
+// which cannot be read on a disk that confirms, which is the copy's fault (invariant 4). Only a canceled context is
+// an error.
+func (r *copyReading) goOn(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow, end *sliceEnd) (copyHash, int, error) {
+	source := &copyReader{reader: reader, file: r.file, before: &r.before, path: path, off: r.off}
+	paused, err := hashOn(ctx, source, r.hasher, end)
+	r.off = source.off
+	if paused {
+		return copyHash{}, copyPaused, nil
+	}
+	// A file only read, whose close failing changes nothing that was read from it.
+	defer func() { _ = r.file.Close() }()
 	switch {
 	case ctx.Err() != nil:
 		return copyHash{}, copyNothing, fmt.Errorf("scan: %w", ctx.Err())
@@ -1929,17 +2040,18 @@ func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.
 		reader.fail(err)
 		return copyHash{}, copyNothing, nil
 	}
-	after, err := file.Info()
+	after, err := r.file.Info()
 	if err != nil {
 		reader.fail(err)
 		return copyHash{}, copyNothing, nil
 	}
 	reader.report.Hashed++
-	if !sameVersion(&before, &after) {
+	if !sameVersion(&r.before, &after) {
 		reader.report.Changed = append(reader.report.Changed, path)
 		return copyHash{}, copyNothing, nil
 	}
-	return copyHash{cp: cp, file: sum, chunks: chunks}, copyRead, nil
+	sum, chunks := r.hasher.Sum()
+	return copyHash{cp: cp, file: sum, chunks: chunks, seen: after}, copyRead, nil
 }
 
 // sameVersion compares two looks at one open file.

@@ -83,7 +83,9 @@ func TestScale(t *testing.T) {
 	measure("the first pass, which finds every copy", func() { b.pass() })
 	measure("a scan with every copy known", func() { b.scan(false) })
 	measure("reading the hash of every copy", func() {
-		if out, err := watch.HashNew(t.Context(), b.db, b.config, b.machine, math.MaxInt64); err != nil || out.Left {
+		var keeper watch.HashKeeper
+		defer keeper.Drop()
+		if out, err := keeper.HashNew(t.Context(), b.db, b.config, b.machine, math.MaxInt64, true); err != nil || out.Left {
 			t.Fatalf("%+v, %v", out, err)
 		}
 	})

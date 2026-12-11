@@ -88,12 +88,12 @@ func TestACopySetAsideIsNeverTheReferenceOfARead(t *testing.T) {
 			verified := func(disk string) int {
 				return b.count("SELECT count(*) FROM copies WHERE disk_id = ? AND verified_ns IS NOT NULL", disk)
 			}
-			out, err := HashNew(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs["t1"]}, b.now+int64(time.Hour))
+			out, err := oneSlice(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs["t1"]}, b.now+int64(time.Hour))
 			if err != nil || out.Left || hashed() != 0 || verified("t2") != 0 || b.text("SELECT state FROM files") == "conflict" {
 				t.Errorf("t2's copy read alone: %+v, %v, %d hashed, t2 verified %d, the file %s", out, err, hashed(), verified("t2"),
 					b.text("SELECT state FROM files"))
 			}
-			if out, err = HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") != 1 {
+			if out, err = oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour)); err != nil || out.Left || hashed() != 1 || verified("t1") != 1 {
 				t.Errorf("both copies read: %+v, %v, %d hashed, t1 verified %d", out, err, hashed(), verified("t1"))
 			}
 			if want, _, err := integrity.HashReader(t.Context(), strings.NewReader("version 2")); err != nil || b.count("SELECT count(*) FROM files WHERE blake3 = ?", want[:]) != 1 {
@@ -130,11 +130,11 @@ func TestACopySetAsideIsReadOnlyBesideOneThatStandsForItsFile(t *testing.T) {
 					return nil
 				})
 			}
-			out, err := HashNew(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs[c.pool]}, b.now+int64(time.Hour))
+			out, err := oneSlice(t.Context(), b.db, b.config, &deviceGone{bench: b, mount: b.dirs[c.pool]}, b.now+int64(time.Hour))
 			if err != nil || out.Left || opens != 0 {
 				t.Errorf("the pool's disk away: %+v, %v, the copy set aside read %d times", out, err, opens)
 			}
-			out, err = HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
+			out, err = oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
 			if err != nil || out.Left || opens != 1 {
 				t.Errorf("both disks there: %+v, %v, the copy set aside read %d times", out, err, opens)
 			}
@@ -162,7 +162,7 @@ func TestAnOriginalSetAsideIsNeverTheReferenceOfARead(t *testing.T) {
 	if got := b.text("SELECT original_disk FROM files"); got != "t2" {
 		t.Fatalf("the original while t1 is away: %s, want t2", got)
 	}
-	out, err := HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
+	out, err := oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
 	want, _, read := integrity.HashReader(t.Context(), strings.NewReader("version 2"))
 	if err != nil || read != nil || out.Left || b.count("SELECT count(*) FROM files WHERE blake3 = ? AND state = 'conflict'", want[:]) != 1 {
 		t.Errorf("%+v, %v, %v: the file %s, its hash not t1's copy's", out, err, read, b.text("SELECT state FROM files"))

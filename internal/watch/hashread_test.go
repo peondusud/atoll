@@ -281,7 +281,7 @@ func TestHashNewMarksACopyItCannotReadAndGoesOn(t *testing.T) {
 	b.scan(Options{})
 	bad := &badReads{disk: "t1", name: "b", times: -1}
 	b.wrap = bad.wrap
-	out, err := HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
+	out, err := oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
 	if err != nil || out.Left || !out.Found {
 		t.Fatalf("%+v, %v", out, err)
 	}
@@ -295,7 +295,7 @@ func TestHashNewMarksACopyItCannotReadAndGoesOn(t *testing.T) {
 		t.Errorf("%d disks recorded as missing", got)
 	}
 	bad.asked = 0
-	out, err = HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
+	out, err = oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
 	if err != nil || out.Left || out.Found || bad.asked != 0 {
 		t.Errorf("a second slice: %+v, %v, b read %d times", out, err, bad.asked)
 	}
@@ -364,14 +364,14 @@ func TestTheStandingCopyThatCannotBeReadBesideOneSetAside(t *testing.T) {
 	bad := &badReads{disk: "t1", name: "a", times: -1}
 	aside := &badReads{disk: "t2", name: "a"}
 	b.wrap = func(id string, d fsx.Dir) fsx.Dir { return aside.wrap(id, bad.wrap(id, d)) }
-	out, err := HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
+	out, err := oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour))
 	if err != nil || !out.Found {
 		t.Fatalf("%+v, %v", out, err)
 	}
 	if got := b.copyStates("a"); got != "t1 corrupt,t2 ok" || b.hashed() != "" || aside.asked != 0 {
 		t.Errorf("the copies: %s, hashed %q, the copy set aside read %d times", got, b.hashed(), aside.asked)
 	}
-	if out, err = HashNew(t.Context(), b.db, b.config, b, b.now+int64(time.Hour)); err != nil {
+	if out, err = oneSlice(t.Context(), b.db, b.config, b, b.now+int64(time.Hour)); err != nil {
 		t.Fatalf("%+v, %v", out, err)
 	}
 	if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't2' AND verified_ns IS NOT NULL"); got != 1 || b.hashed() != "a" {

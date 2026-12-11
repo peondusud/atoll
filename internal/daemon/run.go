@@ -232,6 +232,9 @@ type loop struct {
 	afterPass bool
 	// hashPending says that files may be waiting for their hash: set by each pass, cleared once none is left.
 	hashPending bool
+	// hashKeeper keeps the read of a file a slice of the hashes left at its end, for the next slice to go on with
+	// (specs.md §15.13). It is let go whenever no slice is due, and before whatever takes its disk or its configuration.
+	hashKeeper watch.HashKeeper
 	// toRead holds the files the last pass left to read before they are decided, and readDecided says that a slice of
 	// those reads left something for a pass since: copies made stale, a guard tripped, a disk lost (specs.md §15.13).
 	toRead      []jobs.PendingRead
@@ -353,6 +356,8 @@ func Run(ctx context.Context, opt Options) error {
 		queues:   newQueues(set.servers, nil), changed: map[string]bool{}, heard: map[string]watch.Heard{}, lines: map[string]jobs.DiskLine{},
 	}
 	defer l.watcher.Close()
+	// The read of a file a slice of the hashes left is let go with the daemon: nothing of it is persisted.
+	defer l.hashKeeper.Drop()
 	// The UPS is read before the first pass, so that a daemon that starts on battery starts no copy.
 	l.power = newPower(opt.Log, opt.Machine.Now, opt.UPSEvery, opt.UPSDead)
 	l.power.metrics = opt.Metrics
@@ -470,7 +475,7 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 	backedUp := !window.IsZero() && l.backupOpened == window.UnixNano()
 	in := WakeInput{NowNS: now, CheckDueNS: l.checkDue, First: l.first, Reloaded: l.reloaded, Gone: l.gone, Back: l.back, AfterPass: l.afterPass, PassDueNS: l.passDue,
 		RipeOrigins: l.origins, LastPassEndNS: l.lastFullEnd, RescanEveryNS: l.set.rescanEvery.Nanoseconds(), Window: l.set.window, Location: l.set.location,
-		HashPending: l.hashPending && l.opt.Apply, ChangedPending: len(l.toRead) > 0, PurgePending: l.purgePending, AlertRetryDueNS: l.alertDue,
+		HashPending: l.hashPending && l.opt.Apply, HashKept: l.hashKeeper.Kept(), ChangedPending: len(l.toRead) > 0, PurgePending: l.purgePending, AlertRetryDueNS: l.alertDue,
 		// A daemon in shadow mode scrubs nothing, as it would read the same copies again and again.
 		ScrubPending: l.opt.Apply && l.lastEnd != nil && !idle,
 		ScrubWindow:  l.set.scrubWindow, ScrubBudgetNS: l.set.scrubBudget.Nanoseconds(), ScrubSpentNS: l.scrubSpent.Nanoseconds(),
@@ -484,6 +489,11 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 	out, err := Wake(&in)
 	if err != nil {
 		return false, fmt.Errorf("daemon: %w", err)
+	}
+	if !out.Hash {
+		// No slice of the hashes is due, as on battery: the read the last one left is let go, its copy closed, and its
+		// file is read from its start once one is (specs.md §15.13, §20).
+		l.hashKeeper.Drop()
 	}
 	if out.Check {
 		l.check(turn)
@@ -523,7 +533,7 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 		return false, nil
 	}
 	if out.Hash {
-		l.hash(turn)
+		l.hash(turn, out.HashKeptOnly)
 		return false, nil
 	}
 	if out.Backup {
@@ -572,6 +582,9 @@ func (l *loop) reload() {
 		return
 	}
 	l.opt.Config, l.set = c, set
+	// The read of a file a slice of the hashes left belongs to the configuration read before: its file is read from
+	// its start.
+	l.hashKeeper.Drop()
 	l.queues = newQueues(set.servers, l.queues)
 	// What was made from the configuration read before takes the new one too: the groups that wait are ripe by the
 	// new debounce, and the view's process is told by the new mount (specs.md §15.1).
@@ -785,6 +798,8 @@ func (l *loop) remount(ctx context.Context, d *config.Disk) {
 		return
 	}
 	unit, why, detail := l.mountUnitOf(ctx, d)
+	// A copy a slice of the hashes left open would hold the filesystem that is unmounted.
+	l.hashKeeper.Drop()
 	if out, err := l.command(ctx, "umount", "-l", d.Mount); err != nil {
 		l.log.Info("umount before the remount", "disk", d.ID, "error", err, "output", string(out))
 	}
@@ -1269,15 +1284,18 @@ func (l *loop) readChanged(ctx context.Context) {
 	}
 }
 
-// hash reads new files' hashes for a slice of time, under the catalog's lock (specs.md §15.13).
-func (l *loop) hash(ctx context.Context) {
+// hash reads new files' hashes for a slice of time, under the catalog's lock (specs.md §15.13). The slice may end
+// inside a file, whose read is kept for the next one, so that no command waits for the read of a whole file; with
+// keptOnly it goes on with that read and starts no file.
+func (l *loop) hash(ctx context.Context, keptOnly bool) {
 	var out *watch.HashSlice
 	_, err := l.locked(ctx, func(db *sql.DB) (*jobs.Outcome, error) {
 		var err error
-		out, err = watch.HashNew(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Machine.Now()+hashSlice.Nanoseconds())
+		out, err = l.hashKeeper.HashNew(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Machine.Now()+hashSlice.Nanoseconds(), !keptOnly)
 		return nil, err
 	})
 	if err != nil {
+		l.hashKeeper.Drop()
 		if ctx.Err() == nil {
 			l.log.Warn("reading new files' hashes failed: the next pass tries again", "error", err)
 		}

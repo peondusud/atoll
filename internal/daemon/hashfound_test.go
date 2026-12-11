@@ -74,7 +74,7 @@ func TestTheHashesBringAPassForACopyTheyFoundCorrupt(t *testing.T) {
 		set:   &settings{catalog: file, disksByID: map[string]*config.Disk{"t1": &c.Disks[0]}},
 		disks: map[string]*diskState{"t1": {state: disks.Online, walked: true}},
 	}
-	l.hash(t.Context())
+	l.hash(t.Context(), false)
 	if l.passDue == nil {
 		t.Error("no pass is brought to tell of the copy found corrupt")
 	}
@@ -98,7 +98,7 @@ func TestTheHashesBringAPassForACopyTheyFoundCorrupt(t *testing.T) {
 	}
 	// The slices after that pass find nothing new.
 	l.passDue = nil
-	l.hash(t.Context())
+	l.hash(t.Context(), false)
 	if l.passDue != nil || states() != "a ok 1,b corrupt 0" {
 		t.Errorf("the same copy brings a pass again: %v, %s", l.passDue, states())
 	}

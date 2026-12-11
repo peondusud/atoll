@@ -399,7 +399,9 @@ func TestACopyThatChangedSinceItsRowIsNotRead(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := watch.HashNew(t.Context(), b.db, b.config, b, b.now+30_000_000_000); err != nil {
+	var keeper watch.HashKeeper
+	defer keeper.Drop()
+	if _, err := keeper.HashNew(t.Context(), b.db, b.config, b, b.now+30_000_000_000, true); err != nil {
 		t.Fatal(err)
 	}
 	if read["a"] != 0 {
