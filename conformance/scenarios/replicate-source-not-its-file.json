@@ -1,0 +1,252 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §14.1, §14.2, §15.7, §16",
+  "description": "A copy whose source does not read as its file's hash asks what the scrub asks: the source is read again whole, and one that still does not hold the file's content, its size and times unchanged, is recorded as the scrub records it. Here the source is a copy its user put on another disk, of the file's size and never verified: another version of the file, for all anyone knows. The run ends as changed, with nothing copied; the file becomes a conflict, every version kept, and its job goes with its pending copy, where before the copy was made again whole at each settle, for good. A file in conflict is given no job.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "a film",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nreplicas = 0\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state, blake3 IS NOT NULL FROM files",
+      "rows": [
+        [
+          "a.mkv",
+          "unprotected",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/a.mkv",
+      "text": "A FILM"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, state, created_by, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "ok",
+          "user",
+          1
+        ],
+        [
+          "t2",
+          "surplus",
+          "user",
+          0
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "config",
+      "text": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nreplicas = 2\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "a.mkv",
+        "--now",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "bytes": 0,
+        "copies": [
+          {
+            "path": "a.mkv",
+            "disk": "t3",
+            "source": "t2",
+            "size": 6,
+            "outcome": "changed"
+          }
+        ]
+      },
+      "exit": 4
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "A FILM"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files",
+      "rows": [
+        [
+          "a.mkv",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, state FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "ok"
+        ],
+        [
+          "t2",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM trash), (SELECT count(*) FROM events WHERE kind = 'corrupt')",
+      "rows": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, state FROM ops WHERE disk_id = 't3'",
+      "rows": [
+        [
+          "create",
+          "undone"
+        ]
+      ]
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "a.mkv",
+        "--now",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "bytes": 0,
+        "copies": []
+      }
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "a film",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    }
+  ]
+}

@@ -65,17 +65,17 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "b7528812c4d15faa9158dbfbfb59a1983867c55553010e94594143d3c19ed049"
+      "sha256": "5ee4050dda2b98583ef6ff9cdfd337909b8ad6c0f05543adabc5d930b747fb98"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "a0cf88ec1a2d6064bc8ca92148a54934daf3ff4a84b5104f32578e333e6c42f0"
+      "sha256": "f0c6190a51e288d54b7a549ae05cc6071c5144a1985a24027eb8cb69b2b3c9bb"
     },
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "d88b27e858c800846096ee564de496297ad97cdc09202f448cdc3c179590a7d3"
+      "sha256": "b5c157c726d7308ab98c8e2a5a9f6f77e39a613578666dcf086d6e219c4d7ec3"
     },
     {
       "section": "14.3",
@@ -140,7 +140,7 @@
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "9f2cc5e3dec41894c3cda3fc6d00f7b7b85cfa5755c28d2757308fa5e0c9b233"
+      "sha256": "9b020721d43a84935f83f4a8242d7f77370192311968aa0939429685112e1a1f"
     },
     {
       "section": "16.1",

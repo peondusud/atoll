@@ -8,7 +8,7 @@
 # four of Trash.tla that restore, with the act op, and for the 53 twins with the gate, Gated*, of the instances of
 # ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand, and for the six of a rename
 # onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it, and for
-# ViewFoldersNoReplace and its twin, of observation 20. An instance this file
+# ViewFoldersNoReplace and its twin, of observation 20, and on 2026-12-11 for ScrubWholeRead. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -303,6 +303,7 @@
 1 ScrubTorn
 3 ScrubTornCoarse
 1 ScrubUnverified
+11 ScrubWholeRead
 14 SwapDirs
 11 SwapDirsTmp
 36 TrashAtOnce

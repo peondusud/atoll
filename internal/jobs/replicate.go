@@ -716,7 +716,7 @@ func (c *copier) copy(ctx context.Context, resume bool) (*ops.Moved, error) {
 	}
 	c.r.machine.Checkpoint("verified")
 	if c.hash != nil && string(c.hash) != string(whole) {
-		return nil, c.drop(ctx, trash.OutcomeChanged, true)
+		return nil, c.notItsFiles(ctx, source, &read)
 	}
 	closed = true
 	if err := part.Close(); err != nil {
@@ -1289,6 +1289,20 @@ func (c *copier) holesUnread(ctx context.Context, idx int, cause error) error {
 // copy is corrupt (the maintainer, 2026-12-10). The scrub of its disk takes a corrupt copy again, and repairs it from a
 // healthy one or sends it to the trash.
 func (c *copier) unreadable(ctx context.Context, idx int, cause error) error {
+	found, err := c.sourceFaulty(ctx)
+	if err != nil {
+		return err
+	}
+	slog.Warn("a chunk of a source cannot be read, on a disk that confirms: its copy is corrupt, or its file a conflict where nothing tells it from another version",
+		"disk", c.job.Src, "path", c.row.Path, "chunk", idx, "error", cause, "found", string(found))
+	return c.drop(ctx, trash.OutcomeIOError, false)
+}
+
+// sourceFaulty records that the source does not hold its file's content, its size and times unchanged, as the scrub
+// records a copy it finds so (specs.md §16), and says which it recorded: the copy corrupt, and its file with it, with
+// the event first; or, when the file has a hash and the copy was never verified or its times cannot tell an edit from
+// rot, the file a conflict, every version kept.
+func (c *copier) sourceFaulty(ctx context.Context) (integrity.Mismatch, error) {
 	kind := integrity.MismatchCorrupt
 	if c.file.Hash != nil {
 		kind = integrity.MismatchConflict
@@ -1300,19 +1314,77 @@ func (c *copier) unreadable(ctx context.Context, idx int, cause error) error {
 	}
 	var err error
 	if kind == integrity.MismatchConflict {
-		slog.Warn("a chunk of a source cannot be read, on a disk that confirms, in a copy nothing tells from another version: a conflict",
-			"disk", c.job.Src, "path", c.row.Path, "chunk", idx, "error", cause)
 		err = catalog.WriteHashes(ctx, c.r.db, c.r.now, &catalog.HashWrite{FileID: c.job.FileID, Conflict: true})
 	} else {
-		slog.Warn("a chunk of a source cannot be read, on a disk that confirms: a corrupt copy",
-			"disk", c.job.Src, "path", c.row.Path, "chunk", idx, "error", cause)
 		err = catalog.MarkCopyCorrupt(ctx, c.r.db, c.job.FileID, c.job.Src, c.row.Path, c.r.now)
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", errCatalog, err)
+		return kind, fmt.Errorf("%w: %w", errCatalog, err)
 	}
 	c.r.on.MarkChanged()
-	return c.drop(ctx, trash.OutcomeIOError, false)
+	return kind, nil
+}
+
+// notItsFiles says what a source leaves whose copy verifies and does not read as its file's hash, as the scrub says it
+// of a copy with a chunk that does not match (specs.md §14.2, §16; the maintainer, 2026-12-10). The source's name and
+// times are looked at first, and one that changed drops the copy as changed, to wait settle, as a modification is the
+// next pass's. The source is then read again whole past the page cache, a chunk that cannot be read being its fault as
+// at the first read (readAgain), and looked at once more, as a read of a whole file lasts. A read that gives the
+// file's hash says that the first was a bad read: the part goes, and the job is put back to make the copy again. One
+// that does not confirms it: the source is corrupt, and its file with it, with the event first, or a conflict where
+// nothing tells rot from another version; the copy is dropped with its part and its job goes, for the next plan to
+// choose another source, where there is one. Before, the copy ended changed and was made again whole every settle,
+// with no event, until a scrub found its source.
+func (c *copier) notItsFiles(ctx context.Context, source fsx.File, read *fsx.Stat) error {
+	switch still, err := c.src.SourceStill(c.row.Path, read); {
+	case err != nil:
+		return c.sourceFailed(ctx, err)
+	case !still:
+		return c.drop(ctx, trash.OutcomeChanged, true)
+	}
+	if err := source.DropCache(); err != nil {
+		return c.sourceFailed(ctx, err)
+	}
+	h, err := integrity.NewHasher(integrity.ChunkSize)
+	if err != nil {
+		return fmt.Errorf("replicate: %w", err)
+	}
+	buf := make([]byte, integrity.ChunkSize)
+	for idx := 0; int64(idx)*integrity.ChunkSize < read.Size; idx++ {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("replicate: %w", err)
+		}
+		if lostSrc, _ := c.r.halted(c.job); lostSrc {
+			return c.sourceFailed(ctx, fmt.Errorf("%w: %w", ops.ErrDiskLost, errHalted))
+		}
+		off := int64(idx) * integrity.ChunkSize
+		want := min(integrity.ChunkSize, read.Size-off)
+		n, err := source.ReadAt(buf[:want], off)
+		if err != nil && !errors.Is(err, io.EOF) {
+			if n, err = c.readAgain(ctx, source, read, buf[:want], off, idx, err); err != nil {
+				return err
+			}
+		}
+		// A read shorter than the source was when it was opened is a change the look below tells, as the scrub has it.
+		_, _ = h.Write(buf[:n])
+	}
+	switch still, err := c.src.SourceStill(c.row.Path, read); {
+	case err != nil:
+		return c.sourceFailed(ctx, err)
+	case !still:
+		return c.drop(ctx, trash.OutcomeChanged, true)
+	}
+	if whole, _ := h.Sum(); string(whole[:]) == string(c.hash) {
+		slog.Warn("a source read wrong once, then as its file's hash past the cache: its copy is made again", "disk", c.job.Src, "path", c.row.Path)
+		return c.drop(ctx, trash.OutcomeIOError, true)
+	}
+	found, err := c.sourceFaulty(ctx)
+	if err != nil {
+		return err
+	}
+	slog.Warn("a source does not read as its file's hash, read twice, its size and times unchanged: its copy is corrupt, or its file a conflict where nothing tells it from another version",
+		"disk", c.job.Src, "path", c.row.Path, "found", string(found))
+	return c.drop(ctx, trash.OutcomeChanged, false)
 }
 
 // partUnread says what a read of the part that failed leaves (specs.md §14.2; the maintainer, 2026-12-10): the target

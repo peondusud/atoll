@@ -38,6 +38,11 @@
      read for the hashes, a full scan's or atoll replicate --force's, that meets a chunk it cannot read on a disk that
      confirms, asks what the scrub asks, and says what the scrub says: the copy corrupt, left in the root for the next
      scrub of its disk, or its file a conflict;
+   - a copy that is made, of this copy as its source, whose part verifies and does not read as its file's hash (§14.2;
+     WholeStart, WholeRead, WholeEnd; the maintainer, 2026-12-10): its source looked at, read again whole past the page
+     cache, a chunk at a step, and looked at once more. Changed, nothing is concluded; read as the file's, the first
+     read was a bad one, and the copy is made again; otherwise it says what the scrub says, the copy corrupt or its
+     file a conflict;
    - a pass (§15.4), which takes a copy changed against its row in as a modification, its content the file's version,
      the other copies sent to the trash and made again from it, or waits, as a guard holds it; it decides nothing of a
      file corrupt or in conflict, and makes again a copy that went to the trash; the copy it reads verified by a read
@@ -465,17 +470,66 @@ Reprise(d) ==
    conflict for a copy never verified or whose times cannot tell an edit. One step, as the run does nothing else
    between those; nothing is healed then, and the corrupt copy stays in the root for the next scrub of its disk to take
    again. A disk that does not confirm is lost, nothing concluded, which is this step not taken. The copy of a file
-   that has no hash yet, corrupt whatever read it before, is not here: the model's file has its hashes. *)
+   that has no hash yet, corrupt whatever read it before, is not here: the model's file has its hashes. Says is what
+   the scrub says of a copy that does not hold its file's content, its times its row's (§16): its file a conflict, for
+   a copy never verified or whose times cannot tell an edit; otherwise the copy corrupt, and its file with it. *)
+Says(d) ==
+    IF ~cat.ver[d] \/ Unvouched(d)
+    THEN cat' = [cat EXCEPT !.fst = "conflict"] /\ UNCHANGED ghost
+    ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
+         /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
 OtherRead(d, i) ==
     /\ "read" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
     /\ i \in w.bad[d]
-    /\ IF ~cat.ver[d] \/ Unvouched(d)
-       THEN cat' = [cat EXCEPT !.fst = "conflict"] /\ UNCHANGED ghost
-       ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
-            /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
+    /\ Says(d)
     /\ UNCHANGED <<w, pc>>
+
+(* A copy that is made, of this copy as its source, whose part verifies and does not read as its file's hash (§14.2; the
+   maintainer, 2026-12-10; jobs.copier.notItsFiles): what it read of its source, through the cache, is not the file's
+   content, by rot, by an edit its times do not tell, or by a read wrong once. The source's name, size and times looked
+   at, it is read again whole past the page cache, a chunk at a step, the world and the user acting between two, and
+   looked at once more. A source changed is a modification, for the next pass, and nothing is concluded; one that then
+   reads as the file's content was read wrong the first time, and its copy is made again, which is nothing here; one
+   that does not gets what the scrub says of a chunk that does not match (Says). A chunk it cannot read on the way is
+   OtherRead's: its source looked at, then what the scrub says. A disk that does not confirm is lost, and nothing is
+   concluded. Whatever the first read gave, the second and the two looks decide: the copy starts this from any copy ok
+   whose times are its row's. *)
+WholeStart(d) ==
+    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
+    /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
+    /\ pc' = [Idle EXCEPT !.ph = "whole", !.d = d, !.st = Times(d), !.i = 1]
+    /\ UNCHANGED <<w, cat, ghost>>
+
+WholeRead ==
+    /\ pc.ph = "whole"
+    /\ LET d == pc.d  i == pc.i IN
+       IF ~w.up[d]
+       THEN \* the disk does not confirm: lost, and nothing concluded (invariant 4)
+            /\ pc' = Idle /\ UNCHANGED <<w, cat, ghost>>
+       ELSE IF i \in w.bad[d]
+       THEN \* a chunk that cannot be read, its source looked at first: changed, for the next pass; otherwise what
+            \* the scrub says of it, as OtherRead
+            /\ IF Times(d) # pc.st THEN UNCHANGED <<cat, ghost>> ELSE Says(d)
+            /\ pc' = Idle /\ UNCHANGED w
+       ELSE \* read past the page cache: what the chunk holds
+            /\ w' = [w EXCEPT !.flip[d] = @ \ {i}]
+            /\ pc' = [pc EXCEPT !.ph = IF i = 2 THEN "wend" ELSE "whole", !.i = 2,
+                                !.bad = IF w.ch[d][i] = cat.want[i] THEN @ ELSE @ \cup {i}]
+            /\ UNCHANGED <<cat, ghost>>
+
+WholeEnd ==
+    /\ pc.ph = "wend"
+    /\ LET d == pc.d IN
+       IF ~w.up[d] \/ Times(d) # pc.st \/ pc.bad = {}
+       THEN \* its disk lost, nothing concluded; changed, for the next pass; or read as the file's content: the first
+            \* read was a bad one, and the copy is made again
+            UNCHANGED <<cat, ghost>>
+       ELSE Says(d)
+    /\ pc' = Idle
+    /\ UNCHANGED w
 
 -----------------------------------------------------------------------------
 (* A pass (§15.4): a copy changed against its row taken in as a modification, its content the file's version; each
@@ -554,9 +608,9 @@ Tick ==
 
 -----------------------------------------------------------------------------
 Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJournal \/ RSave \/ RLook \/ RWrite
-         \/ RTimes \/ RCommit
+         \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd
 Atoll == \/ Steps
-         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassMake(d)
+         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassMake(d) \/ WholeStart(d)
          \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
 World == \/ Kill \/ RTear \/ Tick
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
@@ -577,7 +631,8 @@ TypeOK ==
                         /\ w.bad[d] \subseteq Chunks /\ w.flip[d] \subseteq Chunks
     /\ cat.fst \in {"ok", "corrupt", "conflict"}
     /\ \A d \in Disks : cat.racy[d] \in {"old", "racy", "sound"}
-    /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit"}
+    /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit",
+                 "whole", "wend"}
     /\ ghost.flags \subseteq {"edit-called-corrupt", "edit-repaired", "unsaved", "bad-source", "verified-wrong", "last-moved",
                               "sound-corrupt", "taken-torn"}
 

@@ -1343,7 +1343,10 @@ CopyRecheck ==
 
 (* The re-read without cache against the chunk hashes, which gives the whole-file hash, recorded before anything is
    renamed with what the part is then, its change time among it (part_look; verified); one that is not the file's hash
-   drops the copy as changed. *)
+   drops the copy as changed. No instance reaches that drop, an assertion of FALSE in it stopping none (2026-12-11):
+   nothing rots here and no read goes wrong, so a part holds what its source held. In the code a source that is still
+   what it was when the copy began, and does not read as its file's hash, is asked what the scrub asks (§14.2), which
+   is Scrub.tla's whole read. *)
 CopyVerify ==
     /\ pc.ph = "cstep" /\ pc.s = "synced"
     /\ LET p == pc.p

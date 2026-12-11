@@ -99,3 +99,12 @@ From "A job put back waits longer each time" (`DONE.md`, 2026-12-11):
 45. A `settle` past an hour waits an hour, the most, and not `settle`. Else: never less than `settle`.
 46. With a `settle` of zero the job has no time of its own, as before, and not the time it was put back at.
 47. The rule is written in §14.1, where what each outcome leaves of a job is, with a clause in §12.3; the question named §12.3.
+
+From "A copy whose part is not its file's hash asks its source what the scrub asks" (`DONE.md`, 2026-12-11):
+
+48. [data] A source that still does not read as its file's hash ends the copy `changed`, its job gone with its pending copy; one that reads right the second time ends it `io-error`, its part dropped and its job put back with one attempt more, to wait as a job put back waits. No outcome is new. Else: `io-error` for both; or an outcome of its own, a change of contract.
+49. [data] The source is read again whole and its whole-file hash compared with the file's, the hash the copy was checked against, between two looks at its name, size and times; two reads wrong the same way are taken for what the source holds, as the scrub takes them. Else: chunk by chunk against the file's chunk hashes, as the scrub reads, which would name the chunk; or a third read.
+50. [data] A source that changed before the second read or while it lasted is `changed`, as before, to wait `settle`; a read shorter than the source was when the copy began is left to the look after the read, as the scrub has it.
+51. [data] A disk that fails while the source is asked concludes nothing of the source (invariant 4): a look or the page cache that fails, a chunk that cannot be read on a disk that does not confirm, or the disk lost by a copy beside it; the copy waits with its part, `io-error`, its job put back. A chunk that cannot be read on a disk that confirms is decision 3's, the source `corrupt` or its file a `conflict`.
+52. A source the catalog's hash does not describe, as the older test of it sets one (`TestASourceThatDoesNotReadAsItsFile`), still ends its copy `changed`; it is now recorded `corrupt`, or its file a `conflict`, where nothing was recorded.
+53. The model: the whole read is in `Scrub.tla`, under the act `"read"`, started from any copy `ok` whose times are its row's, more than the code starts it from; `Replication.tla` and `Copies.tla` are confirmed unchanged by an assertion in a copy of each, not changed. Else: a first read modelled before it; or rot and a read gone wrong in `Replication.tla`.

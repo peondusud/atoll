@@ -577,7 +577,9 @@ CopyStep(f, d) ==
                  \* the source looked at again, the times restored, fsync; then the re-read without cache, which gives
                  \* the whole-file hash. With MaxEdit: a source whose content or change time moved since the copy
                  \* began, or a part that is not the file's hash, drops the copy as changed, its part gone, undone, the
-                 \* job queued again to wait for its source's settle (§14.2)
+                 \* job queued again to wait for its source's settle (§14.2). A part that is not the file's hash is here
+                 \* that of a source that moved, in every instance (an assertion, 2026-12-11), nothing rotting and no read
+                 \* going wrong: a source that did not move is asked what the scrub asks, Scrub.tla's whole read
                  IF MaxEdit > 0 /\ ~(Ok(src) /\ vol[src][M(f)] = s.obj /\ objs[s.obj].ver = r.sv /\ objs[r.o].ver = fver[f].hash)
                  THEN /\ Ok(src)
                       /\ vol' = [vol EXCEPT ![d][T(q)] = 0]
