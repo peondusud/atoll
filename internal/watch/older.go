@@ -19,6 +19,19 @@ import (
 // Nothing more is written, and atoll catalog rebuild is the way back (specs.md §9; the maintainer, 2026-12-09).
 var ErrCatalogOlder = errors.New("the catalog is older than what the disk holds: nothing more is written, and atoll catalog rebuild makes a new catalog from the disks")
 
+// OlderError is ErrCatalogOlder with what tells it: Disk is the disk, which the daemon looks at again at each pass
+// (specs.md §15.13), and Names says which disk names what, and what the catalog gave, and holds no path, so that an
+// alert gives it as it is (§23).
+type OlderError struct {
+	Disk  string
+	Names string
+}
+
+func (e *OlderError) Error() string { return e.Names + ": " + ErrCatalogOlder.Error() }
+
+// Unwrap makes it ErrCatalogOlder to errors.Is.
+func (e *OlderError) Unwrap() error { return ErrCatalogOlder }
+
 // ErrNamesUnread says that a disk's trash or its links could not be read, the disk's fault: nothing then says what the
 // disk names, and it is no more relied on than a disk that could not be read through (invariant 4).
 var ErrNamesUnread = errors.New("the names of the disk's trash and links could not be read")
@@ -52,9 +65,9 @@ func CatalogOlder(ctx context.Context, db *sql.DB, m disks.Machine, d *config.Di
 	}
 	switch {
 	case op > given.Op:
-		return fmt.Errorf("disk %s: its trash names the operation %d, and the catalog gave none past %d: %w", d.ID, op, given.Op, ErrCatalogOlder)
+		return &OlderError{Disk: d.ID, Names: fmt.Sprintf("disk %s: its trash names the operation %d, and the catalog gave none past %d", d.ID, op, given.Op)}
 	case file > given.File:
-		return fmt.Errorf("disk %s: its links name the file %d, and the catalog gave none past %d: %w", d.ID, file, given.File, ErrCatalogOlder)
+		return &OlderError{Disk: d.ID, Names: fmt.Sprintf("disk %s: its links name the file %d, and the catalog gave none past %d", d.ID, file, given.File)}
 	}
 	return nil
 }

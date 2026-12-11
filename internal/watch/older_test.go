@@ -2,6 +2,7 @@ package watch
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -29,6 +30,35 @@ func (b *bench) gaveOps(id int64) {
 	b.t.Helper()
 	if err := catalog.StartOpsAfter(b.t.Context(), b.db, id); err != nil {
 		b.t.Fatal(err)
+	}
+}
+
+// A catalog older than what a disk holds says which disk tells it, and what that disk names and the catalog gave, with
+// no path in it, apart from what the error says to do: the daemon looks at that disk at each pass, and its alert gives
+// the names (specs.md §15.13, §23). The error reads as it did.
+func TestAnOlderCatalogSaysWhatTheDiskNames(t *testing.T) {
+	for _, tc := range []struct {
+		place      string
+		ops, files int64
+		names      string
+	}{
+		{"trash/2026-01-01/9/a", 7, 0, "disk t1: its trash names the operation 9, and the catalog gave none past 7"},
+		{"links/6", 0, 5, "disk t1: its links name the file 6, and the catalog gave none past 5"},
+	} {
+		b := newBench(t, "t1")
+		b.put("t1", tc.place)
+		if tc.ops > 0 {
+			b.gaveOps(tc.ops)
+		}
+		if tc.files > 0 {
+			b.gave(tc.files)
+		}
+		err := CatalogOlder(t.Context(), b.db, b, &b.config.Disks[0], nil)
+		var older *OlderError
+		if !errors.As(fmt.Errorf("pass: %w", err), &older) || older.Disk != "t1" || older.Names != tc.names || !errors.Is(err, ErrCatalogOlder) ||
+			err.Error() != tc.names+": "+ErrCatalogOlder.Error() {
+			t.Errorf("%s: %v", tc.place, err)
+		}
 	}
 }
 

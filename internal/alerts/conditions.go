@@ -41,6 +41,7 @@ const (
 	KeyTooLong      = "branch-path-too-long:"
 	KeyVersions     = "versions-purged:"
 	KeyClock        = "clock-behind"
+	KeyCatalogOlder = "catalog-older"
 )
 
 // FirstN is how many paths an alert names, at most.
@@ -121,6 +122,9 @@ type Facts struct {
 	// ClockNewestNS is the newest time the catalog saw when the clock guard stands, the wall clock, ClockNowNS, earlier
 	// than it as the alerts are worked out, and 0 otherwise (specs.md §15.6).
 	ClockNewestNS, ClockNowNS int64
+	// CatalogOlder is what a disk names past the catalog, as the pass that failed for it said, and "" when no pass
+	// failed so: the catalog is older than what that disk holds (specs.md §9).
+	CatalogOlder string
 }
 
 // SharedDevice is a group of disks of the pool on one physical disk, by its first disk: each disk of it in the
@@ -285,6 +289,9 @@ func Holdings(f *Facts) []Holding {
 	}
 	if f.ClockNewestNS != 0 {
 		counts[KeyClock] = 1
+	}
+	if f.CatalogOlder != "" {
+		counts[KeyCatalogOlder] = 1
 	}
 	for _, g := range f.Guards {
 		counts[KeyGuard+g.Kind+":"+g.Disk] = 1
@@ -519,6 +526,14 @@ func Describe(ctx context.Context, db *sql.DB, f *Facts, h Holding) (*Message, e
 			"trash for its age; what goes to the trash is dated the later time. Check the clock, which ends this once it is "+
 			"right: timedatectl. If it is right now, and was ahead once, this ends when it gets to that time; atoll catalog "+
 			"rebuild makes a catalog that holds no such time.", clockText(f.ClockNowNS), clockText(f.ClockNewestNS))
+	case h.Key == KeyCatalogOlder:
+		m.Priority = priorityHigh
+		m.Title = "Atoll: the catalog is older than what a disk holds"
+		m.Body = fmt.Sprintf("A disk names an operation or a file past those the catalog ever gave, as the disks do of a backup of "+
+			"the catalog put back, and as a disk that was missing while the catalog was rebuilt does once back: the catalog's next ids "+
+			"would be ones that disk already names. Until a new catalog is made, each pass of the daemon fails while that disk is there: "+
+			"nothing new is taken in and no copy is made, so that a new file is not protected. What the pass found: %s. Make a new catalog from "+
+			"the disks: atoll catalog rebuild. Nothing but a rebuild answers it.", f.CatalogOlder)
 	case strings.HasPrefix(h.Key, KeySmartFailing):
 		id := strings.TrimPrefix(h.Key, KeySmartFailing)
 		m.Priority = priorityHigh

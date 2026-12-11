@@ -279,6 +279,9 @@ type loop struct {
 	heard     map[string]watch.Heard
 	again     map[string][]watch.Named
 	waitDisks []string
+	// older holds the disks that told a catalog older than them at a pass that failed, until a pass walks them: each
+	// pass looks at them, so that it fails as that one did, and the alert of it stands (specs.md §9, §15.13, §23).
+	older map[string]bool
 	// lines holds, by disk, what the last pass that walked it said of it, for the alerts after a pass that spared it.
 	lines   map[string]jobs.DiskLine
 	lastEnd *int64
@@ -894,17 +897,19 @@ func newDiskState(state disks.State) *diskState {
 }
 
 // walked records that a pass walked a disk: what changes on it from then on, its watch hears, if it has one. One that
-// begins after the pass hears nothing of what changed in between.
+// begins after the pass hears nothing of what changed in between. A disk walked names nothing past the catalog: it
+// tells a catalog older than it no more (specs.md §9).
 func (l *loop) walked(id string) {
 	if st := l.disks[id]; st != nil {
 		st.walked, st.unheard = true, !st.watched
 	}
+	delete(l.older, id)
 }
 
 // scope gives the disks a pass walks, nil for every disk (specs.md §15.13). A pass whose every reason is events or due
 // walks the disks of the ripe groups, those where the last pass found what the catalog does not hold yet, and those
 // whose watch may have missed a change: not watched all along since their last walk, or not walked since they were
-// found. It spares the others, watched all along and heard of nothing, whose copies are as the catalog says. Any other
+// found, and those that told a catalog older than them at a pass that failed since their last walk. It spares the others, watched all along and heard of nothing, whose copies are as the catalog says. Any other
 // reason walks every disk, and so does a daemon in shadow mode, which records nothing a later pass could start from.
 func (l *loop) scope(because []string) jobs.Scope {
 	if !l.opt.Apply || len(because) == 0 || slices.ContainsFunc(because, func(r string) bool { return r != BecauseEvents && r != BecauseDue }) {
@@ -926,7 +931,7 @@ func (l *loop) scope(because []string) jobs.Scope {
 	}
 	for i := range l.opt.Config.Disks {
 		id := l.opt.Config.Disks[i].ID
-		if st := l.disks[id]; st == nil || st.unheard || !st.watched || !st.walked {
+		if st := l.disks[id]; st == nil || st.unheard || !st.watched || !st.walked || l.older[id] {
 			scope[id] = jobs.Whole
 		}
 	}
@@ -1003,6 +1008,12 @@ func (l *loop) pass(ctx context.Context, because []string) {
 		retry := end + retryAfter.Nanoseconds()
 		l.passDue = &retry
 		l.log.Error("the pass failed", "error", err)
+		// A pass that fails as the catalog is older than what a disk holds fails so until a rebuild: a daemon that
+		// records nothing more must reach its user (specs.md §9, §23; the maintainer, 2026-12-10).
+		var older *watch.OlderError
+		if errors.As(err, &older) {
+			l.alertOlder(ctx, older)
+		}
 		return
 	}
 	// What the ripe groups told of, the pass looked at; what its looks left, the next one looks at again.
@@ -1175,6 +1186,43 @@ func (l *loop) prepareAlerts(ctx context.Context, db *sql.DB, outcome *jobs.Outc
 		l.log.Warn("the alerts could not be worked out: the next pass tries again", "error", err)
 	}
 	return nil
+}
+
+// alertOlder takes in that a pass failed as the catalog is older than what a disk holds: each pass looks at that disk
+// from then on, until one walks it, and the alert of it is raised, the one condition such a pass tells of (specs.md
+// §9, §15.13, §23). The others stay as the last pass worked them out, in the table and in the metrics. It is sent
+// once, then every 24 h while passes fail so; one that does not go is tried again alone, with what waited, as any
+// alert is, not by each pass that fails. A daemon in shadow mode sends nothing.
+func (l *loop) alertOlder(ctx context.Context, older *watch.OlderError) {
+	if l.older == nil {
+		l.older = map[string]bool{}
+	}
+	l.older[older.Disk] = true
+	l.opt.Metrics.Update(func(s *metrics.Snapshot) {
+		if !slices.ContainsFunc(s.Alerts, func(a metrics.Alert) bool { return a.Key == alerts.KeyCatalogOlder }) {
+			s.Alerts = append(s.Alerts, metrics.Alert{Key: alerts.KeyCatalogOlder, Count: 1})
+		}
+	})
+	if len(l.set.channels) == 0 || !l.opt.Apply {
+		return
+	}
+	var due *alerts.Due
+	if _, err := l.locked(ctx, func(db *sql.DB) (*jobs.Outcome, error) {
+		var err error
+		due, err = alerts.PrepareOlder(ctx, db, older.Names, l.opt.Machine.Now())
+		return nil, err
+	}); err != nil {
+		if ctx.Err() == nil {
+			l.log.Warn("the alert of a catalog older than a disk could not be worked out: the next pass tries again", "error", err)
+		}
+		return
+	}
+	if len(due.Messages) == 0 || l.unsent.Holds(alerts.KeyCatalogOlder) {
+		return
+	}
+	due = l.unsent.With(due)
+	l.unsent, l.alertDue = nil, nil
+	l.trySend(ctx, due)
 }
 
 // sendAlerts sends what a pass left to send, outside the catalog's lock, then records what went under it. What an
