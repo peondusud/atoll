@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The view's test of a disk back and confirmed waits for twenty checks, not twenty periods, 2026-12-11 (`internal/view/readonly/run_test.go`; the CI of `e530c9c`)
+
+The CI run of the push of `e530c9c` (items 23 and 24) failed in one job of its twenty-two, `cover`, which runs every package's tests at once with coverage: `TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed`, case "found missing, back on a mount of its own, confirmed", read 1 operation of the view planned, want 0. The race, qemu, TLA+, lint, conformance, integration, arm64 and govulncheck jobs passed, and the same test passed in the race job. The test alone was wrong, and is fixed; no code changes.
+
+- **The cause.** The view checks its disks every 10 ms in that bench, and resolves what a disk lost left planned right after the check that finds the disk back on a mount of its own, confirmed. The test waited for the log to say "a disk can be read again", which that check says before it resolves anything, then slept twenty periods, 200 ms, and read what was planned. On the runner, where that case's two log lines were 283 ms apart instead of some 10, the check had not resolved the deletion yet: the log the test printed ends at "a disk can be read again", with no line of the resolution after it.
+- **Shown**: with the confirmation of a disk made to take 300 ms, the test as it was reads 1 planned after its twenty periods, under the very four log lines the CI printed, and 0 a moment later, the log then saying the deletion resolved, undone.
+- **The fix**: the bench waits until the view's check ran twenty times more, counted on the bench's clock, which a check asks once as it begins, a minute at most, instead of sleeping. The cases that want the deletion left planned are then held by checks that ran, where a sleep under load could let them pass with none.
+- **Checks**: with the slowed confirmation the case passes (the wait 484 ms); the test 60 times, and 20 times under the race detector; `internal/view/readonly` whole under the race detector; gofmt, vet, `golangci-lint`, 0 issues. The other tests that sleep a fixed time (`internal/daemon`: a debounce of a second to let pass, then a step the test runs itself) are not of this kind.
+
 ## The daemon's test of a watch that ended waits for what ended it, 2026-12-11 (`internal/daemon/rearm_test.go`; the review of 2026-12-09, "A test of the daemon failed once under load")
 
 `TestACheckWatchesAgainADiskWhoseWatchEnded` failed once, on 2026-12-10 at about 21:23 UTC, in a run of five packages at once beside a race run, a TLC run and a mutant run: "the log does not say what ended the watch". Alone, and in its package whole, it passed. The test alone was wrong, and is fixed; no code changes.

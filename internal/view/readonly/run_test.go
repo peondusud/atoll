@@ -92,6 +92,14 @@ func (m *awayMachine) Now() int64 {
 	return m.now
 }
 
+// asked counts the questions put to the clock: one at the view's start, one at each of its checks, and one each time
+// its writer journals or resolves an operation.
+func (m *awayMachine) asked() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.now / 1_000_000_000
+}
+
 func (m *awayMachine) ReadPastCache(fs names.Filesystem, e *disks.MountEntry) disks.DeviceSeen {
 	m.mu.Lock()
 	failing := m.failing[e.MountPoint]
@@ -486,9 +494,19 @@ func (b *runBench) planned() int {
 	return n
 }
 
-// checks lets the view's check run some twenty times.
+// checks waits until the view's check ran some twenty times more, each with what it resolves after, however long one
+// takes: a check asks the clock once, as it begins, so the clock asked twenty times more is at least eighteen checks
+// begun and ended since. Sleeping twenty periods was not that: on 2026-12-11 the CI's cover job, every package's
+// tests at once, read what was left planned while the check that had just found the disk again was still resolving
+// it, and failed.
 func (b *runBench) checks() {
-	time.Sleep(20 * b.o.Every)
+	b.t.Helper()
+	from := b.machine.asked()
+	for deadline := time.Now().Add(60 * time.Second); b.machine.asked() < from+20; time.Sleep(b.o.Every) {
+		if time.Now().After(deadline) {
+			b.t.Fatalf("the view's check ran %d times in a minute, want twenty:\n%s", b.machine.asked()-from, b.said())
+		}
+	}
 }
 
 // The view's check every 30 s resolves what a disk lost left planned only once a check found that disk lost, missing
