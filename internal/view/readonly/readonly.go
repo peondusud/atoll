@@ -20,6 +20,7 @@ import (
 	"github.com/peondusud/atoll/internal/view"
 	"github.com/peondusud/atoll/internal/view/fusefs"
 	"github.com/peondusud/atoll/internal/view/writer"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // CheckEvery is the time between two checks of the disks' mounts (specs.md §21.2).
@@ -233,6 +234,16 @@ type checker struct {
 	mounts map[string]diskMount
 	// started says that a check ran: the mounts the first finds are where the view started, not mounts of their own.
 	started bool
+	// named is what the names of a disk's trash and of its links told of the catalog, on the mount they were read on
+	// (specs.md §9): read once for each mount of a disk the view would write to, as its own marker is, so that the
+	// check of every 30 s lists no trash.
+	named map[string]namesRead
+}
+
+// namesRead is whether what a disk names tells a catalog older than that disk, and the mount it was read on.
+type namesRead struct {
+	mount diskMount
+	older bool
 }
 
 // diskMount is the mount a disk is on, as a check found it: the id of the mount table, the device, and the unique id
@@ -262,12 +273,32 @@ func (c *checker) check(ctx context.Context) {
 	}
 	now := c.o.Machine.Now()
 	defer func() { c.started = true }()
+	// What each disk the view would write to names is asked before any is opened to write: while one that is there
+	// tells a catalog older than it, the view writes to none (specs.md §9, §21.2).
+	found := make([]diskFound, len(c.o.Config.Disks))
+	older := false
+	for i := range c.o.Config.Disks {
+		d, f := &c.o.Config.Disks[i], &found[i]
+		f.v = disks.CheckKnown(c.o.Machine, d, c.o.Config.PoolID, c.seen.Of(d))
+		f.root, f.why = c.rootOf(d, f.v)
+		if c.handles == nil {
+			continue
+		}
+		// A disk the view would not open to write is not read: one with no root, a failed disk's included (rootOf), and
+		// one not online, readonly by another's marker included.
+		if f.root == nil || f.v.State != disks.Online {
+			delete(c.named, d.ID)
+			continue
+		}
+		told, read := c.namesOlder(ctx, d)
+		f.writable = read
+		older = older || told
+	}
 	for i := range c.o.Config.Disks {
 		d := &c.o.Config.Disks[i]
-		v := disks.CheckKnown(c.o.Machine, d, c.o.Config.PoolID, c.seen.Of(d))
-		root, why := c.rootOf(d, v)
+		v, root, why := found[i].v, found[i].root, found[i].why
 		if c.handles != nil {
-			c.handleOf(d, v, root != nil)
+			c.handleOf(d, found[i].writable && !older)
 		}
 		c.follow(d, v, root != nil, now)
 		if root == nil {
@@ -365,11 +396,51 @@ func (c *checker) disk(id string) *config.Disk {
 	return nil
 }
 
+// diskFound is what a check found of a disk: the verdict of its mount check, its root open to read or why it has
+// none, and whether the view may open it to write.
+type diskFound struct {
+	v        disks.Verdict
+	root     fsx.Dir
+	why      string
+	writable bool
+}
+
+// namesOlder says whether a disk the view would write to names an operation or a file past those the catalog ever
+// gave: the catalog is then older than what that disk holds, as a backup put back is, and its next ids would be ones
+// the disk already names (specs.md §9; the maintainer, 2026-12-09 and 2026-12-10). The names of its trash and of its
+// links are read as a command that writes reads them (watch.CatalogOlder), once for each mount the disk is found on,
+// and again on a mount that cannot be told; read is false when nothing could say, the names or the catalog unread:
+// the disk is not written to now, and is asked again at the next check.
+func (c *checker) namesOlder(ctx context.Context, d *config.Disk) (older, read bool) {
+	at, known := c.mountOf(d)
+	if was, had := c.named[d.ID]; had && known && was.mount.same(at) {
+		return was.older, true
+	}
+	delete(c.named, d.ID)
+	err := watch.CatalogOlder(ctx, c.o.DB, c.o.Machine, d, nil)
+	switch {
+	case errors.Is(err, watch.ErrCatalogOlder):
+		c.o.Log.Error("the catalog is older than what a disk holds: the view writes to no disk while that disk is there", "disk", d.ID, "error", err)
+		older = true
+	case err != nil:
+		c.o.Log.Warn("what a disk's trash and links name is not read now: the view does not write to it", "disk", d.ID, "error", err)
+		return false, false
+	}
+	if known {
+		if c.named == nil {
+			c.named = map[string]namesRead{}
+		}
+		c.named[d.ID] = namesRead{mount: at, older: older}
+	}
+	return older, true
+}
+
 // handleOf opens a handle on the top of a disk its check found online, and confirms it there (invariant 3); a disk the
 // view cannot write to has none, readonly by another's marker included, and what the view writes there fails with
-// EROFS.
-func (c *checker) handleOf(d *config.Disk, v disks.Verdict, readable bool) {
-	if !readable || d.State == config.DiskFailed || v.State != disks.Online {
+// EROFS. So has every disk while one that is there tells a catalog older than it, and a disk whose names could not be
+// read (namesOlder).
+func (c *checker) handleOf(d *config.Disk, writable bool) {
+	if !writable {
 		c.handles.Drop(d.ID)
 		return
 	}

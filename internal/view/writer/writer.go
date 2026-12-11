@@ -640,6 +640,8 @@ type candidate struct {
 // one that holds the most files of its group with colocate, then as placement.new_files says, online before standby,
 // then by position. A disk is left out by avoid where a new file whose write ran out of space there moves from
 // (§21.2), or where a name of its key no row says turned up right before (elsewhere).
+// With no disk the view may write to at all, the answer is ErrNoHandle, the one of a write to such a disk; with one
+// and none that takes it, ErrNoSpace.
 func (w *Writer) placeFor(ctx context.Context, path string, avoid map[string]bool, need int64) (string, error) {
 	rows, err := catalog.ViewDisks(ctx, w.db)
 	if err != nil {
@@ -694,6 +696,11 @@ func (w *Writer) placeFor(ctx context.Context, path string, avoid map[string]boo
 		}
 	}
 	if len(list) == 0 {
+		if len(w.handles.Disks()) == 0 {
+			// The view may write to no disk at all now: a write refused, as one to a disk it may not write to, not a pool
+			// with no room.
+			return "", ErrNoHandle
+		}
 		return "", ErrNoSpace
 	}
 	slices.SortFunc(list, func(a, b candidate) int {
