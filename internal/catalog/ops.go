@@ -658,7 +658,7 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 			if _, err := tx.ExecContext(ctx, undoTrashSQL, []byte(op.Path), op.ID); err != nil {
 				return fmt.Errorf("trash: %w", err)
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE op_id = ? AND state = ?", OpUndone, op.ID, OpPlanned); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ?1 WHERE (op_id = ?2 OR rename_op_id = ?2) AND state = ?3", OpUndone, op.ID, OpPlanned); err != nil {
 				return fmt.Errorf("view journal: %w", err)
 			}
 			if op.Kind != OpCreate || op.Path2 == "" {
@@ -790,11 +790,16 @@ func plannedOn(ctx context.Context, tx *sql.Tx, disk string) ([]Op, error) {
 }
 
 // plannedOpsSQL leaves out the operations of Atoll's own view, which only its own reprise resolves (specs.md §21.2),
-// but for those the view gave up, whose row of view_ops is undone: the last column says so (giveUpViewOps).
+// but for those the view gave up, whose row of view_ops is undone: the last column says so (giveUpViewOps). An
+// operation is the view's when a row of view_ops names it, as its own or as the one its rename runs under (viewOwns).
 const plannedOpsSQL = `
 	SELECT id, disk_id, kind, path, COALESCE(path2, x''), COALESCE(file_key, ''), COALESCE(link, 0),
-		EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id) FROM ops
-	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id AND v.state <> 'undone') ORDER BY id`
+		EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + `) FROM ops
+	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + ` AND v.state <> 'undone') ORDER BY id`
+
+// viewOwns says, of a row v of view_ops and a row of ops, that the view journaled the operation: the one its row
+// names, or the rename a file's rename, or a replacement's, runs under (migration 0035). Each column has its index.
+const viewOwns = "(v.op_id = ops.id OR v.rename_op_id = ops.id)"
 
 // PlannedOps gives the operations left planned, by id, but for those of Atoll's own view; one the view gave up at the
 // removal of a disk is among them, GivenUp.
@@ -1265,7 +1270,7 @@ func FinishRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewC
 const (
 	placesOfSQL = `
 		SELECT path2 FROM ops WHERE disk_id = ?1 AND file_key = ?2 AND path2 IS NOT NULL
-		AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id AND v.kind <> 'move') ORDER BY id`
+		AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + ` AND v.kind <> 'move') ORDER BY id`
 	opOnDiskSQL = "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1 AND disk_id = ?2)"
 	// ?2 a folder of the trash followed by "/", ?3 by "0", the byte after it.
 	trashFolderSQL = "SELECT EXISTS(SELECT 1 FROM trash WHERE disk_id = ?1 AND trash_path >= ?2 AND trash_path < ?3)"

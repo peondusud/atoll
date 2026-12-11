@@ -156,6 +156,13 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, op
 		if v.Folder && v.FileKey == "" {
 			return catalog.OpUndone, false, nil
 		}
+		if v.RenameOp != 0 {
+			// A file's rename that ran under an operation of ops, on a driver with no RENAME_NOREPLACE (migration 0035):
+			// what its name in tmp/ holds goes to one of the rename's names first, then both names are settled by the
+			// table of §17.2, the file's old name let go of through tmp/ when it leads to it still.
+			done, err := d.ResolveViewRename(renameOp(v))
+			return doneIf(done), false, err //nolint:wrapcheck // ops says what failed
+		}
 		at, err := holdsAt(d, v.Path2, v.FileKey)
 		return doneIf(at || v.Folder && reachedLater(v, open)), false, err
 	case catalog.ViewUnlink:
@@ -257,6 +264,14 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 	if err != nil || state != catalog.OpDone {
 		return state, warn, err
 	}
+	if v.RenameOp != 0 {
+		// Under its operation of ops: what the rename left in tmp/ and at its names is settled first, as a file's
+		// rename is (resolve). The looks below then say whether it is made, and one that is not is made there, under
+		// the same operation. A file that waits in tmp/ still leaves the replacement planned.
+		if _, err := d.ResolveViewRename(renameOp(v)); err != nil {
+			return "", false, err //nolint:wrapcheck // ops says what failed
+		}
+	}
 	if moved, err := holdsAt(d, v.Path2, v.FileKey); err != nil || moved {
 		return catalog.OpDone, false, err
 	}
@@ -265,7 +280,7 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 		return catalog.OpDone, true, err
 	}
 	// The reprise finishes what the operation's own checks let start, by the file's inode: nothing it checks again.
-	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx), nil); err != nil {
+	if err := w.renameOn(ctx, d, v, nil); err != nil {
 		return "", false, fmt.Errorf("%w", err)
 	}
 	return catalog.OpDone, false, nil

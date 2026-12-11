@@ -281,6 +281,81 @@ func (d *Disk) OpenUserFile(logical string, c Checked) (fsx.WritableFile, fsx.St
 // way to the new one, and never onto anything. fileKey is the inode of what moves, as a look right before found it. What
 // moves, the folder it leaves and the one it goes in are those c found, or one the walk made.
 func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like Like, c Checked) error {
+	return d.renameUser(from, to, isFolder, fileKey, like, c, byLink)
+}
+
+// MovesThroughTmp says whether a file's old name goes through <workdir>/tmp/ when the view renames it on this disk,
+// under an operation of ops of its own (RenameUserThrough): on a disk whose driver has no RENAME_NOREPLACE, as ntfs-3g
+// and lowntfs-3g, by the type of its mount when it was opened (specs.md §17.1).
+func (d *Disk) MovesThroughTmp() bool {
+	return d.lacksNoReplace()
+}
+
+// RenameUserThrough is RenameUser of a file under an operation of ops of its own, a rename, which names the file, by
+// its inode, and both paths. Where the driver has no RENAME_NOREPLACE, the old name goes through <workdir>/tmp/, at
+// <op id>.part, as that of a rename of Atoll's own does (moveThroughTmp; specs.md §17.1, §21.2; the maintainer,
+// 2026-12-10): a link, a look, then an unlink of the old name removed, in silence, a file a program saved at it between
+// the two. ErrWaitsInTmp says that a file the rename took from the old name, which is not the one it renamed, waits in
+// tmp/ for that name: the operation stays planned, for its reprise (ResolveViewRename).
+func (d *Disk) RenameUserThrough(op *Op, like Like, c Checked) error {
+	if op.Kind != catalog.OpRename {
+		return fmt.Errorf("operation %d is no rename", op.ID)
+	}
+	return d.renameUser(op.Path, op.Path2, false, op.FileKey, like, c, through(op))
+}
+
+// ResolveViewRename resolves the rename of a file through Atoll's own view, under an operation of ops of its own, that
+// a stop left planned, or that left a file waiting in tmp/, as a reprise resolves a rename (specs.md §17.2, §21.2): what
+// the operation's name in <workdir>/tmp/ holds goes to one of the rename's names first, or its name there goes (unpark);
+// then the table of §17.2, by the file's inode alone, as the view's journal records no more of it: at its new name, the
+// rename is done, its old name let go of through tmp/ when it leads to the file still; otherwise it is undone, whatever
+// the new name holds staying. Each name is made durable. It writes nothing to the catalog: the view commits its row and
+// the operation's (catalog.FinishViewOp), and a pass takes the rename in from the view's journal. ErrWaitsInTmp says
+// that a file still waits in tmp/ for a name that holds another: the operation stays planned.
+func (d *Disk) ResolveViewRename(op *Op) (done bool, err error) {
+	if op.Kind != catalog.OpRename {
+		return false, fmt.Errorf("reprise: operation %d is no rename", op.ID)
+	}
+	if err := d.Verify(); err != nil {
+		return false, err
+	}
+	src, dst := d.rootPlace(op.Path), d.rootPlace(op.Path2)
+	if err := d.syncWay(dst); err != nil {
+		return false, err
+	}
+	byInode := &catalog.KnownCopy{}
+	if err := d.unpark(op, byInode, src, dst); err != nil {
+		return false, err
+	}
+	source, _, err := d.seenRenamed(src, op, byInode)
+	if err != nil {
+		return false, err
+	}
+	target, _, err := d.seenRenamed(dst, op, byInode)
+	if err != nil {
+		return false, err
+	}
+	decision, err := ResolveRename(target, source)
+	if err != nil {
+		return false, err
+	}
+	if !decision.Finish {
+		return false, d.syncUndone(src, dst)
+	}
+	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
+		return false, err
+	}
+	if target, _, err = d.seenRenamed(dst, op, byInode); err != nil {
+		return false, err
+	}
+	if target != SeenSame {
+		return false, d.syncUndone(src, dst)
+	}
+	return true, nil
+}
+
+// renameUser is RenameUser, how saying how a file's old name goes where the driver has no RENAME_NOREPLACE.
+func (d *Disk) renameUser(from, to string, isFolder bool, fileKey string, like Like, c Checked, how leaving) error {
 	if err := d.refuseLeft(from, to); err != nil {
 		return err
 	}
@@ -326,7 +401,7 @@ func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like L
 	if isFolder {
 		err = d.moveFolderNoReplace(source.Dir, name, target.Dir, newName)
 	} else {
-		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey), byLink)
+		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey), how)
 	}
 	if err != nil {
 		return err

@@ -62,11 +62,14 @@ func ReadDiskHolds(ctx context.Context, db *sql.DB, disk string, n int) (*DiskHo
 
 // plannedOnCountSQL counts what waits on a disk: its operations of ops left planned, and the operations of Atoll's own
 // view left planned that need it, which only atoll mount resolves, through a handle on it, each counted once, as its
-// operation of ops there when it names one.
+// operation of ops there when it names one: the one its row names, or the rename its rename runs under (migration
+// 0035), which is not counted beside the first when both are planned there.
 const plannedOnCountSQL = `
-	SELECT (SELECT count(*) FROM ops WHERE disk_id = ?1 AND state = 'planned') +
+	SELECT (SELECT count(*) FROM ops WHERE disk_id = ?1 AND state = 'planned'
+			AND NOT EXISTS (SELECT 1 FROM view_ops v JOIN ops o ON o.id = v.op_id
+				WHERE v.rename_op_id = ops.id AND o.disk_id = ?1 AND o.state = 'planned')) +
 		(SELECT count(*) FROM view_ops v WHERE v.state = 'planned' AND (v.disk_id = ?1 OR v.disk2_id = ?1)
-			AND NOT EXISTS (SELECT 1 FROM ops o WHERE o.id = v.op_id AND o.disk_id = ?1 AND o.state = 'planned'))`
+			AND NOT EXISTS (SELECT 1 FROM ops o WHERE (o.id = v.op_id OR o.id = v.rename_op_id) AND o.disk_id = ?1 AND o.state = 'planned'))`
 
 // ReadDiskHoldsAmong reads what the catalog knows a disk holds, with the paths of up to n files that depend on it, held
 // the disks that hold a copy: those its mount checks found so, as atoll disk remove gives them (specs.md §25).

@@ -294,6 +294,58 @@ func (w *Writer) finish(ctx context.Context, v *catalog.ViewOp, err error) error
 	return err
 }
 
+// renameOp is the operation of ops the rename of a file journaled as v runs under, which its row names (migration 0035).
+func renameOp(v *catalog.ViewOp) *ops.Op {
+	return &ops.Op{ID: v.RenameOp, Disk: v.Disk, Kind: catalog.OpRename, Path: v.Path, Path2: v.Path2, FileKey: v.FileKey}
+}
+
+// renameOn runs, on its disk d, the rename of a file journaled as v: in one call where the driver has RENAME_NOREPLACE,
+// v naming no operation; under the operation of ops v names where it has none, as ntfs-3g and lowntfs-3g, the file's
+// old name going through <workdir>/tmp/ at that operation's name, as that of a rename of Atoll's own (specs.md §17.1,
+// §21.2; the maintainer, 2026-12-10). c is what the rename's checks found, nil for a reprise.
+func (w *Writer) renameOn(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, c ops.Checked) error {
+	if v.RenameOp == 0 {
+		return d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx), c) //nolint:wrapcheck // ops says what failed
+	}
+	return d.RenameUserThrough(renameOp(v), w.like(ctx), c) //nolint:wrapcheck // ops says what failed
+}
+
+// finishRename is finish for the rename of a file on d. One that ran under an operation of ops, through tmp/, and
+// failed is resolved at once, as its reprise would resolve it (ops.ResolveViewRename): nothing it took stays in tmp/,
+// and its rows say what the disk holds, done when the file is at its new name whatever the failure said. What cannot
+// be resolved yet stays planned, for the view's reprise: a disk that cannot be relied on, or a file the rename took
+// from the old name, which is not the one it renamed, that waits in tmp/ for that name, taken by yet another; the
+// caller is then answered by what the new name holds.
+func (w *Writer) finishRename(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, err error) error {
+	if err == nil || v.RenameOp == 0 || errors.Is(err, ops.ErrDiskLost) {
+		return w.finish(ctx, v, err)
+	}
+	done, rerr := d.ResolveViewRename(renameOp(v))
+	switch {
+	case rerr != nil:
+		return w.renamePlanned(d, v, err, rerr)
+	case done:
+		return w.finish(ctx, v, nil)
+	}
+	return w.finish(ctx, v, err)
+}
+
+// renamePlanned answers the caller of a file's rename left planned under its operation of ops, why saying what keeps
+// it so: the rename is made when the new name holds the file, and failed, as err says, otherwise.
+func (w *Writer) renamePlanned(d *ops.Disk, v *catalog.ViewOp, err, why error) error {
+	// A look that fails says nothing of the new name: the rename is then answered as it failed.
+	moved, _ := holdsAt(d, v.Path2, v.FileKey)
+	w.log.Warn("a rename through the view stays planned: what it left in tmp/ is its reprise's",
+		append([]any{"disk", v.Disk, "from", v.Path, "to", v.Path2, "moved", moved, "error", why}, askedBy(v)...)...)
+	switch {
+	case moved:
+		return nil
+	case errors.Is(why, ops.ErrDiskLost):
+		return why
+	}
+	return err
+}
+
 // finishHeld is finish for an operation whose file the view then holds open: held, rather than done.
 func (w *Writer) finishHeld(ctx context.Context, v *catalog.ViewOp, err error) error {
 	if err != nil {
@@ -1609,11 +1661,11 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 		}
 		key := fmt.Sprintf("%d", st.Ino)
 		if !replace {
-			v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: disk, Path: from, Path2: to, FileKey: key}
+			v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: disk, Path: from, Path2: to, FileKey: key, ThroughTmp: d.MovesThroughTmp()}
 			if err := w.journal(ctx, v, who); err != nil {
 				return err
 			}
-			return w.finish(ctx, v, d.RenameUser(from, to, false, key, w.like(ctx), c))
+			return w.finishRename(ctx, d, v, w.renameOn(ctx, d, v, c))
 		}
 		if trash == disk {
 			return w.replace(ctx, d, d, from, to, key, who, c, c)
@@ -1664,7 +1716,8 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 		return err
 	}
 	now := w.now()
-	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker()}
+	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker(),
+		ThroughTmp: d.MovesThroughTmp()}
 	op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
 		Disk: t.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: "overwritten", NowNS: now,
 		ExpiresNS: expires(now, w.retention),
@@ -1677,7 +1730,14 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 			return err
 		}
 	}
-	err = d.RenameUser(from, to, false, key, w.like(ctx), c)
+	err = w.renameOn(ctx, d, v, c)
+	if errors.Is(err, ops.ErrWaitsInTmp) {
+		// The file is at its new name, and a file the rename took from the old one, which is not the one it renamed,
+		// waits in tmp/ for that name: the rename is made, and the operation stays planned for its reprise.
+		if werr := w.renamePlanned(d, v, err, err); werr == nil {
+			return nil
+		}
+	}
 	if err != nil {
 		w.log.Warn("a rename onto a name stays planned: what was there is in the trash", "from", from, "to", to, "error", err)
 		return fmt.Errorf("%w: %w", ops.ErrDiskLost, err)

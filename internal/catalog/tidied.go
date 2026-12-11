@@ -45,8 +45,10 @@ func HighestOp(ctx context.Context, db *sql.DB) (int64, error) {
 }
 
 // firstPlannedMoveQuery reads the first operation still planned that takes something away from a place below a root,
-// among the planned ones alone, which their index holds (ops_planned).
-const firstPlannedMoveQuery = "SELECT coalesce(min(id), 0) FROM ops WHERE state = 'planned' AND kind IN ('trash', 'rename')"
+// among the planned ones alone, which their index holds (ops_planned). Not the rename a rename through Atoll's own view
+// runs under, whose place the journal never names as left (leftSinceQuery): the record does not stop below one.
+const firstPlannedMoveQuery = `SELECT coalesce(min(id), 0) FROM ops WHERE state = 'planned' AND kind IN ('trash', 'rename')
+	AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.rename_op_id = ops.id)`
 
 // FirstPlannedMove gives the first operation trash or rename still planned, 0 when none is: the journal names the
 // folder such an operation left only once it is done, so the record of the folders looked at stops below it (specs.md
@@ -60,8 +62,11 @@ func FirstPlannedMove(ctx context.Context, db *sql.DB) (int64, error) {
 }
 
 // leftSinceQuery reads the operations done after an id, up to another, that took something away from a place below a
-// root: a move to the trash and a rename, which name that place as their path.
-const leftSinceQuery = "SELECT disk_id, path FROM ops WHERE id > ? AND id <= ? AND kind IN ('trash', 'rename') AND state = 'done' ORDER BY id"
+// root: a move to the trash and a rename, which name that place as their path. Not the rename a rename through
+// Atoll's own view ran under (migration 0035): the folder a user's rename left is a folder its user emptied, which
+// stays, as where that rename is one call and names no operation of ops (specs.md §17.5).
+const leftSinceQuery = `SELECT disk_id, path FROM ops WHERE id > ? AND id <= ? AND kind IN ('trash', 'rename') AND state = 'done'
+	AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.rename_op_id = ops.id) ORDER BY id`
 
 // LeftSince calls each with the disk and the place of every operation done after one id and up to another that took
 // a copy or a folder away from its place (specs.md §17.5), in the order of the journal.

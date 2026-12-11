@@ -35,7 +35,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "b40f41718624dc61d66032863493e29e69c665e54423f1100309b85ca1504955"
+      "sha256": "7fd904a9ffc3fcf6ac7cb9900d8d1222e71959d1ed2e7ba1ecac50b803211b99"
     },
     {
       "section": "10",
@@ -150,17 +150,17 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "9002c592a77ed4385e40b0a38cb1862809c3be5d3afd4d0e24d40c78c46013c4"
+      "sha256": "7910656c9daa3802536cc8cc372cfee88fd6df8938c17c6c85c4b1fbc2e070d1"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "fafc3c524f1fcc9b2fa0888b2dde7d1d3be6487ee291519e9a895790aa92d2da"
+      "sha256": "ef49d3d74aa09e5e82ba258ee247c4199ca1f844e02c3bde811f423bc339cdd5"
     },
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "851fe10289ac1eaae526aad0b145e5afc30bf16874bd0bfab902eac917a35e9c"
+      "sha256": "a8e4fe5f248a420657a68bf01d8353e571b159a751c064d173a75c8e2580d405"
     },
     {
       "section": "17.3",
@@ -175,7 +175,7 @@
     {
       "section": "17.5",
       "title": "### 17.5 Atoll's own empty folders",
-      "sha256": "1b51745232313202559f9937d8d406c8ff9b62362eab89359da84fdd7632f3ed"
+      "sha256": "bf34d3fc150c94b7fed09647af589252f784f093eaeccf8e780887f255b6d003"
     },
     {
       "section": "18",
@@ -200,7 +200,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "96b78463ef13b85080b7402ea2382834f72d3bdd9689946d1c396886f84a3588"
+      "sha256": "32b31ed650d319ced4715293357a1d0ec40b9bae110726aa866db1e16190696a"
     },
     {
       "section": "22",

@@ -140,9 +140,11 @@ func TestTheJournalIsAskedByInode(t *testing.T) {
 		t.Errorf("%q", plan)
 	}
 	for _, step := range plan[1:] {
-		// The one row of an operation, by the unique index, whose kind says whether a move made it.
-		if !strings.HasPrefix(step, "CORRELATED SCALAR SUBQUERY") && !strings.HasPrefix(step, "SEARCH v USING COVERING INDEX view_ops_by_op") &&
-			!strings.HasPrefix(step, "SEARCH v USING INDEX view_ops_by_op (op_id=?)") {
+		// The one row of an operation, by the unique index, whose kind says whether a move made it; or the row whose
+		// rename ran under it, by that column's own (migration 0035): one search of each, never a scan.
+		if !strings.HasPrefix(step, "CORRELATED SCALAR SUBQUERY") && step != "MULTI-INDEX OR" && step != "INDEX 1" && step != "INDEX 2" &&
+			!strings.HasPrefix(step, "SEARCH v USING INDEX view_ops_by_op (op_id=?)") &&
+			!strings.HasPrefix(step, "SEARCH v USING INDEX view_ops_by_rename_op (rename_op_id=?)") {
 			t.Errorf("the view's operations are not asked through their index: %q", plan)
 		}
 	}
@@ -173,8 +175,14 @@ func TestRepairStatesReadFromTheirID(t *testing.T) {
 // What earlier runs left is read by the range of the journal's ids, never over all of it.
 func TestLeftSinceReadsItsRange(t *testing.T) {
 	plan := planOf(t, openForOps(t).sql(), "left since", leftSinceQuery)
-	if len(plan) != 1 || !strings.HasPrefix(plan[0], "SEARCH ops USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)") {
+	if len(plan) == 0 || !strings.HasPrefix(plan[0], "SEARCH ops USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)") {
 		t.Errorf("%q", plan)
+	}
+	// The rename a rename of the view ran under is left out through its index (migration 0035).
+	for _, step := range plan[min(1, len(plan)):] {
+		if !strings.HasPrefix(step, "CORRELATED SCALAR SUBQUERY") && !strings.HasPrefix(step, "SEARCH v USING COVERING INDEX view_ops_by_rename_op (rename_op_id=?)") {
+			t.Errorf("the view's renames are not asked through their index: %q", plan)
+		}
 	}
 }
 
@@ -182,8 +190,14 @@ func TestLeftSinceReadsItsRange(t *testing.T) {
 // whole journal: every run that writes asks at each of its looks at the folders (specs.md §17.5).
 func TestFirstPlannedMoveReadsThePlannedOnes(t *testing.T) {
 	plan := planOf(t, openForOps(t).sql(), "first planned move", firstPlannedMoveQuery)
-	if len(plan) != 1 || !strings.Contains(plan[0], "USING INDEX ops_planned") {
+	if len(plan) == 0 || !strings.Contains(plan[0], "USING INDEX ops_planned") {
 		t.Errorf("%q", plan)
+	}
+	// The rename a rename of the view runs under is left out through its index (migration 0035).
+	for _, step := range plan[min(1, len(plan)):] {
+		if !strings.HasPrefix(step, "CORRELATED SCALAR SUBQUERY") && !strings.HasPrefix(step, "SEARCH v USING COVERING INDEX view_ops_by_rename_op (rename_op_id=?)") {
+			t.Errorf("the view's renames are not asked through their index: %q", plan)
+		}
 	}
 }
 

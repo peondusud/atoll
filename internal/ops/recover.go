@@ -127,6 +127,9 @@ func (d *Disk) recoverOne(ctx context.Context, db *sql.DB, op *Op, nowNS int64, 
 	case catalog.OpRmdir:
 		return d.recoverRmdir(ctx, db, op, nowNS)
 	case catalog.OpRename:
+		if op.GivenUp {
+			return d.recoverViewRename(ctx, db, op, out)
+		}
 		return d.recoverRename(ctx, db, op, nowNS, out)
 	case catalog.OpCreate:
 		return d.recoverCreate(ctx, db, op, nowNS, out)
@@ -558,6 +561,28 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		return fmt.Errorf("catalog: %w", err)
 	}
 	out.Finished = true
+	return nil
+}
+
+// recoverViewRename resolves the rename a rename through Atoll's own view ran under, which the view gave up, its row
+// undone when a disk it needed was taken out (catalog.DropPlannedOn): the only rename the view journals in ops, on a
+// disk whose driver has no RENAME_NOREPLACE (migration 0035). What its name in tmp/ holds and both its names are
+// settled as the view's own reprise settles them (ResolveViewRename), and the operation ends as found, with no row of
+// a copy written: the view's journal no longer answers for the rename, and the next walk reads what the disk holds, as
+// it does of a rename the view gave up on a driver where it names no operation (specs.md §17.2, §21.2).
+func (d *Disk) recoverViewRename(ctx context.Context, db *sql.DB, op *Op, out *Recovered) error {
+	done, err := d.ResolveViewRename(op)
+	if err != nil {
+		return err
+	}
+	state := catalog.OpUndone
+	if done {
+		state = catalog.OpDone
+	}
+	if err := catalog.EndOps(ctx, db, []int64{op.ID}, state); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	out.Finished = out.Finished || done
 	return nil
 }
 

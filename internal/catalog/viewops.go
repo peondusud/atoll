@@ -57,9 +57,15 @@ type ViewOp struct {
 	FileKey string
 	// OpID is the operation of ops that sent a copy to the trash, for a deletion or a replacement, the one a part or a
 	// move runs, 0 otherwise.
-	OpID  int64
-	State string
-	AtNS  int64
+	OpID int64
+	// RenameOp is the operation of ops, a rename, that the rename of a file, or of a replacement, runs under on a disk
+	// whose driver has no RENAME_NOREPLACE: its id names the place in <workdir>/tmp/ the file's old name goes through
+	// (view_ops.rename_op_id, migration 0035; specs.md §9, §17.1). 0 on any other disk, for a folder, and for a row from
+	// before that migration. ThroughTmp asks the journal for one, written in the transaction of the row.
+	RenameOp   int64
+	ThroughTmp bool
+	State      string
+	AtNS       int64
 	// Disk2 is, for a move, the full disk the file leaves; OpKind the kind of the operation of ops OpID names,
 	// OpFileKey its file_key and OpDisk its disk, as OpenViewOps reads them: of a replacement, the inode of the copy it
 	// sent to the trash, and the disk of that trash, which is another than Disk where the rename's disk held no copy at
@@ -114,8 +120,8 @@ func (v *ViewOp) AtSource() bool {
 }
 
 const insertViewOpSQL = `
-	INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, state, at_ns, disk2_id, uid, pid)
-	VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), ?, ?, NULLIF(?, ''), ?, ?)`
+	INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, rename_op_id, state, at_ns, disk2_id, uid, pid)
+	VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0), ?, ?, NULLIF(?, ''), ?, ?)`
 
 func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	var path2 any
@@ -126,8 +132,21 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	if v.Kind == ViewMove {
 		disk2 = v.Disk2
 	}
+	// The rename of a file that goes through tmp/ runs under an operation of ops of its own, journaled with its row,
+	// and with no event: a rename through the view writes none, on any driver (migration 0035).
+	v.RenameOp = 0
+	if v.ThroughTmp && !v.Folder && (v.Kind == ViewRename || v.Kind == ViewReplace) {
+		result, err := tx.ExecContext(ctx, "INSERT INTO ops(disk_id, kind, path, path2, file_key, started_ns, state) VALUES (?, 'rename', ?, ?, ?, ?, 'planned')",
+			v.Disk, []byte(v.Path), []byte(v.Path2), v.FileKey, v.AtNS)
+		if err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+		if v.RenameOp, err = result.LastInsertId(); err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+	}
 	uid, pid := askerArgs(v.Asker)
-	result, err := tx.ExecContext(ctx, insertViewOpSQL, v.Kind, v.Disk, []byte(v.Path), path2, v.Folder, v.FileKey, v.OpID, v.State, v.AtNS, disk2, uid, pid)
+	result, err := tx.ExecContext(ctx, insertViewOpSQL, v.Kind, v.Disk, []byte(v.Path), path2, v.Folder, v.FileKey, v.OpID, v.RenameOp, v.State, v.AtNS, disk2, uid, pid)
 	if err != nil {
 		return fmt.Errorf("view journal: %w", err)
 	}
@@ -199,7 +218,8 @@ func BeginViewTrash(ctx context.Context, db *sql.DB, v *ViewOp, s *TrashStart) (
 	return op, nil
 }
 
-// FinishViewOp says what became of an operation of the view, done or undone, and of its operation of ops with it. A
+// FinishViewOp says what became of an operation of the view, done or undone, and of its operations of ops with it,
+// the one its rename ran under too. A
 // copy the view sent to the trash keeps its row: the pass that takes the operation in decides what its going means,
 // as it does of a copy gone from its disk (specs.md §15.5, §21.2). An undone one loses its trash row, and warn writes
 // an op-undone event, as §17.2 says.
@@ -207,6 +227,11 @@ func FinishViewOp(ctx context.Context, db *sql.DB, v *ViewOp, state string, warn
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE id = ?", state, v.ID); err != nil {
 			return fmt.Errorf("view journal: %w", err)
+		}
+		if v.RenameOp != 0 {
+			if err := markOp(ctx, tx, v.RenameOp, state); err != nil {
+				return err
+			}
 		}
 		if v.OpID == 0 {
 			return nil
@@ -744,7 +769,7 @@ const openViewOpsSQL = `
 	SELECT id, kind, disk_id, lpath, COALESCE(lpath2, x''), folder, COALESCE(file_key, ''), COALESCE(op_id, 0), state, at_ns,
 		COALESCE(disk2_id, ''), COALESCE((SELECT o.kind FROM ops o WHERE o.id = view_ops.op_id), ''),
 		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid,
-		COALESCE((SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id), '')
+		COALESCE((SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id), ''), COALESCE(rename_op_id, 0)
 	FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id`
 
 // viewOpsOnSinceSQL is openViewOpsSQL for every operation on a disk journaled at or after a time, taken in or not,
@@ -832,7 +857,7 @@ func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]
 		var v ViewOp
 		var path, path2 []byte
 		var uid, pid sql.NullInt64
-		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid, &v.OpDisk); err != nil {
+		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid, &v.OpDisk, &v.RenameOp); err != nil {
 			return nil, fmt.Errorf("view journal: %w", err)
 		}
 		v.Path, v.Path2 = string(path), string(path2)
