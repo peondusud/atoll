@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-11, at about 23:25 UTC (`CONFIRM.md`, and three remedies)
+
+Put to him in one dialog, at his word ("status?", and whether what is left could be done ahead), each answer the recommended one. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").
+
+- **The register, in a block**: its 13 lines, 106 to 118 (`git show 450a818:CONFIRM.md`), the choices made alone for items 23 to 26 and for the daemon's test of a watch that ended, the one marked [data] among them: the copy a changed one is compared with, of a file no read hashed yet, that a pass cannot read on a disk that confirms, is `corrupt`, and nothing is decided of the changed copy (108). Nothing is to build from them. `CONFIRM.md` holds nothing; its lines go on from 119.
+- **Three remedies, to build** (`TODO.md`, "Decided by the maintainer on 2026-12-11, about 23:25 UTC, to build"), each of something a test showed that evening:
+  - flaw 75, a file saved directly then deleted or replaced through the view before any pass, with `deletes.direct = "restore"` (`conformance/models/README.md`): **the name too**, a copy gone from a name where an operation of the view no pass took in sent a copy to the trash, on that disk, went through the view, whatever inode its row holds; not the view looking first and refusing, nor a written limit;
+  - an open that answers EIO for a moment though a copy in sync could be opened: **the copy the path presents now is opened** when it is the same file's, in sync; not a written limit;
+  - an operation of the view done and not taken in, on a disk then failed and taken out: **carried out on the other disks** from the journal by the pass, then taken in; not given up at the removal, nor a written limit.
+
 ## The view's test of a disk back and confirmed waits for twenty checks, not twenty periods, 2026-12-11 (`internal/view/readonly/run_test.go`; the CI of `e530c9c`)
 
 The CI run of the push of `e530c9c` (items 23 and 24) failed in one job of its twenty-two, `cover`, which runs every package's tests at once with coverage: `TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed`, case "found missing, back on a mount of its own, confirmed", read 1 operation of the view planned, want 0. The race, qemu, TLA+, lint, conformance, integration, arm64 and govulncheck jobs passed, and the same test passed in the race job. The test alone was wrong, and is fixed; no code changes.

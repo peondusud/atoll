@@ -10,7 +10,7 @@ Nineteen modules hold it: `Replication.tla`, the daemon's passes, and since 2026
 make model-check                         # every instance the CI runs, each against what it expects
 make model-by-hand                       # those it leaves out, marked "by hand" (below, Behind the gate); each week in models-weekly.yml
 test/tla/run.sh Copy.cfg Live.cfg        # some of them, whatever marks them
-make model-flaws                         # the black-box scenarios of the flaws still open, and their tests: none now
+make model-flaws                         # the black-box scenarios of the flaws still open, and their tests: flaw 75's two, in internal/jobs
 ```
 
 `test/tla/run.sh` needs only Docker: it runs TLC in `eclipse-temurin:25.0.5.1_2-jre-noble`, with 2 workers, a 2 GiB heap and 2 CPUs, so that it leaves the machine to whatever else runs there. It downloads `tla2tools.jar` 1.8.0 once into `bin/tla/`, git-ignored, and checks its SHA-256. Each instance's log, with the full trace of a violation, goes to `bin/tla/<instance>.log`. With `--inside`, it runs TLC where it is, in that image, as the CI's `tla` job and `test/ci/run.sh` do.
@@ -1885,6 +1885,34 @@ The remedies:
 - **(c) the reprise ends `undone` a replacement whose source is at neither name**: the journal then says what is true, and the copy replaced stays in the trash, for `atoll trash restore --op`. It changes what a user's own move of the source leaves too, with the gate: today `done`, with a warning.
 
 **Built, (a), on 2026-12-10**: no code changed, `resolveReplace` as it is. `specs.md` §21.2 marks the rule where the reprise of a replacement of two disks is told, "behind the gate, never by a folder's rename", and its paragraph "Behind the gate" names it among what a folder renamed above a file's operation starts; the section's fingerprint follows. In the model, nothing of `ViewNames.tla` moves: `BehindTheGate` already keeps a folder's rename from the names of a replacement not taken in, and `ProbeCarried` is its probe. The instances: `ViewFolders`, as it was, now expects `ViewReadable`, this observation by its name, so that a remedy that closed it, or a change that moved it, shows; TLC stops there, so `ViewFoldersNoReplace`, the same instance whose view only renames a file and the folder, checks what is left of it without the gate, and passes, with its twin `GatedViewFoldersNoReplace` in the CI as `byhand_test.go` asks of each instance by hand, which reaches nothing `GatedViewFolders` does not. Run in a copy (`test/tla/run.sh`, 2 workers): `ViewFolders` `ViewReadable` at 503,395 states in 38 s, `ViewFoldersNoReplace` 376,140 states in 32 s, `GatedViewFoldersNoReplace` 88,746 in 11 s, `GatedViewFolders` 614,794 in 50 s, as before.
+
+
+### Flaw 75: a file saved directly, then deleted or replaced through the view before any pass, leaves the view's operation open for good under `deletes.direct = "restore"`
+
+Found on 2026-12-11 by reading `jobs.wentThroughView` beside the two parts of decision 8's model, then shown by tests of the code, not by TLC: the model reads the rule as the code does (`ThroughView` compares the object a copy's row holds with the object the replacement sent to the trash, and `USave` makes a new object), no property of it told this, `ViewReadable` holding only until a user acts directly and the liveness instances running with no user, and TLC has not been run on it yet. Open: the maintainer chose its remedy on 2026-12-11, (a) below, to build. No copy is lost: the version saved directly is in the trash of its disk. What breaks is §21.2's rule of flaw 18, "its deletion propagates whatever `deletes.direct` says, as the user deleted the file, not one copy of it", and with it the break glass: the view presents another tree than the disks hold, and than plain mergerfs would, for good. With `deletes.direct = "propagate"`, the default, a copy gone is a deletion either way, and both stories below end as the user asked.
+
+The cause: the view journals the inode of the file it found at the name and sent to the trash (`writer.toTrash`, `writer.replace`), and a pass takes a copy gone for the view's own only when that copy's row holds that inode (`jobs.wentThroughView`). A file a program saved directly on its disk, beside the name and renamed onto it, which no pass recorded, is another inode than its row's.
+
+A deletion:
+
+1. `Films/a.mkv` on disks 1 and 2, in sync; `deletes.direct = "restore"`. A program saves a new version on disk 1, the copy the view presents. No pass runs.
+2. The file is deleted through the view: what disk 1 holds at the name goes to its trash, journaled with the new file's inode.
+3. The pass finds disk 1's copy gone, its row holding the inode of the version before: a copy removed directly, restored from disk 2 (§15.5). The view's operation is not taken in.
+4. For good: both disks hold `Films/a.mkv`, the file `ok`, and the view presents nothing at that name; a second deletion through the view answers that there is no such name; a full scan changes nothing.
+
+A replacement, after the same save, `Films/b.mkv`, on both disks, renamed through the view onto `Films/a.mkv`:
+
+1. The view sends what disk 1 holds at `Films/a.mkv` to its trash, `overwritten`, and renames `Films/b.mkv` onto it there.
+2. The pass does not take disk 1's copy of the file replaced for gone through the view.
+3. For good: disk 1 holds the other film at `Films/a.mkv`; disk 2 holds the version replaced at `Films/a.mkv` and the other film at `Films/b.mkv`; the file `Films/a.mkv` is `pending`; each pass decides `path-taken` of `Films/b.mkv` and runs a replica of `Films/a.mkv` from disk 2 to disk 1 that ends `conflict`; the view presents `Films/a.mkv` from disk 1 and nothing at `Films/b.mkv`.
+
+Seen on the code as it is: `internal/jobs/flaws_test.go`, behind the build tag `flaws` (`make model-flaws`), `TestFlaw75ADeletionThroughTheViewOfACopySavedDirectlySettles` and `TestFlaw75AReplacementThroughTheViewOfACopySavedDirectlySettles`, which say what holds whichever remedy is built, no operation of the view left open, each name presented where a disk holds it and nowhere else, and one more pass with nothing to do, and which fail. The same steps settle with `propagate`, and with `restore` and no direct save (a test in a copy not kept).
+
+The remedies:
+
+- **(a) the name too**, the maintainer's choice of 2026-12-11: a copy gone from a name where an operation of the view that no pass took in sent a copy to the trash, on that disk, went through the view, whatever inode its row holds. Its deletion propagates under `restore` as under `propagate`, and the operation is taken in. The version saved directly stays in the trash of its disk, the file deleted or replaced after it by its user.
+- **(b) the view looks first**: it sends a copy to the trash only when the disk holds at the name the copy the catalog knows, and answers an error otherwise, until a pass recorded the change. A deletion or a rename through the view right after a direct save then fails for a moment.
+- **(c) a limit written in §21.2.** The way out by hand is not verified.
 
 ### Modelling mistakes, found by TLC and fixed
 
