@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The daemon's loop-device test waits for the hash it asks, 2026-12-11
+
+`TestDaemonRunsForGood/ntfs-3g` failed once in qemu on Linux 6.12, on the commit that keeps a read of hashes past its slice (`e3edff4`): "solo/x.mkv: hash and verified 0 0, want both". It read as a regression of that commit, and was the test's own race.
+
+- **What happened**: the test stopped the daemon right after the pass that finds its disk back, and then asked for the hash of `solo/x.mkv`, which only a slice of the daemon's loop gives. That step has its turn when no check and no pass is due (§15.13). With the test's 300 ms between two checks, the pass before lasted 409 ms in the failing run, beside a race run on the same machine, and 144 ms in a passing one: the check was due first, found the disk back, the pass ran, and the test stopped the daemon before any slice.
+- **How it was told from a regression**: a probe commit that logs each slice, never pushed, passed ten runs of ten, the read falling each time in the one gap between the two passes; the commit before the kept read passed ten of ten too; and the order of the loop's steps is the same on both (`internal/daemon/wake.go`).
+- **The fix** (`abc1cd9`, `test/loopdev/daemon_test.go`): the test waits for the hash, reading the catalog as a command that takes no lock does, before it stops the daemon. No code of Atoll changed.
+- **Checked**: `gofmt`, `go vet` and `golangci-lint` with the tag `loopdev`; the test ten times on Linux 6.12 and ten on 7.3 in qemu, twenty passes. The whole loop-device replay on both kernels was started on that commit, and nothing is pushed before it is read.
+
 ## An operation of the view given up at the removal of its disk, 2026-12-11 (specs.md §9, §17.2, §21.2, §25; the maintainer's remedy (a) of 2026-12-10)
 
 An operation of Atoll's own view left `planned` is resolved by the view alone, through a handle on each of its disks. One that needed a disk then declared failed and taken out was never resolved: it held the folders' gate closed at its names for good, and a replacement of two disks left the copy it replaced in the trash of the other disk, the view presenting nothing at the name. `atoll disk remove` dropped only the operations of `ops` on the failed disk, and `planned_operations` counted only those.
