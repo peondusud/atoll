@@ -856,14 +856,17 @@ ModifyFile ==
            C == Changed(f)
            vs == {objs[look[f][d].obj].ver : d \in C}
            v == CHOOSE x \in vs : TRUE
-           \* Copies set aside whose metadata alone moved, each the same file with what its row says of its size and
-           \* its modification time, as a chmod or a rewrite that sets the dates back leaves it: of another content
-           \* than the file's, of its size, a conflict, as no read ever verified one and nothing says that it held the
-           \* file's version before (the maintainer's decision of 2026-12-09; README.md, Scan and adoption).
-           asideMeta == \A d \in C : Aside(f, d) /\ look[f][d].obj = crow[f][d].obj /\ look[f][d].gen = crow[f][d].gen
+           \* Copies set aside, each one a disk added may have brought: whatever changed them, a chmod, a rewrite or
+           \* another file in their place, of another content than the file's they are a conflict, of whatever size,
+           \* as no read ever verified one and nothing says that it held the file's version before (the maintainer's
+           \* decisions of 2026-12-09, for a change of the metadata alone, and of 2026-12-10, for every change;
+           \* README.md, Scan and adoption). The file made again while its deletion waits, whose row records no
+           \* object, is its user's own doing, and a modification as it was (made-again-replaces); the model has no
+           \* restore, whose copy to another disk is the other one a write into which stays an edit.
+           asideAll == \A d \in C : Aside(f, d) /\ crow[f][d].obj # 0
            conflict == \/ \E d \in C : crow[f][d].st = "stale"
                        \/ Cardinality(vs) > 1
-                       \/ vs # {cfile[f].ver} /\ Size(v) = cfile[f].size /\ asideMeta
+                       \/ vs # {cfile[f].ver} /\ asideAll
            taken(d) == [crow[f][d] EXCEPT !.obj = look[f][d].obj, !.gen = look[f][d].gen, !.cg = look[f][d].cg,
                           !.gver = objs[look[f][d].obj].ver, !.verified = TRUE, !.doubt = FALSE,
                           !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]

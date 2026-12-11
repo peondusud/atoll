@@ -293,9 +293,11 @@ Pass ==
     /\ Changed \cup Gone \cup Found \cup Touched # {}
     /\ LET c == Cat
            news == {w.at[d] : d \in Changed}
-           \* a modification: one new version, from a copy that was in sync, no guard holding it
+           \* a modification: one new version, from a copy that was in sync, no guard holding it; never from copies
+           \* set aside alone, which no read verified, whatever changed them (§15.4, the maintainer, 2026-12-10)
            conflict == \/ Cardinality(news) > 1
                        \/ \E d \in Changed : c.row[d].v # c.fv
+                       \/ Changed # {} /\ \A d \in Changed : Aside(c, d)
                        \/ Changed # {} /\ c.rej
                        \/ \E d \in Found : c.st # "none" /\ w.at[d] # (IF Changed # {} THEN CHOOSE x \in news : TRUE ELSE c.fv)
            guarded == "guard" \in AtollActs /\ Changed # {} /\ ~c.rej /\ ~conflict

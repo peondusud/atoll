@@ -301,10 +301,12 @@ Touch(d) ==
    position that is there, ok or surplus, on a disk that answers, set aside or not; with neither, the file waits,
    unless every copy changed. A stale copy changed, or several contents: a conflict. The reference's content: metadata,
    the changed copies verified, and the reference copy, the file given that hash. Another: modified, the changed copies
-   the file's version, user copies, verified, and the others stale; but from copies set aside alone, whose metadata
-   alone moved as every change here does, a conflict, as no read ever verified one and nothing says that it held the
-   file's version before (the maintainer, 2026-12-09). A conflict leaves every row as it is but the changed copies'
-   verification. *)
+   the file's version, user copies, verified, and the others stale; but from copies set aside alone a conflict,
+   whatever changed them, as no read ever verified one and nothing says that it held the file's version before (the
+   maintainer, 2026-12-09 for a change of the metadata alone, as every change here is, and 2026-12-10 for every
+   change). The model has no copy its user chose or made there, the one a restore to another disk makes or the file
+   made again while its deletion waits, a write into which stays an edit. A conflict leaves every row as it is but the
+   changed copies' verification. *)
 Changed == {d \in Disks : Rowed(d) /\ chg[d]}
 Others == {d \in Disks : Rowed(d) /\ ~chg[d]}
 RefCopies == {d \in Others : Holds(d) /\ st[d] = "online"}

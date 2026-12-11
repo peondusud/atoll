@@ -26,6 +26,7 @@ type modVector struct {
 		NotLater bool         `json:"ctime_not_later"`
 		Readable bool         `json:"readable"`
 		Aside    bool         `json:"aside"`
+		Chosen   bool         `json:"chosen"`
 		Moved    bool         `json:"mtime_moved"`
 		Hash     *string      `json:"hash"`
 	} `json:"copies"`
@@ -59,7 +60,7 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		}
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
-			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, MtimeMoved: c.Moved, Hash: hashOf(c.Hash),
+			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, MtimeMoved: c.Moved, Hash: hashOf(c.Hash),
 		})
 	}
 	return in
@@ -90,8 +91,9 @@ func TestModificationVectors(t *testing.T) {
 
 // A modification never makes stale a copy it calls changed, never leaves a copy it was not given, never
 // overwrites anything without a content that differs from what it overwrites, read or told by its size, and is
-// never decided, at the file's size, from copies set aside whose metadata alone moved, which no read has verified
-// (specs.md §7, §15.4).
+// never decided from changed copies that are each set aside, which no read has verified, but for one its user chose
+// or made there that was written: of another size, replaced, or with a modification time that moved (specs.md §7,
+// §15.4).
 func TestModifyNeverOverwritesTheSame(t *testing.T) {
 	verdicts := []CopyVerdict{VerdictUnknown, VerdictThere, VerdictEdited, VerdictReplaced, VerdictMoved, VerdictGone}
 	states := []CopyState{CopyOK, CopySurplus, CopyStale, CopyUnavailable}
@@ -111,7 +113,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			in.Copies = append(in.Copies, ModCopy{
 				Disk: string(rune('a' + p)), Position: p, Verdict: v, Other: v == VerdictReplaced && next(5) == 0,
 				State: states[next(len(states))], Size: int64(next(3)), Due: next(5) != 0, Readable: next(5) != 0, Hash: hashes[next(3)],
-				Aside: next(3) == 0, MtimeMoved: next(3) == 0,
+				Aside: next(3) == 0, Chosen: next(3) == 0, MtimeMoved: next(3) == 0,
 			})
 		}
 		d, err := Modify(in)
@@ -136,9 +138,9 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		}
 		if !slices.ContainsFunc(d.Changed, func(disk string) bool {
 			c := changed[disk]
-			return !c.Aside || c.Verdict != VerdictEdited || c.MtimeMoved || c.Size != in.Size
+			return !c.Aside || c.Chosen && (c.Verdict != VerdictEdited || c.MtimeMoved || c.Size != in.Size)
 		}) {
-			t.Fatalf("a modification from the metadata of copies set aside alone: %+v: %+v", in, d)
+			t.Fatalf("a modification from copies set aside alone, none of them one its user chose and wrote: %+v: %+v", in, d)
 		}
 		for _, s := range d.Stale {
 			if changed[s] != nil {

@@ -337,6 +337,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		}},
 		{"JobChunks", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(JobChunks(ctx, db, 1)) }},
 		{"IsRestoreTo", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(IsRestoreTo(ctx, db, 1)) }},
+		{"RestoredTo", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RestoredTo(ctx, db, "u2", "B/c", "33")) }},
 		{"OwnFolder", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			key, own, err := OwnFolder(ctx, db, "u2", "A")
 			return pair(key, own), err

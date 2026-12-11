@@ -25,6 +25,11 @@ type ModCopy struct {
 	// Aside says that the copy is set aside (SetAside): no read has verified it, and it may hold an older version of
 	// the file, of its size, that a disk added brought (specs.md §7).
 	Aside bool
+	// Chosen says of a copy set aside that its user chose or made that version there, as the catalog tells: the copy an
+	// atoll trash restore --to made, by its operation in ops (specs.md §17.4), or the file made again while its deletion
+	// waits, a row with no file key (specs.md §15.10). A write into it is an edit, as for any copy. It says nothing of a
+	// copy that is not set aside.
+	Chosen bool
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
@@ -83,9 +88,23 @@ func Modify(in *ModInput) (ModDecision, error) {
 		d.Kind = ModConflict
 		return d, nil
 	}
-	if changed[0].Size != in.Size && len(changed) == 1 {
-		d.Kind, d.Stale = ModModified, disksOf(others)
-		return d, nil
+	// A copy set aside was never read, so nothing says that it held the file's version before its change (specs.md
+	// §7): an older version a disk added brought, touched or written into, holds another content than the file's, which
+	// no change of it makes the file's. Where each changed copy is one, what would be a modification is a conflict, every
+	// version kept where it is (the maintainer, 2026-12-09, and of every change, 2026-12-10); decided as modified, it
+	// went over the pool's verified copies, theirs to the trash. One its user chose or made there is another matter: a
+	// write into it is an edit (keptAside).
+	aside := !slices.ContainsFunc(changed, func(c *ModCopy) bool { return !keptAside(c, in.Size) })
+	if changed[0].Size != in.Size {
+		// Another size is another content, with nothing read.
+		if aside {
+			d.Kind = ModConflict
+			return d, nil
+		}
+		if len(changed) == 1 {
+			d.Kind, d.Stale = ModModified, disksOf(others)
+			return d, nil
+		}
 	}
 	var reference *ModCopy
 	if changed[0].Size == in.Size && in.Hash == nil && len(others) > 0 {
@@ -121,12 +140,8 @@ func Modify(in *ModInput) (ModDecision, error) {
 		}
 		return d, nil
 	}
-	// A copy set aside was never read, so nothing says that it held the file's version before its change (specs.md
-	// §7). Where nothing but the metadata of such copies moved, the same files at the file's size with the modification
-	// time their rows have, as a chmod or a chown leaves them, another content was there before: an older version a disk
-	// added brought, which no user's write made the file's. A conflict, both versions kept where they are (the
-	// maintainer, 2026-12-09); decided as modified, it went over the pool's verified copies, theirs to the trash.
-	if changed[0].Size == in.Size && !slices.ContainsFunc(changed, func(c *ModCopy) bool { return !metadataOfAside(c) }) {
+	// Of the file's size and another content, read: the same conflict, where each changed copy is set aside.
+	if aside {
 		d.Kind = ModConflict
 		return d, nil
 	}
@@ -134,10 +149,15 @@ func Modify(in *ModInput) (ModDecision, error) {
 	return d, nil
 }
 
-// metadataOfAside says that a changed copy is one set aside whose metadata alone moved, as far as a look tells: the
-// same file, not another at its name, with the modification time its row has.
-func metadataOfAside(c *ModCopy) bool {
-	return c.Aside && c.Verdict == VerdictEdited && !c.MtimeMoved
+// keptAside says that a changed copy is one set aside whose change makes no content the file's: any change of one a
+// disk added may have brought, and of one its user chose or made there (Chosen), a change of its metadata alone, as
+// far as a look tells: the same file, not another at its name, of the file's size, with the modification time its row
+// has, as a chmod or a chown leaves it. Written, replaced, or of another size, that one was edited, as any copy is.
+func keptAside(c *ModCopy, size int64) bool {
+	if !c.Aside {
+		return false
+	}
+	return !c.Chosen || c.Verdict == VerdictEdited && !c.MtimeMoved && c.Size == size
 }
 
 // ModifyGate says what Modify says before anything depends on a size: ModNone with nothing to decide, ModWait

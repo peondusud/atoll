@@ -122,7 +122,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
 			Readable: p.looked(c.Disk) && p.session.Readable(c.Disk),
 		}
-		mc.Aside = slices.Contains(aside, c.Disk)
+		if mc.Aside = slices.Contains(aside, c.Disk); mc.Aside {
+			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
+				return nil, nil, err
+			}
+		}
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
 			mc.Verdict = solver.VerdictUncertain
@@ -145,6 +149,22 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		in.Copies = append(in.Copies, mc)
 	}
 	return in, ctimes, nil
+}
+
+// chosen says that a copy set aside is one its user chose or made there, as the catalog tells, a write into which is
+// an edit as for any copy, where any change of another copy set aside decides no modification (specs.md §15.4; the
+// maintainer, 2026-12-10): the file made again while its deletion waits, whose row has no file key until its
+// modification gives it its look (specs.md §15.10; the maintainer, 2026-12-08), or the copy an atoll trash restore
+// --to made, whose row has the inode its operation journaled (specs.md §17.4; the maintainer, 2026-12-02).
+func (p *pass) chosen(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if !c.FileKey.Valid {
+		return true, nil
+	}
+	restored, err := catalog.RestoredTo(ctx, p.db, c.Disk, c.Place(f), c.FileKey.String)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return restored, nil
 }
 
 func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int, states map[string]solver.DiskState) error {

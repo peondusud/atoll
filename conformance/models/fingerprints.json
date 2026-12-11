@@ -30,7 +30,7 @@
     {
       "section": "7",
       "title": "## 7. Choosing the original",
-      "sha256": "58a1a3031acd19fa67472514ed8ee5fd6862e78aec8249999dc6f1443c39c05d"
+      "sha256": "c614ac932496f5a13936dcd9dd18b09801215c4e1917c5dce533de48ea9675a2"
     },
     {
       "section": "9",
@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "5fff1fcf7d4ad2916aed3445201ecae86ee96f943e442e32fa2255299a19ac6e"
+      "sha256": "a265441d0213cad2643c1887f7a3b840ce5b8536515f034f4414f4715681b636"
     },
     {
       "section": "15.5",
@@ -125,7 +125,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "fb1bebb0324dc4b1da0d9a90f5acffcc6a40d8dac184f7e789c1f49d6c3f731c"
+      "sha256": "43730498b14a9b5815b7bfc369a8951b05ccbe1c6d1d2806399a822ac7a77ba8"
     },
     {
       "section": "15.12",
@@ -150,7 +150,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "7910656c9daa3802536cc8cc372cfee88fd6df8938c17c6c85c4b1fbc2e070d1"
+      "sha256": "58cb6aa4d5c94618fa4ce5ade5626f14365c8e269ffcab2078874ccfef671f54"
     },
     {
       "section": "17.1",
@@ -170,7 +170,7 @@
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "794d2b3f56be4ce2207e5108f659b99e2e46c14981b09b87a8f51cdde2133525"
+      "sha256": "dd2a099abc1eef1cd6bef5f02a784ba7e75c80c44a6559b98d6ff16a5af1d15e"
     },
     {
       "section": "17.5",

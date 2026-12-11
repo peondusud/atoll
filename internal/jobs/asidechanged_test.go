@@ -3,6 +3,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,22 +84,28 @@ func TestAChangedCopySetAsideOfTheFilesContentIsMetadata(t *testing.T) {
 	}
 }
 
-// A copy set aside that was written, to the file's size or another, or replaced by another file: a modification as
-// for any copy, as it was, the pool's copy stale and made again from it. Its modification time moved, or it is another
-// file: what a user wrote there is theirs, on whatever it was written (specs.md §15.4, whose limit this is for a
-// touch).
-func TestACopySetAsideWrittenOrReplacedIsAModification(t *testing.T) {
-	for _, how := range []string{"written at its size", "written longer", "replaced"} {
+// A copy set aside that was touched, written, to the file's size or another, or replaced by another file: a conflict
+// too, both versions kept where they are (the maintainer's decision of 2026-12-10; specs.md §7, §15.4). Nothing says
+// what it held before, whatever moved: it was a modification, and a touch of an older version a disk added brought, or
+// a program that wrote into it, sent the pool's verified copy to the trash, made again from it.
+func TestACopySetAsideTouchedWrittenOrReplacedIsAConflict(t *testing.T) {
+	for _, how := range []string{"touched", "written at its size", "written longer", "replaced"} {
 		b := broughtOnADiskAdded(t, "version 1")
+		full := filepath.Join(b.dirs["t2"], "media", "a")
 		want := "a third, longer version"
 		switch how {
+		case "touched":
+			want = "version 1"
+			at := time.Unix(0, b.now).Add(time.Hour)
+			if err := os.Chtimes(full, at, at); err != nil {
+				t.Fatal(err)
+			}
 		case "written at its size":
 			want = "version 3"
 			b.changeAgain("t2", "a", want)
 		case "written longer":
 			b.changeAgain("t2", "a", want)
 		default:
-			full := filepath.Join(b.dirs["t2"], "media", "a")
 			if err := os.WriteFile(full+".new", []byte(want), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -107,15 +114,38 @@ func TestACopySetAsideWrittenOrReplacedIsAModification(t *testing.T) {
 			}
 		}
 		b.decided("t2")
-		if got := b.text("SELECT state FROM files"); got == "conflict" {
-			t.Fatalf("%s: the file is in conflict: copies %s", how, copiesOf(b))
-		}
 		for range 3 {
 			b.settle()
 		}
-		if t1, trashed := b.readMedia("t1", "a"), b.count("SELECT count(*) FROM trash WHERE disk_id = 't1' AND reason = 'overwritten'"); t1 != want || trashed != 1 {
-			t.Errorf("%s: t1 holds %q, %d of its versions in its trash: copies %s", how, t1, trashed, copiesOf(b))
-		}
+		t.Run(how, func(t *testing.T) {
+			b.t = t
+			b.keptApart(want)
+		})
+	}
+}
+
+// A pass that cannot ask the journal whether a changed copy set aside is one a restore to another disk made stops
+// there, with nothing decided of the file: taken for one that is, the older version would go over the pool's copies;
+// for one that is not, a user's edit of a version they chose would wait in a conflict.
+func TestAPassStopsWhenTheJournalCannotTellOfACopySetAside(t *testing.T) {
+	b := broughtOnADiskAdded(t, "version 1")
+	// An operation that made t2's copy, and a restore event no reader can parse: the question fails.
+	b.exec(`INSERT INTO ops(disk_id, kind, path, path2, file_key, started_ns, state)
+		SELECT 't2', 'create', CAST('a' AS BLOB), CAST('9.part' AS BLOB), file_key, 1, 'done' FROM copies WHERE disk_id = 't2'`)
+	b.exec("INSERT INTO events(ts_ns, level, kind, data) VALUES (0, 'info', 'restore', '{')")
+	b.changeAgain("t2", "a", "version 3")
+	b.now = max(b.now, b.ctimeOf("t2", "a")+settleNS)
+	const rows = "SELECT f.state || ':' || f.original_disk || ' ' || group_concat(c.disk_id || ':' || c.state || ':' || (c.verified_ns IS NOT NULL), ' ') FROM files f JOIN copies c ON c.file_id = f.id"
+	before := b.text(rows)
+	out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "journal") {
+		t.Fatalf("the pass went on: %+v, %v", out, err)
+	}
+	if got := b.text(rows); got != before {
+		t.Errorf("the file and its copies are %s, want them as they were, %s", got, before)
+	}
+	if trashed, jobs := b.count("SELECT count(*) FROM trash"), b.count("SELECT count(*) FROM jobs WHERE kind = 'trash'"); trashed != 0 || jobs != 0 {
+		t.Errorf("%d entries in a trash and %d trash jobs, want none", trashed, jobs)
 	}
 }
 
