@@ -104,14 +104,10 @@ func TestTheGuardWaitsForWhatItCannotReach(t *testing.T) {
 	}
 }
 
-// A run that may not write leaves the links as they are, and the guard turned off on a disk it never wrote to, by its
-// journal, opens nothing of it (specs.md §17).
+// A run that may not write leaves the links as they are, and opens no disk for them (specs.md §17).
 func TestTheGuardWithNothingToDo(t *testing.T) {
 	b := newBench(t)
 	b.confirm = map[string]int{}
-	if items, lost := b.guarded("t3", false); lost || len(items) != 0 || b.confirm[b.dirs["t3"]] != 0 {
-		t.Errorf("off on a disk it never wrote to: %+v, lost %v, confirmed %d times", items, lost, b.confirm[b.dirs["t3"]])
-	}
 	dry, err := Open(t.Context(), b.db, b.config, b, false)
 	if err != nil {
 		t.Fatal(err)
@@ -120,8 +116,14 @@ func TestTheGuardWithNothingToDo(t *testing.T) {
 	if err := dry.Guard(t.Context(), "t3", true, nil); err != nil {
 		t.Error(err)
 	}
+	if err := dry.Guard(t.Context(), "t3", false, nil); err != nil {
+		t.Error(err)
+	}
 	if _, err := os.Lstat(filepath.Dir(b.linkOf("t3", 1))); !os.IsNotExist(err) || b.count("SELECT count(*) FROM ops") != 0 {
 		t.Errorf("a dry run made the links folder: %v", err)
+	}
+	if b.confirm[b.dirs["t3"]] != 0 {
+		t.Errorf("a dry run confirmed the disk %d times for its links", b.confirm[b.dirs["t3"]])
 	}
 }
 

@@ -2160,8 +2160,9 @@ func holdsSeen(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
 
 // linkGuard keeps the links of the guard of each disk the pass walked in step with its copies, once everything else of
 // the pass has run, and reports each link it sends to the trash as an operation (specs.md §17). With the guard off, it
-// removes what a guard on left. A disk spared has its links kept in step too once the pass has read or written it, as
-// it is awake then: its replicas get their links at once, rather than at its next walk.
+// removes what a guard on left, of this catalog or of one before it, by one look at the folder of each such disk, which
+// is awake: a disk the pass did not walk is not opened for it. A disk spared has its links kept in step too once the
+// pass has read or written it, as it is awake then: its replicas get their links at once, rather than at its next walk.
 func (p *pass) linkGuard(ctx context.Context) error {
 	for i := range p.config.Disks {
 		id := p.config.Disks[i].ID

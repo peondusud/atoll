@@ -69,3 +69,10 @@ From "A read of new files' hashes kept past the end of its slice" (`DONE.md`, 20
 27. One read is kept at a time, and the next slice goes on with it before any file, whatever files come before it by their path. Else: the files in the order of their paths, the read kept waiting for its turn.
 28. On battery the read is let go, and its file read from its start once on line: no slice is due then, and nothing is held open on a disk meanwhile. Else: it is kept through the time on battery.
 29. A copy found unreadable before the slice ended, on a disk that confirmed, is not read again by the slice that goes on while its disk answers: it is corrupt at the read's end, as in a read made in one go. Else: it is read again.
+
+From "The link guard turned off asks the folder" (`DONE.md`, 2026-12-11):
+
+30. The look goes through the session's handle on the disk, as any write does: the disk is confirmed, its marker read, its names compared with the catalog's counters and its `tmp/` cleaned, on each disk a pass walked whole, with the guard off too, and even when no links folder is there. Else: a look that only reads first, and the handle taken when the folder holds something.
+31. **[data]** A link the catalog before made whose data nothing names stays, counted, with its alert: Atoll frees none of that space itself, as §17 says of every link nothing names. Else: it goes to the trash under a path made for it, which the trash has no name for today.
+32. **[contract]** The index `ops_by_link` stays in the schema, read by nothing, and `catalog.GuardUsed` is removed. Else: a migration that drops it, a change of the schema.
+33. No model takes the link of a catalog before in: the unit tests and the scenario hold it. Else: `Rebuild.tla` with `links/`, a model to write.

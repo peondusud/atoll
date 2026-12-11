@@ -118,7 +118,6 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			}
 			return got, nil
 		}},
-		{"GuardUsed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(GuardUsed(ctx, db, "u1")) }},
 		{"TrashKeys", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashKeys(ctx, db, "u1")) }},
 		// FilePaths, GonePaths, CopyOf and TrashEntries give what they read before the failure with it: each caller
 		// (internal/trash, internal/ops) drops it with the error.
