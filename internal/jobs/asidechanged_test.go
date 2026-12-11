@@ -84,6 +84,85 @@ func TestAChangedCopySetAsideOfTheFilesContentIsMetadata(t *testing.T) {
 	}
 }
 
+// neverReadBesideADiskAdded gives a pool whose file a, t1's, was never read, so with no hash, and on t2, a disk added
+// since, a copy of its size holding text, born before, set aside; with more, t3 holds the pool's version as t1 does.
+func neverReadBesideADiskAdded(t *testing.T, text string, more bool) *bench {
+	t.Helper()
+	ids := []string{"t1", "t2"}
+	want := "t1:ok:0 t2:ok:0"
+	if more {
+		ids, want = append(ids, "t3"), want+" t3:ok:0"
+	}
+	b := newBench(t, ids...)
+	b.write("t2", "a", text)
+	// The kernel dates a creation to its clock's tick, 1 to 4 ms.
+	time.Sleep(20 * time.Millisecond)
+	b.write("t1", "a", "version 2")
+	if more {
+		b.write("t3", "a", "version 2")
+	}
+	b.withoutDisk("t2")
+	b.scan(false)
+	b.reconfigure("")
+	b.scan(false)
+	if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state || ':' || (verified_ns IS NOT NULL) AS c FROM copies ORDER BY disk_id)"); got != want {
+		t.Fatalf("copies %s, want %s, none ever read", got, want)
+	}
+	if got := b.text("SELECT state || ':' || (blake3 IS NULL) FROM files"); got != "ok:1" && got != "degraded:1" {
+		t.Fatalf("the file is %s, want one in no conflict, with no hash", got)
+	}
+	return b
+}
+
+// A file never read has no hash: a changed copy of it is compared with another copy. Where the only other copy that
+// can be read is one set aside, an older version a disk added brought, another content than it is a conflict, every
+// version kept where it is (the maintainer, 2026-12-10, for observation 18 of conformance/models/README.md; specs.md
+// §7, §15.4). It was a modification: the copy set aside went to the trash, and a copy of the pool's version on a disk
+// away would have with it.
+func TestAFileNeverReadComparedWithACopySetAsideIsAConflict(t *testing.T) {
+	b := neverReadBesideADiskAdded(t, "version 1", false)
+	b.chmod("t1", "a", 0o600, 0o640)
+	b.decided("t1")
+	b.settle()
+	b.keptApart("version 1")
+}
+
+// The same content: metadata only, as against any reference, and the file takes that hash.
+func TestAFileNeverReadOfTheContentOfACopySetAsideIsMetadata(t *testing.T) {
+	b := neverReadBesideADiskAdded(t, "version 2", false)
+	mode := b.chmod("t1", "a", 0o600, 0o640)
+	b.decided("t1")
+	if got := b.text("SELECT state || ':' || (blake3 IS NOT NULL) FROM files"); got != "ok:1" && got != "degraded:1" {
+		t.Fatalf("the file is %s, want one in no conflict, with a hash: copies %s", got, copiesOf(b))
+	}
+	if got := b.count("SELECT count(*) FROM trash"); got != 0 {
+		t.Errorf("%d entries in a trash, want none", got)
+	}
+	if got := b.modeOf("t2", "a"); got != int64(mode) {
+		t.Errorf("t2's copy has mode %o, want the mode t1's was given, %o", got, mode)
+	}
+}
+
+// A copy that is not set aside is the reference first, though the copy set aside comes before it by position: the
+// changed copy holds what t3 holds, metadata only, and the copy a disk added brought is neither read nor made stale.
+func TestAFileNeverReadIsComparedWithACopyThatIsNotSetAsideFirst(t *testing.T) {
+	b := neverReadBesideADiskAdded(t, "version 1", true)
+	b.chmod("t1", "a", 0o600, 0o640)
+	b.decided("t1")
+	if got := b.text("SELECT state || ':' || original_disk || ':' || (blake3 IS NOT NULL) FROM files"); got != "ok:t1:1" {
+		t.Fatalf("the file is %s, want ok, t1's copy its original, with a hash: copies %s", got, copiesOf(b))
+	}
+	if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state || ':' || (verified_ns IS NOT NULL) AS c FROM copies ORDER BY disk_id)"); got != "t1:ok:1 t2:ok:0 t3:ok:1" {
+		t.Errorf("copies %s, want t1's and t3's verified and t2's as it was, never read", got)
+	}
+	if trashed, jobs := b.count("SELECT count(*) FROM trash"), b.count("SELECT count(*) FROM jobs WHERE kind = 'trash'"); trashed != 0 || jobs != 0 {
+		t.Errorf("%d entries in a trash and %d trash jobs, want none: jobs %s", trashed, jobs, jobsOf(b))
+	}
+	if got := b.readMedia("t2", "a"); got != "version 1" {
+		t.Errorf("t2 holds %q, want what the disk added brought", got)
+	}
+}
+
 // A copy set aside that was touched, written, to the file's size or another, or replaced by another file: a conflict
 // too, both versions kept where they are (the maintainer's decision of 2026-12-10; specs.md §7, §15.4). Nothing says
 // what it held before, whatever moved: it was a modification, and a touch of an older version a disk added brought, or

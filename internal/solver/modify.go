@@ -108,13 +108,9 @@ func Modify(in *ModInput) (ModDecision, error) {
 	}
 	var reference *ModCopy
 	if changed[0].Size == in.Size && in.Hash == nil && len(others) > 0 {
-		at := slices.IndexFunc(others, func(c *ModCopy) bool {
-			return c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) && c.Readable
-		})
-		if at < 0 {
+		if reference = referenceOf(others); reference == nil {
 			return ModDecision{Kind: ModWait}, nil
 		}
-		reference = others[at]
 	}
 	if read := toRead(copies, changed, reference); len(read) > 0 {
 		// What cannot be read now waits for a pass that can.
@@ -140,13 +136,36 @@ func Modify(in *ModInput) (ModDecision, error) {
 		}
 		return d, nil
 	}
-	// Of the file's size and another content, read: the same conflict, where each changed copy is set aside.
-	if aside {
+	// Of the file's size and another content, read: the same conflict, where each changed copy is set aside. And where
+	// the reference is a copy set aside, of a file never read: nothing says that it ever held the file's version, so
+	// that another content than it is no modification, which would make it stale, and the pool's copies that this
+	// pass cannot read with it (the maintainer, 2026-12-10, for observation 18 of conformance/models/README.md).
+	if aside || reference != nil && reference.Aside {
 		d.Kind = ModConflict
 		return d, nil
 	}
 	d.Kind, d.Stale, d.Hash = ModModified, disksOf(others), content
 	return d, nil
+}
+
+// referenceOf gives the copy a file never read is compared with (specs.md §15.4): the first by position, of the copies
+// that did not change, that is there, ok or surplus, on a disk that can be read, a copy that is not set aside first.
+// One set aside, which a disk added may have brought with an older version, is the reference only where no other can
+// be read (specs.md §7). With none, nil.
+func referenceOf(others []*ModCopy) *ModCopy {
+	var aside *ModCopy
+	for _, c := range others {
+		if c.Verdict != VerdictThere || (c.State != CopyOK && c.State != CopySurplus) || !c.Readable {
+			continue
+		}
+		if !c.Aside {
+			return c
+		}
+		if aside == nil {
+			aside = c
+		}
+	}
+	return aside
 }
 
 // keptAside says that a changed copy is one set aside whose change makes no content the file's: any change of one a

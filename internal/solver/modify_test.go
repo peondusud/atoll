@@ -105,7 +105,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		x ^= x << 5
 		return int(x % uint32(n))
 	}
-	modified := 0
+	modified, unread := 0, 0
 	for range 200000 {
 		in := &ModInput{State: StateOK, Size: int64(next(3)), Hash: hashes[next(3)], Running: next(10) == 0}
 		for p := range next(4) + 1 {
@@ -147,6 +147,16 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 		}
+		// A file never read is modified against a reference that is not set aside: one set aside may hold an older
+		// version, which another content than it does not make stale.
+		if in.Hash == nil && len(d.Stale) > 0 && changed[d.Changed[0]].Size == in.Size {
+			if !slices.ContainsFunc(in.Copies, func(c ModCopy) bool {
+				return changed[c.Disk] == nil && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) && c.Readable && !c.Aside
+			}) {
+				t.Fatalf("a modification of a file never read against a reference set aside: %+v: %+v", in, d)
+			}
+			unread++
+		}
 		for _, c := range changed {
 			if !c.Due || c.State == CopyStale || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced) || c.Other {
 				t.Fatalf("%+v: %+v", in, d)
@@ -156,6 +166,9 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 		}
+	}
+	if unread == 0 {
+		t.Fatal("no modification of a file never read against a reference")
 	}
 	if modified == 0 {
 		t.Fatal("no case was modified")

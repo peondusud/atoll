@@ -298,18 +298,22 @@ Touch(d) ==
 (* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), a file in conflict changing
    nothing. Each rowed copy of a file in no conflict has the file's size here, so that each changed copy is read, on a
    disk that answers, and compared with the reference: the file's hash, or where it has none the first other copy by
-   position that is there, ok or surplus, on a disk that answers, set aside or not; with neither, the file waits,
-   unless every copy changed. A stale copy changed, or several contents: a conflict. The reference's content: metadata,
-   the changed copies verified, and the reference copy, the file given that hash. Another: modified, the changed copies
-   the file's version, user copies, verified, and the others stale; but from copies set aside alone a conflict,
-   whatever changed them, as no read ever verified one and nothing says that it held the file's version before (the
-   maintainer, 2026-12-09 for a change of the metadata alone, as every change here is, and 2026-12-10 for every
-   change). The model has no copy its user chose or made there, the one a restore to another disk makes or the file
-   made again while its deletion waits, a write into which stays an edit. A conflict leaves every row as it is but the
-   changed copies' verification. *)
+   position that is there, ok or surplus, on a disk that answers; with neither, the file waits, unless every copy
+   changed. A copy that is not set aside is the reference first (the maintainer, 2026-12-10, for observation 18 of
+   README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
+   apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict. The
+   reference's content: metadata, the changed copies verified, and the reference copy, the file given that hash.
+   Another: modified, the changed copies the file's version, user copies, verified, and the others stale; but from
+   copies set aside alone a conflict, whatever changed them, as no read ever verified one and nothing says that it held
+   the file's version before (the maintainer, 2026-12-09 for a change of the metadata alone, as every change here is,
+   and 2026-12-10 for every change); and against a reference set aside a conflict too, as nothing says that it ever
+   held the file's version either (observation 18, NoCopyGoesStale). The model has no copy its user chose or made
+   there, the one a restore to another disk makes or the file made again while its deletion waits, a write into which
+   stays an edit. A conflict leaves every row as it is but the changed copies' verification. *)
 Changed == {d \in Disks : Rowed(d) /\ chg[d]}
 Others == {d \in Disks : Rowed(d) /\ ~chg[d]}
 RefCopies == {d \in Others : Holds(d) /\ st[d] = "online"}
+RefAside == hash = 0 /\ RefCopies # {} /\ Aside(Min(RefCopies))
 ModRef == IF hash # 0 THEN hash ELSE IF RefCopies # {} THEN ver[Min(RefCopies)] ELSE 0
 Modify ==
     /\ ~conflict
@@ -321,7 +325,7 @@ Modify ==
            one == Cardinality(contents) = 1 /\ \A d \in Changed : row[d] # "stale"
            outcome == IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
-                      ELSE IF \A d \in Changed : Aside(d) THEN "conflict"
+                      ELSE IF RefAside \/ \A d \in Changed : Aside(d) THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
@@ -374,4 +378,9 @@ LevelHonest ==
    another version than the pool's for the file's, while a copy of the pool's has a row on a disk that is not dead, puts
    an older version over it: that copy stale, sent to the trash to be made again from the older one. *)
 PoolVersionStays == ~over
+
+(* §15.4, the maintainer's decision of 2026-12-10 for observation 18: no user writes any content here, each change a
+   chmod or a chown, so that no modification is one, and no copy ever goes stale. Not held where the pool's only disk
+   is declared failed (AdoptionTouchOne: observation 19 of README.md). *)
+NoCopyGoesStale == \A d \in Disks : row[d] # "stale"
 =============================================================================
