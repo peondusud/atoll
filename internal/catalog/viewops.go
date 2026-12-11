@@ -248,11 +248,11 @@ func cmpErr(err, want error) error {
 }
 
 // movePlannedAt says whether a move to the trash of the copy at a path on a disk is planned, of Atoll's own: an
-// operation of ops no row of view_ops names.
+// operation of ops no row of view_ops names, or one the view gave up, whose row is undone (giveUpViewOps).
 func movePlannedAt(ctx context.Context, tx *sql.Tx, disk, path string) (bool, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ops o WHERE o.state = 'planned' AND o.kind = 'trash' AND o.disk_id = ?
-		AND o.path = ? AND NOT EXISTS (SELECT 1 FROM view_ops v WHERE v.op_id = o.id)`, disk, []byte(path)).Scan(&n)
+		AND o.path = ? AND NOT EXISTS (SELECT 1 FROM view_ops v WHERE v.op_id = o.id AND v.state <> 'undone')`, disk, []byte(path)).Scan(&n)
 	if err != nil {
 		return false, fmt.Errorf("journal: %w", err)
 	}

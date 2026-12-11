@@ -164,8 +164,9 @@ func (d *Disk) seen(path []string, op *Op) (Seen, fsx.Stat, error) {
 	}
 }
 
-// recoverTrash resolves a move to the trash left planned, by the table of specs.md §17.2. known is what the move compared
-// the copy with, for a copy that no row of the catalog records; nil takes the copy's row.
+// recoverTrash resolves a move to the trash left planned, by the table of specs.md §17.2, or, for one that Atoll's own
+// view gave up (op.GivenUp), by that table as ResolveTrashGivenUp reads it. known is what the move compared the copy
+// with, for a copy that no row of the catalog records; nil takes the copy's row.
 func (d *Disk) recoverTrash(ctx context.Context, db *sql.DB, op *Op, known *catalog.KnownCopy, nowNS int64, retention time.Duration, out *Recovered) error {
 	finish, warn, moved, err := d.trashNames(ctx, db, op, known)
 	if err != nil {
@@ -249,7 +250,12 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 	if err != nil {
 		return false, false, moved, err
 	}
-	decision, err := ResolveTrash(target, source, changed)
+	// A move Atoll's own view gave up, at the removal of the disk its operation needed, puts the copy back (§25).
+	resolve := ResolveTrash
+	if op.GivenUp {
+		resolve = ResolveTrashGivenUp
+	}
+	decision, err := resolve(target, source, changed)
 	if err != nil {
 		return false, false, moved, err
 	}

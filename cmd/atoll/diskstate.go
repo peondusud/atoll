@@ -350,7 +350,8 @@ func lookBeforeFail(ctx context.Context, c *config.Config, m disks.Machine, d *c
 	return held, nil, nil
 }
 
-// dropPlanned undoes in the catalog what is planned on a failed disk that disk remove takes out (specs.md §25).
+// dropPlanned undoes in the catalog what is planned on a failed disk that disk remove takes out, and gives up what Atoll's
+// own view left planned that needs it (specs.md §25).
 func dropPlanned(ctx context.Context, c *config.Config, id string, nowNS int64) (err error) {
 	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
@@ -405,7 +406,7 @@ func changedText(text []byte, d *config.Disk, change string, out *diskChangeOutp
 	default:
 		switch {
 		case out.PlannedOperations > 0 && d.State != config.DiskFailed:
-			return nil, fmt.Errorf(T("%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them"), out.PlannedOperations)
+			return nil, fmt.Errorf(T("%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them, and atoll mount those of Atoll's own view"), out.PlannedOperations)
 		case d.State == config.DiskDraining && out.Depending > 0:
 			return nil, fmt.Errorf(T("it is draining, and %d files still depend on it, among them %s: remove it once none does (atoll disk show %s)"),
 				out.Depending, shownPaths(out.DependingFirst), d.ID)

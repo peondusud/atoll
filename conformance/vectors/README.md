@@ -416,11 +416,12 @@ What standard error, the human text of `atoll rules check` and the message of a 
 | `kind` | string | `trash`, `restore`, `rename`, `unlink` for a purge, `mkdir`, or `rmdir` |
 | `source`, `target` | string | `absent`, `same` or `other`, compared with `ops.file_key`, and for `mkdir` with being a folder. An `unlink` or an `rmdir` has no target, and a `mkdir` no source |
 | `changed` | boolean | optional: for `trash`, whether the file at the target, by its inode, is no longer what the copy's row says, by its size or its modification time: with the source holding that inode too, one file with two names, edited in place since; alone, not the copy, whatever has its inode number, so `other` (§17.2). With no row of that inode, true when both names lead to the file, as nothing says it is as it was, and false when the target alone does, whose inode is then all there is to go by; never for a link of the guard, which has no row |
+| `given_up` | boolean | optional, for `trash` alone: Atoll's own view journaled the move and gave it up, at the removal of a failed disk its operation needed (§25). Where the table would finish the move with the copy's name in the library free, or held by the copy itself, the move is undone, and the copy at its path again: its name in the trash goes, or the copy goes back, with its event. A name taken by another file leaves the entry in the trash, as the table says |
 | `action` | string | `finish` or `undo` |
 | `remove_source`, `remove_target` | boolean | which name must go |
 | `move_back` | boolean | whether the file at the target goes back to the source |
 | `warn` | boolean | whether it gets an `op-undone` event |
-| `error` | boolean | `true` on an unknown word or kind, or a name that kind does not have or lacks |
+| `error` | boolean | `true` on an unknown word or kind, a name that kind does not have or lacks, or `given_up` on another kind than `trash` |
 
 ### `create_row.json` — what the row of a copy made records (§14.2, §17.2)
 

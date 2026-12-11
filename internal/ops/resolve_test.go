@@ -14,6 +14,7 @@ type recoveryVector struct {
 	Source       *Seen   `json:"source"`
 	Target       *Seen   `json:"target"`
 	Changed      bool    `json:"changed"`
+	GivenUp      bool    `json:"given_up"`
 	Action       *string `json:"action"`
 	RemoveSource *bool   `json:"remove_source"`
 	RemoveTarget *bool   `json:"remove_target"`
@@ -25,6 +26,13 @@ type recoveryVector struct {
 
 func resolveVector(v *recoveryVector) (Decision, error) {
 	moves := v.Source != nil && v.Target != nil
+	if v.GivenUp {
+		// Only a move to the trash is given up to a reprise (specs.md §17.2, §25).
+		if *v.Kind == "trash" && moves {
+			return ResolveTrashGivenUp(*v.Target, *v.Source, v.Changed)
+		}
+		return Decision{}, errors.New("only a move to the trash is given up")
+	}
 	switch *v.Kind {
 	case "trash":
 		if moves {

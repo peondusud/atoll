@@ -15,7 +15,7 @@ var frenchMessages = map[string]string{
 	"%d copies wait until %s\n":               "%d copies attendent jusqu'à %s\n",
 	"%d files depend on it, among them %s: atoll disk remove %s --evacuate first, then remove it once none does": "%d fichiers en dépendent, dont %s : d'abord atoll disk remove %s --evacuate, puis retirez-le quand plus aucun n'en dépend",
 	"%d names checked, %d findings\n": "%d noms vérifiés, %d constats\n",
-	"%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them": "%d opérations l'attendent : montez-le, et laissez le démon ou atoll daemon --until-idle les terminer",
+	"%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them, and atoll mount those of Atoll's own view": "%d opérations l'attendent : montez-le, et laissez le démon ou atoll daemon --until-idle les terminer, et atoll mount celles de la vue d'Atoll",
 	"%d staying\n": "%d qui restent\n",
 	"%d to do, %d bytes, and %d staying: nothing was written\n": "%d à faire, %d octets, et %d qui restent : rien n'a été écrit\n",
 	"%d to do, and %d staying: nothing was written\n":           "%d à faire, et %d qui restent : rien n'a été écrit\n",

@@ -45,6 +45,11 @@ type Op struct {
 	// of a link of the link guard or of the chunks of a repair, is known by its inode alone.
 	EntrySize    sql.NullInt64
 	EntryMtimeNS sql.NullInt64
+	// GivenUp says that Atoll's own view journaled the operation and gave it up: its row of view_ops is undone while
+	// the operation is planned still, which only atoll disk remove leaves, of a failed disk the view's operation needed
+	// (DropPlannedOn). It is then a command's or the daemon's to resolve, as PlannedOps reads it: a copy sent to the
+	// trash goes back to its path (specs.md §17.2, §21.2, §25; the maintainer, 2026-12-10).
+	GivenUp bool
 }
 
 // TrashStart is what sending a copy to the trash needs.
@@ -632,8 +637,9 @@ func Undo(ctx context.Context, db *sql.DB, op *Op, warn bool, nowNS int64) error
 // out: nothing reads or writes that disk again, so no reprise ends them (failed-remove-drops, the maintainer's remedy
 // of flaw 30, 2026-11-26; specs.md §17.2, §18, §25). Each is undone, with an op-undone event, as a reprise that
 // undoes one writes; a move to the trash loses its trash row; the row of Atoll's own view that names one is undone with
-// it, as the view writes nothing to a failed disk either; a copy that was to be made there goes, with its job. Nothing on
-// the disk is touched. It gives how many it undid.
+// it, as the view writes nothing to a failed disk either; a copy that was to be made there goes, with its job. Then
+// what Atoll's own view left planned that needs the disk, with no operation of ops there, is given up (giveUpViewOps).
+// Nothing on any disk is touched. It gives how many it undid, those of the view among them.
 func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (int, error) {
 	n := 0
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
@@ -671,7 +677,11 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 				}
 			}
 		}
-		n = len(list)
+		given, err := giveUpViewOps(ctx, tx, disk, nowNS)
+		if err != nil {
+			return err
+		}
+		n = len(list) + given
 		return nil
 	})
 	if err != nil {
@@ -679,6 +689,81 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 	}
 	return n, nil
 }
+
+// viewOpsNeedingSQL gives the operations of Atoll's own view left planned that need a disk to be resolved, one made on
+// it or a move that leaves it, each with the operation of ops it names when that one is planned still: on another
+// disk, once DropPlannedOn undid those of the disk itself, and the rows of the view that named them.
+const viewOpsNeedingSQL = `
+	SELECT v.id, COALESCE(o.id, 0), COALESCE(o.disk_id, ''), COALESCE(o.kind, ''), COALESCE(o.path, x''), COALESCE(o.path2, x''),
+		COALESCE(o.file_key, '')
+	FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id AND o.state = 'planned'
+	WHERE v.state = 'planned' AND (v.disk_id = ?1 OR v.disk2_id = ?1) ORDER BY v.id`
+
+// giveUpViewOps undoes every operation of Atoll's own view left planned that needs a failed disk atoll disk remove
+// takes out: the view resolves a row only through a handle on its disk, both disks of a move and of a replacement, so
+// none would ever end, and each held the folders' gate closed at its names for good (specs.md §21.2, §25; the
+// maintainer's remedy (a) of 2026-12-10). What such a row journaled in ops on a disk that stays is no longer the
+// view's. A move to the trash, of a replacement's copy or of the copy a move left, and the part of a move stay
+// planned, the row that names them undone: what PlannedOps then gives a command's or the daemon's reprise, on that
+// disk, GivenUp, which puts the copy back from the trash (§17.2). A purge, of the copy a move left on a full disk, is
+// undone with its op-undone event, and never run, as the file it moved went with the disk: the move to the trash it
+// was to end is planned again, given up as any other, for the same reprise to put its entry back; one that was to
+// remove the copy at its path, with no entry, leaves it there. It gives how many rows of the view it undid.
+func giveUpViewOps(ctx context.Context, tx *sql.Tx, disk string, nowNS int64) (int, error) {
+	type given struct {
+		view int64
+		op   Op
+	}
+	list, err := queryAll(ctx, tx, func(rows *sql.Rows) (given, error) {
+		var g given
+		var path, path2 []byte
+		if err := rows.Scan(&g.view, &g.op.ID, &g.op.Disk, &g.op.Kind, &path, &path2, &g.op.FileKey); err != nil {
+			return g, fmt.Errorf("read: %w", err)
+		}
+		g.op.Path, g.op.Path2 = string(path), string(path2)
+		return g, nil
+	}, viewOpsNeedingSQL, disk)
+	if err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	for i := range list {
+		g := &list[i]
+		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE id = ? AND state = ?", OpUndone, g.view, OpPlanned); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+		if g.op.Kind != OpUnlink {
+			continue
+		}
+		if err := writeEvent(ctx, tx, nowNS, "warning", "op-undone", &g.op, ""); err != nil {
+			return 0, err
+		}
+		if err := markOp(ctx, tx, g.op.ID, OpUndone); err != nil {
+			return 0, err
+		}
+		if g.op.Path2 == "" {
+			continue
+		}
+		var trashed int64
+		err := tx.QueryRowContext(ctx, purgedTrashSQL, g.op.Disk, []byte(g.op.Path2)).Scan(&trashed)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("journal: %w", err)
+		}
+		if err := markOp(ctx, tx, trashed, OpPlanned); err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET op_id = ? WHERE id = ?", trashed, g.view); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+	}
+	return len(list), nil
+}
+
+// purgedTrashSQL gives the move to the trash, done, whose entry a purge of the view was to remove: the one that made
+// that place of the trash on that disk, which its own id names (layout).
+const purgedTrashSQL = "SELECT id FROM ops WHERE disk_id = ? AND kind = 'trash' AND path2 = ? AND state = 'done' ORDER BY id DESC LIMIT 1"
 
 // plannedOn gives every operation left planned on a disk, the view's included, by id.
 func plannedOn(ctx context.Context, tx *sql.Tx, disk string) ([]Op, error) {
@@ -704,12 +789,15 @@ func plannedOn(ctx context.Context, tx *sql.Tx, disk string) ([]Op, error) {
 	return list, nil
 }
 
-// plannedOpsSQL leaves out the operations of Atoll's own view, which only its own reprise resolves (specs.md §21.2).
+// plannedOpsSQL leaves out the operations of Atoll's own view, which only its own reprise resolves (specs.md §21.2),
+// but for those the view gave up, whose row of view_ops is undone: the last column says so (giveUpViewOps).
 const plannedOpsSQL = `
-	SELECT id, disk_id, kind, path, COALESCE(path2, x''), COALESCE(file_key, ''), COALESCE(link, 0) FROM ops
-	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id) ORDER BY id`
+	SELECT id, disk_id, kind, path, COALESCE(path2, x''), COALESCE(file_key, ''), COALESCE(link, 0),
+		EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id) FROM ops
+	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id AND v.state <> 'undone') ORDER BY id`
 
-// PlannedOps gives the operations left planned, by id, but for those of Atoll's own view.
+// PlannedOps gives the operations left planned, by id, but for those of Atoll's own view; one the view gave up at the
+// removal of a disk is among them, GivenUp.
 func PlannedOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	rows, err := db.QueryContext(ctx, plannedOpsSQL)
 	if err != nil {
@@ -720,7 +808,7 @@ func PlannedOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	for rows.Next() {
 		var op Op
 		var path, path2 []byte
-		if err := rows.Scan(&op.ID, &op.Disk, &op.Kind, &path, &path2, &op.FileKey, &op.Link); err != nil {
+		if err := rows.Scan(&op.ID, &op.Disk, &op.Kind, &path, &path2, &op.FileKey, &op.Link, &op.GivenUp); err != nil {
 			return nil, fmt.Errorf("journal: %w", err)
 		}
 		op.Path, op.Path2 = string(path), string(path2)

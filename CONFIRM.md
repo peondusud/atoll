@@ -76,3 +76,14 @@ From "The link guard turned off asks the folder" (`DONE.md`, 2026-12-11):
 31. **[data]** A link the catalog before made whose data nothing names stays, counted, with its alert: Atoll frees none of that space itself, as §17 says of every link nothing names. Else: it goes to the trash under a path made for it, which the trash has no name for today.
 32. **[contract]** The index `ops_by_link` stays in the schema, read by nothing, and `catalog.GuardUsed` is removed. Else: a migration that drops it, a change of the schema.
 33. No model takes the link of a catalog before in: the unit tests and the scenario hold it. Else: `Rebuild.tla` with `links/`, a model to write.
+
+From "An operation of the view given up at the removal of its disk" (`DONE.md`, 2026-12-11):
+
+34. **[contract]** The mark is the pair of states, with no column: a row of `view_ops` `undone` whose operation of `ops` is `planned`. Else: a column or a state of its own, a migration.
+35. **[contract]** `planned_operations` counts the view's operations that need the disk, each once. Else: those of `ops` alone, the view's counted in a field of their own.
+36. **[data]** A disk not `failed` is refused while an operation of the view that needs it waits, as §25 says of every operation left planned. Else: its rows are given up as a failed disk's are.
+37. **[data]** The copy a moved file left in the full disk's trash goes back as a replacement's does, the disk the file went to taken out; and where its purge was journaled, the move to the trash that purge was to end goes from `done` to `planned` again, in the catalog alone, for the reprise to put its entry back. Else: the purge undone and its entry left in the trash, to go at the end of its retention unless restored.
+38. **[data]** The part of a move, the full disk taken out, is resolved as any part with no job: recorded at its name, unverified, or dropped elsewhere, as it is a copy in the making of a new file whose writer stopped with the view. Else: the part kept, or sent to the trash.
+39. **[data]** A name another file took leaves the entry in the trash, with its row, as the table says. Else: nothing better, as Atoll never renames a file.
+40. The copy put back gets an `op-undone` event, as the table's own way back does; the name in the trash going, where both names hold the copy, gets none. The view's operations given up with no operation of `ops`, a rename or a folder made, get no event: the count `disk remove` gives says them. Else: an event for each, which needs a form for an event of the view's journal, a change of contract.
+41. No model takes a failed disk out under an operation of the view. Else: `ViewNames.tla` with a disk failed and taken out under a replacement of two disks, recorded as a model to write.
