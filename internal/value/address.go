@@ -12,9 +12,6 @@ const (
 	faultPortMax = "its port is past 65535"
 )
 
-// addressFaults are the faults HTTPAddressFault names.
-var addressFaults = []string{faultControl, faultEscape, faultNoHost, faultBracket, faultPort, faultPortMax}
-
 // HTTPAddressFault names what makes an address of the configuration, http:// or https://, one that no request can be
 // sent to, and gives "" when the fixed table of specs.md §29.5 refuses nothing of it
 // (conformance/vectors/http_address.json). The table is Atoll's own, the same in every version: it refuses only what
