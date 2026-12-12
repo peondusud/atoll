@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The soak of 8 hours of the release `v0.1.1`, 2026-12-12 (specs.md §26)
+
+`TestDaemonSoak` on `035b8fa`, the candidate's code (flaws 75 to 78 fixed, `golang.org/x/sys` v0.51.0), in qemu without KVM on Debian 13's Linux 6.12.121, `SOAK=8h SOAK_FILES=200000`, from 2026-12-12 at 02:24 to 10:43 UTC. It passed. Its log is `bin/soak-v011/soak.log`.
+
+- **No fault**: 549 passes after the first, none held nor partial, no error, and two warnings, expected, as `smartctl` reads nothing of a loop device in the guest.
+- **Memory, at each of the ten tenths**: 3.5 to 3.7 MiB of heap in use from the second tenth on, 9 goroutines, 15 open files, with no growth; 41.7 to 44.2 MiB resident; a peak of 167.3 to 168.6 MiB, under the 200 MB (190.7 MiB) at every tenth, of which the Go runtime held 143.9 to 148.0 MiB. The first pass, which finds the 400,000 copies of a catalog that knows none, took 13 min 30 s and peaked at 181.0 MiB, the most the process held, 9.7 MiB under the 200 MB. The catalog grew from 74.6 to 100.2 MiB, about 3.2 MiB an hour, its events and its journal, as in the soaks before.
+- **The passes**: 16.3 s at the median, 175.1 s at most, with 94 to 96 operations a pass at the end. The machine ran the candidate's other checks beside it the whole time, two heavy containers at once (the race detector, the models by TLC, qemu), which is what a pass's time moves with (8.9 s at the median on 2026-11-21, alone).
+- **The candidate's checks**, on `5fcfd77` and `e1f3cb7`, each passed: the race detector on every package (53 min 10 s), lint and the scenarios, the 70 instances of `MCViewNames.tla` the CI runs, the instances by hand, and the loop-device tests in qemu on Linux 6.12 and 7.3.
+
 ## A scenario left behind by flaw 76's remedy, 2026-12-12 (`conformance/scenarios/daemon-overwriting-move-unverified.json`)
 
 The scenarios of the v0.1.1 candidate (`5fcfd77`) failed on one, 1 of 735: an overwriting move over a file whose other copy no scan has read expected that copy `kept` and the moved file waiting for its name for good, what §15.12 says the code did before flaw 76's remedy ("before, a file `b` with a copy that changed, or one no scan had read, was `kept`"). The maintainer confirmed on 2026-12-12 that "followed by the pass" holds for copies never verified too, built with flaw 76 (`8b3f1e6`), whose commit ran no scenario.
