@@ -2072,7 +2072,7 @@ Candidate remedies, the maintainer's to choose:
 
 ### Flaw 83: a file renamed through the view and back, its disk then failed or taken out, leaves both renames open
 
-Found on 2026-12-12 by TLC, `ViewFailedLive` of `ViewNames.tla`'s work in progress, written as a passing instance of the remedy "carried out on the other disks" of 2026-12-11; then shown in the code by `TestFlaw83AViewRenameThereAndBackOnADiskThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails, the disk failed and taken out.
+Found on 2026-12-12 by TLC, `ViewFailedLive` of `ViewNames.tla`'s work in progress, written as a passing instance of the remedy "carried out on the other disks" of 2026-12-11; then shown in the code by `TestFlaw83AViewRenameThereAndBackOnADiskThenTakenOutSettles` (then `internal/jobs/flaws_test.go`, behind the tag `flaws`, now `TestAViewRenameThereAndBackOnADiskThenTakenOutSettles` in `internal/jobs/viewthereback_test.go`), which failed, the disk failed and taken out.
 
 1. `Films/a.mkv` on t1 and t2, in sync, presented from t1. Through the view, `a.mkv` renamed to `c.mkv`, then `c.mkv` back to `a.mkv`, on t1. Both done.
 2. Before any pass, t1 is lost, then failed (`atoll disk fail --yes`), and may be taken out.
@@ -2084,6 +2084,8 @@ Candidate remedies, the maintainer's to choose:
 
 - (a) **"there and back"**: a chain of the view's renames done on a disk failed or taken out, read from the journal, that brings the copy back to its place reads there, as that disk's walk would have found it, and every operation of the chain is taken in. Recommended: what the disk holds is what the catalog holds, and nothing is left to wait for.
 - (b) A limit, written in §21.2 and §25: the operations stay open, and a folder's operation of the view at their names is refused, until the catalog is rebuilt.
+
+**Fixed on 2026-12-12 with "there and back"**, the maintainer's remedy of about 12:40 UTC, the recommended one: `carriedOut` reads a copy that the chain brings back to its place there, and `carriedOutAll` takes in a rename whose copy the later renames of the view on that disk bring back to its old name (`cameBack`). Its test passes, the disk failed and taken out, with a third rename that leaves the file at the new name. `ViewNames.tla`'s work in progress is to take the same remedy, `ViewFailedLive` to pass then.
 
 ### Modelling mistakes, found by TLC and fixed
 

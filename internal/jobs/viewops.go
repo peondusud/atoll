@@ -904,7 +904,9 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 			place, moved = v.Path2, true
 		}
 	}
-	if !moved {
+	// A chain of renames that brings the copy back to its place leaves it there, as that disk's walk would have found it
+	// (the maintainer's remedy of 2026-12-12, "there and back", flaw 83 of conformance/models/README.md).
+	if !moved || place == c.Place(f) {
 		return nil
 	}
 	return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictMoved, Target: place, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64,
@@ -1584,13 +1586,39 @@ func (p *pass) movedToTakenOut(open []catalog.ViewOp, v *catalog.ViewOp) bool {
 // carriedOutAll says that a file's operation of the view on a disk never read again is carried out, the catalog
 // holding no copy on that disk at the name it emptied, its old name, as the pass decided it from the journal
 // (carriedOut): taken in as it is, as the view's tree, laid over the catalog, would look for it on a disk no look reads,
-// and it was never taken in (the maintainer's remedy of 2026-12-11, "carried out on the other disks").
+// and it was never taken in (the maintainer's remedy of 2026-12-11, "carried out on the other disks"). Or a rename whose
+// copy the later ones of the view on that disk bring back to that name, which is where it is (cameBack): before, neither
+// rename of a file renamed and back was ever taken in, their names closed to a folder's operation of the view for good
+// (the maintainer's remedy of 2026-12-12, "there and back", flaw 83 of conformance/models/README.md).
 func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	there, err := catalog.CopyPlacedOn(ctx, p.db, v.Disk, v.Path)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	return !there, nil
+	return !there || p.cameBack(v), nil
+}
+
+// cameBack says that the view's renames and replacements of files done on the disk of a rename, after it, take what it
+// moved, from its new name, back to its old one at last, a replacement onto it or a deletion of it ending the chain
+// short.
+func (p *pass) cameBack(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace {
+		return false
+	}
+	place := v.Path2
+	for i := range p.viewOps {
+		w := &p.viewOps[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone || w.Folder || w.Disk != v.Disk {
+			continue
+		}
+		switch {
+		case w.Kind == catalog.ViewReplace && w.Path2 == place, w.Kind == catalog.ViewUnlink && w.Path == place:
+			return false
+		case (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && w.Path == place:
+			place = w.Path2
+		}
+	}
+	return place == v.Path
 }
 
 // fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved,
