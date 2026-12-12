@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## Two contradictions of §14, 2026-12-12 (`specs.md`)
+
+TODO.md's documents item named lines of §14 that said other things than one another; each now says what the code does.
+
+- **What `tmp/` keeps**: §14 said that at startup `tmp/` keeps the parts a pending job owns and deletes the others, and §14.1 that what a canceled copy left there goes at the next start, where §14.2 says, as `ops.Disk.CleanTmp` does, that when a command that writes opens a disk its `tmp/` keeps the parts a job owns and loses only the others an operation `done` or `undone` names, nothing else touched. Both now say §14.2's rule and point to it.
+- **The order copies run in**: §14 said the rule's priority, then files that lost a replica before new ones, and §14.1 the priority, then the order the plan queued them. Both are right, as the plan queues in the order of §13.4's files (`solver.compareFiles`: priority, a lost copy, the smallest, the path) and the queue runs by priority, then job id (`catalog/replicate.go`); §14 now says so, and that a copy an earlier pass queued runs before one a later pass queues.
+- Nothing a model formalizes changed in meaning; the fingerprints of §14, §14.1 renewed.
+
 ## mergerfs with a dying branch, 2026-12-12 (`test/loopdev/dyingbranch_test.go`, §27)
 
 A gap of TODO.md's: the test §27 promises, "mergerfs with a dying branch: files stay readable through their replicas once the branch is removed; behavior before removal recorded", did not exist.
