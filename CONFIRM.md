@@ -45,7 +45,6 @@ From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
 From "Flaw 78 fixed with \"the source too\"" (DONE.md):
 
 127. Flaw 78 in `ViewNames.tla`: `ViewMovedFrom` follows chains of two renames of the view, as no instance has more than two operations, and asks that no row hold the object found at the new name (`~RowObj`), where the code asks that the name hold no row or another file's row.
-137. What TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model is taken for three modelling mistakes, fixed in `ViewNames.tla` without a remedy of the maintainer's, not for a flaw: the code already waits at a planned operation on a copy's disk whatever its state (§15.4), counts a move through the view's rename as an overwriting move (§15.12), and follows a stale copy's move rather than making it again at its old name (`solver.wanted`; the trash job `overwritten`), and settles in all three traces, which three tests show on the code as it was.
 
 From "An open through a lost disk's node opens the copy the path presents now" (DONE.md):
 
@@ -64,6 +63,13 @@ From "A pass that fails for a catalog older than a disk holds the next back, and
 134. The count of passes failed so goes on across a pass that failed otherwise, as a catalog locked a moment: only a pass that ends sets it back to the first wait.
 135. The disks looked at first are all those the daemon holds as having told it, in the order of their ids, not the last one alone; their names alone are read, the walk of each coming in its turn.
 136. A disk told of that is failed, missing, unreadable or no longer in the pool is not looked at first, and names that cannot be read there say nothing: the walk, in its turn, takes the disk for one that could not be read through, as it did.
+
+From "Three modelling mistakes of `ViewNames.tla`" (DONE.md):
+
+137. What TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model is taken for three modelling mistakes, fixed in `ViewNames.tla` without a remedy of the maintainer's, not for a flaw: the code already waits at a planned operation on a copy's disk whatever its state (§15.4), counts a move through the view's rename as an overwriting move (§15.12), and follows a stale copy's move rather than making it again at its old name (`solver.wanted`; the trash job `overwritten`), and settles in all three traces, which three tests show on the code as it was.
+
+From "The scrub's pages each a seek of an index, migration 0036" (DONE.md):
+
 138. The scrub's index, `copies_scrub` (migration `0036`), is partial, of the copies `ok` or `surplus` alone, beyond the answer's `copies(disk_id, verified_ns)`: whole, SQLite, with no statistics, took it for the lookup of a disk's old names (`KeysTaken`), which reads the copies of a disk by name.
 139. The test of the scrub's pages checks their plan, a seek of the index with no sort, and compares them with the read before on drawn catalogs; a benchmark times a whole scrub's pages: in place of the count of rows a page reads that the answer named, which this SQLite build does not give (no `sqlite_stmt` table).
 140. The scrub's two queries name their index (`INDEXED BY copies_scrub`): a catalog where SQLite could not use it fails the read, rather than reading every copy of the disk again.
