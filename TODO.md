@@ -2,13 +2,13 @@
 
 Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md).
 
-## Where things stand (2026-12-12, about 18:50 UTC)
+## Where things stand (2026-12-12, about 20:45 UTC)
 
-- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). The work since, 48 commits built on `beta`'s `111b50c`, waits in Claude's worktree (`bin/wt-next`, head `dc20b04`) for its last checks, then goes to `beta` and a new pull request, a draft until they pass.
+- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `543c646`, the 51 commits since, every check passed locally; pull request #40 from it to `main`, ready since 20:44 UTC, its CI running: the maintainer's to merge.
 - **The release** `v0.1.1`: tagged on `f0a8740` once the CI of `main` passed there, `release.yml` passed and drafted it with seven files; its contracts frozen in `conformance/frozen/v0.1.1.json` (`8053a96`). The maintainer publishes it.
 - **Built since**: an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), flaws 79 to 83 each fixed with the maintainer's remedy, test-first, and their models; TLC pinned to `v1.7.4`, his answer; and two modelling mistakes of `ViewNames.tla` fixed (`dc20b04`): crossed overwriting moves decided together, a swap, as the code does, and a copy gone in a rename read as the code reads it (conformance/models/README.md).
 - **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy; no model expects a failure.
-- **Checks.** `c49b3c0`, the head before the model's fixes: the race detector on every package, lint, the scenarios, the loop-device tests in qemu on Linux 6.12 and 7.3, and the 297 instances the CI runs with TLC 1.7.4, all passed. `dc20b04`: lint, the scenarios and the frozen contracts' tests passed; with the swap taken out, `ViewMvOverRestoreLive` fails again, as it should; the view's 77 CI instances passed; the 54 run by hand, running (to about 20:30 UTC).
+- **Checks.** `c49b3c0`, the head before the model's fixes: the race detector on every package, lint, the scenarios, the loop-device tests in qemu on Linux 6.12 and 7.3, and the 297 instances the CI runs with TLC 1.7.4, all passed. `dc20b04`: lint, the scenarios and the frozen contracts' tests passed; with the swap taken out, `ViewMvOverRestoreLive` fails again, as it should; the view's 77 CI instances and the 54 run by hand passed (20:41 UTC). `543c646`: lint and the scenarios passed.
 - **Open in the models**: the models of flaws 80 and 81 (item 5 below).
 - **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted. The register is empty, and `CLAUDE.md` names TLC 1.7.4 (his answers of about 18:55 UTC, DONE.md).
 
