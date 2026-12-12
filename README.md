@@ -46,11 +46,12 @@ The Go version runs on Linux, amd64 and arm64. A Rust rewrite with the same cont
 
 ## Installing a release
 
-Each [release](https://github.com/peondusud/atoll/releases) holds, for amd64 and arm64, a `.deb` and a `.tar.gz`, `SHA256SUMS`, an SBOM of each archive, and the provenance GitHub attested when it built each archive and package. The archive holds the static binary, the systemd units, the sample configuration, `LICENSE` and this README. Check a download before installing it, the second line with [gh](https://cli.github.com/):
+Each [release](https://github.com/peondusud/atoll/releases) holds, for amd64 and arm64, a `.deb` and a `.tar.gz`, `SHA256SUMS`, an SBOM of each archive, and the provenance GitHub attested when it built each archive, package and SBOM, and `SHA256SUMS`. The archive holds the static binary, the systemd units, the sample configuration, `LICENSE` and this README. Check a download before installing it, the second line with [gh](https://cli.github.com/):
 
 ```bash
 sha256sum --ignore-missing -c SHA256SUMS
-gh attestation verify atoll_0.1.0-1_amd64.deb --repo peondusud/atoll
+gh attestation verify atoll_0.1.0-1_amd64.deb --repo peondusud/atoll \
+  --signer-workflow peondusud/atoll/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 Installing either changes nothing on its own: no unit is enabled or started, and no configuration is written.
@@ -87,7 +88,7 @@ GitHub Actions runs the same checks on each push to `main` and on each pull requ
 
 ## Releasing
 
-The maintainer alone pushes a tag `vX.Y.Z` on a commit the CI passed, `v0.Y.Z` while the core is proven and `v1.0.0` once it is declared solid: `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`. A tag is Semantic Versioning, as Go reads it; the `.deb` takes the same version with a Debian revision, `0.1.0-1`. `.github/workflows/release.yml` first checks that the CI (`ci.yml`) passed on the tag's commit, on a push to `beta` or `main` or a dispatch, waiting up to three hours for a run still going, and stops there otherwise; then builds it with GoReleaser (`.goreleaser.yaml`) in a job that may only read; then, in a job that checks nothing out, attests each archive and package and drafts the release, marked a prerelease for `-alpha`, `-beta` and `-rc`. Once that run has passed, publish the draft. When the CI did not pass on that commit, run it there (Actions, CI, Run workflow, the tag as its ref), then run the release again (Actions, the release's run, Re-run all jobs). `make release-snapshot` tries the build on this machine, from a clone, and checks that GitHub would serve each file under the name `SHA256SUMS` gives it (`test/ci/release-names.sh`), as the release's build does; on Windows, from PowerShell at the root of one:
+The maintainer alone pushes a tag `vX.Y.Z` on a commit the CI passed, `v0.Y.Z` while the core is proven and `v1.0.0` once it is declared solid: `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`. A tag is Semantic Versioning, as Go reads it; the `.deb` takes the same version with a Debian revision, `0.1.0-1`. `.github/workflows/release.yml` first checks that the CI (`ci.yml`) passed on the tag's commit, on a push to `beta` or `main` or a dispatch, waiting up to three hours for a run still going, and stops there otherwise; then builds it with GoReleaser (`.goreleaser.yaml`) in a job that may only read; then, in a job that checks nothing out, attests each archive, package and SBOM, and `SHA256SUMS`, and drafts the release, marked a prerelease for `-alpha`, `-beta` and `-rc`. Once that run has passed, publish the draft. When the CI did not pass on that commit, run it there (Actions, CI, Run workflow, the tag as its ref), then run the release again (Actions, the release's run, Re-run all jobs). `make release-snapshot` tries the build on this machine, from a clone, and checks that GitHub would serve each file under the name `SHA256SUMS` gives it (`test/ci/release-names.sh`), as the release's build does; on Windows, from PowerShell at the root of one:
 
 ```powershell
 docker run --rm -v "${PWD}:/src" -w /src -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src -e GOTOOLCHAIN=auto --entrypoint sh goreleaser/goreleaser@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80 -c 'goreleaser release --snapshot --clean && sh test/ci/release-names.sh dist'

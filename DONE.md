@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A release's attestations, 2026-12-12 (`.github/workflows/release.yml`, README.md, specs.md §26)
+
+A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an attestation any workflow of the repository signed, from any ref, and only the archives and packages were attested.
+
+- The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
+- The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
+- Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+
 ## Three modelling mistakes of `ViewNames.tla`, which TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, 2026-12-12 (`conformance/models/ViewNames.tla`, `README.md`, `internal/jobs/viewplannedsave_test.go`)
 
 TLC found the instance's liveness violated once flaw 78's remedy was in the model, first taken for a new flaw, then twice more as each was fixed. Shown on the code first: it settles in all three traces, and the model did not do what the code and the specs do. No specs.md section changes.
