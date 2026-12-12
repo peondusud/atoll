@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // This file imports nothing from internal/: it drives Atoll through its binary alone, so that it judges any build of
@@ -53,7 +54,9 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 	file := filepath.Join(dir, "atoll.toml")
 	cat := filepath.Join(dir, "catalog.db")
 	var text strings.Builder
-	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n[defaults]\nsettle = \"0s\"\n", cat, pool)
+	// The guards of the loop-device benches: a library of four files trips the default ones at a single deletion
+	// (25 %, past 5 %), and a deletion waits a debounce of a second only.
+	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n[defaults]\nsettle = \"0s\"\n%s", cat, pool, benchGuards)
 	for _, d := range disks {
 		fmt.Fprintf(&text, "[[disk]]\nid = %q\nuuid = %q\nmount = %q\nfs = \"ext4\"\n", d.id, d.v.uuid, d.at)
 	}
@@ -71,7 +74,10 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 	// Until both disks hold the whole library as want has it: the daemon's passes, and the copies they make once due.
 	catchUpTo := func(want map[string]string) {
 		t.Helper()
-		for range 5 {
+		for i := range 5 {
+			if i > 0 {
+				time.Sleep(shortDebounce) // a deletion waits its debounce from the pass that first missed its copy
+			}
 			atoll("daemon", "--until-idle")
 			same := true
 			for _, d := range disks {
