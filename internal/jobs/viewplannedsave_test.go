@@ -16,7 +16,7 @@ import (
 // disk, which only a reprise can tell (specs.md §15.4; jobs.modInput). Once the disk is back and the view's reprise
 // has finished the rename, the passes take the replacement in with the new version: b.mkv holds it on both disks,
 // a.mkv is gone, and each older version is in a trash. TLC found the model deciding the save while the replacement
-// was planned, a modelling mistake (conformance/models/README.md, 2026-12-12): the view's operation was then never
+// was planned, a modeling mistake (conformance/models/README.md, 2026-12-12): the view's operation was then never
 // taken in.
 func TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles(t *testing.T) {
 	for _, direct := range []string{"propagate", "restore"} {
@@ -95,7 +95,7 @@ func TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles(t *te
 // went where the view renamed it (flaw 78's remedy, "the source too"), b.mkv's copy there lost to that overwriting
 // move, and the rename is followed on the other disk: b.mkv holds the new version on both disks, a.mkv is gone, and
 // each older version is in a trash, under propagate as under restore. TLC found the model taking b.mkv's copy for
-// a new version of b.mkv there, a modelling mistake (conformance/models/README.md, 2026-12-12).
+// a new version of b.mkv there, a modeling mistake (conformance/models/README.md, 2026-12-12).
 func TestAReplacementOfASourceSavedDirectlyFinishedByTheViewsRepriseSettles(t *testing.T) {
 	for _, direct := range []string{"propagate", "restore"} {
 		t.Run(direct, func(t *testing.T) {
@@ -162,7 +162,7 @@ func TestAReplacementOfASourceSavedDirectlyFinishedByTheViewsRepriseSettles(t *t
 // that disk is away, its copy of a.mkv stale. The disk back, its stale copy is found where the view renamed it, which
 // the pass follows as it follows any copy's move (solver.wanted), b.mkv's copy there lost to that overwriting move: b.mkv
 // holds the new version on both disks, a.mkv is gone, and each older version is in a trash, under propagate as under
-// restore. TLC found the model leaving a stale copy's move unfollowed, a modelling mistake
+// restore. TLC found the model leaving a stale copy's move unfollowed, a modeling mistake
 // (conformance/models/README.md, 2026-12-12).
 func TestASourceSavedOnTheOtherDiskWhileTheViewsDiskIsLostAfterItsReplacementSettles(t *testing.T) {
 	for _, direct := range []string{"propagate", "restore"} {
