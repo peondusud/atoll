@@ -29,8 +29,10 @@ export MSYS_NO_PATHCONV=1
 
 # .github/workflows/ci.yml and test/ci/run.sh name the same image, by its digest, its tag after it.
 image=eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
-version=1.8.0
-sum=28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b
+# 1.7.4, the last release that is not a pre-release: the pre-release v1.8.0 was published again on 2026-12-11 with
+# another jar, and the one pinned before could no longer be downloaded (conformance/models/README.md).
+version=1.7.4
+sum=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 url=https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar
 
 inside=0
@@ -207,15 +209,15 @@ for cfg in "$@"; do
 	# The module it checks: MC.tla, or the one a line "\* module: <name>.tla" of its comments names.
 	module=$(sed -n 's/^\\\* module: \([A-Za-z0-9]*\.tla\)$/\1/p' "$cfg" | head -n 1)
 	start=$(date +%s)
-	# -noGenerateSpecTE: TLC would write a trace's spec, <module>_TTrace_<time>.tla and .bin, beside the model for each
-	# error; the log holds the trace already.
-	java -XX:+UseParallelGC -Xmx2g -cp "$jar" tlc2.TLC -workers 2 -noGenerateSpecTE -metadir "$meta/$name" -config "$cfg" \
+	# 1.7.4 writes no trace's spec unless asked (-generateSpecTE), and refuses -noGenerateSpecTE: the log holds the
+	# trace.
+	java -XX:+UseParallelGC -Xmx2g -cp "$jar" tlc2.TLC -workers 2 -metadir "$meta/$name" -config "$cfg" \
 		"${module:-MC.tla}" >"$log" 2>&1
 	spent=$(($(date +%s) - start))
 	got=error
 	if grep -q '^Model checking completed. No error has been found.' "$log"; then
 		got=pass
-	elif grep -q '^Error: Temporal property .* was violated\.$' "$log"; then
+	elif grep -q -e '^Error: Temporal properties were violated\.$' -e '^Error: Temporal property .* was violated\.$' "$log"; then
 		got=liveness
 	else
 		violated=$(sed -n 's/^Error: Invariant \(.*\) is violated\.$/\1/p' "$log" | head -n 1)
