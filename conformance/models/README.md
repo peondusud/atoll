@@ -2068,7 +2068,7 @@ Candidate remedies, the maintainer's to choose:
 - (b) Wait for `atoll disk remove`: a disk failed keeps such rows; taking it out drops them, the file gone then. A disk failed but not yet taken out still holds the name.
 - (c) A limit, written in §15.4 and §25: the file keeps its name until the catalog is rebuilt.
 
-**Fixed on 2026-12-12 with "gone with its disk, deletions too"**, the maintainer's remedy of about 12:40 UTC, the recommended one: a copy a deletion sends to the trash, on a disk failed or taken out, is dropped from the catalog (`changeOf`, at the decision; `dropDeletedTakenOut` and `catalog.DropDeletedCopy`, at the next pass for a job queued before), its file going once no copy is left. Its test passes in the six cases, with `TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes`; on a disk failed, the rename of the copy there of the file that moved waits `disk-unavailable`, as any job on a disk not writable (§14.1). `ViewNames.tla`'s work in progress is to take the same remedy, its two instances to pass then.
+**Fixed on 2026-12-12 with "gone with its disk, deletions too"**, the maintainer's remedy of about 12:30 UTC, the recommended one: a copy a deletion sends to the trash, on a disk failed or taken out, is dropped from the catalog (`changeOf`, at the decision; `dropDeletedTakenOut` and `catalog.DropDeletedCopy`, at the next pass for a job queued before), its file going once no copy is left. Its test passes in the six cases, with `TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes`; on a disk failed, the rename of the copy there of the file that moved waits `disk-unavailable`, as any job on a disk not writable (§14.1). `ViewNames.tla`'s work in progress is to take the same remedy, its two instances to pass then.
 
 ### Flaw 83: a file renamed through the view and back, its disk then failed or taken out, leaves both renames open
 
@@ -2085,7 +2085,7 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"there and back"**: a chain of the view's renames done on a disk failed or taken out, read from the journal, that brings the copy back to its place reads there, as that disk's walk would have found it, and every operation of the chain is taken in. Recommended: what the disk holds is what the catalog holds, and nothing is left to wait for.
 - (b) A limit, written in §21.2 and §25: the operations stay open, and a folder's operation of the view at their names is refused, until the catalog is rebuilt.
 
-**Fixed on 2026-12-12 with "there and back"**, the maintainer's remedy of about 12:40 UTC, the recommended one: `carriedOut` reads a copy that the chain brings back to its place there, and `carriedOutAll` takes in a rename whose copy the later renames of the view on that disk bring back to its old name (`cameBack`). Its test passes, the disk failed and taken out, with a third rename that leaves the file at the new name. `ViewNames.tla`'s work in progress is to take the same remedy, `ViewFailedLive` to pass then.
+**Fixed on 2026-12-12 with "there and back"**, the maintainer's remedy of about 12:30 UTC, the recommended one: `carriedOut` reads a copy that the chain brings back to its place there, and `carriedOutAll` takes in a rename whose copy the later renames of the view on that disk bring back to its old name (`cameBack`). Its test passes, the disk failed and taken out, with a third rename that leaves the file at the new name. `ViewNames.tla`'s work in progress is to take the same remedy, `ViewFailedLive` to pass then.
 
 ### Modelling mistakes, found by TLC and fixed
 
