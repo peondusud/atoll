@@ -383,6 +383,10 @@ func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 	v, target := o.verdict, o.target
 	k := o.k.known()
 	seen := CopySeen{FileID: k.FileID, Overwritten: o.overwritten}
+	if o.overwritten {
+		// What moved there, which a handover may make the file's copy, replaced (solver.Decide's handovers; flaw 76).
+		seen.CtimeNS = o.at.CtimeNS
+	}
 	switch {
 	case v == solver.VerdictMoved && target.claims > 1:
 		// Two rows say that one name is theirs, as hard links seen as two files can.

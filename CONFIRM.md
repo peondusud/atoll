@@ -33,4 +33,13 @@ From "Flaw 76's restore form fixed with \"as at propagate\", 2026-12-12" (DONE.m
 
 120. [data] The trash job of a deletion an overwriting move decided under `restore` stands only while a look of its pass finds the other file's copy moved to that name; a pass that no longer finds it (the other file renamed again, or its copy gone) cancels the job, and the old version stays where it is. The other reading: the job stands for good once decided.
 
+From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
+
+121. [data] The two steps of a handover are reported as the code decides them: the file that moved there `deleted` in the first pass, its copies at its own path to the trash as `deleted`, the holder waiting; then that file `gone`, or `kept` with a copy at its own path that changed, and the holder `modified` or `conflict`.
+122. [data] A file that moved onto a file handed over and moved elsewhere too, on another disk, is renamed there first, as a rename candidate, its copy at the name left behind until it leaves; the holder waits meanwhile.
+123. A walk gives a copy whose name another file's copy took the change time of what holds that name, so that the debounce of the modification the handover decides runs from the move, as a replaced copy's runs from its change.
+124. [data] Flaw 77: only the disk's own answer that the rename cannot be made gives the replacement up at once (the source gone or holding another file, the new name taken); an I/O error, a disk that cannot be relied on, or a look that fails leaves it `planned` for the view's reprise, as before (invariant 4: an error is never an answer about a file).
+125. [data] Flaw 77: a source gone entirely, removed directly between the trash and the rename, also gives the replacement up, and the copy replaced goes back from the trash, as for a source saved over; the view's reprise at its start still ends such an operation `done`, the copy staying in the trash, as §17.2's table has it.
+126. Flaw 77 in `ViewNames.tla`: the put-back is a step before a pass begins on the copy's disk, which the pass waits for, where the code's reprise runs at the pass's start; a walk meanwhile waits at the copy's name.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

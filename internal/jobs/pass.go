@@ -287,6 +287,9 @@ type pass struct {
 	held map[string][]watch.FolderMove
 	// the copies, by disk, moved to a name another file holds: their rows cannot leave where they say
 	stuck map[string]map[int64]bool
+	// handing holds the files decided in this pass to hand a copy that moved onto another file's name over to it, what
+	// is left of them at their own path going to the trash first (solver.Decide's handovers; flaw 76)
+	handing map[int64]bool
 	// the folders found renamed that copies came with, as the rows said before any decision of this pass
 	realMoves map[folderKey]bool
 	// the folders the view renamed that no walk found renamed, found so by the view's journal, and their new names; and
@@ -397,7 +400,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, putOff: map[string][]watch.FolderMove{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, handing: map[int64]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]string{}, putOff: map[string][]watch.FolderMove{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -1198,7 +1201,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 				continue
 			}
 			switch {
-			case !hasMoved(p, holder), p.stayed[holder.ID]:
+			case (!hasMoved(p, holder) && !p.isOverwritten(holder)), p.stayed[holder.ID]:
 				in.Taken = append(in.Taken, t)
 			case !p.apply && !p.undecided[holder.ID]:
 				// Decided already: a dry run's rows do not say that it left.
@@ -1208,6 +1211,21 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 				byPath[t] = holder
 				queue = append(queue, holder)
 			}
+		}
+		// What moved onto a name of a file whose copy there it overwrote comes along too, as the two are decided together
+		// (solver.Decide's handovers; flaw 76).
+		for _, id := range p.moversOnto(queue[i]) {
+			mover, err := catalog.FileByID(ctx, p.db, id)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if mover == nil || byPath[mover.Path] != nil || p.stayed[mover.ID] || p.pulled[mover.ID] || (!p.apply && !p.undecided[mover.ID]) {
+				continue
+			}
+			p.pulled[mover.ID] = true
+			delete(p.undecided, mover.ID)
+			byPath[mover.Path] = mover
+			queue = append(queue, mover)
 		}
 	}
 	rows := make(map[string]*catalog.FileRow, len(queue))
@@ -1248,6 +1266,35 @@ func targetsOf(p *pass, f *catalog.FileRow) []string {
 		list = append(list, p.viewPath(f.Path))
 	}
 	return list
+}
+
+// isOverwritten says that a look of this pass found the name of a copy of a file holding what another row's copy moved
+// there, its own file nowhere: decided with what moved there (solver.Decide's handovers; flaw 76).
+func (p *pass) isOverwritten(f *catalog.FileRow) bool {
+	return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		s := p.verdictOf(f, &c)
+		return s.Verdict == solver.VerdictGone && s.Overwritten
+	})
+}
+
+// moversOnto gives the files a look of this pass found a copy of moved onto the name of a copy of a file there that it
+// overwrote, by id.
+func (p *pass) moversOnto(f *catalog.FileRow) []int64 {
+	var ids []int64
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if s := p.verdictOf(f, c); s.Verdict != solver.VerdictGone || !s.Overwritten {
+			continue
+		}
+		place := c.Place(f)
+		for _, s := range p.seen[c.Disk] {
+			if s.FileID != f.ID && s.Verdict == solver.VerdictMoved && s.Target == place && !slices.Contains(ids, s.FileID) {
+				ids = append(ids, s.FileID)
+			}
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func hasMoved(p *pass, f *catalog.FileRow) bool {
@@ -1296,8 +1343,27 @@ func (p *pass) applyDecisions(ctx context.Context, decisions []solver.PropDecisi
 	}
 	for i := range decisions {
 		p.reportDecision(&decisions[i], rows[decisions[i].Path])
+		p.handOver(&decisions[i], rows[decisions[i].Path])
 	}
 	return nil
+}
+
+// handOver applies what a handover decided (solver.Decide's handovers; flaw 76): a copy the holder adopts is one replaced
+// from now on, a regular file at its name, which its modification decides as a copy edited, from the look of what moved
+// there; and a mover whose copies at its own path go to the trash first is remembered, as those jobs stand whatever
+// deletes.direct says while it hands that copy over.
+func (p *pass) handOver(d *solver.PropDecision, f *catalog.FileRow) {
+	for i := range d.Copies {
+		a := &d.Copies[i]
+		switch {
+		case a.Action == solver.ActAdopt:
+			if s := watch.SeenOf(p.seen[a.Disk], f.ID); s != nil {
+				s.Verdict, s.Regular, s.Overwritten = solver.VerdictReplaced, true, false
+			}
+		case d.Kind == solver.PropDeletion && a.Action == solver.ActStay && p.verdictOf(f, copyOn(f, a.Disk)).Verdict == solver.VerdictMoved:
+			p.handing[f.ID] = true
+		}
+	}
 }
 
 // keepsHeld says that a file has a copy gone the guard holds: its row stays for that, whatever the file does.
@@ -1313,7 +1379,8 @@ func (p *pass) keepsHeld(f *catalog.FileRow) bool {
 func (p *pass) noteStuck(d *solver.PropDecision, f *catalog.FileRow) {
 	for i := range d.Copies {
 		a := &d.Copies[i]
-		taken := d.Kind == solver.PropPathTaken || (d.Kind == solver.PropRename && (a.Action == solver.ActPending || a.Action == solver.ActClear))
+		taken := d.Kind == solver.PropPathTaken || (d.Kind == solver.PropRename && (a.Action == solver.ActPending || a.Action == solver.ActClear)) ||
+			(d.Kind == solver.PropDeletion && a.Action == solver.ActStay)
 		if !taken || p.verdictOf(f, copyOn(f, a.Disk)).Verdict != solver.VerdictMoved {
 			continue
 		}
@@ -1431,7 +1498,7 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 				Follow: []catalog.RowChange{followed},
 			})
 			continue
-		case solver.ActStay:
+		case solver.ActStay, solver.ActAdopt:
 			continue
 		}
 		change.Rows = append(change.Rows, row)

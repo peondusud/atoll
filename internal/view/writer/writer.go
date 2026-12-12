@@ -1702,7 +1702,8 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 // operation of the view: the copy the rename lands on, t being d, or, where d holds none at the name, the one
 // presented, on its own disk t, journaled as the replacement's operation of ops on that disk (specs.md §21.2; the
 // maintainer's decision 8 of 2026-12-09). c is what the rename's checks found on d, and ct what they found on t. A
-// rename that fails once the copy is in the trash leaves the operation planned, for the view's reprise.
+// rename that fails once the copy is in the trash is resolved at once when its disk says it cannot be made (unmade),
+// and otherwise leaves the operation planned, for the view's reprise.
 func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key string, who Caller, c, ct ops.Checked) error {
 	st, found, err := t.StatRoot(to)
 	switch {
@@ -1746,10 +1747,54 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 		}
 	}
 	if err != nil {
+		if resolved, rerr := w.unmade(ctx, d, v, err); resolved {
+			return rerr
+		}
 		w.log.Warn("a rename onto a name stays planned: what was there is in the trash", "from", from, "to", to, "error", err)
 		return fmt.Errorf("%w: %w", ops.ErrDiskLost, err)
 	}
 	return w.finish(ctx, v, nil)
+}
+
+// unmade resolves at once a replacement whose rename failed once its copy was in the trash, its disk answering: a rename
+// made after all, the new name holding what moved, is done; one not made, a file saved at the source meanwhile or the
+// new name taken, is undone, what it moved to the trash left planned, which the next reprise of a command or of the
+// daemon resolves as for an operation the view gave up, the copy going back from the trash (flaw 77 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-12, "undone and put back"; specs.md §17.2, §21.2).
+// The caller is answered as the rename failed. It says whether it resolved the operation, and what to answer. Only the
+// disk's own answer that the rename cannot be made, ErrGone or ErrPathTaken, resolves it: any other failure, a disk
+// that cannot be relied on, or a look that fails, leaves it planned, for the view's reprise, as before, when the view
+// stayed with it planned for as long as it ran and the disk stayed, every walk of that disk waiting at both names.
+func (w *Writer) unmade(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, failed error) (bool, error) {
+	answered := errors.Is(failed, ops.ErrGone) || errors.Is(failed, ops.ErrPathTaken)
+	if !answered || errors.Is(failed, ops.ErrWaitsInTmp) || errors.Is(failed, ops.ErrDiskLost) {
+		return false, nil
+	}
+	made, known := renameMade(d, v)
+	switch {
+	case !known:
+		return false, nil
+	case made:
+		return true, w.finish(ctx, v, nil)
+	}
+	if err := catalog.GiveUpViewOp(ctx, w.db, v); err != nil {
+		return true, fmt.Errorf("%w", err)
+	}
+	w.log.Warn("a rename onto a name failed: the copy it replaced goes back from the trash at the next reprise",
+		append([]any{"disk", v.Disk, "from", v.Path, "to", v.Path2, "error", failed}, askedBy(v)...)...)
+	return true, failed
+}
+
+// renameMade says whether the rename of a file journaled as v was made on d after all, and whether d could say: a
+// rename through tmp/ is settled on its disk first, as its reprise would settle it, so that nothing stays in tmp/.
+func renameMade(d *ops.Disk, v *catalog.ViewOp) (made, known bool) {
+	var err error
+	if v.RenameOp != 0 {
+		made, err = d.ResolveViewRename(renameOp(v))
+	} else {
+		made, err = holdsAt(d, v.Path2, v.FileKey)
+	}
+	return made, err == nil
 }
 
 // renameFolder renames the folder at from on each holder, the one a's checks found there: another, put at the name

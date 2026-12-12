@@ -258,6 +258,29 @@ func FinishViewOp(ctx context.Context, db *sql.DB, v *ViewOp, state string, warn
 	return nil
 }
 
+// GiveUpViewOp undoes an operation of Atoll's own view in its row of view_ops, and in its rename's operation of ops when
+// it names one, which the caller resolved on its disk: what else it journaled in ops stays planned, the pair of states
+// a command's or the daemon's reprise resolves as an operation the view gave up (PlannedOps, GivenUp), which puts back
+// from the trash the copy it sent there (specs.md §17.2, §21.2). The view gives up so a replacement whose rename failed
+// once its copy was in the trash, its disk showing the rename not made (flaw 77 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-12, "undone and put back").
+func GiveUpViewOp(ctx context.Context, db *sql.DB, v *ViewOp) error {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE id = ? AND state = ?", OpUndone, v.ID, OpPlanned); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
+		if v.RenameOp != 0 {
+			return markOp(ctx, tx, v.RenameOp, OpUndone)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%q: %w", v.Path, err)
+	}
+	v.State = OpUndone
+	return nil
+}
+
 // ErrMovePlanned says that a move of Atoll's own of the copy at a path is planned: what would write to it waits.
 var ErrMovePlanned = errors.New("a move of Atoll's own of that copy is planned")
 
