@@ -25,6 +25,11 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## Two documents put right, 2026-12-12 (`README.md`, `specs.md` §29.3)
+
+- README.md promised that a deletion reaches the other copies only through their trash. Through mergerfs, the default engine, a deletion reaches every copy at once (`category.action=epall`, §15.2), none to a trash and no guard holding it, as nothing is left to propagate: the README says so now, beside what a deletion made directly on a disk and one through Atoll's own view do.
+- §29.3's exception of `replication.max_parallel_per_disk` said four copies at once on an SSD by default; §14 and the schema say one, the maintainer's choice of 2026-11-19, copies at once on flash experimental. It now names the two keys and their default of 1. No model cites §29, whose fingerprint does not exist.
+
 ## The holes of a copy: three tests more, 2026-12-12 (`internal/jobs/holesmore_test.go`, `internal/fsx/fault.go`)
 
 A gap of TODO.md's tests, no code of a copy changed.

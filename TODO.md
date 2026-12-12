@@ -190,7 +190,7 @@ Each was put to him with its remedies, and he took the one named first below (DO
 
 - The release the README has a user install, v0.1.0, is 298 commits behind `main`: flaws 18 to 68 and scrutineer's findings 9 to 14 are fixed after it, and no document says so.
 - The 24 h soak ran 439 commits ago; the last peak measured, 189.6 MiB, is 1.1 MiB under the soft limit, while ROADMAP.md and `specs.md` say 185.7; §26's 200 MB has no gate, and its CPU and throughput figures no measure.
-- README.md does not say that a deletion through mergerfs, the default engine, removes every copy with no trash. `specs.md:2171` says four copies at once on an SSD by default, `specs.md:589` and the schema one.
+- README.md does not say that a deletion through mergerfs, the default engine, removes every copy with no trash. `specs.md:2171` says four copies at once on an SSD by default, `specs.md:589` and the schema one. **Both fixed on 2026-12-12** (DONE.md, "Two documents put right").
 - `specs.md` as a text: §15.12 (lines 990–1031) and §21.2 (lines 1400–1416) hold each rule and its history in the same sentences, in paragraphs of up to 16,224 characters; §26 and §27 are logs of measures; a third of §30 is stale; lines 596 and 606 against 641 (what `tmp/` keeps), 597 against 611. CLAUDE.md's invariants 2, 11, 12 and 14 are behind the wording of `specs.md` (his to edit).
 
 ## Decisions for the alpha (the maintainer, 2026-11-12)
