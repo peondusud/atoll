@@ -2135,7 +2135,7 @@ The daemon that runs for good (§15.13) answers questions about the pool over HT
   - names: the corpus of §29.4.
 - Integration without privileges: disks simulated with directories.
 - Loop devices (Linux, root): ext4 (128- and 256-byte inodes), NTFS (ntfs3, ntfs-3g, and the type `ntfs` on a kernel that has it), XFS, btrfs; disk really full.
-- USB drop simulation with dm-error, dm-flakey or `scsi_debug`: the mount stays live and returns EIO, as with a real USB drop; I/O errors are never read as deletions.
+- USB drop simulation with dm-error, dm-flakey or `scsi_debug`: the mount stays live and returns EIO, as with a real USB drop; I/O errors are never read as deletions. dm-flakey with `drop_writes` is a device that answers each write as done and keeps none, as a cache or a bridge that lies does: a copy onto it does not read back as written past the page cache, and takes no place (`TestACopyOntoADeviceThatDropsItsWrites`, on ext4, XFS and btrfs).
 - Mount guards: a failed mount leaving an empty mount point yields `missing`, never deletions, and nothing is written there.
 - Mirror layout: replica path and name identical; modification time preserved and compared at the coarser precision (ext4 → NTFS); a time the target cannot hold is clamped, recorded and never applied to the other copies; creation time newer than the source.
 - Copy pipeline: kill -9 and simulated power cuts at every step; `RENAME_NOREPLACE` race (a file appearing at the destination); rename of the source during a copy; resume without re-reading the source.

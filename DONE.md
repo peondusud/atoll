@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## A device that drops its writes, 2026-12-12 (`test/loopdev/flakey_test.go`, §27)
+
+A gap of TODO.md's: dm-flakey, which CLAUDE.md and §27 name, was used by no test, and no operation of Atoll ran on a failing btrfs device.
+
+- **`TestACopyOntoADeviceThatDropsItsWrites`**, on ext4, XFS and btrfs: once the part of a copy holds every chunk in the page cache (the checkpoint `copied`), the device becomes dm-flakey down for an hour with `drop_writes`, which answers each write as done, keeps none, and reads as before. The copy's syncs then reach nothing, and its read back past the page cache is what is left to see it (invariant 7, §14.2): the copy must end `io-error`, with nothing at the file's path and no row saying the disk holds it. Then the cut (`bringBack`: lazy unmount, the linear table again, mounted again), which loses what the device dropped as a power cut would, and the next run must make the copy, its bytes and times the source's, no operation left planned, no job, `tmp/` empty. On btrfs, whose checksums may answer the read back with EIO rather than other bytes, the outcome is still `io-error`, which the test says.
+- `lack` fails it in the qemu guest when `modprobe dm_flakey` fails (the guest's init loads the module already).
+- **Checked**: vet and the linter with the tag `loopdev`. Not yet run: it needs loop devices and the device mapper, so qemu, with the next run of `test/loopdev` there.
+
 ## A skip in the qemu guest, 2026-12-12 (`test/loopdev/skips_test.go`, `test/qemu/README.md`)
 
 A gap of TODO.md's: in test/qemu's guest, the only home of the USB drops, the NTFS drivers, the names corpus and break glass, 51 of the 53 skips of `test/loopdev` were silent `t.Skip`s, and `go test` without `-v` prints none, so a tool `run.sh` failed to install read as a pass. Two (mergerfs, systemd-escape) failed in the guest already.
