@@ -238,6 +238,8 @@ Next ==
     \/ ROther \/ REnd \/ Replicate \/ RLook \/ RWrite
 
 Spec == Init /\ [][Next]_vars
+(* Liveness: the repair runs once it can, and a disk lost comes back. *)
+LiveSpec == Spec /\ WF_vars(RLook) /\ WF_vars(RWrite) /\ \A d \in Disks : WF_vars(Return(d))
 
 -----------------------------------------------------------------------------
 TypeOK == fst \in {"conflict", "pending", "ok", "corrupt"} /\ rs.ph \in {"idle", "other"} /\ rp \in {"idle", "write"}
@@ -258,4 +260,13 @@ OnlyWhatItSays == \A v \in ghost.written : InTrash(v) => v \in ghost.said
 ViewNeverSentAway ==
     /\ Presented # 0 => objs[row[Presented]].at # "trash"
     /\ "presents-sent" \notin ghost.flags
+
+(* Liveness, §16.1 (2026-12-12): once the world is done, the repair has decided of a corrupt file. It stays corrupt only
+   while disk 1's copy is gone from its path, which no repair reads, or while it is the rot its row says and disk 2's
+   copy is gone, so that nothing is healthy and nothing is another version; otherwise it is repaired, ok, or, a copy
+   holding another version, a conflict, every version kept. Without the repair's conflict, of a corrupt copy that
+   changed or of one whose healthy copy changed, the file stays corrupt beside another version for good. *)
+Decided == fst = "corrupt" => \/ AtPath(1) = 0
+                              \/ AtPath(2) = 0 /\ AtPath(1) = row[1] /\ objs[row[1]].ver = 0
+EventuallyDecided == <>[]Decided
 =============================================================================

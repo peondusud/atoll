@@ -28,7 +28,6 @@ Nothing waits here.
 
 From "Flaws 79, 80 and 81 fixed, 2026-12-12" (DONE.md):
 
-144. Flaw 81's remedy reads a disk `failed` alone; a disk taken out of the pool settles as it did, its rows, which `atoll disk remove` keeps, left as they are and counted nowhere, never moved along the view's folder operations.
 145. Flaw 81: a failed disk's entry follows a folder's operation of the view only where it records the folder the operation keyed on that disk, or the operation keyed none there, as `catalog.FinishRmdir` keys a removal.
 146. Flaw 81: the copies below the folder on the failed disk have their clocks started, and are decided as copies found moved once due, as on a disk whose walk found them; no copy row is moved at once.
 147. Flaws 79 and 80: their remedies as prepared before his answer, unchanged but for their comments.
@@ -41,4 +40,9 @@ From "The models of the night, by TLC, 2026-12-12" (DONE.md):
 
 149. `Scrub.tla`'s `EventuallyJoined`, `<>[]~cat.held`, checked by `ScrubHeldLive` beside `EventuallyHealed`, whose `Healed` reads `Another` itself: a property apart from the mechanism, which probe P2 showed the instance needed.
 
-The lines go on from 150: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.
+From "Flaws 82 and 83 fixed, and the models of flaws 79 to 83, 2026-12-12" (DONE.md):
+
+154. `EventuallyStill` asks the pool at rest whenever no pass and no step of the view is under way, `<>[]((pc = PIdle /\ vpc = VIdle) => Still)`, rather than idle for good, which the passes' fairness forbids.
+155. `ViewMvOverRestoreLive` expected to fail, the model's open gap of crossed overwriting moves under `restore` (TODO.md), rather than an instance narrowed until it passes; the code's swap pinned by `TestCrossedOverwritingMovesSettleAsASwap`.
+
+The lines go on from 156: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.

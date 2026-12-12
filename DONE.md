@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## Flaws 82 and 83 fixed, and the models of flaws 79 to 83, 2026-12-12
+
+- **Flaws 82 and 83, found by TLC** in instances of `ViewNames.tla`'s work in progress written as passing ones of "carried out on the other disks", then shown in the code (`99df19e`, `8c7c0db`, `8de349a`), put to the maintainer at once; his remedies of about 12:30 UTC, each the recommended one.
+- **Flaw 82, "gone with its disk, deletions too"** (`e3f8bbe`): a copy that a deletion sends to the trash, on a disk failed or taken out, is dropped from the catalog, at the decision (`changeOf`) or at the next pass for a job queued before (`dropDeletedTakenOut`, `catalog.DropDeletedCopy`); its file goes once no copy is left. `TestAFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles` (six cases) and `TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes`; the branch at the decision shown needed by taking it out. §15.5.
+- **Flaw 83, "there and back"** (`049521f`): `carriedOut` reads a copy that a chain of the view's renames brings back to its place there, and `carriedOutAll` takes in a rename whose copy comes back (`cameBack`). `TestAViewRenameThereAndBackOnADiskThenTakenOutSettles`, with a third rename. §21.2.
+- **The models**: `ViewNames.tla` takes the remedies of flaws 79 (`CarriedOn`, the trash's disk), 82 (the deletion's rows, and `PassStart` dropping a copy left to the trash on a disk never read again) and 83 (`CarriedSeen`, `CameBack` in `CarriedMoot`); `FlawViewTrashDiskFailedLive` is `ViewFailedReplaceTrashLive`, expected to pass. TLC 1.8.0: `ViewFailedLive`, `ViewFailedReplaceLive`, `ViewFailedReplaceRestoreLive`, `ViewFailedReplaceTrashLive` and `ViewMvOverLive` pass; each remedy taken out of a copy, its instance fails (probes). `EventuallyStill` asked a pool idle for good, which the passes' fairness forbids: a modelling mistake, fixed (README.md). `ViewMvOverRestoreLive` still fails: two overwriting moves crossed on the two disks, which the code decides together as a swap (`TestCrossedOverwritingMovesSettleAsASwap`), the model one by one, a gap of the model left open (README.md, TODO.md).
+- To confirm (`CONFIRM.md`, lines 150 to 155).
+
 ## Flaws 79, 80 and 81 fixed, 2026-12-12
 
 With the maintainer's remedies of about 10:45 UTC, each the recommended one, test-first, on `bin/wt-next`.
@@ -43,6 +51,10 @@ With the maintainer's remedies of about 10:45 UTC, each the recommended one, tes
 ## The models of the night, by TLC, 2026-12-12
 
 TLC 1.8.0 on the tree of `bin/wt-next`, from 10:44 UTC, once the soak was over: `Conflicts.tla`'s four instances, `ConflictsCorruptLive` among them; the 63 instances of `Scrub.tla` and `Replication.tla`, `ScrubTwo`, `ScrubTwoLive` and `ScrubHeldLive` among them; `Rebuild.tla`'s nine, `RebuildViewOlder` among them; each passed. The probes, each a mechanism taken out of a copy of the models: no wait for a changed corrupt copy (`ScrubTwo`, `NoConflictBesideHealthy` violated), no settle of it (`ScrubTwoLive`, `EventuallySettled`), two corrupt copies reached (`OneCorrupt`), the repair without its conflict (`ConflictsCorruptLive`, `EventuallyDecided`), the view's refusal beside an older catalog (`RebuildViewOlder`, `ViewIdFree`), each violated as it should. The joining of the held conflict taken out left `ScrubHeldLive` passing: its `EventuallyHealed` reads `Another`, which the probe changed too. `EventuallyJoined`, `<>[]~cat.held`, now holds it: the instance passes, and the probe fails on it. To confirm (`CONFIRM.md`, line 149).
+
+## The maintainer's answers of 2026-12-12, at about 14:00 UTC (`CONFIRM.md` lines 144 and 150 to 153)
+
+- Each the recommended answer, put to him in dialogs the turn the choices were made: **confirmed** lines 144 (flaw 81's remedy for a disk `failed` alone, a disk taken out settling as it did), 150 (flaw 82's copy dropped at the decision, or at the next pass for a job queued before, not at `atoll disk fail`), 151 (no event for the row dropped), 152 (a failed disk's rename job waits `disk-unavailable`) and 153 (flaw 83's chain ends short at a replacement onto the copy or its deletion). Removed from the register; lines 145 to 149, 154 and 155, none of data or a contract, wait there.
 
 ## The maintainer's answers of 2026-12-12, at about 10:45 UTC (flaws 79 to 81, the TLC jar, and `CONFIRM.md`)
 

@@ -9,7 +9,8 @@
 # ViewNames.tla that run by hand, which keep their times here for TLA_PART with --by-hand, and for the six of a rename
 # onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it, and for
 # ViewFoldersNoReplace and its twin, of observation 20, and on 2026-12-11 for ScrubWholeRead, for ScrubBesideAway
-# and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect. An instance this file
+# and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect, and on 2026-12-12
+# for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -48,6 +49,7 @@
 8 CollisionsFold
 23 Conflicts
 11 ConflictsCorrupt
+4 ConflictsCorruptLive
 122 Copy
 3 DisksBackLive
 1 DisksClone
@@ -280,6 +282,7 @@
 3 RebuildLive
 14 RebuildThree
 3 RebuildViewData
+2 RebuildViewOlder
 31 RebuildWorld
 3 RenameFolder
 21 RenameLink
@@ -291,6 +294,7 @@
 2 ScrubCoarse
 1 ScrubEdit
 2 ScrubFile
+2 ScrubHeldLive
 3 ScrubLive
 301 ScrubMixed
 62 ScrubMixedCoarse
@@ -307,6 +311,8 @@
 3 ScrubSector
 1 ScrubTorn
 3 ScrubTornCoarse
+2 ScrubTwo
+3 ScrubTwoLive
 1 ScrubUnverified
 11 ScrubWholeRead
 14 SwapDirs
@@ -326,6 +332,10 @@
 3 ViewDelete
 4 ViewDeleteLink
 4 ViewDeleteLost
+17 ViewFailedLive
+21 ViewFailedReplaceLive
+19 ViewFailedReplaceRestoreLive
+8 ViewFailedReplaceTrashLive
 40 ViewFolders
 9 ViewFoldersLive
 32 ViewFoldersNoReplace
@@ -335,6 +345,8 @@
 45 ViewLiveLost
 3 ViewMove
 2 ViewMoveLive
+46 ViewMvOverLive
+43 ViewMvOverRestoreLive
 246 ViewNames
 8 ViewNamesLive
 168 ViewNamesMadePast

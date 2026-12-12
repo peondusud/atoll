@@ -64,6 +64,12 @@
    fails, the old catalog in place. Before, a move to the trash there was given the id of a folder that trash held
    already (NoIdMet), which with other files than this one is a folder two operations share.
 
+   The view beside such a catalog (2026-12-12; item 16 of the maintainer's answers of 2026-12-10, §9, §21.2): a program
+   deletes the file through the view, which moves the copy it presents to the trash, journaled first in the catalog it
+   opened under that catalog's next id, as Atoll's own moves are; and writes on no disk while one that is there tells
+   a catalog older than its own, refused (EROFS), nothing done. Without that refusal, a disk missing while a rebuild
+   made the catalog, back while the view runs, holds in its trash the folder of the id the view gives (ViewIdFree).
+
    What it leaves out: other files, folders, renames and names (Nested.tla's, ViewNames.tla's, Collisions.tla's); the
    link guard's links/, whose ids a new catalog starts past as it starts its operations, and whose names tell a catalog
    older as the trash's do (§9); a backup put back, no step here, the catalog a rebuild makes while a disk is missing
@@ -88,7 +94,7 @@ CONSTANTS
     Cache,       \* TRUE: disk 1 is the SSD cache (§19)
     AtStart,     \* the disks that hold the file's version 1 at the start, each with its row
     TrashAt,     \* the disks whose trash holds, at the start, an entry the catalog knows, operation 1, surplus
-    UserActs,    \* some of "edit", "delete", "view"
+    UserActs,    \* some of "edit", "delete", "view", "vdelete"
     UserDisks,
     MaxUser,
     WorldActs,   \* some of "lose", "readonly", "tick"
@@ -107,7 +113,7 @@ FixNames == {}
 
 ASSUME /\ NDisks \in 2..3 /\ Cache \in BOOLEAN /\ AtStart \subseteq Disks /\ AtStart # {} /\ TrashAt \subseteq Disks
        /\ (Cache => AtStart = {1})
-       /\ UserActs \subseteq {"edit", "delete", "view"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
+       /\ UserActs \subseteq {"edit", "delete", "view", "vdelete"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"lose", "readonly", "tick"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
        /\ AtollActs \subseteq {"rebuild", "guard", "kill", "viewstop"} /\ MaxKill \in Nat /\ MaxRebuild \in Nat
        /\ Fixes \subseteq FixNames
@@ -232,6 +238,30 @@ VClose ==
     /\ cats' = [cats EXCEPT ![VCat].holds = @ \ {vw.open}]
     /\ vw' = [vw EXCEPT !.open = 0, !.fd = "none", !.tid = 0, !.v = 0]
     /\ UNCHANGED <<w, gen, kept, rb, pc, ghost>>
+
+\* A program deletes the file through the view (§21.2): the view moves the copy it presents to the trash, journaled first
+\* in its catalog under that catalog's next id, as Atoll's own moves are, and waits while a move of Atoll's own of that
+\* copy is planned; the next pass takes the copy gone in as the deletion it is. It writes on no disk while one that is
+\* there tells a catalog older than its own, its trash naming an operation past the highest id that catalog gave
+\* (§9, §21.2; item 16 of the maintainer's answers of 2026-12-10): refused, EROFS, nothing done.
+VDelete ==
+    /\ "vdelete" \in UserActs /\ UserStep /\ vw.on /\ vw.open = 0
+    /\ LET c == cats[VCat]  d == Presented(c)  id == c.next IN
+       /\ d # 0 /\ Writable(d) /\ w.at[d] > 0
+       /\ ~(c.op.k \in {"trash", "xfer"} /\ c.op.d = d)
+       /\ IF \E e \in Disks : Older(c, e)
+          THEN /\ w' = [w EXCEPT !.user = @ + 1]
+               /\ UNCHANGED <<cats, ghost>>
+          ELSE /\ w' = [w EXCEPT !.at[d] = 0, !.ct[d] = @ + 1, !.tr[d] = @ \cup {[id |-> id, v |-> w.at[d], due |-> FALSE]},
+                                 !.user = @ + 1]
+               /\ cats' = [cats EXCEPT ![VCat] = [@ EXCEPT !.next = @ + 1,
+                                                          !.trash = @ \cup {[d |-> d, id |-> id, why |-> "deleted"]}]]
+               \* the version the program deleted is its own to lose; an id the trash of a disk that is there names
+               \* already is a folder two operations share
+               /\ ghost' = [ghost EXCEPT !.heads = HeadsAfter(w.at[d], 0),
+                                         !.flags = @ \cup (IF \E e \in Disks : w.up[e] /\ \E x \in w.tr[e] : x.id = id
+                                                           THEN {"view-id-met"} ELSE {})]
+    /\ UNCHANGED <<gen, kept, rb, pc, vw>>
 
 \* The view stopped, with no file open (an unmount refuses a busy view), and started again: it opens the catalog at
 \* the catalog's path, and holds nothing in it (§21.2).
@@ -537,7 +567,7 @@ RbSwap ==
 
 -----------------------------------------------------------------------------
 UserNext == \/ \E d \in Disks : Edit(d) \/ Delete(d)
-            \/ VOpen \/ VWrite \/ VClose \/ VStop \/ VStart \/ Reject
+            \/ VOpen \/ VWrite \/ VClose \/ VDelete \/ VStop \/ VStart \/ Reject
 WorldNext == \E d \in Disks : Lose(d) \/ Back(d) \/ ReadOnly(d) \/ Tick(d)
 AtollNext == \/ Pass \/ FileGone \/ Act \/ XPurge \/ Commit \/ Reprise \/ JXfer
              \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d) \/ Count(d) \/ Scrub(d)
@@ -572,6 +602,9 @@ OldKept == kept = 1..(gen - 1)
 \* §9 (2026-12-09): no move to the trash is given the id of a folder its disk's trash holds already, of an operation the
 \* catalog never gave: a catalog older than what a disk holds writes nothing there.
 NoIdMet == "id-met" \notin ghost.flags
+\* §9, §21.2 (2026-12-12): no move to the trash through the view is given an id that the trash of a disk that is there
+\* names already: the view writes on no disk while one that is there tells a catalog older than its own.
+ViewIdFree == "view-id-met" \notin ghost.flags
 
 \* Liveness: once the user and the world are done, every disk back, the pool settles: nothing planned or under way,
 \* the file in conflict, gone, or in sync at its path on every data disk, none set aside, the cache's copy transferred.

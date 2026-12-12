@@ -20,6 +20,8 @@ Each test-first, with §21.2 and §25, the models and the mutants (DONE.md, "The
 3. **Built** (`fc6dfb9`; no model holds a folder's operation under a disk failed yet, item 5). **Flaw 81, "carried out, folders too"**: a folder's rename or removal through the view, done, a disk of it then failed before any pass: that disk read as its walk would have found it after the view's folder operations, its entries and copies below moved along a rename, an entry gone by a removal, nothing queued for it, the operation taken in. Its test fails behind the tag `flaws`.
 4. **Prepared** (the jar in the cache, `run.sh`'s change ready), to apply once the batches on 1.8.0 end. **The TLC jar pinned to `v1.7.4`** in `test/tla/run.sh` and the CI's cache key, every model run with it, the times written again; a model that does not pass with it put to him before any change. The line of `CLAUDE.md` that names 1.8.0 is his.
 5. **The models of flaws 80 and 81**: `ViewNames.tla` gives a disk failed or taken out under a file's rename, replacement or deletion of the view only; the kinds that make or write (flaw 80) and a folder's rename or removal (flaw 81) under it are to model, with their remedies, as far as TLC's states allow.
+6. **Built** (`e3f8bbe`, `049521f`, and in the models). **Flaws 82 and 83** (his remedies of about 12:30 UTC): "gone with its disk, deletions too" and "there and back" (DONE.md).
+7. **The model's gap of crossed overwriting moves under `restore`**: `ViewNames.tla` decides two files that hold each other's target one by one, the code together, a swap (§15.12); `ViewMvOverRestoreLive` fails until the model decides them together.
 
 ## The review of 2026-12-09, open
 
