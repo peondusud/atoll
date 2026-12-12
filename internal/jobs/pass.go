@@ -1500,6 +1500,13 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 		case solver.ActKeepGone:
 			row.KeepGone = c.Place(f)
 		case solver.ActTrash:
+			// A copy on a disk failed or taken out of the pool, which no job reaches: dropped at once, its file going
+			// once no copy is left (flaw 82, "gone with its disk, deletions too"; dropDeletedTakenOut).
+			if p.takenOut(a.Disk) {
+				row.Drop = true
+				change.DropFile = true
+				break
+			}
 			row.Trash = true
 		case solver.ActDrop:
 			row.Drop = true

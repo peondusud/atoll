@@ -2053,7 +2053,7 @@ Candidate remedies, the maintainer's to choose:
 
 ### Flaw 82: a file replaced while its other disk is lost, that disk then failed or taken out, keeps its name for good
 
-Found on 2026-12-12 by TLC, `ViewFailedReplaceLive` and `ViewFailedReplaceRestoreLive` of `ViewNames.tla`'s work in progress, written as passing instances of the remedy "carried out on the other disks" of 2026-12-11; then shown in the code by `TestFlaw82AFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails in six cases: through the view, the other disk lost before the replacement or after a pass, and by a user on the disk directly; that disk failed, or failed and taken out.
+Found on 2026-12-12 by TLC, `ViewFailedReplaceLive` and `ViewFailedReplaceRestoreLive` of `ViewNames.tla`'s work in progress, written as passing instances of the remedy "carried out on the other disks" of 2026-12-11; then shown in the code by `TestFlaw82AFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles` (then `internal/jobs/flaws_test.go`, behind the tag `flaws`, now `TestAFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles` in `internal/jobs/deletedtakenout_test.go`), which failed in six cases: through the view, the other disk lost before the replacement or after a pass, and by a user on the disk directly; that disk failed, or failed and taken out.
 
 1. `Films/a.mkv` and `Films/b.mkv` on t1 and t2, in sync. t2 is lost (or lost after the next step, and a pass runs).
 2. `b.mkv` is renamed onto `a.mkv` on t1: through the view, a replacement, `a.mkv`'s copy on t1 to its trash; or by a user on t1, an overwriting move.
@@ -2067,6 +2067,8 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"gone with its disk, deletions too"**: a copy of a file deleted, on a disk failed or taken out, is dropped from the catalog at once, with no trash job for it, as nothing can reach it; the file is gone once no other copy holds it, its name free. The copy stays on that disk's tree as it was (break glass). Recommended: the rule of flaw 80's remedy for what the view made on such a disk, read for a deletion, and no job queued for a disk that is never read again.
 - (b) Wait for `atoll disk remove`: a disk failed keeps such rows; taking it out drops them, the file gone then. A disk failed but not yet taken out still holds the name.
 - (c) A limit, written in §15.4 and §25: the file keeps its name until the catalog is rebuilt.
+
+**Fixed on 2026-12-12 with "gone with its disk, deletions too"**, the maintainer's remedy of about 12:40 UTC, the recommended one: a copy a deletion sends to the trash, on a disk failed or taken out, is dropped from the catalog (`changeOf`, at the decision; `dropDeletedTakenOut` and `catalog.DropDeletedCopy`, at the next pass for a job queued before), its file going once no copy is left. Its test passes in the six cases, with `TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes`; on a disk failed, the rename of the copy there of the file that moved waits `disk-unavailable`, as any job on a disk not writable (§14.1). `ViewNames.tla`'s work in progress is to take the same remedy, its two instances to pass then.
 
 ### Flaw 83: a file renamed through the view and back, its disk then failed or taken out, leaves both renames open
 

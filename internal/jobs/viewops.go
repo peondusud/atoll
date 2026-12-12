@@ -754,8 +754,32 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 	if !p.apply {
 		return nil
 	}
+	if err := p.dropDeletedTakenOut(ctx); err != nil {
+		return err
+	}
 	for _, disk := range slices.Sorted(maps.Keys(clocks)) {
 		if err := catalog.StartClocks(ctx, p.db, disk, p.now, clocks[disk]); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+// dropDeletedTakenOut drops the copies of files deleted on a disk failed or taken out of the pool, whose trash jobs no
+// pass can run, with those jobs; a file goes once no copy of it is left, and the name it held is free for the file a
+// move put there (specs.md §15.4; the maintainer's remedy of 2026-12-12, "gone with its disk, deletions too", flaw 82
+// of conformance/models/README.md: before, such a copy kept its file, and its name, for good, its job ending
+// disk-unavailable at every pass). The copy stays on that disk as it is.
+func (p *pass) dropDeletedTakenOut(ctx context.Context) error {
+	list, err := catalog.QueuedDeletions(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	for _, q := range list {
+		if !p.takenOut(q.Disk) {
+			continue
+		}
+		if err := catalog.DropDeletedCopy(ctx, p.db, q.FileID, q.Disk); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
 	}
