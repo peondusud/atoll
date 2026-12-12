@@ -43,6 +43,8 @@ From "The models of the night, by TLC, 2026-12-12" (DONE.md):
 From "Flaws 82 and 83 fixed, and the models of flaws 79 to 83, 2026-12-12" (DONE.md):
 
 154. `EventuallyStill` asks the pool at rest whenever no pass and no step of the view is under way, `<>[]((pc = PIdle /\ vpc = VIdle) => Still)`, rather than idle for good, which the passes' fairness forbids.
-155. `ViewMvOverRestoreLive` expected to fail, the model's open gap of crossed overwriting moves under `restore` (TODO.md), rather than an instance narrowed until it passes; the code's swap pinned by `TestCrossedOverwritingMovesSettleAsASwap`.
 
-The lines go on from 156: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.
+156. The swap of `ViewNames.tla` (`Swap`, `SwapAt`, 2026-12-12) counts a user's move only: a copy `moved` that the view's renames explain (`BackWaits`, `JobBack`, `Caught`, `Follows`, `PastCopy`) is no part of one; both copies' disks up and both due; and a clause of `DirectKept` for a file another's copy was moved onto, its copies not made again, as §15.5 has it for an overwriting move.
+157. A copy gone in a rename, behind its file or with its file `moved` on another disk, fixed in the model as a modelling mistake found by reading (`GoneInRename`, conformance/models/README.md), rather than put to the maintainer as an observation: the model differed from §15.12's table, which the code follows; no property told the two apart.
+
+The lines go on from 158: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.

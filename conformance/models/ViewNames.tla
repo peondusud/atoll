@@ -1283,6 +1283,35 @@ Behind(f, d, q) == [e \in Disks |->
 Caught(f, d, to) == /\ to = pc.p0[f] /\ ~PastCopy(f, d, to)
                     /\ FolOn(Place(f, d), 1, d, {v \in OpenOps : v < pc.top}) # to
 
+(* A swap: two files whose copies a user moved each onto the other's path, on one disk or two, each found and due, its
+   disk up. The code decides them together, rows that hold each other's target passing through a value no path holds
+   within one transaction (§15.12; jobs.decide): each file takes the other's path, and a copy of either gone by the
+   other's move leaves the catalog, nothing to the trash, as a copy gone does in a rename. Before, the model decided each
+   at its own walk, the other's path taken: they waited for one another, and with deletes.direct at restore a copy gone
+   by an overwriting move was made again at a name the other file's copy held, the passes never at rest (TLC,
+   ViewMvOverRestoreLive, 2026-12-12, a modelling mistake: README.md; the code's swap,
+   TestCrossedOverwritingMovesSettleAsASwap). *)
+UserMoved(f, d) ==
+    LET vd == Verdict(f, d)
+    IN /\ Up(d) /\ cc[f][d].st \in {"ok", "stale"} /\ vd.v = "moved" /\ Due(f, d) /\ vd.to # cf[f].path
+       /\ ~BackWaits(Place(f, d), vd.to) /\ ~JobBack(d, Place(f, d), vd.to)
+       /\ ~Caught(f, d, vd.to) /\ ~Follows(f, d, vd.to) /\ ~PastCopy(f, d, vd.to)
+Swap(f, g, d, e) == /\ f # g /\ cf[f].on /\ cf[g].on /\ cf[f].st # "conflict" /\ cf[g].st # "conflict"
+                    /\ UserMoved(f, d) /\ Verdict(f, d).to = cf[g].path
+                    /\ UserMoved(g, e) /\ Verdict(g, e).to = cf[f].path
+\* the walk of d decides the pair once either move is found there, neither file waiting at anything
+SwapAt(f, g, d) == /\ \E e \in Disks : Swap(f, g, d, e) \/ Swap(g, f, d, e)
+                   /\ ~OtherWaits(f, d) /\ ~OtherWaits(g, d) /\ ~SinceAt({cf[f].path, cf[g].path})
+SwapRows(f, q) == [e \in Disks |->
+    IF cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved" /\ Verdict(f, e).to = q THEN [cc[f][e] EXCEPT !.old = None]
+    ELSE IF cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "gone" THEN NoCopy
+    ELSE IF cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.old = IF Place(f, e) = q THEN None ELSE Place(f, e)]
+    ELSE cc[f][e]]
+
+\* a copy of f gone on d in a rename: behind its file, or f moved on another disk
+GoneInRename(f, d) == \/ cc[f][d].old # None
+                      \/ \E e \in Disks \ {d} : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
+
 (* What the walk of d decides of a file: [on, path, st, rows]. *)
 WalkFile(f, d) ==
     LET r == cc[f][d]
@@ -1315,6 +1344,11 @@ WalkFile(f, d) ==
                             ELSE IF cc[f][e].st = "pending" THEN NoCopy ELSE cc[f][e]]
             IN [same EXCEPT !.on = \E e \in Disks : rows1[e].st # "none", !.rows = rows1]
        ELSE IF ~cf[f].on \/ OtherWaits(f, d) \/ SinceAt({cf[f].path, Place(f, d), vd.to}) THEN same
+       \* a swap, decided together (§15.12): f takes the other file's path
+       ELSE IF \E g \in FileIds : SwapAt(f, g, d)
+       THEN LET q == cf[(CHOOSE g \in FileIds : SwapAt(f, g, d))].path
+                rows1 == SwapRows(f, q)
+            IN [same EXCEPT !.path = q, !.k = "user", !.rows = rows1, !.on = \E e \in Disks : rows1[e].st # "none"]
        \* flaw 76's remedy "followed by the pass": a stale copy an overwriting move took the name of
        ELSE IF r.st = "stale" /\ ReplacedBy(f, d) /\ Due(f, d) THEN deletion
        ELSE IF r.st # "ok" /\ ~(r.st = "stale" /\ vd.v = "moved")
@@ -1358,6 +1392,14 @@ WalkFile(f, d) ==
                    ELSE [same EXCEPT !.path = vd.to, !.k = "user",
                                      !.rows = [Behind(f, d, vd.to) EXCEPT ![d] = [r EXCEPT !.old = None]]]
               [] vd.v = "replaced" /\ ModPlanned(f) -> same
+              \* a copy gone in a rename (§15.12, "at least one moved": a Rename; §15.5, restore makes again only what a
+              \* deletion would have taken): one behind its file, at a name the file already left, or one whose file
+              \* moved on another disk, which that copy's walk decides: its row goes, nothing to the trash, nothing to
+              \* make again. Before, the model read it as a deletion of the file, the copy the view or a user moved sent
+              \* to the trash (a modelling mistake, README.md, 2026-12-12)
+              [] vd.v = "gone" /\ GoneInRename(f, d) ->
+                   LET rows1 == [cc[f] EXCEPT ![d] = NoCopy]
+                   IN [same EXCEPT !.rows = rows1, !.on = \E e \in Disks : rows1[e].st # "none"]
               [] vd.v = "replaced" ->
                    [same EXCEPT !.rows = [e \in Disks |->
                        IF e = d THEN [r EXCEPT !.obj = vd.by]
@@ -2212,7 +2254,13 @@ DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
                          \* deletes.direct says, as invariant 10 has it of a replacement (flaw 76's remedy, "as at
                          \* propagate"): a copy of it a user removed directly is not made again (TLC,
                          \* ViewReplaceAcrossRestore, 2026-12-12, before the property said so)
-                         \/ ReplacedBy(f, pc.d)]_vars
+                         \/ ReplacedBy(f, pc.d)
+                         \* a copy gone by another file's move, the file itself moved: a rename, decided with the
+                         \* other's when the two swap (§15.12, SwapAt), its copy here gone, nothing to make again
+                         \/ Over(f, pc.d) /\ ~NoneMoved(f)
+                         \* a copy gone in a rename, behind its file or its file moved on another disk: no deletion,
+                         \* which alone restore makes again (§15.5, §15.12)
+                         \/ GoneInRename(f, pc.d)]_vars
 
 (* §21.2, "a disk always holds a path at the path the view presents it at": while the view runs, between its
    operations, and as long as no user acted directly on a disk, a file the view presents can be opened there: what it
