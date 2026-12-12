@@ -1345,11 +1345,13 @@ CopyRecheck ==
     /\ UNCHANGED <<dur, dstat, mgen, cfile, crow, cdisk, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
 
 (* The re-read without cache against the chunk hashes, which gives the whole-file hash, recorded before anything is
-   renamed with what the part is then, its change time among it (part_look; verified); one that is not the file's hash
-   drops the copy as changed. No instance reaches that drop, an assertion of FALSE in it stopping none (2026-12-11):
-   nothing rots here and no read goes wrong, so a part holds what its source held. In the code a source that is still
-   what it was when the copy began, and does not read as its file's hash, is asked what the scrub asks (§14.2), which
-   is Scrub.tla's whole read. *)
+   renamed with what the part is then, its change time among it (part_look; verified). A part that is not the file's
+   hash cannot be here: nothing rots in this model and no read goes wrong, so a part holds what its source held, and a
+   source that moved is told before this step (CopyRecheck). The drop of such a part, which no instance reached (an
+   assertion of FALSE in it stopping none, 2026-12-11), is an assertion that it is not reached, which every instance
+   checks (2026-12-12, README.md). In the code a source that is still what it was when the copy began, and does not
+   read as its file's hash, is asked what the scrub asks (§14.2), which is Scrub.tla's whole read (WholeStart,
+   WholeRead, WholeEnd), and Copies.tla reaches its own drop in ParallelRefresh. *)
 CopyVerify ==
     /\ pc.ph = "cstep" /\ pc.s = "synced"
     /\ LET p == pc.p
@@ -1357,15 +1359,11 @@ CopyVerify ==
            d == ops[p].d
            h == objs[pc.o].dver
        IN /\ Ok(d)
-          /\ IF h = rjob[f][d].hver /\ (cfile[f].ver = 0 \/ cfile[f].ver = h)
-             THEN /\ rjob' = [rjob EXCEPT ![f][d].whash = h, ![f][d].vcg = objs[pc.o].cg]
-                  /\ pc' = [pc EXCEPT !.s = "verified"]
-                  /\ UNCHANGED <<vol, ops>>
-             ELSE /\ vol' = [vol EXCEPT ![d][T(ops[p].part)] = 0]
-                  /\ ops' = [ops EXCEPT ![p].st = "undone"]
-                  /\ rjob' = [rjob EXCEPT ![f][d] = [@ EXCEPT !.running = FALSE, !.part = 0, !.hver = 0, !.whash = 0]]
-                  /\ pc' = [ph |-> "copy", i |-> pc.i + 1]
-    /\ UNCHANGED <<objs, dur, dstat, mgen, cfile, crow, cdisk, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
+          /\ Assert(h = rjob[f][d].hver /\ (cfile[f].ver = 0 \/ cfile[f].ver = h),
+                    "CopyVerify: a part that is not its file's hash, which no step of Replication.tla makes")
+          /\ rjob' = [rjob EXCEPT ![f][d].whash = h, ![f][d].vcg = objs[pc.o].cg]
+          /\ pc' = [pc EXCEPT !.s = "verified"]
+    /\ UNCHANGED <<vol, ops, objs, dur, dstat, mgen, cfile, crow, cdisk, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
 
 (* The target resolved, the rename without replacing anything, which moves the copy's change time: a path taken since
    the look ends as conflict, with nothing overwritten (§14). Then a look at the copy, in the same step: what it finds of

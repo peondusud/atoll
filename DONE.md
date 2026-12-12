@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## `CopyVerify` asserts what no instance reached, 2026-12-12 (`conformance/models/Replication.tla`)
+
+A gap of TODO.md's: the drop of `CopyVerify`, a part that is not its file's hash dropped as changed, was taken by none of the 37 instances of `Replication.tla`, an assertion of FALSE in it stopping none (2026-12-11). The model has no rot and no read gone wrong, so a part holds what its source held, and a source that moved is told before that step (`CopyRecheck`).
+
+- The drop is gone, and `CopyVerify` asserts, at each state an instance reaches it, that the part holds its file's hash (`Assert`, its text naming the step): a change that made the step reachable would fail every instance that reaches it, where the drop passed in silence. Its comment and the README's "What it leaves out" say why, and where the case is held: `Scrub.tla`'s whole read (`WholeStart`, `WholeRead`, `WholeEnd`), and `Copies.tla`'s own drop, which `ParallelRefresh` reaches.
+- Chosen alone, of the TODO's two ways (an instance that reaches it, or the step taken out with the reason written): reaching it needs rot or a read gone wrong in `Replication.tla`, which `Scrub.tla` models already; to confirm (CONFIRM.md).
+- **To run**: the 37 instances of `Replication.tla`, in a heavy slot once one is free.
+
 ## A device that drops its writes, 2026-12-12 (`test/loopdev/flakey_test.go`, §27)
 
 A gap of TODO.md's: dm-flakey, which CLAUDE.md and §27 name, was used by no test, and no operation of Atoll ran on a failing btrfs device.

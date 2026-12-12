@@ -78,4 +78,8 @@ From "The view's operations take the attribute reads out by seeks" (DONE.md):
 
 141. The cost of the plan hashing every parent of a path again for each candidate disk is measured and left: `pathFree` is 9 % of a plan of 200,000 files (0.98 s, `BenchmarkPlan200k`), and saving part of it is not worth more code in `solver`, which the mutation gate holds.
 
+From "`CopyVerify` asserts what no instance reached" (DONE.md):
+
+142. Of TODO.md's two ways for the drop of `CopyVerify` that no instance reached, the step taken out with its reason written, an assertion in its place that every instance checks, rather than an instance that reaches it: reaching it needs rot or a read gone wrong in `Replication.tla`, which `Scrub.tla` models already.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.
