@@ -2000,7 +2000,7 @@ Nothing is lost: the new version is at the new name on disk 1, the old one at `D
 
 ### Flaw 79: a replacement through the view across two disks, its trash's disk then failed or taken out, leaves the view's operation open for good
 
-Found on 2026-12-12 while modelling TODO.md's item 8 (a disk failed or taken out in `ViewNames.tla`), by reading `jobs.carriedOut` against what the model's disk never read again must find; shown on the code by `TestFlaw79AViewReplacementAcrossDisksWhoseTrashDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails with the disk failed and with it taken out. Its TLC instance, `FlawViewTrashDiskFailedLive`, runs once the soak of the v0.1.1 candidate is over.
+Found on 2026-12-12 while modelling TODO.md's item 8 (a disk failed or taken out in `ViewNames.tla`), by reading `jobs.carriedOut` against what the model's disk never read again must find; shown on the code by `TestFlaw79AViewReplacementAcrossDisksWhoseTrashDiskIsThenTakenOutSettles` (then `internal/jobs/flaws_test.go`, behind the tag `flaws`, now `TestAViewReplacementAcrossDisksWhoseTrashDiskIsThenTakenOutSettles` in `internal/jobs/viewtakenouttrash_test.go`), which failed with the disk failed and with it taken out. Its TLC instance, `FlawViewTrashDiskFailedLive`, runs once the soak of the v0.1.1 candidate is over.
 
 1. `Films/a.mkv` on t1 alone, `Films/b.mkv` on t2 alone; `a.mkv` is renamed through the view onto `b.mkv`: the maintainer's decision 8 of 2026-12-09, the rename made on t1, the copy of `b.mkv` the view presents sent to t2's trash first. Done.
 2. Before any pass, t2 is lost, then failed (`atoll disk fail --yes`), or taken out (`atoll disk remove`).
@@ -2013,6 +2013,8 @@ Candidate remedies, the maintainer's to choose:
 
 - (a) **"the trash's disk too"**: `carriedOut` reads, on a disk never read again, a replacement done whose trash is on that disk, its copy at the replacement's new name reading gone through the view, overwritten, as the walk of that disk would have read it (`jobs.wentThroughView`): the file replaced deleted, the file renamed at its name, the operation taken in as any other, compared with what the view presents from t1. Recommended: a replacement is one operation on two disks, and the remedy of 2026-12-11 named what the view did on the disk taken out.
 - (b) A limit, written in §21.2 and §25: a replacement across two disks, its trash's disk failed or taken out before a pass, stays open, and so does the file renamed, until the user renames it again.
+
+**Fixed on 2026-12-12 with "the trash's disk too"**, the maintainer's remedy of about 10:45 UTC, the recommended one, as prepared before his answer: `jobs.carriedOut` reads, on a disk failed or taken out, a replacement `done` whose trash is that disk, the copy there at its new name gone through the view, overwritten; `startTakenOut` starts the clocks of that disk's places too (§21.2). Its test passes, the disk failed and taken out.
 
 ### Flaw 80: what the view made or wrote on a disk then failed or taken out, before any pass, leaves its operation open for good
 

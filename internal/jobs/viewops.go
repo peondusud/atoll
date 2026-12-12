@@ -698,27 +698,37 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 	seen := map[string]bool{}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.State != catalog.OpDone || v.Folder || !p.takenOut(v.Disk) ||
+		if v.State != catalog.OpDone || v.Folder ||
 			v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace && v.Kind != catalog.ViewUnlink {
 			continue
 		}
-		for _, path := range []string{v.Path, v.Path2} {
-			if path == "" || seen[v.Disk+"\x00"+path] {
+		// The places such an operation emptied or filled on a disk never read again: its own disk's, and for a
+		// replacement across two disks, the new name on the disk whose trash took the copy it replaced (flaw 79).
+		type at struct{ disk, path string }
+		var places []at
+		if p.takenOut(v.Disk) {
+			places = append(places, at{v.Disk, v.Path}, at{v.Disk, v.Path2})
+		}
+		if v.Kind == catalog.ViewReplace && v.OpDisk != "" && v.OpDisk != v.Disk && p.takenOut(v.OpDisk) {
+			places = append(places, at{v.OpDisk, v.Path2})
+		}
+		for _, pl := range places {
+			if pl.path == "" || seen[pl.disk+"\x00"+pl.path] {
 				continue
 			}
-			seen[v.Disk+"\x00"+path] = true
-			f, err := catalog.FileAt(ctx, p.db, path)
+			seen[pl.disk+"\x00"+pl.path] = true
+			f, err := catalog.FileAt(ctx, p.db, pl.path)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
 			if f == nil {
 				continue
 			}
-			at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == v.Disk && c.Place(f) == path })
-			if at < 0 || f.Copies[at].GoneNS.Valid {
+			c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == pl.path })
+			if c < 0 || f.Copies[c].GoneNS.Valid {
 				continue
 			}
-			s := p.carriedOut(f, &f.Copies[at])
+			s := p.carriedOut(f, &f.Copies[c])
 			if s == nil {
 				continue
 			}
@@ -726,7 +736,7 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 				p.carried = map[int64]bool{}
 			}
 			p.carried[f.ID] = true
-			clocks[v.Disk] = append(clocks[v.Disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
+			clocks[pl.disk] = append(clocks[pl.disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
 		}
 	}
 	if !p.apply {
@@ -747,7 +757,11 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 // they did nothing to it, or the disk is read: no look can tell it otherwise, and the pass carries those operations
 // out on the other disks from the journal, the file going to its new name there as a disk behind follows a rename, or
 // deleted, then takes them in (specs.md §21.2; the maintainer's remedy of 2026-12-11, "carried out on the other
-// disks"). Before, they stayed open for good, the file at its old name on the other disks.
+// disks"). Before, they stayed open for good, the file at its old name on the other disks. A replacement across two
+// disks, made on another disk and its copy replaced sent to this one's trash first, is read here too: that copy gone,
+// an overwriting move, as this disk's walk would have read it: remedy (a) of flaw 79 of conformance/models/README.md,
+// "the trash's disk too", the maintainer's remedy of 2026-12-12; before, it read unknown, and the file renamed waited
+// for a name taken, for good.
 func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen {
 	if !p.takenOut(c.Disk) {
 		return nil
@@ -755,7 +769,13 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	place, moved := c.Place(f), false
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.State != catalog.OpDone || v.Disk != c.Disk || v.Folder {
+		if v.State != catalog.OpDone || v.Folder {
+			continue
+		}
+		if v.Disk != c.Disk {
+			if v.Kind == catalog.ViewReplace && v.OpDisk == c.Disk && v.Path2 == place {
+				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: true}
+			}
 			continue
 		}
 		switch {
