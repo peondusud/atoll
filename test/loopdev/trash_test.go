@@ -591,6 +591,8 @@ func (f *failingAt) Checkpoint(point string) {
 	}
 }
 
+// failingDrivers are the drivers the tests of a device that fails run on: every kernel filesystem, btrfs among them
+// since 2026-12-12 (TODO.md: no operation of Atoll ran on a failing btrfs device), and each NTFS driver.
 var failingDrivers = []struct {
 	name   string
 	fs     names.Filesystem
@@ -598,6 +600,7 @@ var failingDrivers = []struct {
 }{
 	{"ext4", names.Ext4, ""},
 	{"xfs", names.XFS, ""},
+	{"btrfs", names.Btrfs, ""},
 	{"ntfs3", names.NTFS, "ntfs3"},
 	{"ntfs", names.NTFS, "ntfs"},
 	{"ntfs-3g", names.NTFS, "ntfs-3g"},

@@ -25,6 +25,13 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## btrfs among the failing devices, 2026-12-12 (`test/loopdev/trash_test.go`, `failingDrivers`)
+
+TODO.md: dm-flakey was used by no test, and no operation of Atoll ran on a failing btrfs device. The first test of a device that drops its writes (above) ran a copy on btrfs; the tests of a device that fails with `dm-error`, under way or before, ran on ext4, XFS and the three NTFS drivers since 2026-11-06, btrfs never among them.
+
+- **btrfs among `failingDrivers`**: the twenty-two tests that range over it, in `remedies_test.go`, `rename_test.go`, `replicate_test.go`, `trash_test.go` and `view_test.go` (a confirmation, a copy, a rename, a folder's rename, a move to the trash and a restore on a device that fails during them, the view's recheck after a disk lost, and the drivers' runs of renames, deletions, copies, refreshes, prunes and the view), now run on btrfs too.
+- **Checked**: gofmt and vet with the tag `loopdev`. Their first run is a qemu run filtered to them, then the next whole one; a test btrfs answers otherwise is read before anything is changed.
+
 ## Break glass through the binary alone, 2026-12-12 (`test/loopdev/breakglassbinary_test.go`)
 
 TODO.md, for the Rust version: the break-glass test drove Atoll through `internal/` (a pass bench, `jobs.Replicate`, `view.NewMergerfs`), so that it could judge no other build than this one.
