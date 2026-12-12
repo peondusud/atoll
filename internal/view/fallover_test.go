@@ -360,3 +360,59 @@ func TestAnOpenThatFailsFallsOverToACopyInSync(t *testing.T) {
 		}
 	}
 }
+
+// An open through the node the kernel still holds of a copy whose disk the view then found lost, for a second
+// (EntryTimeout): the path presents another disk's copy of the same file now, in sync, which is opened, rather than
+// an error while a copy is sound (specs.md §21.2; the maintainer's remedy of 2026-12-11, "the copy the path presents
+// now is opened"). Before, the open answered EIO, where with the disk in standby it fell over. Not when the path
+// presents another file than the node's, nor a copy out of sync.
+func TestAnOpenThroughTheNodeOfALostDiskOpensTheCopyThePathPresentsNow(t *testing.T) {
+	bench := func(t *testing.T, state string) (*falloverBench, *Node) {
+		b := newFalloverBench(t)
+		n, err := b.tree.Lookup(t.Context(), "Films/a.mkv")
+		if err != nil || n == nil || n.Disk != "t1" {
+			t.Fatalf("presents %+v, %v", n, err)
+		}
+		dir, err := fsx.OpenDir(filepath.Join(b.top, "t1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.roots.Set("t1", fsx.Fault(dir, func(call, _ string) error {
+			if call == "openfile" || call == "opendir" {
+				return syscall.EIO
+			}
+			return nil
+		}))
+		b.exec("UPDATE disks SET state = ? WHERE id = 't1'", state)
+		if now, err := b.tree.Lookup(t.Context(), "Films/a.mkv"); err != nil || now == nil || now.Disk != "t2" {
+			t.Fatalf("t1 %s: the path presents %+v, %v, want t2's copy", state, now, err)
+		}
+		return b, n
+	}
+	for _, state := range []string{"missing", "failed"} {
+		b, n := bench(t, state)
+		f, err := b.tree.Open(t.Context(), "Films/a.mkv", n)
+		if err != nil {
+			t.Errorf("t1 %s: the open through t1's node gives %v, want t2's copy", state, err)
+			continue
+		}
+		got, err := whole(f)
+		_ = f.Close()
+		if err != nil || got != "from t2" || f.Disk() != "t2" {
+			t.Errorf("t1 %s: read %q, %v from %s", state, got, err, f.Disk())
+		}
+	}
+	for _, q := range []string{
+		"UPDATE copies SET file_key = 'another' WHERE disk_id = 't1'",
+		"UPDATE copies SET size = size + 1 WHERE disk_id = 't2'",
+	} {
+		b, n := bench(t, "missing")
+		b.exec(q)
+		if f, err := b.tree.Open(t.Context(), "Films/a.mkv", n); !errors.Is(err, syscall.EIO) {
+			if err == nil {
+				_ = f.Close()
+			}
+			t.Errorf("%s: the open gives %v, want EIO", q, err)
+		}
+	}
+}

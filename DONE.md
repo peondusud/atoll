@@ -26,6 +26,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
 
+## An open through a lost disk's node opens the copy the path presents now, 2026-12-12 (`internal/view/fallover.go`, §21.2)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC (TODO.md, item 2 of the section of 2026-12-11, 23:25), the recommended one.
+
+- `openFallover` gave up when the path presented another disk's copy than the node's: an open through the node the kernel still holds of t1's copy, for a second (`EntryTimeout`), t1 found lost or failed meanwhile and the path presenting t2's copy, answered `EIO`, where with t1 in `standby` it fell over. Now a path that presents another disk's copy of the node's file, the one whose row on the node's disk holds the node's file key (`holdsNode`), falls over as any open does, the copy the path presents now first; a path that presents another file, or a copy of another version, fails as it did.
+- §21.2 says it; its fingerprint renewed. No model has the fall-over at the open: the models that cite §21.2 are confirmed unchanged.
+- Test: `TestAnOpenThroughTheNodeOfALostDiskOpensTheCopyThePathPresentsNow` (`internal/view/fallover_test.go`), t1 `missing` and `failed`, which failed on the code as it was, with the two cases that must still answer `EIO`.
+- To confirm (`CONFIRM.md`, line 128): the copy presented first, under `read.policy = "prefer-spinning"` too.
 ## Three modelling mistakes of `ViewNames.tla`, which TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, 2026-12-12 (`conformance/models/ViewNames.tla`, `README.md`, `internal/jobs/viewplannedsave_test.go`)
 
 TLC found the instance's liveness violated once flaw 78's remedy was in the model, first taken for a new flaw, then twice more as each was fixed. Shown on the code first: it settles in all three traces, and the model did not do what the code and the specs do. No specs.md section changes.

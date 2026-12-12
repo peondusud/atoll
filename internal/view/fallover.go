@@ -298,6 +298,12 @@ func (t *Tree) fallover(ctx context.Context, path, read string, look *CopyLook, 
 	return nil, "", nil, nil
 }
 
+// holdsNode says whether a file's copy on a node's disk is that node's: its row holds the node's file key.
+func holdsNode(file *File, n *Node) bool {
+	at := slices.IndexFunc(file.Copies, func(c Copy) bool { return c.Disk == n.Disk })
+	return at >= 0 && n.FileKey != "" && file.Copies[at].FileKey == n.FileKey
+}
+
 // namesOf gives the names a copy of the file at a path may sit at on its disk: the path, then, below a folder the view
 // renamed that no pass has taken in, the old ones, where a disk that missed the rename holds it (specs.md §21.2).
 func namesOf(s *Source, path string) []string {
@@ -305,7 +311,11 @@ func namesOf(s *Source, path string) []string {
 }
 
 // openFallover reads a file's rows again, and gives OpenFallover of them with the names its copies may sit at: none
-// when the path presents another thing now than the node's copy, or what no row holds.
+// when the path presents another thing now than the node's file, or what no row holds. A path that presents another
+// disk's copy of the node's file now, the node's disk found lost meanwhile while the kernel still holds the node for a
+// second (EntryTimeout), gives that copy first: it is in sync, and opened rather than an error while a copy is sound
+// (specs.md §21.2; the maintainer's remedy of 2026-12-11, "the copy the path presents now is opened"). Before, such an
+// open answered EIO, where with the disk in standby it fell over.
 func (t *Tree) openFallover(ctx context.Context, path string, n *Node, tried []string) ([]string, []string, error) {
 	disks, err := t.disks(ctx)
 	if err != nil {
@@ -332,10 +342,13 @@ func (t *Tree) openFallover(ctx context.Context, path string, n *Node, tried []s
 			return nil, nil, err
 		case got == nil:
 			continue
-		case got.Kind != NodeFile || got.Ignored || file == nil || got.Disk != n.Disk:
+		case got.Kind != NodeFile || got.Ignored || file == nil || got.Disk != n.Disk && !holdsNode(file, n):
 			return nil, nil, nil
 		}
 		order, err := OpenFallover(disks, file, n.Disk, tried, t.read)
+		if at := slices.Index(order, got.Disk); at > 0 {
+			order = append([]string{got.Disk}, slices.Delete(order, at, at+1)...)
+		}
 		return order, namesOf(&s, path), err
 	}
 	return nil, nil, nil
