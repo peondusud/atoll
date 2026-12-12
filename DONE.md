@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A scenario left behind by flaw 76's remedy, 2026-12-12 (`conformance/scenarios/daemon-overwriting-move-unverified.json`)
+
+The scenarios of the v0.1.1 candidate (`5fcfd77`) failed on one, 1 of 735: an overwriting move over a file whose other copy no scan has read expected that copy `kept` and the moved file waiting for its name for good, what §15.12 says the code did before flaw 76's remedy ("before, a file `b` with a copy that changed, or one no scan had read, was `kept`"). The maintainer confirmed on 2026-12-12 that "followed by the pass" holds for copies never verified too, built with flaw 76 (`8b3f1e6`), whose commit ran no scenario.
+
+- **The scenario says it now**: the overwritten file decided `deleted`, its copy on t2 sent to the trash, then at the next run the moved file `renamed` there, nothing copied again; t2 holds `media/b` with the moved content and the old one in its trash; the events `copy-gone`, `trash`, `rename`; the journal's two operations done. Its expectations are what the binary gives, each read against §15.12's sentence.
+- **Checked**: the scenario alone against a conformance build of the candidate; the whole set with lint, next.
+
 ## A release's attestations, 2026-12-12 (`.github/workflows/release.yml`, README.md, specs.md §26)
 
 A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an attestation any workflow of the repository signed, from any ref, and only the archives and packages were attested.

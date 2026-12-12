@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "An overwriting move over a file whose other copy no scan has read: that copy is no peer, as nothing says it is the file the move overwrote, so it is kept, and the file that moved waits for its name. The file kept, now below its level, waits for settle to be copied again where the moved file holds its name.",
+  "description": "An overwriting move over a file whose other copy no scan has read: that copy, unchanged since its row, holds the version the move replaced or an older one, as no view presents a stale copy, whatever read it. The file overwritten is decided as a deletion, its other copy going to the trash as deleted, and the file that moved takes its name, its other copy renamed there at the next run, nothing copied again (the maintainer's remedy of 2026-12-12 for flaw 76, which before kept that copy and had the moved file wait for its name for good).",
   "disks": [
     {
       "id": "t1",
@@ -108,13 +108,21 @@
           },
           {
             "path": "b",
-            "decision": "kept"
+            "decision": "deleted"
           }
         ],
-        "operations": [],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "trash",
+            "path": "b",
+            "reason": "deleted",
+            "outcome": "trashed"
+          }
+        ],
         "guards": [],
-        "waiting": 1,
-        "next_due": "2026-01-01T00:10:00.000000000Z"
+        "waiting": 0,
+        "next_due": null
       }
     },
     {
@@ -145,14 +153,22 @@
         "decisions": [
           {
             "path": "a",
-            "decision": "path-taken",
+            "decision": "renamed",
             "to": "b"
           }
         ],
-        "operations": [],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "rename",
+            "path": "a",
+            "to": "b",
+            "outcome": "renamed"
+          }
+        ],
         "guards": [],
-        "waiting": 1,
-        "next_due": "2026-01-01T00:10:00.000000000Z"
+        "waiting": 0,
+        "next_due": null
       }
     },
     {
@@ -160,12 +176,12 @@
       "disk": "t2",
       "tree": [
         {
-          "path": "media/a",
-          "text": "1"
+          "path": "Atoll/trash/2026-01-01/1/b",
+          "text": "2"
         },
         {
           "path": "media/b",
-          "text": "2"
+          "text": "1"
         }
       ]
     },
@@ -174,13 +190,8 @@
       "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.gone_kind FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
       "rows": [
         [
-          "a",
+          "b",
           "t1",
-          "moved"
-        ],
-        [
-          "a",
-          "t2",
           null
         ],
         [
@@ -201,19 +212,32 @@
           "b"
         ],
         [
-          "warning",
-          "copy-kept",
-          "t1",
+          "info",
+          "trash",
+          "t2",
           "b"
+        ],
+        [
+          "info",
+          "rename",
+          "t2",
+          "a"
         ]
       ]
     },
     {
       "do": "expect_catalog",
-      "query": "SELECT count(*) FROM ops",
+      "query": "SELECT kind, state, disk_id FROM ops ORDER BY id",
       "rows": [
         [
-          0
+          "trash",
+          "done",
+          "t2"
+        ],
+        [
+          "rename",
+          "done",
+          "t2"
         ]
       ]
     }
