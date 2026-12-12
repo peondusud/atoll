@@ -25,6 +25,13 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## Break glass through the binary alone, 2026-12-12 (`test/loopdev/breakglassbinary_test.go`)
+
+TODO.md, for the Rust version: the break-glass test drove Atoll through `internal/` (a pass bench, `jobs.Replicate`, `view.NewMergerfs`), so that it could judge no other build than this one.
+
+- **`TestBreakGlassThroughTheBinary`**, a file of `test/loopdev` that imports nothing from `internal/`: two ext4 disks on loop devices, the library on them before Atoll, a configuration written by hand, then `atoll init`, `scan` and `daemon --until-idle` until both disks hold the whole library; mergerfs mounted from the line `atoll mergerfs-config` prints, a rename, a deletion, an atomic save and a new folder through it, taken in by `daemon --until-idle`; then the catalog and the configuration removed and plain mergerfs mounted again from that line: the same listing and content, no hidden name. The binary is the guest's (`/usr/local/bin/atoll`), or `-atoll.bin`, a Rust build among them. `TestBreakGlass` and its two others stay, which reach states a CLI does not (a disk away, three disks).
+- **Checked**: gofmt, vet and the linter with the tag `loopdev`. Its first run is the next qemu run.
+
 ## A gate for §26's 200 MB, 2026-12-12 (`test/loopdev/soak_test.go`)
 
 TODO.md's documents item: §26's "under 200 MB of memory for 200,000 files" had no gate; each soak's peak was read by hand.
