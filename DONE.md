@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## The view's operations take the attribute reads out by seeks, 2026-12-12 (`internal/catalog/xattrreads.go`)
+
+A cost of TODO.md: each operation the view journals took the reads of its paths out of `xattr_reads` by a condition on the path alone, which the table's key, disk then path, cannot serve: SQLite read every read of the pool at each operation of the view. It now names every disk the catalog holds, as each read's disk is one of them by its foreign key, and takes the reads at the path, then below it, in two statements, each a seek of the key for each disk. The same rows go; no schema changes.
+
+- Test first, which failed (`SCAN xattr_reads`): `TestAnOperationOfTheViewTakesTheReadsOutBySeeks` (`internal/catalog/xattrdrop_test.go`); `TestAnOperationOfTheViewTakesTheReadsOfItsPathsOut` keeps what goes and what stays.
+- The two other costs of the item: the plan's parents measured and left (`CONFIRM.md`, line 141), the catalog's write lock at every open gone since 2026-12-10. TODO.md holds none of these costs now.
+- To confirm (`CONFIRM.md`, line 141).
+
 ## A resumed part's re-read stops once cancelled, 2026-12-12 (`internal/jobs/replicate.go`)
 
 A cost of TODO.md: a copy that resumes its part read it again whole against the hashes recorded before it looked at its context, minutes for a part of tens of GiB, so that a daemon stopped then waited for it. The re-read now stops at the next chunk once cancelled, as every long loop can be (CLAUDE.md), the chunks recorded kept for the next run to resume from. No behaviour of a copy that runs to its end changes; no contract.

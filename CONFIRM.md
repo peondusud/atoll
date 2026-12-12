@@ -74,4 +74,8 @@ From "The scrub's pages each a seek of an index, migration 0036" (DONE.md):
 139. The test of the scrub's pages checks their plan, a seek of the index with no sort, and compares them with the read before on drawn catalogs; a benchmark times a whole scrub's pages: in place of the count of rows a page reads that the answer named, which this SQLite build does not give (no `sqlite_stmt` table).
 140. The scrub's two queries name their index (`INDEXED BY copies_scrub`): a catalog where SQLite could not use it fails the read, rather than reading every copy of the disk again.
 
+From "The view's operations take the attribute reads out by seeks" (DONE.md):
+
+141. The cost of the plan hashing every parent of a path again for each candidate disk is measured and left: `pathFree` is 9 % of a plan of 200,000 files (0.98 s, `BenchmarkPlan200k`), and saving part of it is not worth more code in `solver`, which the mutation gate holds.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

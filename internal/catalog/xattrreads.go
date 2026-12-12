@@ -117,8 +117,17 @@ func XattrReadsAt(ctx context.Context, db *sql.DB, disk string, paths []string) 
 	return out, nil
 }
 
-// dropXattrReadsSQL takes out the reads at a path and below it, on every disk: what an operation of the view touches.
-const dropXattrReadsSQL = "DELETE FROM xattr_reads WHERE lpath = ?1 OR (lpath >= ?2 AND lpath < ?3)"
+// dropXattrReadAtSQL and dropXattrReadsBelowSQL take out the reads at a path, and below it, on every disk: what an
+// operation of the view touches. Each read's disk is one the catalog holds (its foreign key), so that naming them all
+// lets SQLite seek the table's key, disk then path, for each, where a condition on the path alone read every row of
+// the pool at each operation of the view.
+const (
+	dropXattrReadAtSQL     = "DELETE FROM xattr_reads WHERE disk_id IN (SELECT id FROM disks) AND lpath = ?1"
+	dropXattrReadsBelowSQL = "DELETE FROM xattr_reads WHERE disk_id IN (SELECT id FROM disks) AND lpath >= ?1 AND lpath < ?2"
+)
+
+// dropXattrReadsQueries are the statements dropXattrReads runs, for a test to read their plans.
+var dropXattrReadsQueries = []string{dropXattrReadAtSQL, dropXattrReadsBelowSQL}
 
 // dropXattrReads takes out the reads at each path and below it, on every disk, as an operation of the view journaled
 // may change what they read (specs.md §21.2): its values go with them.
@@ -127,8 +136,11 @@ func dropXattrReads(ctx context.Context, tx *sql.Tx, paths ...string) error {
 		if p == "" {
 			continue
 		}
+		if _, err := tx.ExecContext(ctx, dropXattrReadAtSQL, []byte(p)); err != nil {
+			return fmt.Errorf("attributes read: %w", err)
+		}
 		lo, hi := folderRange(p)
-		if _, err := tx.ExecContext(ctx, dropXattrReadsSQL, []byte(p), lo, hi); err != nil {
+		if _, err := tx.ExecContext(ctx, dropXattrReadsBelowSQL, lo, hi); err != nil {
 			return fmt.Errorf("attributes read: %w", err)
 		}
 	}
