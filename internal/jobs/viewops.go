@@ -787,6 +787,22 @@ func (p *pass) viewPlannedOn(disk string) []string {
 	return paths
 }
 
+// viewRenamedOn gives the renames of files the view made on a disk, its replacements' among them, done when the pass
+// began and not taken in, in the order of their ids, each with the inode it renamed: a walk of that disk takes a copy
+// gone from an old name for one the view moved when the new name holds that inode (watch.Look.ViewRenamed;
+// conformance/models/README.md, flaw 78, the maintainer's remedy of 2026-12-12, "the source too").
+func (p *pass) viewRenamedOn(disk string) []watch.ViewRename {
+	var list []watch.ViewRename
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.State == catalog.OpDone && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && !v.Folder &&
+			v.Disk == disk && v.FileKey != "" {
+			list = append(list, watch.ViewRename{From: v.Path, To: v.Path2, FileKey: v.FileKey})
+		}
+	}
+	return list
+}
+
 // viewTrail gives the places a path takes through the operations of the view no pass has taken in, later than after,
 // in their order: on a disk, those made there, a file's rename or replacement on the disk it names, a folder's rename on
 // the disks it journaled as holders; with no disk, every one. The path comes first, then each place a rename takes it

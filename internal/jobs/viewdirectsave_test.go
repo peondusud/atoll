@@ -2,9 +2,12 @@ package jobs
 
 import (
 	"maps"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // viewSettled says what holds once the passes after an operation of the view have run: no operation of the view is left
@@ -75,6 +78,80 @@ func TestAReplacementThroughTheViewOfACopySavedDirectlySettles(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.viewSettled(t, "Films/a.mkv", "Films/b.mkv")
+}
+
+// A file saved directly on the disk whose copy the view presents, as a new version renamed onto its own name, then
+// renamed through the view before any pass recorded the save, with deletes.direct = "restore", onto another file's
+// name (a replacement) and onto a free name. The copy gone from the old name holds an inode no row records, and the
+// view's operation renamed that inode: the walk finds the copy moved where the operation took it, whatever inode its
+// row holds, a rename that carried an edit. The rename is followed on the other disk, the new version copied there
+// once its change is settle old, the old version going to that disk's trash, and the view's operation is taken in
+// (specs.md §21.2; conformance/models/README.md, flaw 78, the maintainer's remedy of 2026-12-12, "the source too").
+// Before, the copy read as removed directly and was made again from the other disk, the operation never taken in, and
+// the view presented nothing at a name both disks held, for good.
+func TestARenameThroughTheViewOfASourceSavedDirectlySettles(t *testing.T) {
+	for _, onto := range []bool{true, false} {
+		name := "onto a free name"
+		if onto {
+			name = "onto another file"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := newBenchWith(t, "[deletes]\ndirect = \"restore\"\n", "t1", "t2")
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "Films/b.mkv", "the other film")
+				if onto {
+					b.write(id, "Films/a.mkv", "x")
+				}
+			}
+			b.scan(true)
+			disk := b.presented("Films/b.mkv")
+			other := map[string]string{"t1": "t2", "t2": "t1"}[disk]
+			b.write(disk, "Films/b.mkv.part", "a new version of the other film")
+			b.rename(disk, "Films/b.mkv.part", "Films/b.mkv")
+			if err := b.viewOf().Rename(t.Context(), "Films/b.mkv", "Films/a.mkv", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			// The bench's clock starts on 2026-01-01, and a file's change time is the machine's: the edit the rename
+			// carried is decided once its change time is settle old.
+			b.now = max(b.now, b.ctimeOf(disk, "Films/a.mkv")+settleNS)
+			b.viewSettled(t, "Films/a.mkv", "Films/b.mkv")
+			for _, id := range []string{"t1", "t2"} {
+				if got := b.readMedia(id, "Films/a.mkv"); got != "a new version of the other film" {
+					t.Errorf("%s holds at a.mkv %q", id, got)
+				}
+				if got := b.readMedia(id, "Films/b.mkv"); got != "absent" {
+					t.Errorf("%s still holds b.mkv: %q", id, got)
+				}
+			}
+			if got := b.contentAnywhere("the other film"); len(got) != 1 || !strings.HasPrefix(got[0], other+":") || !strings.Contains(got[0], "/trash/") {
+				t.Errorf("the old version is at %v, not in %s's trash alone", got, other)
+			}
+		})
+	}
+}
+
+// The renames a walk of a disk reads its copies against: the view's renames and replacements of files on that disk,
+// done and not taken in, with the inode each renamed, in the order of their ids (flaw 78). A planned one may never be
+// made; a folder's, a deletion's or a move's names no file's inode; another disk's renamed nothing there; one with no
+// inode journaled names nothing to find.
+func TestTheViewsRenamesAWalkReadsAreItsFilesDoneOnThatDisk(t *testing.T) {
+	p := &pass{viewOps: []catalog.ViewOp{
+		{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "a", Path2: "b", FileKey: "11", State: catalog.OpDone},
+		{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "c", Path2: "d", FileKey: "12", State: catalog.OpPlanned},
+		{ID: 3, Kind: catalog.ViewReplace, Disk: "t1", Path: "e", Path2: "f", FileKey: "13", State: catalog.OpDone},
+		{ID: 4, Kind: catalog.ViewRename, Disk: "t1", Path: "g", Path2: "h", Folder: true, FileKey: "14", State: catalog.OpDone},
+		{ID: 5, Kind: catalog.ViewRename, Disk: "t2", Path: "i", Path2: "j", FileKey: "15", State: catalog.OpDone},
+		{ID: 6, Kind: catalog.ViewUnlink, Disk: "t1", Path: "k", FileKey: "16", State: catalog.OpDone},
+		{ID: 7, Kind: catalog.ViewRename, Disk: "t1", Path: "l", Path2: "m", State: catalog.OpDone},
+		{ID: 8, Kind: catalog.ViewMove, Disk: "t1", Path: "n", Path2: "o", FileKey: "18", State: catalog.OpDone},
+	}}
+	want := []watch.ViewRename{{From: "a", To: "b", FileKey: "11"}, {From: "e", To: "f", FileKey: "13"}}
+	if got := p.viewRenamedOn("t1"); !slices.Equal(got, want) {
+		t.Errorf("t1: %+v, want %+v", got, want)
+	}
+	if got := p.viewRenamedOn("t3"); got != nil {
+		t.Errorf("a disk the view renamed nothing on: %+v", got)
+	}
 }
 
 // What the view sent to the trash, read from its operations no pass has taken in: the inode of a deletion's copy and of

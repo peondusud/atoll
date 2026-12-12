@@ -42,4 +42,8 @@ From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
 125. [data] Flaw 77: a source gone entirely, removed directly between the trash and the rename, also gives the replacement up, and the copy replaced goes back from the trash, as for a source saved over; the view's reprise at its start still ends such an operation `done`, the copy staying in the trash, as §17.2's table has it.
 126. Flaw 77 in `ViewNames.tla`: the put-back is a step before a pass begins on the copy's disk, which the pass waits for, where the code's reprise runs at the pass's start; a walk meanwhile waits at the copy's name.
 
+From "Flaw 78 fixed with \"the source too\"" (DONE.md):
+
+127. Flaw 78 in `ViewNames.tla`: `ViewMovedFrom` follows chains of two renames of the view, as no instance has more than two operations, and asks that no row hold the object found at the new name (`~RowObj`), where the code asks that the name hold no row or another file's row.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

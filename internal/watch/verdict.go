@@ -68,6 +68,8 @@ type compared struct {
 	planned map[string]bool
 	// viewPlanned holds those of them the view's operations left planned or under way.
 	viewPlanned map[string]bool
+	// viewRenamed holds the view's renames done on this disk that no pass has taken in, by their old names.
+	viewRenamed map[string][]ViewRename
 	// behind holds the paths of files whose copy on this disk still sits elsewhere.
 	behind map[string]bool
 	clocks []catalog.CopyClock
@@ -304,6 +306,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 			}
 		}
 		v, target := solver.VerdictOf(&in)
+		var through *FoundFile
+		if v == solver.VerdictGone {
+			if through = c.viaView(index, o.k.path); through != nil {
+				v, target = solver.VerdictMoved, through.Path
+			}
+		}
 		if v == solver.VerdictGone && carriedOutOfReach(c.r.FolderMoves, c.notReached, o.k.path) {
 			v = solver.VerdictUnknown
 		}
@@ -318,7 +326,10 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		}
 		o.verdict = v
 		if v == solver.VerdictMoved {
-			o.target = findFile(index[o.k.fileKey], target)
+			o.target = through
+			if o.target == nil {
+				o.target = findFile(index[o.k.fileKey], target)
+			}
 			o.target.claims++
 		}
 		if v == solver.VerdictGone {
@@ -343,6 +354,47 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 	c.clocks = slices.Grow(c.clocks, len(c.open))
 	for _, o := range c.open {
 		c.finish(o, own)
+	}
+	return nil
+}
+
+// renamedFrom gives the view's renames by their old names, each name's in the order of their ids.
+func renamedFrom(list []ViewRename) map[string][]ViewRename {
+	if len(list) == 0 {
+		return nil
+	}
+	by := make(map[string][]ViewRename, len(list))
+	for _, r := range list {
+		by[r.From] = append(by[r.From], r)
+	}
+	return by
+}
+
+// viaView gives the file a copy gone from a name went to through the view's renames on this disk, none when they took
+// none there: the file at the new name of one from that name, or from a name such renames took it to on the way, that
+// holds the inode it renamed, at a name no row holds or whose row is another file's. Its row's inode is not looked
+// at: a file a program saved at that name directly before the view's rename, which no pass recorded, is another inode
+// than its row's, and that is what the view renamed (specs.md §15.12, §21.2; conformance/models/README.md, flaw 78, the
+// maintainer's remedy of 2026-12-12, "the source too"). Before, its copy read as removed directly, was made again
+// under deletes.direct = "restore", and the view's operation was never taken in.
+func (c *compared) viaView(index map[string]*FoundFile, from string) *FoundFile {
+	if c.viewRenamed == nil {
+		return nil
+	}
+	names, seen := []string{from}, map[string]bool{}
+	for len(names) > 0 {
+		name := names[0]
+		names = names[1:]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, r := range c.viewRenamed[name] {
+			if f := findFile(index[r.FileKey], r.To); f != nil {
+				return f
+			}
+			names = append(names, r.To)
+		}
 	}
 	return nil
 }

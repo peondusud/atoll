@@ -925,6 +925,20 @@ RowObj(d, o) == \E g \in FileIds : cc[g][d].st # "none" /\ cc[g][d].obj = o
 ThroughView(d, o) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].td = d /\ vops[v].tkey = o
 TrashedAt(d, p) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].st = "done" /\ vops[v].td = d /\ vops[v].q = p
 
+(* Flaw 78's remedy, the maintainer's of 2026-12-12, "the source too" (README.md; watch.compared.viaView): a copy gone
+   from the old name of a file's rename or replacement of the view, done and not taken in, on its disk, went where that
+   operation took the object it renamed, at the new name there or at the new name of such a rename of that object from
+   it, which no row holds, whatever object its row holds: a file a user saved at the old name directly before the
+   view's rename, which no walk recorded, is another object than its row's, and that is what the view renamed. Before,
+   with deletes.direct at restore, the copy read as removed directly and was made again, the operation never taken in
+   (TLC, FlawViewSavedRestoreLive, 2026-12-12). Chains of two, as no instance has more than two operations. *)
+ViewRen(v, d) == vops[v].k \in {"rename", "replace"} /\ vops[v].st = "done" /\ vops[v].d = d
+ViewMovedFrom(d, pl) ==
+    {v \in OpenOps : /\ ViewRen(v, d) /\ At(d, vops[v].q) = vops[v].key /\ ~RowObj(d, vops[v].key)
+                    /\ \/ vops[v].p = pl
+                       \/ \E w \in OpenOps : /\ w < v /\ ViewRen(w, d) /\ vops[w].p = pl /\ vops[w].q = vops[v].p
+                                            /\ vops[w].key = vops[v].key}
+
 (* A copy's verdict on the walk of d; a change, decided once the walk before found it too (pass.isDue). *)
 Verdict(f, d) ==
     LET pl == Place(f, d)
@@ -935,6 +949,9 @@ Verdict(f, d) ==
        ELSE IF At(d, pl) = o THEN [v |-> "there", to |-> None, by |-> 0]
        ELSE IF cand # {} THEN IF WWaited(d, to) THEN [v |-> "unknown", to |-> None, by |-> 0]
                               ELSE [v |-> "moved", to |-> to, by |-> 0]
+       ELSE IF At(d, pl) = 0 /\ ViewMovedFrom(d, pl) # {}
+       THEN LET vt == vops[CHOOSE v \in ViewMovedFrom(d, pl) : TRUE].q IN
+            IF WWaited(d, vt) THEN [v |-> "unknown", to |-> None, by |-> 0] ELSE [v |-> "moved", to |-> vt, by |-> 0]
        ELSE IF At(d, pl) # 0 /\ ~RowObj(d, At(d, pl)) THEN [v |-> "replaced", to |-> None, by |-> At(d, pl)]
        ELSE [v |-> "gone", to |-> None, by |-> 0]
 

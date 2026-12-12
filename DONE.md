@@ -2,6 +2,22 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 78 fixed with "the source too", and the maintainer's answers of 2026-12-12, about 01:39 UTC (`internal/watch/verdict.go`, `internal/watch/scan.go`, `internal/jobs/viewops.go`, `internal/jobs/pass.go`, §21.2, `ViewNames.tla`)
+
+The maintainer's remedy of 2026-12-12, about 01:28 UTC (TODO.md, item 7 of the section of 2026-12-11, 23:25), the recommended one.
+
+- The walk: a pass gives each walk the view's renames and replacements of files on its disk, done when it began and not taken in, with the inode each renamed, in the order of their ids (`jobs.viewRenamedOn`, `watch.Look.ViewRenamed`). A row the walk finds gone at the old name of one is `moved` to the file found at the new name with that inode, at a name no row holds or another file's row holds, whatever inode the row holds, also along a chain of such renames of the same inode; one back to a name it passed ends (`watch.compared.viaView`). The copy moved with another size or time than its row's is an edit, which the next look reads once its change time is `settle` old: the rename is followed on the other disks, the new version copied there, the old version to their trash.
+- §21.2 says it; its fingerprint renewed.
+- `ViewNames.tla`: `ViewMovedFrom` gives `Verdict` the same, for chains of two; `FlawViewSavedRestoreLive` expects `pass`. The other models that cite §21.2 model no view's rename: confirmed unchanged (README.md).
+- Tests: `TestARenameThroughTheViewOfASourceSavedDirectlySettles` (`internal/jobs/viewdirectsave_test.go`, onto another file and onto a free name), which failed on the code as it was behind the tag `flaws` and fails with the walk given no renames; `TestTheViewsRenamesAWalkReadsAreItsFilesDoneOnThatDisk`; `TestACopyGoneFromAViewRenamesOldNameWentWhereItTookItsInode` (`internal/watch/viewrenamed_test.go`). `internal/jobs/flaws_test.go` is gone: no flaw is open.
+- To confirm (`CONFIRM.md`, line 127): the model's chain of two and its `~RowObj`.
+
+The maintainer's answers of 2026-12-12, about 01:39 UTC, each the recommended one:
+
+- A pass that fails as the catalog is older than a disk (TODO.md, "Cost"): **both**, a longer wait between tries, 5 minutes then twice as long up to an hour, and the disk that told it looked at first. To build.
+- The scrub's pages (TODO.md, "Cost"): **a migration of format version 1**, `0036`, an index on `copies(disk_id, verified_ns)`, which this answer approves. To build.
+- Flaw 78's chain of the view's renames of one inode: **confirmed**.
+
 ## Flaw 77 fixed with "undone and put back", 2026-12-12 (`internal/view/writer/writer.go`, `internal/catalog/viewops.go`, §21.2, `ViewNames.tla`)
 
 The maintainer's remedy of 2026-12-12, about 01:10 UTC (TODO.md, item 6 of the section of 2026-12-11, 23:25).

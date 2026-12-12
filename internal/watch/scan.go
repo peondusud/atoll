@@ -302,6 +302,12 @@ func diskRows(c *config.Config, verdicts []disks.Verdict, m disks.Machine, now i
 	return rows
 }
 
+// ViewRename is a rename of a file Atoll's own view made on a disk: from its old name to its new one, the inode it
+// renamed.
+type ViewRename struct {
+	From, To, FileKey string
+}
+
 // Look says what a look at a disk may do besides reading it. Write says that it records what it found.
 // Own and Confirm are a pass's: a scan has neither (specs.md §15.12).
 type Look struct {
@@ -311,6 +317,10 @@ type Look struct {
 	// ViewPlanned holds those of them the view's operations left planned or under way: a copy found moved to one says
 	// nothing yet of where it went, which only that operation can say (specs.md §15.12).
 	ViewPlanned []string
+	// ViewRenamed holds the renames of files the view made on this disk, done, which no pass has taken in, its
+	// replacements' among them, in the order of their ids: a copy gone from the old name of one went where it took the
+	// inode it renamed, whatever inode its row holds (specs.md §15.12, §21.2).
+	ViewRenamed []ViewRename
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -587,7 +597,7 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 		r.Files++
 		r.Bytes += f.Size
 	}
-	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), r: r, found: found,
+	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), viewRenamed: renamedFrom(look.ViewRenamed), r: r, found: found,
 		quiet: look.Own != nil, named: named, tooLong: len(w.TooLong) > 0}
 	next := 0
 	each := func(fn func(*catalog.KnownCopy)) error { return catalog.EachKnownCopy(ctx, db, d.ID, fn) }
