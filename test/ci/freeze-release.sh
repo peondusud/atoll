@@ -14,7 +14,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 
 # The image of test/ci/run.sh's Go jobs, by its digest, its tag after it.
-image=golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+image=golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
 
 tag=${1:-}
 [ -n "$tag" ] || {

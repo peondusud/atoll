@@ -25,6 +25,13 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## golangci-lint v2.16.0 and GoReleaser v2.20.6, 2026-12-12 (`.github/workflows/`, `test/`, `Makefile`, `README.md`, `LESSONS.md`)
+
+The two pins TODO.md had seen behind, each in a commit of its own, by the digest of its image's index as Docker Hub gives it (`docker buildx imagetools inspect`, which gives v2.15.0's pinned digest for v2.15.0).
+
+- `golangci/golangci-lint` v2.15.0 to v2.16.0 (`sha256:8e228091…`), everywhere the image is pinned: the CI's, fuzzing's and mutation's workflows, `test/ci/run.sh`, `test/ci/freeze-release.sh`, the collectors' and the media servers' runs, and `test/qemu/README.md`. Its Go is 1.27.5, go.mod's. Checked: `golangci-lint run ./...` with it, 0 issues. `docs/threat-model.md`'s G21 names the images of its day, and stays as it was written.
+- `goreleaser/goreleaser` v2.20.5 to v2.20.6 (`sha256:c936fa72…`): `make release-snapshot`'s image in the Makefile and the README, and `release.yml`'s `version`. Still to run: `make release-snapshot` with it, once a heavy slot is free.
+
 ## The view's operations take the attribute reads out by seeks, 2026-12-12 (`internal/catalog/xattrreads.go`)
 
 A cost of TODO.md: each operation the view journals took the reads of its paths out of `xattr_reads` by a condition on the path alone, which the table's key, disk then path, cannot serve: SQLite read every read of the pool at each operation of the view. It now names every disk the catalog holds, as each read's disk is one of them by its foreign key, and takes the reads at the path, then below it, in two statements, each a seek of the key for each disk. The same rows go; no schema changes.

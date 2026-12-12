@@ -20,7 +20,7 @@ make test-qemu
 On Windows, from PowerShell at the root of the repository, with Docker Desktop. The first command builds the tests in the Go image into `bin/qemu/`, the second boots them:
 
 ```powershell
-docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.15.0 make qemu-build
+docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.16.0 make qemu-build
 docker run --rm -v "${PWD}:/src:ro" -v "${PWD}/bin/qemu:/qemu:ro" debian:13 bash /src/test/qemu/run.sh
 ```
 
@@ -68,7 +68,7 @@ docker run --rm -e KERNELS=debian -e RUN=TestDaemonSoak -e VERBOSE=1 -e SOAK=4h 
 On Windows, as above, with the build of `-cover` and a folder for the counters:
 
 ```powershell
-docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.15.0 make qemu-build QEMU_COVER=1
+docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.16.0 make qemu-build QEMU_COVER=1
 docker run --rm -e COVER_OUT=/cover -v "${PWD}:/src:ro" -v "${PWD}/bin/qemu:/qemu:ro" -v "${PWD}/bin/qemu-cover:/cover" debian:13 bash /src/test/qemu/run.sh
-docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.15.0 make cover-qemu
+docker run --rm -v "${PWD}:/src" -w /src golangci/golangci-lint:v2.16.0 make cover-qemu
 ```

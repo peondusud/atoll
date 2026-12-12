@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # The image of ci.yml and test/ci/run.sh.
-      image: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
       # 12 GB of the runner's 16, and no swap, as in mutation.yml: a mutant that grows a slice in an endless loop ends
       # in the container, its test binary killed, never the runner (watch's, on 2026-11-24, in parseInotify's loop).
       options: --memory=12g --memory-swap=12g
@@ -89,7 +89,7 @@ jobs:
     name: mutation (jobs, ${{ matrix.part }})
     runs-on: ubuntu-latest
     container:
-      image: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
       # As for mutation above.
       options: --memory=12g --memory-swap=12g
     timeout-minutes: 330
@@ -152,7 +152,7 @@ jobs:
     needs: jobs-parts
     if: always()
     runs-on: ubuntu-latest
-    container: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+    container: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

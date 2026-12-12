@@ -17,7 +17,7 @@ export MSYS_NO_PATHCONV=1
 
 # The image of .github/workflows/ci.yml, by its digest, its tag after it. The collectors' images stay unpinned: what
 # this test watches is the vendors' images changing.
-image=golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+image=golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
 elastic=elastic/elastic-agent:${ELASTIC_AGENT:-9.6.0}
 keep=0 collectors="" rev=HEAD
 for a in "$@"; do
