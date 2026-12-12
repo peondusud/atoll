@@ -2029,6 +2029,22 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"gone with its disk"**: a pass takes in, as moot, the view's move done to a disk never read again, and the creation it came from, when the catalog holds no copy of that file: the view stops presenting it, and the gate opens. Recommended: it is what "carried out on the other disks" (2026-12-11) gives a file whose only copy was there, and the view then presents nothing unreadable.
 - (b) A limit, written in §21.2 and §25, with `move_on_enospc` experimental: the file stays presented and unreadable until a catalog rebuild.
 
+### Flaw 81: a folder's operation of the view done, then a disk of it failed, or for a make taken out, leaves the operation open for good
+
+Found on 2026-12-12 in the code, by a test written after flaws 79 and 80, not by TLC: `ViewNames.tla`'s failed disk leaves a folder's operations out. Shown by `TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails in six cases. The remedy of 2026-12-11, "carried out on the other disks", covers a file's rename, a replacement and a deletion (§21.2), not a folder's operation.
+
+1. `Shows/D/x.mkv` and `Shows/E` on t1 and t2, in sync. Through the view: `Shows/D` renamed to `Shows/F`, or `Shows/E` removed, each on both disks that hold it; or `Shows/G` made, on t1 alone. Done.
+2. Before any pass, a disk is lost, then failed (`atoll disk fail --yes`); for the make, t1 failed, or taken out (`atoll disk remove`).
+3. A rename or a removal: the failed disk's entries stay at the old names, as no walk reads that disk again. The take-in waits for a disk that holds the folder at the old name and nothing at the new, as one that missed it (observation 5, §21.2); each pass queues, for the failed disk, a folder's job and the rename of its copy below, which end `disk-unavailable`, at every pass. Taking the disk out (`atoll disk remove`) drops its entries and settles it.
+4. A make: the folder went with its disk, and the operation stays open for good, failed or taken out; the view goes on presenting `Shows/G` from that disk, and a rename of it through the view answers "the disk of that copy cannot be read now".
+
+Nothing is lost: no copy is in play, and the other disks hold what the view presents, but the folder made.
+
+Candidate remedies, the maintainer's to choose:
+
+- (a) **"carried out, folders too"**: the remedy of 2026-12-11 read for a folder's operations: a disk failed or taken out is read as its walk would have found it after the folder's operations of the view done there, its entries and its copies below moved along a folder's rename, an entry gone by a removal, so that nothing is queued for it and the operation is taken in as the others; and a make done on a disk failed or taken out, its folder gone with the disk, is taken in as moot, the view presenting it no longer. Recommended: the same rule for files and folders, and no job queued for a disk that is never read again.
+- (b) A limit, written in §21.2 and §25: a rename or a removal waits for the failed disk to be taken out; a make on a disk failed or taken out stays presented until a catalog rebuild.
+
 ### Modelling mistakes, found by TLC and fixed
 
 - A modification was decided while another copy of its file sat at a name of an operation planned on that copy's disk, that disk away: the code's pass makes it wait, whatever that disk's state, as only a reprise can tell what is there (§15.4; `jobs.modInput`, whose `p.planned` holds the names of every disk's planned operations, the view's among them, when the pass begins), as `Replication.tla`'s `ModifyWaits` has it, and so does the model now (`ModPlanned`). TLC found it on 2026-12-12 in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, at first taken for a flaw: `D/x` renamed through the view onto `D/y` on disk 1, a replacement whose rename failed once `D/y`'s copy was in disk 1's trash, then disk 1 lost; `D/x` saved directly on disk 2, a modification the model decided while disk 1 was away, disk 1's copy `stale`; disk 1 back, the view's reprise finished the rename of the old version, which the passes took for an edit of `D/y`, and the view's operation was never taken in. Nothing was lost. The code waits there and settles, `D/y` holding the new version on both disks, `D/x` gone and each older version in a trash, under `propagate` as under `restore`: `TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles` (`internal/jobs/viewplannedsave_test.go`) passes on the code as it was.
