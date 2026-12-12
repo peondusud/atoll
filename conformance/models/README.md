@@ -2068,6 +2068,21 @@ Candidate remedies, the maintainer's to choose:
 - (b) Wait for `atoll disk remove`: a disk failed keeps such rows; taking it out drops them, the file gone then. A disk failed but not yet taken out still holds the name.
 - (c) A limit, written in §15.4 and §25: the file keeps its name until the catalog is rebuilt.
 
+### Flaw 83: a file renamed through the view and back, its disk then failed or taken out, leaves both renames open
+
+Found on 2026-12-12 by TLC, `ViewFailedLive` of `ViewNames.tla`'s work in progress, written as a passing instance of the remedy "carried out on the other disks" of 2026-12-11; then shown in the code by `TestFlaw83AViewRenameThereAndBackOnADiskThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails, the disk failed and taken out.
+
+1. `Films/a.mkv` on t1 and t2, in sync, presented from t1. Through the view, `a.mkv` renamed to `c.mkv`, then `c.mkv` back to `a.mkv`, on t1. Both done.
+2. Before any pass, t1 is lost, then failed (`atoll disk fail --yes`), and may be taken out.
+3. Read from the journal (`jobs.carriedOut`), t1's copy moves along both renames, back to its place: a move to where it is, which decides nothing. The take-in of a file's operation done on such a disk (`carriedOutAll`) waits for the catalog to hold no copy on that disk at the name the operation emptied: the first rename's, `a.mkv`, holds it again. Neither operation is ever taken in; their names stay closed to a folder's operation of the view (the gate of §21.2) for good.
+
+Nothing is lost: the catalog and t2 hold `a.mkv` as the view presents it.
+
+Candidate remedies, the maintainer's to choose:
+
+- (a) **"there and back"**: a chain of the view's renames done on a disk failed or taken out, read from the journal, that brings the copy back to its place reads there, as that disk's walk would have found it, and every operation of the chain is taken in. Recommended: what the disk holds is what the catalog holds, and nothing is left to wait for.
+- (b) A limit, written in §21.2 and §25: the operations stay open, and a folder's operation of the view at their names is refused, until the catalog is rebuilt.
+
 ### Modelling mistakes, found by TLC and fixed
 
 - A modification was decided while another copy of its file sat at a name of an operation planned on that copy's disk, that disk away: the code's pass makes it wait, whatever that disk's state, as only a reprise can tell what is there (§15.4; `jobs.modInput`, whose `p.planned` holds the names of every disk's planned operations, the view's among them, when the pass begins), as `Replication.tla`'s `ModifyWaits` has it, and so does the model now (`ModPlanned`). TLC found it on 2026-12-12 in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, at first taken for a flaw: `D/x` renamed through the view onto `D/y` on disk 1, a replacement whose rename failed once `D/y`'s copy was in disk 1's trash, then disk 1 lost; `D/x` saved directly on disk 2, a modification the model decided while disk 1 was away, disk 1's copy `stale`; disk 1 back, the view's reprise finished the rename of the old version, which the passes took for an edit of `D/y`, and the view's operation was never taken in. Nothing was lost. The code waits there and settles, `D/y` holding the new version on both disks, `D/x` gone and each older version in a trash, under `propagate` as under `restore`: `TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles` (`internal/jobs/viewplannedsave_test.go`) passes on the code as it was.
