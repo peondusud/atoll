@@ -113,7 +113,7 @@ func TestWhatTheTypeNTFSDoesWithAWildcardName(t *testing.T) {
 				}
 				img, dir := ntfsImageWrittenBy3g(t, file, folder, inner)
 				if err := ntfsKernel(options)(img, dir); err != nil {
-					t.Skipf("cannot mount: %v", err)
+					skipped(t, "cannot mount: %v", err)
 				}
 				t.Cleanup(func() { _ = syscall.Unmount(dir, 0) })
 				err := p.do(dir)
@@ -138,7 +138,7 @@ func TestWhatTheTypeNTFSDoesWithAWildcardName(t *testing.T) {
 	t.Run("windows_names among the superblock options", func(t *testing.T) {
 		img, dir := ntfsImageWrittenBy3g(t, file, folder, inner)
 		if err := ntfsKernel(",windows_names")(img, dir); err != nil {
-			t.Skipf("cannot mount: %v", err)
+			skipped(t, "cannot mount: %v", err)
 		}
 		t.Cleanup(func() { _ = syscall.Unmount(dir, 0) })
 		table, err := os.ReadFile("/proc/self/mountinfo")
@@ -187,7 +187,7 @@ func ntfsImageWrittenBy3g(t *testing.T, file, folder, inner string) (string, str
 	mustDo(t, f.Close())
 	run(t, append(mkntfs, img)...)
 	if err := fuse("ntfs-3g", "")(img, dir); err != nil {
-		t.Skipf("cannot mount with ntfs-3g: %v", err)
+		skipped(t, "cannot mount with ntfs-3g: %v", err)
 	}
 	for _, sub := range []string{filepath.Join("media", folder), filepath.Join("Atoll", "trash")} {
 		mustDo(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
@@ -214,7 +214,7 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 	needRoot(t)
 	options := driverOptions(t, "ntfs")
 	if _, err := exec.LookPath("ntfs-3g"); err != nil {
-		t.Skip("no ntfs-3g to write the names")
+		lack(t, "no ntfs-3g to write the names")
 	}
 	v := newVolume(t, names.NTFS)
 	at := mountPoint(t)

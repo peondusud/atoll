@@ -25,6 +25,15 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## A skip in the qemu guest, 2026-12-12 (`test/loopdev/skips_test.go`, `test/qemu/README.md`)
+
+A gap of TODO.md's: in test/qemu's guest, the only home of the USB drops, the NTFS drivers, the names corpus and break glass, 51 of the 53 skips of `test/loopdev` were silent `t.Skip`s, and `go test` without `-v` prints none, so a tool `run.sh` failed to install read as a pass. Two (mergerfs, systemd-escape) failed in the guest already.
+
+- **`lack`**, 27 skips: root, mergerfs, setpriv, dmsetup, scsi_debug, systemd-escape, ntfs-3g, ntfsfix, each `mkfs`, the module ntfs3, `mount` itself, the helper `mount.<driver>` of an fstab entry, and the binary `make qemu-build` makes. On a machine, the skip it was; in the guest (`ATOLL_QEMU`), a failure that says `run.sh` installs it.
+- **`lackBefore`**, 1: no driver of the type `ntfs` in the kernel, a skip on 6.12 and a failure on a kernel 7.1 or later in the guest (`/proc/sys/kernel/osrelease`; `TestParseRelease`).
+- **`skipped`**, 25: by design (`-atoll.scale`, `-atoll.soak`, a child a test runs, the second run's units, the link guard on the type `ntfs`, a link then an unlink where nothing is put back), or for what a kernel or a volume did (a character set or `ads` a kernel lacks, XFS `ascii-ci`, a volume that does not mount again after a crash, a name and its record that disagree). Each writes `ATOLL-SKIP <test>: <why>` to the standard error as it skips, so that the guest's log lists every skip.
+- **Checked**: vet and the linter with the tag `loopdev`; in a container as root without the tools, `TestDiskIdentity` skips each driver with a line `ATOLL-SKIP`, and fails each under `ATOLL_QEMU=1`. Not yet run in qemu: the next run on both kernels says which skips are left there, and whether one of `lack` was a skip in the guest all along.
+
 ## Every `--json` output held to its schema, 2026-12-12 (`conformance/runner/schema.go`, §29.4)
 
 A gap of TODO.md's, for the Rust version: two unit tests of `cmd/atoll` checked an output against its schema (`disk-mark`, and the API's), so the 33 schemas of `api/schemas/` were a promise the scenarios read only through the values they name.

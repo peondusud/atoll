@@ -55,7 +55,7 @@ func TestADiskPutBackFromAnOlderImage(t *testing.T) {
 			must(t, "dd", "if="+image, "of="+v.device, "bs=1M", "conv=fsync", "status=none")
 			must(t, "blockdev", "--flushbufs", v.device)
 			if err := remount(t, v, tc.driver, at, options); err != nil {
-				t.Skipf("the image did not mount: %v", err)
+				skipped(t, "the image did not mount: %v", err)
 			}
 			dropCaches(t)
 			out := b.pass()

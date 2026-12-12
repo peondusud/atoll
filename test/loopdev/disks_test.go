@@ -119,7 +119,7 @@ func newVolumeSized(t *testing.T, fs names.Filesystem, mb int64, extra ...string
 			mb = m.mb
 		}
 		if _, err := exec.LookPath(m.mkfs[0]); err != nil {
-			t.Skipf("no %s", m.mkfs[0])
+			lack(t, "no %s", m.mkfs[0])
 		}
 		img := filepath.Join(t.TempDir(), "disk.img")
 		if err := os.WriteFile(img, nil, 0o600); err != nil {
@@ -170,7 +170,7 @@ func mountVolume(t *testing.T, v *volume, driver string, at string, options ...s
 	switch driver {
 	case "ntfs-3g", "lowntfs-3g":
 		if _, err := exec.LookPath(driver); err != nil {
-			t.Skipf("no %s", driver)
+			lack(t, "no %s", driver)
 		}
 		command = []string{driver}
 		if opts != "" {
@@ -217,7 +217,7 @@ func want(t *testing.T, got disks.Verdict, state disks.State, reason disks.Reaso
 func needRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
-		t.Skip("needs root: sudo make test-loopdev")
+		lack(t, "needs root: sudo make test-loopdev")
 	}
 }
 
@@ -284,7 +284,7 @@ func ntfsType(t *testing.T) string {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "\tntfs\n") {
-		t.Skip("no driver of the type ntfs in this kernel")
+		lackBefore(t, 7, 1, "no driver of the type ntfs in this kernel")
 	}
 	return "ntfs"
 }
@@ -319,7 +319,7 @@ func ntfs3Type(t *testing.T) string {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "ntfs3") {
-		t.Skip("no ntfs3 in this kernel")
+		lack(t, "no ntfs3 in this kernel")
 	}
 	return "ntfs3"
 }
@@ -506,13 +506,13 @@ func TestNameVariants(t *testing.T) {
 		v := newVolume(t, names.XFS, "-m", "crc=0", "-n", "version=ci")
 		at := mountPoint(t)
 		if err := attempt(t, "mount", "--version"); err != nil {
-			t.Skip(err)
+			lack(t, "%v", err)
 		}
 		if err := os.MkdirAll(at, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := attempt(t, "mount", v.device, at); err != nil {
-			t.Skipf("this kernel does not mount it: %v", err)
+			skipped(t, "this kernel does not mount it: %v", err)
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
@@ -542,7 +542,7 @@ func TestNameVariants(t *testing.T) {
 		}
 		args := []string{"-t", kind, "-o", strings.Join(append(ntfs3Options(t), "iocharset=iso8859-1"), ","), v.device, at}
 		if err := attempt(t, "mount", args...); err != nil {
-			t.Skipf("this kernel has no such character set: %v", err)
+			skipped(t, "this kernel has no such character set: %v", err)
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
@@ -551,7 +551,7 @@ func TestNameVariants(t *testing.T) {
 	t.Run("ntfs3 ads", func(t *testing.T) {
 		kind := ntfs3Type(t)
 		if ntfs3Options(t) == nil {
-			t.Skip("this kernel has no ads")
+			skipped(t, "this kernel has no ads")
 		}
 		v := newVolume(t, names.NTFS)
 		at := mountPoint(t)
@@ -593,7 +593,7 @@ func TestNameVariants(t *testing.T) {
 		}
 		args := []string{"-i", "-t", kind, "-o", "errors=remount-ro,iocharset=iso8859-1", v.device, at}
 		if err := attempt(t, "mount", args...); err != nil {
-			t.Skipf("this kernel has no such character set: %v", err)
+			skipped(t, "this kernel has no such character set: %v", err)
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
@@ -626,7 +626,7 @@ func TestNameVariants(t *testing.T) {
 func TestDeviceFailures(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("dmsetup"); err != nil {
-		t.Skip("no dmsetup")
+		lack(t, "no dmsetup")
 	}
 	for _, tc := range []struct {
 		name   string
@@ -819,7 +819,7 @@ func TestDaemonDies(t *testing.T) {
 func TestDeviceRemoved(t *testing.T) {
 	needRoot(t)
 	if err := attempt(t, "modprobe", "scsi_debug", "dev_size_mb=64"); err != nil {
-		t.Skipf("no scsi_debug: %v", err)
+		lack(t, "no scsi_debug: %v", err)
 	}
 	t.Cleanup(func() {
 		time.Sleep(time.Second)

@@ -129,7 +129,7 @@ func TestNoCollidingNameOnEachNTFSDriver(t *testing.T) {
 func TestWhatAKeyLookCostsOnEachNTFSDriver(t *testing.T) {
 	needRoot(t)
 	if *scaleFiles <= 0 {
-		t.Skip("-atoll.scale is not set")
+		skipped(t, "-atoll.scale is not set")
 	}
 	n := *scaleFiles
 	for _, tc := range trashDrivers {

@@ -47,7 +47,7 @@ func needSystemd(t *testing.T) {
 	t.Helper()
 	needRoot(t)
 	if os.Getenv("ATOLL_QEMU_SYSTEMD") == "" {
-		t.Skip("only in the second run of test/qemu's guest, under systemd: it installs deploy/'s units as they are")
+		skipped(t, "only in the second run of test/qemu's guest, under systemd: it installs deploy/'s units as they are")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		t.Fatalf("systemd is not PID 1 in the guest's second run: %v", err)
@@ -1074,10 +1074,7 @@ func TestThePoolPolkitRuleUnderSystemd(t *testing.T) {
 // systemd-escape --path --suffix=mount writes (specs.md §15.13).
 func TestMountUnitNamesAreSystemds(t *testing.T) {
 	if _, err := exec.LookPath("systemd-escape"); err != nil {
-		if os.Getenv("ATOLL_QEMU") != "" {
-			t.Fatal("no systemd-escape in the qemu guest: test/qemu/run.sh installs systemd")
-		}
-		t.Skip("no systemd-escape")
+		lack(t, "no systemd-escape")
 	}
 	type vector struct {
 		Path  string `json:"path"`

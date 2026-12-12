@@ -151,7 +151,7 @@ const (
 func TestReadonlyMountAsTheUnit(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("setpriv"); err != nil {
-		t.Skip("no setpriv")
+		lack(t, "no setpriv")
 	}
 	v := newVolume(t, names.Ext4)
 	at := mountPoint(t)
@@ -212,7 +212,7 @@ func TestReadonlyMountAsTheUnit(t *testing.T) {
 func TestReadonlyMountChild(t *testing.T) {
 	file := os.Getenv(childEnv)
 	if file == "" {
-		t.Skip("run by startView")
+		skipped(t, "run by startView")
 	}
 	data, err := os.ReadFile(file)
 	mustDo(t, err)

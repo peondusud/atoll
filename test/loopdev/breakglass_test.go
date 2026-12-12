@@ -243,10 +243,7 @@ func TestBreakGlassOnThreeDisks(t *testing.T) {
 func needMergerfs(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("mergerfs"); err != nil {
-		if os.Getenv("ATOLL_QEMU") != "" {
-			t.Fatal("no mergerfs in the qemu guest: test/qemu/run.sh installs it")
-		}
-		t.Skip("no mergerfs")
+		lack(t, "no mergerfs")
 	}
 }
 

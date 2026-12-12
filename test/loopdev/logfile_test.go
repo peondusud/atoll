@@ -305,7 +305,7 @@ func TestALogFileIsReadOncePerMount(t *testing.T) {
 func TestAnUncleanLogFileOnEachDriver(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("ntfs-3g"); err != nil {
-		t.Skip("no ntfs-3g to make the volume")
+		lack(t, "no ntfs-3g to make the volume")
 	}
 	for _, driver := range []struct {
 		name, driver string

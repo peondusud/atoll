@@ -321,7 +321,7 @@ func resetPeak(t *testing.T) {
 func TestDaemonSoak(t *testing.T) {
 	needRoot(t)
 	if *soakFor <= 0 {
-		t.Skip("-atoll.soak is not set")
+		skipped(t, "-atoll.soak is not set")
 	}
 	asTheBinary(t)
 	v := sizedVolume(t, *soakFiles)

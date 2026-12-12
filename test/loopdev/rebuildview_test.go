@@ -24,7 +24,7 @@ import (
 func TestARebuildRefusedWhileTheViewRuns(t *testing.T) {
 	needRoot(t)
 	if _, err := os.Stat(atollBinary); err != nil {
-		t.Skipf("no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
+		lack(t, "no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
 	}
 	v := newVolume(t, names.Ext4)
 	at := mountPoint(t)

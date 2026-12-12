@@ -43,7 +43,7 @@ var (
 func TestScale(t *testing.T) {
 	needRoot(t)
 	if *scaleFiles <= 0 {
-		t.Skip("-atoll.scale is not set")
+		skipped(t, "-atoll.scale is not set")
 	}
 	asTheBinary(t)
 	if *scaleOTLP {

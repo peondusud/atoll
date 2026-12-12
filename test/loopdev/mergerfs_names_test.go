@@ -128,7 +128,7 @@ func TestMergerfsRenameOntoAnADSStream(t *testing.T) {
 	needMergerfs(t)
 	ntfs3Type(t)
 	if ntfs3Options(t) == nil {
-		t.Skip("this kernel's ntfs3 has no ads option")
+		skipped(t, "this kernel's ntfs3 has no ads option")
 	}
 	ext := newVolume(t, names.Ext4)
 	e := mountPoint(t)
@@ -147,7 +147,7 @@ func TestMergerfsRenameOntoAnADSStream(t *testing.T) {
 	entries, err := os.ReadDir(nm)
 	mustDo(t, err)
 	if len(entries) != 1 {
-		t.Skip("ads is not on for this mount")
+		skipped(t, "ads is not on for this mount")
 	}
 	mustDo(t, os.Remove(probe))
 	pool := mountPoint(t)

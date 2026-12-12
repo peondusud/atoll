@@ -19,7 +19,7 @@ import (
 func (b *passBench) cli(args ...string) (int, string) {
 	b.t.Helper()
 	if _, err := os.Stat(atollBinary); err != nil {
-		b.t.Skipf("no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
+		lack(b.t, "no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
 	}
 	file := filepath.Join(filepath.Dir(b.catalog), "atoll.toml")
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {

@@ -506,7 +506,7 @@ func TestAFileSavedAtTheOldNameGoesBackOnEachDriver(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				options := driverOptions(t, tc.driver)
 				if killed && !renamesNoReplace(tc.driver) {
-					t.Skip("link, then unlink: the look at the source finds the file saved, and nothing is put back")
+					skipped(t, "link, then unlink: the look at the source finds the file saved, and nothing is put back")
 				}
 				v := newVolume(t, tc.fs)
 				at := mountPoint(t)

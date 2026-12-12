@@ -62,7 +62,7 @@ func (l linksOf) String() string {
 func TestALinkIsDurableOnceItsFolderIsSynced(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("dmsetup"); err != nil {
-		t.Skip("no dmsetup")
+		lack(t, "no dmsetup")
 	}
 	for _, tc := range []struct {
 		name   string
@@ -181,7 +181,7 @@ func linksAfterAFailure(t *testing.T, fs names.Filesystem, driver string, mkfs, 
 		options = append(options, "force")
 	}
 	if err := remount(t, m.volume, driver, at, options); err != nil {
-		t.Skipf("the volume did not mount again: %v", err)
+		skipped(t, "the volume did not mount again: %v", err)
 	}
 	dropCaches(t)
 
