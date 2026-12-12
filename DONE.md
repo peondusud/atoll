@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The models of flaws 80 and 81, 2026-12-12 (TODO.md, item 5)
+
+- `ViewNames.tla`: on a disk failed, the folder entries follow the view's renames and removals of folders done there, where the entry records the folder the operation keyed on that disk or it keyed none there (`FoldOn`, `FoldsCarried`), and the copies below a folder the view renamed are read as moved along (`CarriedOn`), as `jobs.carryFolders` and `jobs.carriedOut` do (flaw 81, "carried out, folders too"); a folder's make done on a disk failed or taken out is taken in as moot (`CarriedMoot`, flaw 80, "gone with its disk").
+- Built test-first: `ViewFailedFoldersLive` and `ViewFailedMkdirLive`, run on the model before the remedies, failed (`EventuallySettled`), the model reaching the two flaws. With them, both pass, and `ViewFailedFoldersRemovedLive` too; a probe with flaw 81's remedy taken out fails again. `ViewFailedMkdirLive` does not tell flaw 80's remedy apart (README.md).
+- Two modelling mistakes fixed on the way (README.md): a disk taken out presented its folders (`DirPath`, `DirPathK`), and a disk never read again held a folder's rename by its last walk or by being away (`TFound`, `TAway`).
+- The choices made alone: `CONFIRM.md`, lines 158 to 160.
+
 ## The maintainer's answers of 2026-12-12, at about 18:55 UTC
 
 Three answers, each the recommended one, in dialogs:

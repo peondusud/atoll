@@ -332,7 +332,10 @@
 3 ViewDelete
 4 ViewDeleteLink
 4 ViewDeleteLost
+17 ViewFailedFoldersLive
+19 ViewFailedFoldersRemovedLive
 17 ViewFailedLive
+20 ViewFailedMkdirLive
 21 ViewFailedReplaceLive
 19 ViewFailedReplaceRestoreLive
 8 ViewFailedReplaceTrashLive

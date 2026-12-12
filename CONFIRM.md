@@ -27,6 +27,10 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+From "The models of flaws 80 and 81, 2026-12-12" (DONE.md):
 
-The lines go on from 158: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; and 145 to 157, which `git show 661733e:CONFIRM.md` gives.
+158. A disk taken out presents no folder in `ViewNames.tla` (`DirPath`, `DirPathK`), as `view.presentOrder` gives it no rank; a disk missing still presents its folders there, as before, though the code presents nothing from it: left so, the model presenting more and never less, rather than changed across every instance.
+159. A disk failed or taken out holds no folder's rename of the view by its last walk's found moves nor by being away (`TFound`, `TAway`), as no walk reads it again; read from the code's remedy of flaw 81 (`jobs.carryFolders`) and from §25, not from a test of its own.
+160. `ViewFailedMkdirLive` kept in the form whose disk is taken out, which does not tell flaw 80's remedy apart, rather than a property of its own for the form kept failed, where a make left planned ends only at the removal; the code's tests hold that remedy.
+
+The lines go on from 161: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; and 145 to 157, which `git show 661733e:CONFIRM.md` gives.

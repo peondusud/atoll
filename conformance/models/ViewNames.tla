@@ -279,7 +279,8 @@ PresentFile(p, os) ==
          IN [k |-> "file", d |-> e, o |-> cc[f][e].obj]
 
 (* The first of a folder's catalog paths whose entry a disk holds, None for none. *)
-DirPath(ps) == LET with == {i \in 1..Len(ps) : \E e \in Disks : ce[e][ps[i][1]] # 0} IN IF with = {} THEN None ELSE ps[Min(with)]
+\* a disk taken out presents nothing, its entries kept and counting nowhere (view.presentOrder, DiskRetired; §25)
+DirPath(ps) == LET with == {i \in 1..Len(ps) : \E e \in Disks : dstat[e] # "out" /\ ce[e][ps[i][1]] # 0} IN IF with = {} THEN None ELSE ps[Min(with)]
 PresentFolder(F, os) ==
     LET s == Resolved(<<F, 0>>, os)
     IN \/ s.k = "cat" /\ DirPath(s.ps) # None
@@ -993,7 +994,9 @@ RECURSIVE CarriedOn(_, _, _)
 CarriedOn(d, w, acc) ==
     IF w > MaxView \/ acc.v = "gone" THEN acc
     ELSE LET o == vops[w] IN
-         IF w \notin CarriedOps \/ o.k \notin {"rename", "replace"} THEN CarriedOn(d, w + 1, acc)
+         IF w \in CarriedOps /\ o.k = "mvdir" /\ dstat[d] = "failed" /\ d \in o.h /\ acc.at[1] = o.p[1]
+         THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = <<o.q[1], acc.at[2]>>, !.v = "moved"])
+         ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace"} THEN CarriedOn(d, w + 1, acc)
          ELSE IF o.d # d THEN IF o.k = "replace" /\ o.td = d /\ o.q = acc.at THEN [acc EXCEPT !.v = "gone"]
                               ELSE CarriedOn(d, w + 1, acc)
          ELSE IF o.k = "replace" /\ o.q = acc.at THEN [acc EXCEPT !.v = "gone"]
@@ -1002,6 +1005,24 @@ CarriedOn(d, w, acc) ==
 CarriedSeen(f, d) == LET c0 == CarriedOn(d, 1, [at |-> Place(f, d), v |-> "there"])
                          c == IF c0.v = "moved" /\ c0.at = Place(f, d) THEN [c0 EXCEPT !.v = "there"] ELSE c0
                      IN [v |-> c.v, to |-> IF c.v = "moved" THEN c.at ELSE None, by |-> 0]
+
+(* "carried out, folders too" (the maintainer, 2026-12-12, flaw 81; jobs.carryFolders): on a disk failed, the entries
+   of the folders the view renamed or removed, done and not taken in, on every disk that held them, this one among
+   them, follow those operations in the order of their ids, where the entry records the folder the operation keyed on
+   that disk, or the operation keyed none there; the copies below follow by CarriedOn, their clocks started. A disk
+   taken out settles as it did: its rows count nowhere. *)
+RECURSIVE FoldOn(_, _, _)
+FoldOn(d, w, E) ==
+    IF w > MaxView THEN E
+    ELSE LET o == vops[w] IN
+         IF w \notin CarriedOps \/ o.k \notin {"mvdir", "rmdir"} \/ d \notin o.h THEN FoldOn(d, w + 1, E)
+         ELSE LET F == o.p[1]
+                  key == E[F]
+                  hk == {k \in o.hk : k[1] = d}
+              IN IF key = 0 \/ (hk # {} /\ ~\E k \in hk : k[2] = key) THEN FoldOn(d, w + 1, E)
+                 ELSE IF o.k = "rmdir" THEN FoldOn(d, w + 1, [E EXCEPT ![F] = 0])
+                 ELSE FoldOn(d, w + 1, [E EXCEPT ![F] = 0, ![o.q[1]] = key])
+FoldsCarried(d) == IF dstat[d] = "failed" THEN FoldOn(d, 1, ce[d]) ELSE ce[d]
 
 (* A copy's verdict on the walk of d, but for an overwriting move (Verdict below). *)
 Verdict0(f, d) ==
@@ -1541,7 +1562,9 @@ PassWalk ==
                   /\ cc' = [f \in FileIds |-> W[f].rows]
                   /\ vseen' = [vseen EXCEPT ![d] = {SeenKey(f, d) : f \in {g \in FileIds :
                                  Changed(g, d) /\ W[g] = [on |-> cf[g].on, path |-> cf[g].path, st |-> cf[g].st, rows |-> cc[g], k |-> "none"]}}]
-                  /\ UNCHANGED <<ce, fj, fseen>>
+                  \* flaw 81, "carried out, folders too": its folder entries follow the view's done there
+                  /\ ce' = [ce EXCEPT ![d] = FoldsCarried(d)]
+                  /\ UNCHANGED <<fj, fseen>>
              ELSE UNCHANGED cat
           (* The code decides a file once every walk of its pass ran, all its copies at once: a copy that went where
              the view put it and another a user moved, in one pass, split the file there, the view's place first and
@@ -1963,7 +1986,7 @@ PresentFileK(p, os, ds) ==
     ELSE LET f == Min(CatFilesK(CatPathK(s.ps, ds), ds))
              e == Min({x \in Kept(CatPathK(s.ps, ds)[1], ds) : CopyAtPath(f, x)})
          IN [k |-> "file", d |-> e, o |-> cc[f][e].obj]
-DirPathK(ps, ds) == LET with == {i \in 1..Len(ps) : \E e \in Kept(ps[i][1], ds) : ce[e][ps[i][1]] # 0}
+DirPathK(ps, ds) == LET with == {i \in 1..Len(ps) : \E e \in Kept(ps[i][1], ds) : dstat[e] # "out" /\ ce[e][ps[i][1]] # 0}
                     IN IF with = {} THEN None ELSE ps[Min(with)]
 PresentFolderK(F, os, ds) ==
     LET s == Resolved(<<F, 0>>, os)
@@ -2087,7 +2110,7 @@ TUnder(i) == vops[i].k = "mvdir" /\
 (* A holder this pass did not look at, as one away at its walk and back since (jobs.missedViewOps, p.looked): before,
    only one away at the take-in, and a disk back between its walk and the take-in let a rename it missed be taken in
    (TLC, ViewNamesKept, 2026-12-05, a modelling mistake, README.md). *)
-TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Up(e) \/ ~\E w \in pc.wk : w[1] = e
+TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Never(e) /\ (~Up(e) \/ ~\E w \in pc.wk : w[1] = e)
 
 (* Flaw 23's remedy: a folder's rename waits while the catalog holds a file below its old name on a disk that held the
    folder, which the view presents at the new one, as the take-in compares the folder's names alone. *)
@@ -2145,7 +2168,9 @@ ComparedAt(i) == UNION {IF x[2] = 0 THEN {x} ELSE DirTrail(x, i + 1) : x \in {vo
    would read as a user's, which every disk follows. And while that disk's walk put that move off, from a name that
    waited, which the next walk finds (FPut; the maintainer's remedy of 2026-12-07, "put-off-waits", built on 2026-12-08
    with "keyed-left": each alone left a form of flaw 54). *)
-TFound(i) == vops[i].k = "mvdir" /\ \E e \in vops[i].h : <<vops[i].p[1], vops[i].q[1]>> \in FSeen(e) \cup FPut(e)
+\* a disk failed or taken out is never walked again: what its last walk found counts nowhere, the failed one's
+\* entries following from the journal (FoldsCarried; flaw 81, "carried out, folders too")
+TFound(i) == vops[i].k = "mvdir" /\ \E e \in vops[i].h : ~Never(e) /\ <<vops[i].p[1], vops[i].q[1]>> \in FSeen(e) \cup FPut(e)
 
 (* "there and back" (jobs.cameBack): the later renames and replacements of files of the view done on that disk, which
    the pass read at its start, take what the operation moved from its new name back to its old one at last. *)
@@ -2163,9 +2188,12 @@ CameBack(i) == BackTo(i, i + 1, vops[i].q) = vops[i].p
    again is taken in once the catalog holds no copy on that disk at the name it emptied, its old name, as the pass
    decided it from the journal (CarriedSeen), rather than compared with what the view presents from a disk no look reads,
    which never agrees. *)
-CarriedMoot(i) == /\ vops[i].k \in {"rename", "replace"} /\ Never(vops[i].d)
-                  /\ \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
-                     \/ CameBack(i)
+CarriedMoot(i) == \/ /\ vops[i].k \in {"rename", "replace"} /\ Never(vops[i].d)
+                     /\ \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+                        \/ CameBack(i)
+                  \* "gone with its disk" (the maintainer, 2026-12-12, flaw 80; jobs.goneWithDisk): a folder the view made
+                  \* on a disk failed or taken out went with it
+                  \/ vops[i].k = "mkdir" /\ Never(vops[i].d)
 
 RECURSIVE TakeSet(_, _, _)
 TakeSet(i, held, taken) ==
