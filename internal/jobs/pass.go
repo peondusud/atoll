@@ -1794,6 +1794,9 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
 	}))
+	// Nor a disk failed whose own move this pass carries from the view's journal (carryFolders): it follows by itself,
+	// where a job would end disk-unavailable for good (flaw 81, "carried out, folders too").
+	others = slices.DeleteFunc(others, func(id string) bool { return p.failed(id) && slices.Contains(p.moves[id], move) })
 	// A disk whose job the move makes nothing of, a holder the view took the folder from, gets the rename back
 	// (carriedBack).
 	for _, id := range p.carriedBack(disk, move) {

@@ -2036,7 +2036,7 @@ Candidate remedies, the maintainer's to choose:
 
 ### Flaw 81: a folder's rename or removal through the view, a disk of it then failed before any pass, leaves the operation open until that disk is taken out
 
-Found on 2026-12-12 in the code, by a test written after flaws 79 and 80, not by TLC: `ViewNames.tla`'s failed disk leaves a folder's operations out. Shown by `TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails in four cases.
+Found on 2026-12-12 in the code, by a test written after flaws 79 and 80, not by TLC: `ViewNames.tla`'s failed disk leaves a folder's operations out. Shown by `TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles` (then `internal/jobs/flaws_test.go`, behind the tag `flaws`, now `TestAViewFolderOperationWhoseDiskIsThenTakenOutSettles` in `internal/jobs/viewfoldertakenout_test.go`), which failed in four cases.
 
 1. `Shows/D/x.mkv` and `Shows/E` on t1 and t2, in sync. Through the view, `Shows/D` renamed to `Shows/F`, or `Shows/E` removed, on both disks, which hold it. Done.
 2. Before any pass, t1 or t2 is lost, then failed (`atoll disk fail --yes`).
@@ -2048,6 +2048,8 @@ Candidate remedies, the maintainer's to choose:
 
 - (a) **"carried out, folders too"**: the remedy of 2026-12-11 read for a folder: a failed disk is read as its walk would have found it after the folder's renames and removals of the view done there, its entries and its copies below moved along a rename, an entry gone by a removal, so that nothing is queued for it and the operation is taken in as the others. Recommended: the same rule as for a file's rename, and no job queued for a disk that is never read again.
 - (b) A limit, written in §21.2 and §25: the operation waits for the failed disk to be taken out.
+
+**Fixed on 2026-12-12 with "carried out, folders too"**, the maintainer's remedy of about 10:45 UTC, the recommended one: `jobs.carryFolders` reads, on a disk failed that held the folder, where its entry records the folder the operation keyed there, a folder's rename of the view done as the disk's walk would have found it, the folder moved to the new name (the pass's moves and `viewMoves`) and the copies below it moved along (`carriedOut`, their clocks started); `decideFolder` queues no job for such a disk; and a removal of the view done drops that disk's entry (`catalog.DropFolderEntry`). Its test passes, renamed and removed, with a folder below the one renamed, the disk failed and taken out; a disk taken out of the pool settles as it did, its rows kept and counted nowhere.
 
 ### Modelling mistakes, found by TLC and fixed
 

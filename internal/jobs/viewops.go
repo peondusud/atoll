@@ -696,6 +696,25 @@ func (p *pass) takenOut(disk string) bool {
 func (p *pass) startTakenOut(ctx context.Context) error {
 	clocks := map[string][]catalog.CopyClock{}
 	seen := map[string]bool{}
+	clocked := map[string]bool{}
+	// carry starts the clock of a disk's copy of a file as what the view did to it reads (carriedOut), once.
+	carry := func(disk string, f *catalog.FileRow, at int) {
+		c := &f.Copies[at]
+		key := disk + "\x00" + strconv.FormatInt(f.ID, 10)
+		if clocked[key] || c.GoneNS.Valid {
+			return
+		}
+		s := p.carriedOut(f, c)
+		if s == nil {
+			return
+		}
+		clocked[key] = true
+		if p.carried == nil {
+			p.carried = map[int64]bool{}
+		}
+		p.carried[f.ID] = true
+		clocks[disk] = append(clocks[disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
+	}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if v.State != catalog.OpDone || v.Folder ||
@@ -724,20 +743,13 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 			if f == nil {
 				continue
 			}
-			c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == pl.path })
-			if c < 0 || f.Copies[c].GoneNS.Valid {
-				continue
+			if c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == pl.path }); c >= 0 {
+				carry(pl.disk, f, c)
 			}
-			s := p.carriedOut(f, &f.Copies[c])
-			if s == nil {
-				continue
-			}
-			if p.carried == nil {
-				p.carried = map[int64]bool{}
-			}
-			p.carried[f.ID] = true
-			clocks[pl.disk] = append(clocks[pl.disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
 		}
+	}
+	if err := p.carryFolders(ctx, carry); err != nil {
+		return err
 	}
 	if !p.apply {
 		return nil
@@ -745,6 +757,79 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 	for _, disk := range slices.Sorted(maps.Keys(clocks)) {
 		if err := catalog.StartClocks(ctx, p.db, disk, p.now, clocks[disk]); err != nil {
 			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+// carryFolders reads, on a disk failed that held a folder the view renamed or removed, done, which no pass took in,
+// what its walk would have found, as the view did it on every disk that held the folder: at the new name, the copies
+// below it moved along (carriedOut), their clocks started, and the folder found renamed there, which the pass decides
+// as one of the view's, the disk's entries following it and no other disk getting a job for it; or gone, its row
+// with it, where that row records the folder the removal keyed there (specs.md §21.2; the maintainer's remedy of
+// 2026-12-12, "carried out, folders too", flaw 81 of conformance/models/README.md: before, the disk's entries stayed
+// at the old names, each pass queued it a folder's job and a rename that ended disk-unavailable, and the operation
+// stayed open for good). A disk taken out of the pool settles as it did: its rows, which it keeps, count nowhere.
+func (p *pass) carryFolders(ctx context.Context, carry func(string, *catalog.FileRow, int)) error {
+	// What this pass already moved of the disks' entries, as the operations come in the order of their ids.
+	moved := map[string]string{}
+	keyAt := func(disk, name string) (string, error) {
+		if key, ok := moved[disk+"\x00"+name]; ok {
+			return key, nil
+		}
+		key, err := catalog.EntryKeyAt(ctx, p.db, disk, name)
+		if err != nil {
+			return "", fmt.Errorf("catalog: %w", err)
+		}
+		return key, nil
+	}
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if !v.Folder || v.State != catalog.OpDone || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewRmdir {
+			continue
+		}
+		for j := range p.config.Disks {
+			disk := p.config.Disks[j].ID
+			if !p.failed(disk) || !v.HeldOn(disk) {
+				continue
+			}
+			key, err := keyAt(disk, v.Path)
+			if err != nil {
+				return err
+			}
+			if key == "" || v.HolderKeys[disk] != "" && key != v.HolderKeys[disk] {
+				continue
+			}
+			moved[disk+"\x00"+v.Path] = ""
+			if v.Kind == catalog.ViewRmdir {
+				if p.apply {
+					if err := catalog.DropFolderEntry(ctx, p.db, disk, v.Path, key); err != nil {
+						return fmt.Errorf("catalog: %w", err)
+					}
+				}
+				continue
+			}
+			moved[disk+"\x00"+v.Path2] = key
+			p.viewMoves[folderKey{disk, v.Path}] = v.Path2
+			p.moves[disk] = append(p.moves[disk], watch.FolderMove{From: v.Path, To: v.Path2})
+			reader := catalog.NewFileReader(p.db)
+			for {
+				page, err := catalog.FilesBelow(ctx, reader, v.Path)
+				if err != nil {
+					return fmt.Errorf("catalog: %w", err)
+				}
+				if len(page) == 0 {
+					break
+				}
+				for k := range page {
+					f := &page[k]
+					if c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool {
+						return c.Disk == disk && strings.HasPrefix(c.Place(f), v.Path+"/")
+					}); c >= 0 {
+						carry(disk, f, c)
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -769,7 +854,15 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	place, moved := c.Place(f), false
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.State != catalog.OpDone || v.Folder {
+		if v.State != catalog.OpDone {
+			continue
+		}
+		if v.Folder {
+			// A folder's rename of the view, done on every disk that held the folder, this one among them, failed since,
+			// carried the copy below it along (carryFolders; flaw 81, "carried out, folders too").
+			if v.Kind == catalog.ViewRename && v.HeldOn(c.Disk) && p.failed(c.Disk) && strings.HasPrefix(place, v.Path+"/") {
+				place, moved = v.Path2+place[len(v.Path):], true
+			}
 			continue
 		}
 		if v.Disk != c.Disk {
