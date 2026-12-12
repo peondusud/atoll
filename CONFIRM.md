@@ -26,6 +26,19 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+From "Flaws 79, 80 and 81 fixed, 2026-12-12" (DONE.md):
 
-The lines go on from 144: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.
+144. Flaw 81's remedy reads a disk `failed` alone; a disk taken out of the pool settles as it did, its rows, which `atoll disk remove` keeps, left as they are and counted nowhere, never moved along the view's folder operations.
+145. Flaw 81: a failed disk's entry follows a folder's operation of the view only where it records the folder the operation keyed on that disk, or the operation keyed none there, as `catalog.FinishRmdir` keys a removal.
+146. Flaw 81: the copies below the folder on the failed disk have their clocks started, and are decided as copies found moved once due, as on a disk whose walk found them; no copy row is moved at once.
+147. Flaws 79 and 80: their remedies as prepared before his answer, unchanged but for their comments.
+
+From "The break-glass test through the binary, in qemu" (DONE.md):
+
+148. The test takes the loop-device benches' guards, a debounce of a second and the guards' counts alone, and waits that debounce between its passes, rather than a library large enough for the default guards.
+
+From "The models of the night, by TLC, 2026-12-12" (DONE.md):
+
+149. `Scrub.tla`'s `EventuallyJoined`, `<>[]~cat.held`, checked by `ScrubHeldLive` beside `EventuallyHealed`, whose `Healed` reads `Another` itself: a property apart from the mechanism, which probe P2 showed the instance needed.
+
+The lines go on from 150: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.
