@@ -25,6 +25,13 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## mergerfs with a dying branch, 2026-12-12 (`test/loopdev/dyingbranch_test.go`, §27)
+
+A gap of TODO.md's: the test §27 promises, "mergerfs with a dying branch: files stay readable through their replicas once the branch is removed; behavior before removal recorded", did not exist.
+
+- **`TestMergerfsWithADyingBranch`**, on ext4, XFS and btrfs (the last answering the TODO's other gap, no operation of Atoll on a failing btrfs device): two disks under the mergerfs view Atoll configures, a file made on each, one below a folder, all replicated, and one under a rule of no replica on the disk that will die. The device becomes dm-error, a live mount whose every read and write fails, as a USB drop leaves one. Before the daemon runs, a listing and a read of each file through the view are logged, and any read that succeeds must give the file's bytes. Then the daemon starts: the disk must be `missing` (invariant 4), its branch out of mergerfs, the three files with a replica read through the view, the file with no other copy gone from it (ENOENT), the listing those three; and the rows of every copy and the count of operations as they were, nothing deleted, moved or journaled.
+- **Checked**: vet and the linter with the tag `loopdev`. Not yet run: it needs loop devices, the device mapper and mergerfs, so qemu, with the next run of `test/loopdev` there.
+
 ## `CopyVerify` asserts what no instance reached, 2026-12-12 (`conformance/models/Replication.tla`)
 
 A gap of TODO.md's: the drop of `CopyVerify`, a part that is not its file's hash dropped as changed, was taken by none of the 37 instances of `Replication.tla`, an assertion of FALSE in it stopping none (2026-12-11). The model has no rot and no read gone wrong, so a part holds what its source held, and a source that moved is told before that step (`CopyRecheck`).
