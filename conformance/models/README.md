@@ -2018,7 +2018,7 @@ Candidate remedies, the maintainer's to choose:
 
 ### Flaw 80: what the view made or wrote on a disk then failed or taken out, before any pass, leaves its operation open for good
 
-Found on 2026-12-12 in the code, by tests written after flaw 79, not by TLC: no model has a disk failed or taken out under these kinds of operations of the view. Shown by `TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles` and `TestFlaw80AViewOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fail in every case, the disk failed and taken out. The remedy of 2026-12-11, "carried out on the other disks", covers a file's rename, a replacement and a deletion (§21.2); every other kind is left out:
+Found on 2026-12-12 in the code, by tests written after flaw 79, not by TLC: no model has a disk failed or taken out under these kinds of operations of the view. Shown by `TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles` and `TestFlaw80AViewOperationWhoseDiskIsThenTakenOutSettles` (then `internal/jobs/flaws_test.go`, behind the tag `flaws`, now `TestAViewMoveWhoseDiskIsThenTakenOutSettles` and `TestAViewOperationWhoseDiskIsThenTakenOutSettles` in `internal/jobs/viewgonewithdisk_test.go`), which failed in every case, the disk failed and taken out. The remedy of 2026-12-11, "carried out on the other disks", covers a file's rename, a replacement and a deletion (§21.2); every other kind is left out:
 
 1. `Films/a.mkv` on t1 and t2, in sync, presented from t1. Through the view, on t1: a file made (`create`), a symbolic link, a hard link `Films/b.mkv`, a write into `a.mkv`, an extended attribute set on it, or a folder made; or, with `view.move_on_enospc`, a new file moved for room to t1, its copy on the full disk t2 purged (invariant 2). Done.
 2. Before any pass, t1 is lost, then failed (`atoll disk fail --yes`), or taken out (`atoll disk remove`).
@@ -2031,6 +2031,8 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"gone with its disk"**: once the disk is failed or taken out, a pass takes in, as moot, an operation of the view of these kinds done there that no pass took in: what it made or wrote went with the disk, and the view presents what the other disks hold, nothing at a name only that disk held. Recommended: one rule for every kind, which holds back nothing later, and the core's simplest; what the journal could carry out (a hard link, a folder made) is a name made seconds before a disk failed.
 - (b) **"carried out where the journal can"**: a hard link and a folder made are carried out on the other disks from the journal, as the remedy of 2026-12-11 does for a rename, then taken in; a file made or written, a symbolic link and an attribute are taken in as moot, as in (a). More code, and a name the user made kept.
 - (c) A limit, written in §21.2 and §25: the operation stays open, and what it holds back with it, until a catalog rebuild.
+
+**Fixed on 2026-12-12 with "gone with its disk"**, the maintainer's remedy of about 10:45 UTC, the recommended one, as prepared before his answer: `jobs.mootViewOps` takes in as moot, once its disk is failed or taken out, an operation of the view of these kinds (`goneWithDisk`), and the make of a file a later move of the view took to such a disk (`movedToTakenOut`); `giveXattrs` gives nothing set there (§21.2). Its tests pass, the disk failed and taken out, in every case.
 
 ### Flaw 81: a folder's rename or removal through the view, a disk of it then failed before any pass, leaves the operation open until that disk is taken out
 

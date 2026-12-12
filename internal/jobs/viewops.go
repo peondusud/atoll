@@ -1368,6 +1368,11 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 		var undone bool
 		var err error
 		switch {
+		case p.takenOut(v.Disk) && goneWithDisk(v), v.Kind == catalog.ViewCreate && p.movedToTakenOut(open, v):
+			// What the view made or wrote on a disk never read again went with it, and no walk will show it: remedy
+			// (a) of flaw 80 of conformance/models/README.md, "gone with its disk", the maintainer's of 2026-12-12;
+			// before, it stayed open for good, holding back the later operations at its paths.
+			undone = true
 		case p.takenOut(v.Disk) && (v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink || v.Kind == catalog.ViewRename && !v.Folder):
 			undone, err = p.carriedOutAll(ctx, v)
 		case v.Kind == catalog.ViewReplace, v.Kind == catalog.ViewRename && !v.Folder:
@@ -1436,6 +1441,27 @@ func (p *pass) makeMissed(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		return false, err
 	}
 	return found && st.Kind == fsx.KindDir && isFolder(&st, key, missed.AtNS), nil
+}
+
+// goneWithDisk says that an operation of the view made or wrote something on its disk alone, which goes with that disk
+// once it is never read again: a file made, a folder made, a symbolic or a hard link, a write, an extended attribute,
+// a new file moved there for room (flaw 80 of conformance/models/README.md, the maintainer's remedy of 2026-12-12).
+func goneWithDisk(v *catalog.ViewOp) bool {
+	switch v.Kind {
+	case catalog.ViewCreate, catalog.ViewMkdir, catalog.ViewSymlink, catalog.ViewLink, catalog.ViewWrite, catalog.ViewXattr,
+		catalog.ViewMove:
+		return true
+	}
+	return false
+}
+
+// movedToTakenOut says that a file the view made was then moved by the view for room, done, to a disk never read again:
+// it went with that disk, and its make is moot as the move is (goneWithDisk).
+func (p *pass) movedToTakenOut(open []catalog.ViewOp, v *catalog.ViewOp) bool {
+	return slices.ContainsFunc(open, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.Kind == catalog.ViewMove && w.State == catalog.OpDone && w.Path == v.Path && w.Disk2 == v.Disk &&
+			p.takenOut(w.Disk)
+	})
 }
 
 // carriedOutAll says that a file's operation of the view on a disk never read again is carried out, the catalog
