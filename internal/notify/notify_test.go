@@ -148,7 +148,7 @@ func TestPlexScan(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := &Plex{URL: srv.URL + "/", TokenFile: secret(t, "tok\n"), ViewMount: "/srv/pool", PathMap: map[string]string{"/srv/pool": "/data"}}
-	if err := p.Scan(t.Context(), []string{"tv/Show/Season 1", "tv/Show/Season 1", "", "music/x"}); err != nil {
+	if _, err := p.Scan(t.Context(), []string{"tv/Show/Season 1", "tv/Show/Season 1", "", "music/x"}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -208,7 +208,7 @@ func TestPlexAsksForABoundedNumberOfScans(t *testing.T) {
 		every[i] = []string{"/"}
 	}
 	var r recorder
-	if err := plexWith(t, &r, every, 0).Scan(t.Context(), []string{"tv/Show"}); err == nil || !strings.Contains(err.Error(), "library folders") {
+	if _, err := plexWith(t, &r, every, 0).Scan(t.Context(), []string{"tv/Show"}); err == nil || !strings.Contains(err.Error(), "library folders") {
 		t.Errorf("too many library folders: %v", err)
 	}
 	if r.count() != 1 {
@@ -219,14 +219,14 @@ func TestPlexAsksForABoundedNumberOfScans(t *testing.T) {
 		same[i] = []string{"/data/tv"}
 	}
 	r = recorder{}
-	if err := plexWith(t, &r, same, 0).Scan(t.Context(), []string{"films/a", "tv/Show"}); err == nil || !strings.Contains(err.Error(), "is in 9 library folders") {
+	if _, err := plexWith(t, &r, same, 0).Scan(t.Context(), []string{"films/a", "tv/Show"}); err == nil || !strings.Contains(err.Error(), "is in 9 library folders") {
 		t.Errorf("a folder in too many libraries: %v", err)
 	}
 	if r.count() != 1 {
 		t.Errorf("asked %d times", r.count())
 	}
 	r = recorder{}
-	if err := plexWith(t, &r, same[:maxLibrariesOfAFolder], 0).Scan(t.Context(), []string{"tv/Show"}); err != nil {
+	if _, err := plexWith(t, &r, same[:maxLibrariesOfAFolder], 0).Scan(t.Context(), []string{"tv/Show"}); err != nil {
 		t.Error(err)
 	}
 	if r.count() != 1+maxLibrariesOfAFolder {
@@ -237,7 +237,7 @@ func TestPlexAsksForABoundedNumberOfScans(t *testing.T) {
 		many[i] = []string{"/data/" + strconv.Itoa(i)}
 	}
 	r = recorder{}
-	if err := plexWith(t, &r, many, 0).Scan(t.Context(), []string{""}); err != nil {
+	if _, err := plexWith(t, &r, many, 0).Scan(t.Context(), []string{""}); err != nil {
 		t.Error(err)
 	}
 	if r.count() != 1+maxLibraryFolders {
@@ -254,7 +254,7 @@ func TestPlexScansWithinABudget(t *testing.T) {
 	var r recorder
 	p := plexWith(t, &r, [][]string{{"/data/tv"}}, 200*time.Millisecond)
 	start := time.Now()
-	err := p.Scan(t.Context(), []string{"tv/a", "tv/b", "tv/c", "tv/d", "tv/e"})
+	_, err := p.Scan(t.Context(), []string{"tv/a", "tv/b", "tv/c", "tv/d", "tv/e"})
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("past its budget: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestMediaBrowserTellsWithinABudget(t *testing.T) {
 		folders[i] = "tv/" + strconv.Itoa(i)
 	}
 	start := time.Now()
-	if err := m.Scan(t.Context(), folders); err == nil || !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := m.Scan(t.Context(), folders); err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("past its budget: %v", err)
 	}
 	if took := time.Since(start); took > time.Second {
@@ -308,7 +308,7 @@ func TestPlexRefuses(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := &Plex{URL: srv.URL, ViewMount: "/srv/pool"}
-	if err := p.Scan(t.Context(), []string{"tv"}); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := p.Scan(t.Context(), []string{"tv"}); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("%v", err)
 	}
 	if len(r.auth) != 1 || r.auth[0] != "" {
@@ -341,7 +341,7 @@ func TestMediaBrowserScan(t *testing.T) {
 		for i := range 101 {
 			folders = append(folders, "tv/"+string(rune('a'+i%26))+strings.Repeat("x", i/26))
 		}
-		if err := m.Scan(t.Context(), folders); err != nil {
+		if _, err := m.Scan(t.Context(), folders); err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
 		if err := m.Check(t.Context()); err != nil {
@@ -365,12 +365,13 @@ func TestMediaBrowserScan(t *testing.T) {
 			first.Updates[0] != (update{Path: "/media/tv/a", UpdateType: "Modified"}) {
 			t.Errorf("%s: %v %q", kind, err, r.body[0][:min(200, len(r.body[0]))])
 		}
-		if err := json.Unmarshal([]byte(r.body[1]), &second); err != nil || len(second.Updates) != 1 {
+		if err := json.Unmarshal([]byte(r.body[1]), &second); err != nil || len(second.Updates) != 1 ||
+			second.Updates[0] != (update{Path: "/media/tv/wxxx", UpdateType: "Modified"}) {
 			t.Errorf("%s: %v %q", kind, err, r.body[1])
 		}
 	}
 	m := &MediaBrowser{Kind: config.Jellyfin, URL: "http://127.0.0.1:9", ViewMount: "/srv/pool"}
-	if err := m.Scan(context.Background(), []string{"tv"}); err == nil || !strings.Contains(err.Error(), "api_key_file") {
+	if _, err := m.Scan(context.Background(), []string{"tv"}); err == nil || !strings.Contains(err.Error(), "api_key_file") {
 		t.Errorf("no key file: %v", err)
 	}
 }

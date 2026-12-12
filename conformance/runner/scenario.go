@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -83,6 +84,9 @@ type entry struct {
 	GID *int64 `json:"gid"`
 	// Xattrs are a file's extended attributes of the user. namespace, compared as a whole set when given.
 	Xattrs []xattrEntry `json:"xattrs"`
+	// Holes are ranges of a file, each its offset and its length in bytes, that read as zeros and that its filesystem
+	// holds as holes: left unwritten in a disk's tree, and no byte of them held as data in an expected one (specs.md §14).
+	Holes [][2]int64 `json:"holes"`
 }
 
 // xattrEntry is one extended attribute: its name and its value, as text.
@@ -98,6 +102,7 @@ type step struct {
 	StdoutJSON json.RawMessage   `json:"stdout_json"`
 	CrashAt    string            `json:"crash_at"`
 	Full       []string          `json:"full"`
+	Unread     []string          `json:"unread"`
 	Umask      *string           `json:"umask"` // the mask the binary runs with, as a unit's UMask= gives it
 	Disk       string            `json:"disk"`
 	Path       *string           `json:"path"`
@@ -135,7 +140,7 @@ type systemFile struct {
 func stepFields(do string) ([]string, bool) {
 	switch do {
 	case "atoll":
-		return []string{"args", "exit", "stdout_json", "stdout_has", "stdout_lacks", "crash_at", "full", "umask"}, true
+		return []string{"args", "exit", "stdout_json", "stdout_has", "stdout_lacks", "crash_at", "full", "unread", "umask"}, true
 	case "write":
 		return []string{"disk", "path", "path_b64", "text", "size", "mtime_ns"}, true
 	case "mkdir", "delete":
@@ -152,7 +157,7 @@ func stepFields(do string) ([]string, bool) {
 		return []string{"disk", "path", "path_b64", "uid", "gid"}, true
 	case "setxattr":
 		return []string{"disk", "path", "path_b64", "name", "text"}, true
-	case "advance":
+	case "advance", "rewind":
 		return []string{"by"}, true
 	case "config":
 		return []string{"text"}, true
@@ -166,6 +171,8 @@ func stepFields(do string) ([]string, bool) {
 		return []string{"query", "rows"}, true
 	case "write_system":
 		return []string{"name", "text"}, true
+	case "put_back":
+		return []string{"name"}, true
 	case "expect_system":
 		return []string{"files", "absent"}, true
 	default:
@@ -227,14 +234,18 @@ func parseScenario(data []byte) (*scenario, error) {
 			err = errors.New("no name, or no text")
 		case st.Do == "write_system":
 			err = checkSystemName(*st.Name)
+		case st.Do == "put_back" && st.Name == nil:
+			err = errors.New("no name")
+		case st.Do == "put_back":
+			err = checkSystemName(*st.Name)
 		case st.Do == "expect_system":
 			err = checkSystemFiles(st.Files, st.Absent)
 		case st.Do == "atoll" && st.Umask != nil:
 			if _, err = parseUmask(*st.Umask); err == nil {
-				err = checkFull(s.Disks, st.Full)
+				err = checkSaidOfDisks(s.Disks, st)
 			}
 		case st.Do == "atoll":
-			err = checkFull(s.Disks, st.Full)
+			err = checkSaidOfDisks(s.Disks, st)
 		}
 		if err == nil && st.Do == "atoll" {
 			err = errors.Join(checkTexts("stdout_has", st.StdoutHas), checkTexts("stdout_lacks", st.StdoutLacks))
@@ -289,7 +300,8 @@ func checkDriver(d *disk) error {
 	return nil
 }
 
-// checkFull refuses a disk said full that the scenario does not have, or one said twice: a typo would check nothing.
+// checkFull refuses a disk said full, or said unread, that the scenario does not have, or one said twice: a typo would
+// check nothing.
 // checkTexts refuses a list of texts to look for that would check nothing: an empty one, or an empty text, which every
 // output holds.
 func checkTexts(field string, texts []string) error {
@@ -302,14 +314,23 @@ func checkTexts(field string, texts []string) error {
 	return nil
 }
 
-func checkFull(disks []disk, full []string) error {
+// checkSaidOfDisks checks what an atoll step says of the disks for its run: those with no room left, and those whose
+// device fails every read.
+func checkSaidOfDisks(disks []disk, st *step) error {
+	if err := checkFull("full", disks, st.Full); err != nil {
+		return err
+	}
+	return checkFull("unread", disks, st.Unread)
+}
+
+func checkFull(field string, disks []disk, full []string) error {
 	ids := make([]string, len(disks))
 	for i := range disks {
 		ids[i] = disks[i].ID
 	}
 	for i, id := range full {
 		if !slices.Contains(ids, id) || slices.Contains(full[:i], id) {
-			return fmt.Errorf("full: %q is not a disk of the scenario, or is there twice", id)
+			return fmt.Errorf("%s: %q is not a disk of the scenario, or is there twice", field, id)
 		}
 	}
 	return nil
@@ -345,8 +366,11 @@ func checkEntry(e *entry) error {
 		if err := checkOwner(e.UID, e.GID, false); err != nil {
 			return err
 		}
+		if err := checkHoles(e); err != nil {
+			return err
+		}
 	case "dir":
-		if e.Text != nil || e.Size != nil || e.Target != "" || e.MtimeNS != nil || e.UID != nil || e.GID != nil {
+		if e.Text != nil || e.Size != nil || e.Target != "" || e.MtimeNS != nil || e.UID != nil || e.GID != nil || e.Holes != nil {
 			return errors.New("a folder has only a path, and a mode")
 		}
 		if e.Mode != nil {
@@ -355,7 +379,7 @@ func checkEntry(e *entry) error {
 			}
 		}
 	case "symlink":
-		if e.Text != nil || e.Size != nil || e.MtimeNS != nil || e.Mode != nil || e.UID != nil || e.GID != nil {
+		if e.Text != nil || e.Size != nil || e.MtimeNS != nil || e.Mode != nil || e.UID != nil || e.GID != nil || e.Holes != nil {
 			return errors.New("a symlink has only a path and a target")
 		}
 		if e.Target == "" {
@@ -363,6 +387,25 @@ func checkEntry(e *entry) error {
 		}
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
+	}
+	return nil
+}
+
+// checkHoles refuses holes out of order, empty, or past the end of the file's content.
+func checkHoles(e *entry) error {
+	var size int64
+	switch {
+	case e.Text != nil:
+		size = int64(len(*e.Text))
+	case e.Size != nil:
+		size = int64(*e.Size)
+	}
+	var end int64
+	for _, h := range e.Holes {
+		if h[0] < end || h[1] <= 0 || h[1] > size || h[0] > size-h[1] {
+			return fmt.Errorf("hole %v: holes go in order, apart, each of a byte at least, within the file's %d bytes", h, size)
+		}
+		end = h[0] + h[1]
 	}
 	return nil
 }
@@ -377,9 +420,11 @@ type sandbox struct {
 	tops   map[string]map[string]bool // by disk id: what the scenario put at the top of it
 	hidden map[string]bool            // the hidden names the scenario gave, on any disk
 	away   map[string]bool            // the disks an unmount step set aside
-	// crashAt is the point an atoll step named, and full the disks it said have no room left, for its run only.
+	// crashAt is the point an atoll step named, full the disks it said have no room left, and unread those it said fail
+	// every read of their device, for its run only.
 	crashAt string
 	full    []string
+	unread  []string
 }
 
 // errNeedsRoot says that a scenario gives files away, which only root may.
@@ -507,6 +552,7 @@ func (b *sandbox) writeControl() error {
 		Device    string   `json:"device,omitempty"`
 		Immutable bool     `json:"immutable,omitempty"`
 		Full      bool     `json:"full,omitempty"`
+		Unread    bool     `json:"unread,omitempty"`
 	}
 	control := struct {
 		Now     string        `json:"now"`
@@ -517,7 +563,7 @@ func (b *sandbox) writeControl() error {
 		d := &b.s.Disks[i]
 		if !b.away[d.ID] {
 			control.Disks = append(control.Disks, controlDisk{d.ID, d.UUID, d.FS, b.diskPath(d.ID), d.Capacity, d.Renameat2, d.Refuses, d.Driver, d.Device,
-				d.Immutable, slices.Contains(b.full, d.ID)})
+				d.Immutable, slices.Contains(b.full, d.ID), slices.Contains(b.unread, d.ID)})
 		}
 	}
 	data, err := json.MarshalIndent(control, "", "  ")
@@ -553,6 +599,14 @@ func (b *sandbox) do(s *step) error {
 		}
 		b.now = b.now.Add(by)
 		return b.writeControl()
+	case "rewind":
+		// The clock set back, as a machine whose clock was wrong, or lost its battery, has it (specs.md §15.6).
+		by, err := parseDuration(s.By)
+		if err != nil {
+			return err
+		}
+		b.now = b.now.Add(-by)
+		return b.writeControl()
 	case "unmount":
 		return b.unmount(s)
 	case "mount":
@@ -568,11 +622,33 @@ func (b *sandbox) do(s *step) error {
 	case "write_system":
 		text := strings.ReplaceAll(*s.Text, sandboxToken, b.dir)
 		return os.WriteFile(filepath.Join(b.dir, *s.Name), []byte(text), 0o600)
+	case "put_back":
+		return b.putBack(*s.Name)
 	case "expect_system":
 		return b.expectSystem(s)
 	default:
 		return b.fileStep(s)
 	}
+}
+
+// putBack copies a backup of the catalog, a name of ${SANDBOX}/backups/, over the catalog, and removes the log and the
+// shared memory the catalog left beside it, which SQLite would play into the backup: what a user does who puts a
+// backup back, every process of Atoll's stopped (specs.md §9).
+func (b *sandbox) putBack(name string) error {
+	data, err := os.ReadFile(filepath.Join(b.dir, "backups", name))
+	if err != nil {
+		return err
+	}
+	catalog := filepath.Join(b.dir, "catalog.db")
+	if err := os.WriteFile(catalog, data, 0o600); err != nil {
+		return err
+	}
+	for _, beside := range []string{"-wal", "-shm"} {
+		if err := os.Remove(catalog + beside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // runnersNames are the names of the sandbox the runner itself makes, which no step of the system writes or looks at.
@@ -802,6 +878,81 @@ func (d diskAt) writeFile(rel string, data []byte) error {
 	return os.WriteFile(filepath.Join(d.top, rel), data, 0o644)
 }
 
+// writeHoles writes a file with holes: what lies between them alone, each range at its offset, and the file's size by
+// ftruncate, so that its filesystem holds them as holes. A filesystem that holds data there, as one that keeps no hole
+// does, would leave the scenario showing nothing: the run fails (specs.md §14).
+func (d diskAt) writeHoles(rel string, data []byte, holes [][2]int64) error {
+	return d.inRoot(func(r *os.Root) error {
+		f, err := r.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		var at int64
+		for _, h := range holes {
+			if _, err := f.WriteAt(data[at:h[0]], at); err != nil {
+				return err
+			}
+			at = h[0] + h[1]
+		}
+		if _, err := f.WriteAt(data[at:], at); err != nil {
+			return err
+		}
+		if err := f.Truncate(int64(len(data))); err != nil {
+			return err
+		}
+		held, err := dataOf(f, int64(len(data)))
+		if err != nil {
+			return err
+		}
+		if err := holesKept(holes, held); err != nil {
+			return fmt.Errorf("%q: the sandbox's filesystem keeps no hole there, as the scenarios need: %w", rel, err)
+		}
+		return f.Close()
+	})
+}
+
+// lseek's SEEK_DATA and SEEK_HOLE, on Linux.
+const (
+	seekData = 3
+	seekHole = 4
+)
+
+// dataOf gives the ranges of a file its filesystem holds as data, as lseek's SEEK_DATA and SEEK_HOLE say them: what lies
+// between them is a hole.
+func dataOf(f *os.File, size int64) ([][2]int64, error) {
+	var out [][2]int64
+	fd := int(f.Fd())
+	for off := int64(0); off < size; {
+		start, err := syscall.Seek(fd, off, seekData)
+		if errors.Is(err, syscall.ENXIO) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("seek data: %w", err)
+		}
+		end, err := syscall.Seek(fd, start, seekHole)
+		if err != nil {
+			return nil, fmt.Errorf("seek hole: %w", err)
+		}
+		out = append(out, [2]int64{start, end})
+		off = end
+	}
+	return out, nil
+}
+
+// holesKept says which hole a range held as data reaches into, if any.
+func holesKept(holes, data [][2]int64) error {
+	for _, h := range holes {
+		for _, d := range data {
+			if d[0] < h[0]+h[1] && d[1] > h[0] {
+				return fmt.Errorf("bytes %d to %d held as data, in the hole of %d bytes at %d", max(d[0], h[0]), min(d[1], h[0]+h[1]), h[1], h[0])
+			}
+		}
+	}
+	return nil
+}
+
 func (d diskAt) chmod(rel string, mode os.FileMode) error {
 	if d.long(rel) {
 		return d.inRoot(func(r *os.Root) error { return r.Chmod(rel, mode) })
@@ -880,13 +1031,13 @@ func modeBits(mode os.FileMode) uint32 {
 }
 
 func (b *sandbox) runAtoll(s *step) (err error) {
-	if s.CrashAt != "" || len(s.Full) > 0 {
-		b.crashAt, b.full = s.CrashAt, s.Full
+	if s.CrashAt != "" || len(s.Full) > 0 || len(s.Unread) > 0 {
+		b.crashAt, b.full, b.unread = s.CrashAt, s.Full, s.Unread
 		if err := b.writeControl(); err != nil {
 			return err
 		}
 		defer func() {
-			b.crashAt, b.full = "", nil
+			b.crashAt, b.full, b.unread = "", nil, nil
 			err = errors.Join(err, b.writeControl())
 		}()
 	}
@@ -1201,10 +1352,16 @@ func pattern(size int) []byte {
 
 // contentOf reads an entry that checkEntry has accepted as a file.
 func contentOf(e *entry) []byte {
+	var out []byte
 	if e.Text != nil {
-		return []byte(*e.Text)
+		out = []byte(*e.Text)
+	} else {
+		out = pattern(*e.Size)
 	}
-	return pattern(*e.Size)
+	for _, h := range e.Holes {
+		clear(out[h[0] : h[0]+h[1]])
+	}
+	return out
 }
 
 // writeEntry creates what an entry of a tree describes.
@@ -1226,7 +1383,11 @@ func writeEntry(root, rel string, e *entry) error {
 	if e.Kind == "symlink" {
 		return at.symlink(e.Target, rel)
 	}
-	if err := at.writeFile(rel, contentOf(e)); err != nil {
+	write := at.writeFile
+	if e.Holes != nil {
+		write = func(rel string, data []byte) error { return at.writeHoles(rel, data, e.Holes) }
+	}
+	if err := write(rel, contentOf(e)); err != nil {
 		return err
 	}
 	if e.Mode != nil {
@@ -1324,6 +1485,7 @@ type found struct {
 	gid     int64
 	empty   bool              // for a folder
 	xattrs  map[string]string // for a file: its extended attributes of the user. namespace
+	data    [][2]int64        // for a file: the ranges its filesystem holds as data, between which lie its holes
 }
 
 // listTree reads a whole disk, by path relative to its top, one name at a time through a root on it, following no
@@ -1339,6 +1501,16 @@ func listTree(root string) (map[string]*found, error) {
 		return nil, fmt.Errorf("read the disk: %w", err)
 	}
 	return out, nil
+}
+
+// dataIn gives the ranges a file of a root holds as data.
+func dataIn(r *os.Root, rel string, size int64) ([][2]int64, error) {
+	f, err := r.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return dataOf(f, size)
 }
 
 // names lists a folder of a root.
@@ -1388,6 +1560,9 @@ func listBelow(r *os.Root, dir string, out map[string]*found) error {
 				f.uid, f.gid = int64(st.Uid), int64(st.Gid)
 			}
 			if err := throughRoot(r, rel, func(proc string) (err error) { f.xattrs, err = userXattrs(proc); return err }); err != nil {
+				return fmt.Errorf("%q: %w", rel, err)
+			}
+			if f.data, err = dataIn(r, rel, int64(len(content))); err != nil {
 				return fmt.Errorf("%q: %w", rel, err)
 			}
 			out[rel] = f
@@ -1484,6 +1659,9 @@ func sameEntry(e *entry, f *found) error {
 		content := contentOf(e)
 		if !bytes.Equal(f.content, content) {
 			return fmt.Errorf("%d bytes of other content, want %d", len(f.content), len(content))
+		}
+		if err := holesKept(e.Holes, f.data); err != nil {
+			return err
 		}
 		if e.MtimeNS != nil && f.mtimeNS != *e.MtimeNS {
 			return fmt.Errorf("mtime %d, want %d", f.mtimeNS, *e.MtimeNS)

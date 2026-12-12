@@ -154,19 +154,20 @@ func TestAPassCopyThatFails(t *testing.T) {
 		arm     func(b *bench)
 		outcome string
 		partial bool
+		waits   bool
 	}{
-		{"no room", failOn("t2", "write", syscall.ENOSPC), OutcomeNoRoom, false},
-		{"a disk lost while writing", failOn("t2", "write", syscall.EIO), "io-error", true},
-		{"a disk lost at the rename", failOn("t2", "rename", syscall.EIO), "io-error", true},
-		{"a name taken since the look", at("verified", func(b *bench) { b.write("t2", "a", "theirs") }), OutcomeConflict, false},
-		{"a source changed", at("copied", func(b *bench) { b.write("t1", "a", "changed!") }), "changed", false},
-		{"a source that cannot be read", failOn("t1", "read", syscall.EIO), "io-error", true},
+		{"no room", failOn("t2", "write", syscall.ENOSPC), OutcomeNoRoom, false, true},
+		{"a disk lost while writing", failOn("t2", "write", syscall.EIO), "io-error", true, false},
+		{"a disk lost at the rename", failOn("t2", "rename", syscall.EIO), "io-error", true, false},
+		{"a name taken since the look", at("verified", func(b *bench) { b.write("t2", "a", "theirs") }), OutcomeConflict, false, false},
+		{"a source changed", at("copied", func(b *bench) { b.write("t1", "a", "changed!") }), "changed", false, true},
+		{"a source that cannot be read", failOn("t1", "read", syscall.EIO), "io-error", true, false},
 		// No disk is lost: the outcome alone says partial.
 		{"a copy that reads back wrong", at("copied", func(b *bench) {
 			if err := os.WriteFile(filepath.Join(b.dirs["t2"], "Atoll", "tmp", "1.part"), []byte("CONTENT"), 0o600); err != nil {
 				b.t.Fatal(err)
 			}
-		}), "io-error", true},
+		}), "io-error", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := replicatePool(t)
@@ -180,9 +181,10 @@ func TestAPassCopyThatFails(t *testing.T) {
 			if out.Copied != 0 {
 				t.Errorf("%d bytes copied by a copy that failed", out.Copied)
 			}
-			// Only a source that changed waits, for settle: what failed otherwise is due again at once.
+			// A source that changed waits for settle, and so does, the first time, a copy put back with every disk
+			// still there (specs.md §14.1). The pass counts neither a job that is gone nor one whose disk it lost.
 			var waiting int64
-			if tc.outcome == trash.OutcomeChanged {
+			if tc.waits {
 				waiting = 1
 				if !out.NextDue.Valid || out.NextDue.Int64 != b.now+settleNS {
 					t.Errorf("due at %v, want %d", out.NextDue, b.now+settleNS)
@@ -399,7 +401,9 @@ func TestACopyThatChangedSinceItsRowIsNotRead(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := watch.HashNew(t.Context(), b.db, b.config, b, b.now+30_000_000_000); err != nil {
+	var keeper watch.HashKeeper
+	defer keeper.Drop()
+	if _, err := keeper.HashNew(t.Context(), b.db, b.config, b, b.now+30_000_000_000, true); err != nil {
 		t.Fatal(err)
 	}
 	if read["a"] != 0 {

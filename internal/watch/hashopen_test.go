@@ -107,7 +107,7 @@ func TestHashNewGoesOnPastAFileItCannotOpen(t *testing.T) {
 			return nil
 		})
 	}
-	out, err := HashNew(t.Context(), b.db, b.config, b, b.now+3_600_000_000_000)
+	out, err := oneSlice(t.Context(), b.db, b.config, b, b.now+3_600_000_000_000)
 	if err != nil || out.Left {
 		t.Fatalf("%+v, %v", out, err)
 	}

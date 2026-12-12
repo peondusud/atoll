@@ -1,0 +1,446 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.6, §17, §17.1",
+  "description": "The clock guard and the trash: once the clock is set back, earlier than the newest time the catalog saw, no entry leaves the trash for its age, its retention over by that clock or --older-than, and a purge that writes exits with 3. A copy sent to the trash meanwhile is dated that newest time, in its row and in its name, not the clock's, so its retention is not over once the clock is right. When the clock has passed that time, the purge takes what has reached its time.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "z",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "z",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[trash]\nretention = \"1d\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "longer"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "a",
+            "decision": "modified"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "trash",
+            "path": "a",
+            "reason": "overwritten",
+            "outcome": "trashed"
+          },
+          {
+            "disk": "t2",
+            "kind": "replicate",
+            "path": "a",
+            "source": "t1",
+            "outcome": "replicated"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "advance",
+      "by": "10d"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/b",
+      "text": "longer"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "b",
+            "decision": "modified"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "trash",
+            "path": "b",
+            "reason": "overwritten",
+            "outcome": "trashed"
+          },
+          {
+            "disk": "t2",
+            "kind": "replicate",
+            "path": "b",
+            "source": "t1",
+            "outcome": "replicated"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), deleted_ns, expires_ns FROM trash ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          1893456000000000000,
+          1893542400000000000
+        ],
+        [
+          "b",
+          1894320000000000000,
+          1894406400000000000
+        ]
+      ]
+    },
+    {
+      "do": "rewind",
+      "by": "5d"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--dry-run",
+        "--json"
+      ],
+      "stdout_json": {
+        "entries": [],
+        "applied": false,
+        "bytes": 0,
+        "full": []
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--yes",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "entries": [],
+        "applied": true,
+        "bytes": 0,
+        "full": []
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--older-than",
+        "1d",
+        "--yes",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "entries": [],
+        "applied": true,
+        "bytes": 0,
+        "full": []
+      }
+    },
+    {
+      "do": "delete",
+      "disk": "t1",
+      "path": "media/c"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [],
+        "guards": [],
+        "waiting": 1,
+        "next_due": "${ANY}"
+      }
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "c",
+            "decision": "deleted"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "trash",
+            "path": "c",
+            "reason": "deleted",
+            "outcome": "trashed"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), reason, deleted_ns, expires_ns, substr(CAST(trash_path AS TEXT), 1, 10) FROM trash ORDER BY lpath",
+      "rows": [
+        [
+          "a",
+          "overwritten",
+          1893456000000000000,
+          1893542400000000000,
+          "2030-01-01"
+        ],
+        [
+          "b",
+          "overwritten",
+          1894320000000000000,
+          1894406400000000000,
+          "2030-01-11"
+        ],
+        [
+          "c",
+          "deleted",
+          1894320000000000000,
+          1894406400000000000,
+          "2030-01-11"
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "longer"
+        },
+        {
+          "path": "media/b",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/*/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/trash/2030-01-11/*/b",
+          "text": "y"
+        },
+        {
+          "path": "Atoll/trash/2030-01-11/*/c",
+          "text": "z"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "6d"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "entries": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "op": 1,
+            "size": 1,
+            "why": "expired",
+            "outcome": "purged"
+          },
+          {
+            "path": "b",
+            "disk": "t2",
+            "op": 3,
+            "size": 1,
+            "why": "expired",
+            "outcome": "purged"
+          },
+          {
+            "path": "c",
+            "disk": "t2",
+            "op": 5,
+            "size": 1,
+            "why": "expired",
+            "outcome": "purged"
+          }
+        ],
+        "applied": true,
+        "bytes": 3,
+        "full": []
+      }
+    }
+  ]
+}

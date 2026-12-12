@@ -81,6 +81,26 @@ func TestAPlanWithADiskAwayTakesEveryFile(t *testing.T) {
 	}
 }
 
+// A disk retired, which the configuration no longer lists, counts for nothing in that rule (the maintainer, 2026-12-10;
+// specs.md §15.13): nothing changes with time on a disk out of the pool, whose copies count nowhere. Its row stays in
+// the catalog for good, and a pool that once took a disk out planned every file at every pass from then on.
+func TestAPlanOfSomeFilesWithADiskRetired(t *testing.T) {
+	b := surplusPool(t)
+	b.exec(`INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state)
+		VALUES ('t9', 'out', 'ext4', '/out', 'media', 'Atoll', 'data', 9, '[]', 'retired')`)
+	b.write("t1", "b", "new")
+	b.passNames("t1", watch.Named{Path: "b"})
+	if got := b.text("SELECT state FROM disks WHERE id = 't9'"); got != "retired" {
+		t.Fatalf("the row of the disk taken out: %q", got)
+	}
+	if got := b.holders("a"); got != "t1:user:ok t2:atoll:ok" {
+		t.Errorf("a, which no name led to, with a disk retired: %q", got)
+	}
+	if b.stateOf("b") == "" || b.holders("b") == "" {
+		t.Errorf("b was not planned: state %q, copies %q", b.stateOf("b"), b.holders("b"))
+	}
+}
+
 // A plan of some files holds the room of the copies other files wait for: a file with a copy to make is planned with
 // them, so that a new file does not take that room.
 func TestAPlanOfSomeFilesHoldsTheRoomOfPendingCopies(t *testing.T) {

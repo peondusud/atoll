@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -39,11 +40,14 @@ type bench struct {
 	pastCache map[string]int
 	// bare gives, by mount, the folder a walk finds at the root's path in place of the disk's: what its mount point
 	// holds while the disk is away, until the walk has opened it.
-	bare   map[string]string
-	unread map[string]bool
-	ro     map[string]bool
-	gone   map[string]bool
-	at     map[string]func()
+	bare map[string]string
+	// unread makes, by mount, the read of a disk's head past the cache fail: the disk does not confirm. A test whose
+	// copies run at once sets it through noLongerConfirms, as a fault's hook runs in a copy while another confirms.
+	unread   map[string]bool
+	unreadMu sync.Mutex
+	ro       map[string]bool
+	gone     map[string]bool
+	at       map[string]func()
 	// precision is how finely a disk holds a time, by id, as its head would say: 1 ns for a disk it leaves out, and 0
 	// set says nothing.
 	precision map[string]int64
@@ -98,9 +102,20 @@ func (b *bench) Device(_ names.Filesystem, entry *disks.MountEntry) disks.Device
 	return b.identity(entry)
 }
 
+// noLongerConfirms makes a disk fail its confirmation from now on, or confirm again: what a fault's hook calls where
+// copies run at once.
+func (b *bench) noLongerConfirms(id string, gone bool) {
+	b.unreadMu.Lock()
+	defer b.unreadMu.Unlock()
+	b.unread[b.dirs[id]] = gone
+}
+
 func (b *bench) ReadPastCache(_ names.Filesystem, entry *disks.MountEntry) disks.DeviceSeen {
+	b.unreadMu.Lock()
 	b.pastCache[entry.MountPoint]++
-	if b.unread[entry.MountPoint] {
+	unread := b.unread[entry.MountPoint]
+	b.unreadMu.Unlock()
+	if unread {
 		return disks.DeviceSeen{Device: disks.DeviceUnreadable, Note: "EIO"}
 	}
 	return b.identity(entry)
@@ -318,6 +333,23 @@ func (b *bench) exec(query string, args ...any) {
 	if _, err := b.db.ExecContext(b.t.Context(), query, args...); err != nil {
 		b.t.Fatal(err)
 	}
+}
+
+// ownTrash moves a copy of t1 into the disk's own trash, as an operation of Atoll's does, under an id the catalog
+// gave: one past its counter would tell a catalog older than the disk (specs.md §9). It gives the folder it is in.
+func (b *bench) ownTrash(name string) string {
+	b.t.Helper()
+	if err := catalog.StartOpsAfter(b.t.Context(), b.db, 9); err != nil {
+		b.t.Fatal(err)
+	}
+	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
+	if err := os.MkdirAll(trash, 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", name), filepath.Join(trash, name)); err != nil {
+		b.t.Fatal(err)
+	}
+	return trash
 }
 
 func (b *bench) scan(full bool) {
@@ -611,13 +643,7 @@ func TestADeletionFromAReadonlyDisk(t *testing.T) {
 // A copy in the disk's own trash is not a user's deletion: its row goes, and nothing propagates.
 func TestACopyFoundInItsOwnTrash(t *testing.T) {
 	b := pool(t)
-	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-	if err := os.MkdirAll(trash, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-		t.Fatal(err)
-	}
+	b.ownTrash("a")
 	out := b.settle()
 	if len(out.Decisions) != 1 || out.Decisions[0].Kind != "kept" {
 		t.Fatalf("decided %+v", out.Decisions)
@@ -639,13 +665,7 @@ func TestAnotherFileWithTheInodeInItsOwnTrash(t *testing.T) {
 	if b.count("SELECT count(*) FROM copies WHERE btime_ns IS NULL") > 0 {
 		t.Skip("this filesystem gives no creation time")
 	}
-	trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-	if err := os.MkdirAll(trash, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-		t.Fatal(err)
-	}
+	b.ownTrash("a")
 	// What the row says of the file is what a file that took its inode would not match.
 	b.exec("UPDATE copies SET btime_ns = btime_ns + 1 WHERE disk_id = 't1'")
 	out := b.settle()
@@ -2842,13 +2862,7 @@ func TestAClockThroughItsVerdicts(t *testing.T) {
 	})
 	t.Run("own to gone", func(t *testing.T) {
 		b := pool(t)
-		trash := filepath.Join(b.dirs["t1"], "Atoll", "trash", "2026-01-01", "9")
-		if err := os.MkdirAll(trash, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "a"), filepath.Join(trash, "a")); err != nil {
-			t.Fatal(err)
-		}
+		trash := b.ownTrash("a")
 		b.pass()
 		first, kind := clock(b)
 		if kind != "own" {

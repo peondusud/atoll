@@ -6,14 +6,20 @@
 # with only Docker, this script runs itself in the image below; with --inside, it runs TLC where it is, in that image,
 # as the CI's job does.
 #
-#   test/tla/run.sh [--inside] [INSTANCE.cfg ...]
+#   test/tla/run.sh [--inside] [--by-hand] [INSTANCE.cfg ...]
 #
-# Every instance by default. tla2tools.jar is downloaded once into TLA_CACHE, bin/tla/ by default (git-ignored), its
-# SHA-256 checked, and never committed. TLC runs with 2 workers and a heap of 2 GiB, in a container of 2 CPUs and
-# 3 GiB, so that it leaves the machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The
-# exit code is 0 when every instance gave what it expects, 1 otherwise, and 2 when nothing could run.
+# Every instance by default, but those a line "\* by hand: <why>" of their comments marks, which the CI leaves out:
+# the instances of ViewNames.tla without the gate of specs.md §21.2 that rename folders, each with a twin with the
+# gate that runs in its place (conformance/models/README.md, Behind the gate). --by-hand runs those alone, about an
+# hour and a half, as models-weekly.yml does each week; one named runs whatever marks it.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's six parts run them at once: the slowest first,
+# tla2tools.jar is downloaded once into TLA_CACHE, bin/tla/ by default (git-ignored), its SHA-256 checked, and never
+# committed. TLC runs with 2 workers and a heap of 2 GiB, in a container of 2 CPUs and 3 GiB, so that it leaves the
+# machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The exit code is 0 when every
+# instance gave what it expects, 1 otherwise, and 2 when nothing could run.
+#
+# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's six parts run them at once, or with --by-hand
+# of those by hand, as models-weekly.yml's three: the slowest first,
 # by the time test/tla/times.txt gives each on GitHub's runner, a minute for one it does not name, each instance goes
 # to the part that takes the least so far, so that the parts take about as long. With instances named, it changes
 # nothing.
@@ -32,9 +38,16 @@ if [ "${1:-}" = --inside ]; then
 	inside=1
 	shift
 fi
+by_hand=0
+flags=()
+if [ "${1:-}" = --by-hand ]; then
+	by_hand=1
+	flags=(--by-hand)
+	shift
+fi
 case "${1:-}" in
 -h | --help)
-	sed -n '2,13p' "$0"
+	sed -n '2,19p' "$0"
 	exit 0
 	;;
 -*)
@@ -58,7 +71,7 @@ if [ "$inside" = 0 ]; then
 	# the bind mount (found on a fresh checkout, 2026-11-19).
 	mkdir -p bin/tla || exit 2
 	exec docker run --rm --cpus 2 --memory 3g --user "$(id -u):$(id -g)" -v "$host:/src" -w /src \
-		-e TLA_PART="${TLA_PART:-}" "$image" bash test/tla/run.sh --inside "$@"
+		-e TLA_PART="${TLA_PART:-}" "$image" bash test/tla/run.sh --inside ${flags[@]+"${flags[@]}"} "$@"
 fi
 
 command -v java >/dev/null || {
@@ -131,6 +144,14 @@ if [ $# -eq 0 ]; then
 	# By name, in byte order.
 	LC_COLLATE=C
 	set -- *.cfg
+	# What a line "\* by hand: <why>" marks is left out, and is all that --by-hand runs.
+	kept=()
+	for cfg in "$@"; do
+		marked=0
+		grep -q '^\\\* by hand: ' "$cfg" && marked=1
+		[ "$marked" -eq "$by_hand" ] && kept+=("$cfg")
+	done
+	set -- ${kept[@]+"${kept[@]}"}
 	if [ -n "${TLA_PART:-}" ]; then
 		part=${TLA_PART%/*} parts=${TLA_PART#*/}
 		case "$part/$parts" in

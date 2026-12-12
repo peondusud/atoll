@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"testing"
@@ -117,7 +118,6 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			}
 			return got, nil
 		}},
-		{"GuardUsed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(GuardUsed(ctx, db, "u1")) }},
 		{"TrashKeys", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashKeys(ctx, db, "u1")) }},
 		// FilePaths, GonePaths, CopyOf and TrashEntries give what they read before the failure with it: each caller
 		// (internal/trash, internal/ops) drops it with the error.
@@ -212,6 +212,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			e, ok, err := TrashEntryOfOp(ctx, db, "Q/q", 1)
 			return pair(e, ok), err
 		}},
+		{"TrashEntriesOfOp", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashEntriesOfOp(ctx, db, 1)) }},
 		{"TrashDue", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashDue(ctx, db, 200)) }},
 		{"TrashUsed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashUsed(ctx, db)) }},
 		{"TrashEntries", keeps, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashEntries(ctx, db)) }},
@@ -232,6 +233,9 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"DueFiles", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(DueFiles(ctx, NewFileReader(db))) }},
 		{"FileAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileAt(ctx, db, "A/a")) }},
 		{"FileByID", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileByID(ctx, db, 3)) }},
+		{"FilesHolding", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(FilesHolding(ctx, db, [][]byte{make([]byte, 32), bytes.Repeat([]byte{1}, 32)}))
+		}},
 		{"FileFinder", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			f, err := NewFileFinder(ctx, db)
 			if err != nil {
@@ -333,6 +337,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		}},
 		{"JobChunks", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(JobChunks(ctx, db, 1)) }},
 		{"IsRestoreTo", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(IsRestoreTo(ctx, db, 1)) }},
+		{"RestoredTo", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(RestoredTo(ctx, db, "u2", "B/c", "33")) }},
 		{"OwnFolder", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			key, own, err := OwnFolder(ctx, db, "u2", "A")
 			return pair(key, own), err
@@ -404,6 +409,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		}},
 		{"FoldersTidiedThrough", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FoldersTidiedThrough(ctx, db)) }},
 		{"HighestOp", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(HighestOp(ctx, db)) }},
+		{"FirstPlannedMove", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FirstPlannedMove(ctx, db)) }},
 		{"LeftSince", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			var got []string
 			if err := LeftSince(ctx, db, 0, 20, func(disk, place string) { got = append(got, disk+":"+place) }); err != nil {

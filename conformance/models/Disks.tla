@@ -13,7 +13,8 @@
    it is in conflict, each copy's row (ok, surplus, stale, pending, or none) and version, and the operation left
    planned on each disk. And Atoll: one process, as each command takes the pool's lock and each pass holds it
    (§15.13), between passes the daemon's check:
-   - a pass: the mount check of every disk the configuration lists but a failed one, its verdict recorded (§10); the
+   - a pass: the mount check of every disk the configuration lists but a failed one, a disk the catalog holds missing
+     confirmed at once, its verdict recorded (§10); the
      reprise of what is left planned on each disk it can write to, undone here (§17.2); the walk of each disk it can
      read, once its confirmation passes (a read of the head past the page cache, §10), deciding the file from what the
      walk found there (§15.10, §15.12: a copy changed, a modification; a copy gone, a deletion; a copy where the
@@ -42,6 +43,18 @@
    taken out, as nothing reads or writes a failed disk again and disk remove refused it for that operation. The
    maintainer's remedies of 2026-11-26, remove-looks and failed-remove-drops, are what every instance does.
 
+   Flaw 69, fixed (README.md): the check that begins a pass, and the daemon's between two, took the mount check's
+   answer for a disk a confirmation had found missing, which a mount gives from the cache while its device fails
+   every read: the disk was recorded online again at each pass, its grace started again, and the copy it held was
+   never made elsewhere. The maintainer's remedy of 2026-12-09, confirmation-only, is what every instance does: a
+   disk held missing is found again only by a confirmation that passes.
+
+   Flaw 70, fixed (README.md): the check disk remove makes of every disk before it counts what depends on the one
+   it takes out was the mount check, which answers from the cache while a device fails every read: a copy on a
+   device dead with its mount staying, the catalog still holding its disk online, counted, and the disk that held
+   the file's last copy on a device that answers went out. The maintainer's remedy of 2026-12-09, remove-confirms,
+   is what every instance does: that check confirms every disk.
+
    What it leaves out: the steps of a copy and of a move, a power cut, the view and the SSD cache (Replication.tla's,
    whose mount check, confirmation and handles held to a mount this model takes as they are), renames and folders,
    the guards (Guards.tla's), the trash's purge and prune of a surplus copy (Trash.tla's), a file's size and the room
@@ -64,7 +77,8 @@ CONSTANTS
     UserActs,    \* some of "edit", "away" (written while the disk is not mounted at its path, as on another machine)
     UserDisks,   \* the disks a user writes to
     MaxUser,     \* how many times a user acts
-    WorldActs,   \* some of "unplug", "eio", "die", "idle", "umount", "other", "clone", "ro", "marker", "hold"
+    WorldActs,   \* some of "unplug", "eio", "die", "die-mounted", "idle", "umount", "other", "clone", "ro", "marker",
+                 \* "hold"
     WorldDisks,  \* the disks the world acts on
     MaxWorld,    \* how many times the world takes something away; what it gives back is not counted
     AtollActs,   \* some of "pass", "kill", "grace", "remount"
@@ -78,14 +92,15 @@ SpareD == NDisks + 1
 All == 1..(IF Spare THEN NDisks + 1 ELSE NDisks)
 MaxV == 1 + MaxUser
 Vers == 1..MaxV
-\* flaws 29 and 30 are fixed, with remove-looks and failed-remove-drops, what every instance does (README.md): no remedy
-\* is proposed
+\* flaws 29, 30, 69 and 70 are fixed, with remove-looks, failed-remove-drops, confirmation-only and remove-confirms,
+\* what every instance does (README.md): no remedy is proposed
 FixNames == {}
 
 ASSUME /\ NDisks \in 1..3 /\ Spare \in BOOLEAN /\ SpareClone \in BOOLEAN /\ SpareShares \in BOOLEAN /\ Level \in 0..2
        /\ Holders \subseteq 1..NDisks /\ Holders # {} /\ Fuse \in BOOLEAN /\ Remount \in BOOLEAN
        /\ UserActs \subseteq {"edit", "away"} /\ UserDisks \subseteq All /\ MaxUser \in Nat
-       /\ WorldActs \subseteq {"unplug", "eio", "die", "idle", "umount", "other", "clone", "ro", "marker", "hold"}
+       /\ WorldActs \subseteq {"unplug", "eio", "die", "die-mounted", "idle", "umount", "other", "clone", "ro", "marker",
+                               "hold"}
        /\ WorldDisks \subseteq All /\ MaxWorld \in Nat
        /\ AtollActs \subseteq {"pass", "kill", "grace", "remount"} /\ MaxKill \in Nat
        /\ CmdActs \subseteq {"drain", "fail", "remove", "replace", "add"} /\ CmdDisks \subseteq All /\ MaxCmd \in Nat
@@ -93,7 +108,8 @@ ASSUME /\ NDisks \in 1..3 /\ Spare \in BOOLEAN /\ SpareClone \in BOOLEAN /\ Spar
 
 VARIABLES
     w,      \* the world: [dv |-> each device: "up", "eio" (every read past the cache fails), "gone" (unplugged), "dead"
-            \*   (for good: what it holds is lost), mt |-> each mount path: "live", "stale" (a mount that outlived its
+            \*   (for good: what it holds is lost, its mount gone stale or, with die-mounted, staying live, its answers
+            \*   from the cache), mt |-> each mount path: "live", "stale" (a mount that outlived its
             \*   device), "zombie" (the dead superblock a remount gives while the old mount is held), "none", "other",
             \*   "clone", ro, mk (another pool's marker in its work folder), held, left (its device left since it was
             \*   mounted), lib |-> the version at the file's path
@@ -144,6 +160,18 @@ Verdict(d) ==
 (* §10, a confirmation: the mount check, then the head of the device read past the page cache. *)
 Confirm(d) == Verdict(d) # "missing" /\ w.dv[d] = "up"
 
+(* §10, confirmation-only, the maintainer's remedy of flaw 69 (2026-12-09, README.md): a disk held missing, by the
+   catalog at a session's start and a command's check, and by the daemon between two passes, here one state, is
+   found again only by a confirmation that passes, read at once by the check: the mount check alone answers from
+   the cache while a device fails every read. *)
+Found(d) == IF cat.cst[d] = "missing" /\ ~Confirm(d) THEN "missing" ELSE Verdict(d)
+
+(* §18, §25, remove-confirms, the maintainer's remedy of flaw 70 (2026-12-09, README.md): what disk remove's check
+   finds of a disk is its confirmation's answer, whatever the catalog holds of it, so that a device that fails
+   every read behind a mount that still answers is missing for the removal's count, with no pass since to find it
+   so. *)
+RmFound(d) == IF Confirm(d) THEN Verdict(d) ELSE "missing"
+
 (* What a read through the mount path gets: an empty mount point, another filesystem and a clone answer, with what
    they hold, which is not the file; a mount whose device fails or left, and the dead superblock, fail. *)
 Answers(d) == \/ w.mt[d] \in {"none", "other", "clone"}
@@ -186,10 +214,11 @@ Lose(d) ==
     /\ ses' = [ses EXCEPT !.v[d] = "missing", !.bound[d] = FALSE]
     /\ cat' = [cat EXCEPT !.cst[d] = "missing"]
 
-(* §15.12: the mount check of every disk the configuration lists but a failed one, recorded; the session starts. *)
+(* §15.12: the mount check of every disk the configuration lists but a failed one, one held missing confirmed at once
+   (§10), recorded; the session starts. A disk still missing keeps its grace, run out or not. *)
 PassStart ==
     /\ pc.ph = "idle" /\ "pass" \in AtollActs
-    /\ LET v == [d \in All |-> IF InUse(d) THEN Verdict(d) ELSE "none"]
+    /\ LET v == [d \in All |-> IF InUse(d) THEN Found(d) ELSE "none"]
        IN /\ ses' = [v |-> v, bound |-> [d \in All |-> FALSE]]
           /\ cat' = [cat EXCEPT !.cst = [d \in All |-> IF v[d] = "none" THEN cat.cst[d] ELSE v[d]],
                                 !.pg = [d \in All |-> cat.pg[d] /\ (v[d] = "missing" \/ ~InUse(d))]]
@@ -372,15 +401,19 @@ Grace(d) ==
 (* §15.13, after a USB reset: a disk missing for device-gone, device-unreadable or io-error, or not mounted once its
    device left, not failed, is unmounted lazily and mounted again from /etc/fstab, at each check while it stays
    missing; with its device not there, nothing is mounted. While the old mount is held, ntfs-3g's remount mounts its
-   dead superblock (§22). *)
+   dead superblock (§22). With confirmation-only (flaw 69), a disk held missing whose mount still answers stays
+   missing while its confirmation fails, device-unreadable, and its remount is tried too: the mount goes, nothing
+   mounts from a device that fails, and the daemon goes on trying, which left says here, as it does of a device
+   that left. *)
 RemountD(d) ==
     /\ "remount" \in AtollActs /\ Remount /\ pc.ph = "idle"
-    /\ InUse(d) /\ cat.cst[d] = "missing" /\ Verdict(d) = "missing"
+    /\ InUse(d) /\ cat.cst[d] = "missing" /\ Found(d) = "missing"
     /\ \/ w.mt[d] \in {"stale", "zombie"}
        \/ w.mt[d] = "none" /\ w.left[d]
+       \/ w.mt[d] = "live"
     /\ w' = IF w.dv[d] = "up"
             THEN [w EXCEPT !.mt[d] = IF Fuse /\ w.held[d] THEN "zombie" ELSE "live", !.left[d] = FALSE]
-            ELSE [w EXCEPT !.mt[d] = "none"]
+            ELSE [w EXCEPT !.mt[d] = "none", !.left[d] = @ \/ w.mt[d] = "live"]
     /\ w' # w
     /\ UNCHANGED <<cat, pc, ses, ghost>>
 
@@ -402,10 +435,10 @@ NothingNew(d) == IF cat.cp[d] \in Kept \cup {"stale"} THEN Seen(d) = cat.cv[d] E
 (* §18, §25: disk fail, whatever depends on the disk. What only it holds, the user gives up. With fail-settled, the
    maintainer's remedy of 2026-12-08 for flaw 66 (README.md), it looks at a disk not missing as disk remove does, once
    its confirmation passes, and refuses it while the copy at the path is not what its row says, or when it cannot be
-   looked at; a disk missing gives up what waits there. *)
+   looked at; a disk missing gives up what waits there, one held missing whose confirmation fails among them (§10). *)
 Fail(d) ==
     /\ Cmd("fail") /\ d \in CmdDisks /\ InUse(d)
-    /\ \/ Verdict(d) = "missing"
+    /\ \/ Found(d) = "missing"
        \/ Confirm(d) /\ Answers(d) /\ NothingNew(d)
     /\ cat' = [cat EXCEPT !.cfg[d] = "failed"]
     /\ ghost' = [ghost EXCEPT !.gave = IF ~KeptOn(ghost.uv, All \ {d}) THEN @ \cup {ghost.uv} ELSE @]
@@ -413,7 +446,8 @@ Fail(d) ==
     /\ UNCHANGED <<pc, ses>>
 
 (* §18, §25: disk remove, with remove-looks, the maintainer's remedy of flaw 29 (2026-11-26, README.md): under the
-   pool's lock it checks every disk's mount and records what it found (remove-checked) before it counts what depends on
+   pool's lock it checks every disk, by a confirmation of each with remove-confirms, his remedy of flaw 70
+   (2026-12-09), and records what it found (remove-checked) before it counts what depends on
    the disk, a surplus copy counted as an ok one, there and elsewhere, as the plan that marked it may have counted a
    disk gone since; and it looks at the disk it takes out, not failed, once its confirmation passes, as a walk would,
    refusing it when the copy at the path is not what its row says, or when it cannot be looked at, a disk missing
@@ -424,7 +458,7 @@ Fail(d) ==
 RmLook(d) ==
     /\ Cmd("remove") /\ d \in CmdDisks /\ cat.cfg[d] \in {"in", "draining", "failed"}
     /\ cat.op[d].k = "" \/ cat.cfg[d] = "failed"
-    /\ LET v == [e \in All |-> IF InUse(e) THEN Verdict(e) ELSE "none"]
+    /\ LET v == [e \in All |-> IF InUse(e) THEN RmFound(e) ELSE "none"]
            c2 == [cat EXCEPT !.cst = [e \in All |-> IF v[e] = "none" THEN cat.cst[e] ELSE v[e]]]
            dep == c2.cp[d] \in Kept /\ (c2.cfl \/ Cardinality({e \in All \ {d} :
                      c2.cp[e] \in Kept /\ (\/ c2.cfg[e] = "in" /\ c2.cst[e] \in {"online", "readonly"}
@@ -493,6 +527,14 @@ Die(d) ==
     /\ ghost' = [ghost EXCEPT !.died = IF ~KeptOn(ghost.uv, All \ {d}) THEN @ \cup {ghost.uv} ELSE @,
                               !.race = IF pc.ph = "rm" THEN @ \cup {ghost.uv} ELSE @]
     /\ UNCHANGED <<cat, pc, ses>>
+(* a device dead for good whose mount stays: it is still there, and fails every read from then on, while the mount
+   check answers from the cache (§10, measured on dm-error) *)
+DieMounted(d) ==
+    /\ Away("die-mounted") /\ d \in WorldDisks /\ w.dv[d] \in {"up", "eio"} /\ w.mt[d] = "live"
+    /\ w' = [w EXCEPT !.dv[d] = "dead", !.acts = @ + 1]
+    /\ ghost' = [ghost EXCEPT !.died = IF ~KeptOn(ghost.uv, All \ {d}) THEN @ \cup {ghost.uv} ELSE @,
+                              !.race = IF pc.ph = "rm" THEN @ \cup {ghost.uv} ELSE @]
+    /\ UNCHANGED <<cat, pc, ses>>
 (* systemd unmounts an idle mount whose device left (§15.13) *)
 IdleOut(d) ==
     /\ Away("idle") /\ d \in WorldDisks /\ w.mt[d] = "stale" /\ ~w.held[d]
@@ -553,7 +595,7 @@ Commands == \/ \E d \in All : Drain(d) \/ Fail(d) \/ RmLook(d) \/ Replace(d)
             \/ Add \/ RmDrop \/ RmEdit
 World == \/ Kill
          \/ \E d \in All : \/ Edit(d)
-                           \/ Unplug(d) \/ Fails(d) \/ Die(d) \/ IdleOut(d) \/ Umount(d) \/ MountOther(d)
+                           \/ Unplug(d) \/ Fails(d) \/ Die(d) \/ DieMounted(d) \/ IdleOut(d) \/ Umount(d) \/ MountOther(d)
                            \/ ReadOnly(d) \/ Marker(d) \/ Hold(d)
                            \/ Plug(d) \/ Release(d) \/ AdminBack(d)
 
@@ -580,7 +622,7 @@ TypeOK ==
                       /\ cat.cst[d] \in {"online", "readonly", "missing"}
                       /\ cat.cp[d] \in {"none", "ok", "surplus", "stale", "pending"}
                       /\ cat.op[d].k \in {"", "create", "trash"}
-                      /\ (w.mt[d] = "live" => w.dv[d] \in {"up", "eio"})
+                      /\ (w.mt[d] = "live" => w.dv[d] \in {"up", "eio", "dead"})
     /\ pc.ph \in {"idle", "reprise", "walk", "plan", "jobs", "rm"}
     /\ ghost.flags \subseteq {"absent-unknown", "wrong-place", "not-writable", "onto-leaving"}
 
@@ -590,6 +632,11 @@ TypeOK ==
    nothing). *)
 Inv3_WritesConfirmed == "wrong-place" \notin ghost.flags /\ "not-writable" \notin ghost.flags
 NoCopyOntoLeaving == "onto-leaving" \notin ghost.flags
+
+(* §10, confirmation-only (flaw 69): a disk the catalog holds missing is recorded found again only when its
+   confirmation passes: by no mount check alone, a pass's, a command's or the daemon's. *)
+FoundAgainOnlyConfirmed ==
+    [][\A d \in All : (cat.cst[d] = "missing" /\ cat'.cst[d] # "missing") => Confirm(d)]_vars
 
 (* Invariant 4, §10: no copy is decided gone from what a disk missing, unknown or empty showed. *)
 Inv4_UnknownNeverAbsent == "absent-unknown" \notin ghost.flags

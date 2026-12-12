@@ -8,6 +8,7 @@ import (
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
+	"github.com/peondusud/atoll/internal/layout"
 )
 
 // What Atoll's own view does on a disk on a user's behalf (specs.md §21.2). Unlike Atoll's own operations, these leave
@@ -280,6 +281,81 @@ func (d *Disk) OpenUserFile(logical string, c Checked) (fsx.WritableFile, fsx.St
 // way to the new one, and never onto anything. fileKey is the inode of what moves, as a look right before found it. What
 // moves, the folder it leaves and the one it goes in are those c found, or one the walk made.
 func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like Like, c Checked) error {
+	return d.renameUser(from, to, isFolder, fileKey, like, c, byLink)
+}
+
+// MovesThroughTmp says whether a file's old name goes through <workdir>/tmp/ when the view renames it on this disk,
+// under an operation of ops of its own (RenameUserThrough): on a disk whose driver has no RENAME_NOREPLACE, as ntfs-3g
+// and lowntfs-3g, by the type of its mount when it was opened (specs.md §17.1).
+func (d *Disk) MovesThroughTmp() bool {
+	return d.lacksNoReplace()
+}
+
+// RenameUserThrough is RenameUser of a file under an operation of ops of its own, a rename, which names the file, by
+// its inode, and both paths. Where the driver has no RENAME_NOREPLACE, the old name goes through <workdir>/tmp/, at
+// <op id>.part, as that of a rename of Atoll's own does (moveThroughTmp; specs.md §17.1, §21.2; the maintainer,
+// 2026-12-10): a link, a look, then an unlink of the old name removed, in silence, a file a program saved at it between
+// the two. ErrWaitsInTmp says that a file the rename took from the old name, which is not the one it renamed, waits in
+// tmp/ for that name: the operation stays planned, for its reprise (ResolveViewRename).
+func (d *Disk) RenameUserThrough(op *Op, like Like, c Checked) error {
+	if op.Kind != catalog.OpRename {
+		return fmt.Errorf("operation %d is no rename", op.ID)
+	}
+	return d.renameUser(op.Path, op.Path2, false, op.FileKey, like, c, through(op))
+}
+
+// ResolveViewRename resolves the rename of a file through Atoll's own view, under an operation of ops of its own, that
+// a stop left planned, or that left a file waiting in tmp/, as a reprise resolves a rename (specs.md §17.2, §21.2): what
+// the operation's name in <workdir>/tmp/ holds goes to one of the rename's names first, or its name there goes (unpark);
+// then the table of §17.2, by the file's inode alone, as the view's journal records no more of it: at its new name, the
+// rename is done, its old name let go of through tmp/ when it leads to the file still; otherwise it is undone, whatever
+// the new name holds staying. Each name is made durable. It writes nothing to the catalog: the view commits its row and
+// the operation's (catalog.FinishViewOp), and a pass takes the rename in from the view's journal. ErrWaitsInTmp says
+// that a file still waits in tmp/ for a name that holds another: the operation stays planned.
+func (d *Disk) ResolveViewRename(op *Op) (done bool, err error) {
+	if op.Kind != catalog.OpRename {
+		return false, fmt.Errorf("reprise: operation %d is no rename", op.ID)
+	}
+	if err := d.Verify(); err != nil {
+		return false, err
+	}
+	src, dst := d.rootPlace(op.Path), d.rootPlace(op.Path2)
+	if err := d.syncWay(dst); err != nil {
+		return false, err
+	}
+	byInode := &catalog.KnownCopy{}
+	if err := d.unpark(op, byInode, src, dst); err != nil {
+		return false, err
+	}
+	source, _, err := d.seenRenamed(src, op, byInode)
+	if err != nil {
+		return false, err
+	}
+	target, _, err := d.seenRenamed(dst, op, byInode)
+	if err != nil {
+		return false, err
+	}
+	decision, err := ResolveRename(target, source)
+	if err != nil {
+		return false, err
+	}
+	if !decision.Finish {
+		return false, d.syncUndone(src, dst)
+	}
+	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
+		return false, err
+	}
+	if target, _, err = d.seenRenamed(dst, op, byInode); err != nil {
+		return false, err
+	}
+	if target != SeenSame {
+		return false, d.syncUndone(src, dst)
+	}
+	return true, nil
+}
+
+// renameUser is RenameUser, how saying how a file's old name goes where the driver has no RENAME_NOREPLACE.
+func (d *Disk) renameUser(from, to string, isFolder bool, fileKey string, like Like, c Checked, how leaving) error {
 	if err := d.refuseLeft(from, to); err != nil {
 		return err
 	}
@@ -325,7 +401,7 @@ func (d *Disk) RenameUser(from, to string, isFolder bool, fileKey string, like L
 	if isFolder {
 		err = d.moveFolderNoReplace(source.Dir, name, target.Dir, newName)
 	} else {
-		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey))
+		err = d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(fileKey), how)
 	}
 	if err != nil {
 		return err
@@ -373,7 +449,7 @@ func (d *Disk) PlaceUserPart(op *Op, logical string, like Like, c Checked) (fsx.
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return fsx.Stat{}, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey), byLink); err != nil {
 		return fsx.Stat{}, err
 	}
 	placed, err := holds(target.Dir, newName, byKey(op.FileKey))
@@ -392,12 +468,21 @@ func (d *Disk) PlaceUserPart(op *Op, logical string, like Like, c Checked) (fsx.
 	return placed, nil
 }
 
-// RemoveLeft removes, at its path, the copy a move of Atoll's own view left on a disk whose trash had no room for it
+// RemoveLeft removes, from its path, the copy a move of Atoll's own view left on a disk whose trash had no room for it
 // (specs.md §21.2): an operation unlink with no path in the trash. The name must still hold that copy as row says, its
 // inode, size, modification time and change time, looked at right before, as a move to the trash compares a copy
-// (§17.1, step 4); ErrGone says that it does not, and it stays. The folder it leaves gets its time back, as Atoll's own
-// operations give it, and is synced.
-func (d *Disk) RemoveLeft(op *Op, row *catalog.KnownCopy) error {
+// (§17.1, step 4); ErrGone says that it does not, and it stays. No call removes a name only while it holds a given
+// file, and a look then an unlink by name removes what a program saved there between the two, in silence (the
+// maintainer, 2026-12-10; conformance/models/README.md, flaw 72). So the name goes by a plain rename into
+// <workdir>/tmp/, at the operation's name, <op id>.part, which only that operation names: it takes what the name holds
+// when it runs, needs no block of data on a disk that has none left, and what arrived is looked at there, where nothing
+// else writes (dropTaken). The folder the name left gets its time back, as Atoll's own operations give it, and is
+// synced. A disk with no room for the name in tmp/, its folder to make or its entry, leaves the copy at its path.
+// wanted, when given, is asked right before the copy's name in tmp/ goes, the one call that cannot be taken back: the
+// look that allows the removal, made as late as it can be (the view's look at the disk the file moved to, flaw 17);
+// false gives the copy back its path, ErrLeftKept. ErrWaitsInTmp says that what the rename took is still in tmp/: the
+// operation stays planned, for its reprise (LeftAt).
+func (d *Disk) RemoveLeft(op *Op, row *catalog.KnownCopy, wanted func() bool) error {
 	if err := d.refuseLeft(op.Path); err != nil {
 		return err
 	}
@@ -421,13 +506,23 @@ func (d *Disk) RemoveLeft(op *Op, row *catalog.KnownCopy) error {
 	if _, err := holds(parent.Dir, name, func(st *fsx.Stat) bool { return keyOf(st) == op.FileKey && untouched(row)(st) }); err != nil {
 		return err
 	}
-	if err := parent.Unlink(name); err != nil {
-		if fsx.IsAbsent(err) {
-			return fmt.Errorf("%w: %w", ErrGone, err)
-		}
-		return classify(err)
+	place := d.parkOf(op)
+	tmp, err := d.makeFolders(place[:len(place)-1], nil)
+	if err != nil {
+		return err
 	}
-	d.machine.Checkpoint("unlinked")
+	defer tmp.close()
+	if err := private(tmp.Dir); err != nil {
+		return err
+	}
+	if err := movePlain(parent.Dir, name, tmp.Dir, place[len(place)-1]); err != nil {
+		return err
+	}
+	d.machine.Checkpoint("taken")
+	stays, err := d.dropTaken(op, row, place, path, tmp.Dir, wanted)
+	if err != nil {
+		return err
+	}
 	if err := restoreTime(parent.Dir, before.Mtime); err != nil {
 		return err
 	}
@@ -435,17 +530,87 @@ func (d *Disk) RemoveLeft(op *Op, row *catalog.KnownCopy) error {
 		return lost(err)
 	}
 	d.machine.Checkpoint("source-synced")
-	return nil
+	return stays
+}
+
+// EnsureTmp makes <workdir>/tmp/ on the disk when it lacks it, Atoll's own and closed to other accounts as for a part,
+// while the disk has room for a folder. The view asks for it on a disk it makes a new file on, a file a write that runs
+// out of space may move: the removal from its path of the copy that move leaves goes through tmp/ (RemoveLeft), and a
+// disk that is full by then, with no block or no inode left, can make no folder (specs.md §21.2).
+func (d *Disk) EnsureTmp() error {
+	if err := d.Verify(); err != nil {
+		return err
+	}
+	place := d.tmpPlace(layout.PartName(0))
+	tmp, err := d.makeFolders(place[:len(place)-1], nil)
+	if err != nil {
+		return err
+	}
+	defer tmp.close()
+	return private(tmp.Dir)
+}
+
+// ErrLeftKept says that the copy a move left was given back its path once its name was taken into tmp/: what allowed
+// its removal no longer held right before it.
+var ErrLeftKept = errors.New("the copy left is kept: what allowed its removal no longer holds")
+
+// dropTaken looks at what RemoveLeft's rename brought to its operation's name in tmp/, and says why what it took
+// stays, nil when the copy went. The copy, by its inode, size and modification time, as the rename moved its change
+// time, and still wanted gone: its name there goes, and tmp/ is synced, so that no name of the operation stays there,
+// durable, once it is committed. Anything else, a file a program saved at the path since the look, or the copy written
+// into since (ErrGone), or the copy no longer wanted gone (ErrLeftKept): it goes back to the path, without replacing
+// anything, synced there, before its name in tmp/ goes (moveParked). What can neither go nor go back, the path taken
+// again or a call refused, stays in tmp/, ErrWaitsInTmp, for the reprise: nothing a program wrote is removed, and
+// nothing is replaced.
+func (d *Disk) dropTaken(op *Op, row *catalog.KnownCopy, place, path []string, tmp fsx.Dir, wanted func() bool) (stays, err error) {
+	park := place[len(place)-1]
+	taken, err := tmp.Stat(park)
+	if err != nil {
+		return nil, d.waitsInTmp(op, classify(err))
+	}
+	switch {
+	case taken.Kind != fsx.KindFile || keyOf(&taken) != op.FileKey || !linked(row)(&taken):
+		stays = fmt.Errorf("%w: its name held another file, or the copy written into, since the look", ErrGone)
+	case wanted != nil && !wanted():
+		stays = ErrLeftKept
+	default:
+		if err := tmp.Unlink(park); err != nil {
+			return nil, d.waitsInTmp(op, classify(err))
+		}
+		d.machine.Checkpoint("unlinked")
+		return nil, syncTmp(tmp)
+	}
+	if err := d.moveParked(place, path); err != nil {
+		return nil, d.waitsInTmp(op, err)
+	}
+	d.machine.Checkpoint("given-back")
+	return stays, nil
+}
+
+// waitsInTmp says that what a removal took into tmp/ is still there, for a reason: a disk lost stays one, and anything
+// else leaves the operation planned.
+func (d *Disk) waitsInTmp(op *Op, why error) error {
+	if errors.Is(why, ErrDiskLost) {
+		return why
+	}
+	slog.Warn("what the removal of a copy left took from its path waits in tmp/", "disk", d.ID, "op", op.ID, "path", op.Path, "error", why)
+	return fmt.Errorf("%w: operation %d, %s: %w", ErrWaitsInTmp, op.ID, layout.PartName(op.ID), why)
 }
 
 // LeftAt says, for the reprise of an operation RemoveLeft runs, whether the copy it removes is gone from its path, once
 // the folder of that path is synced, as a purge's reprise asks of the trash (specs.md §17.2): gone, it finished; the
-// same inode, nothing happened; another file, nothing happened either, and what is there is not what it expected.
+// same inode, nothing happened; another file, nothing happened either, and what is there is not what it expected. What
+// a removal that stopped left at the operation's name in tmp/ goes back to the path first (putBackLeft): the copy too,
+// which then stays, as nothing says it is still what the move compared it with. ErrWaitsInTmp says that it cannot yet,
+// and the operation stays planned.
 func (d *Disk) LeftAt(op *Op) (gone, other bool, err error) {
 	if err := d.Verify(); err != nil {
 		return false, false, err
 	}
 	path := d.rootPlace(op.Path)
+	if err := d.putBackLeft(op, path); err != nil {
+		return false, false, err
+	}
 	if err := d.syncFolder(path[:len(path)-1]); err != nil {
 		return false, false, err
 	}
@@ -457,6 +622,32 @@ func (d *Disk) LeftAt(op *Op) (gone, other bool, err error) {
 		return true, false, nil
 	}
 	return false, st.Kind != fsx.KindFile || keyOf(&st) != op.FileKey, nil
+}
+
+// putBackLeft settles what the removal of a copy left stopped with at its operation's name in <workdir>/tmp/, before
+// its reprise looks at the path: a name there that the path leads to as well, a give-back stopped before that name
+// went, goes alone; what is there alone goes back to the path, without replacing anything, synced there, then tmp/;
+// and while the path holds another file, or cannot take it, it waits there, ErrWaitsInTmp. A reprise removes nothing a
+// rename took: the copy goes back as a file saved does.
+func (d *Disk) putBackLeft(op *Op, path []string) error {
+	park := d.parkOf(op)
+	parked, there, err := d.stat(park)
+	if err != nil || !there {
+		return err
+	}
+	at, taken, err := d.stat(path)
+	switch {
+	case err != nil:
+		return err
+	case taken && at.Ino == parked.Ino:
+		return d.dropParked(park, keyOf(&parked), path)
+	case taken:
+		return d.waitsInTmp(op, fmt.Errorf("%w: %q", ErrPathTaken, op.Path))
+	}
+	if err := d.moveParked(park, path); err != nil {
+		return d.waitsInTmp(op, err)
+	}
+	return nil
 }
 
 // ErrNoLink says that the driver would not give the file another name: hard links it does not make, or too many of

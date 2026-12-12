@@ -12,6 +12,7 @@ import (
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/layout"
 	"github.com/peondusud/atoll/internal/ops"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // A backup of the catalog is written beside it, and with maintenance.catalog_on_disks copied to each disk not failed,
@@ -123,5 +124,36 @@ func TestABackupGoesToNoDiskItsMarkerRefuses(t *testing.T) {
 	}
 	if seen != "t1 t3" {
 		t.Errorf("the disks whose own marker is recorded seen: %q", seen)
+	}
+}
+
+// A catalog older than what a disk holds, as a backup put back is, writes nothing there, its own backup included: the
+// disk keeps the backup it holds, of a catalog that knew what it names, and the other disks take theirs (specs.md §9).
+func TestABackupGoesToNoDiskTheCatalogIsOlderThan(t *testing.T) {
+	b := newBenchWith(t, "[maintenance]\ncatalog_on_disks = true\n", "t1", "t2")
+	b.write("t1", "a", "x")
+	b.scan(false)
+	onDisk := func(id string) string { return filepath.Join(b.dirs[id], "Atoll", ops.CatalogFolder, ops.CatalogName) }
+	if err := os.MkdirAll(filepath.Dir(onDisk("t2")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(onDisk("t2"), []byte("of a catalog that knew it"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(b.dirs["t2"], "Atoll", "trash", "2026-01-01", "7"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := BackupCatalog(t.Context(), b.db, b.config, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Disks) != 2 || out.Disks[0].Err != nil || !errors.Is(out.Disks[1].Err, watch.ErrCatalogOlder) {
+		t.Fatalf("%+v", out.Disks)
+	}
+	if _, err := os.Stat(onDisk("t1")); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(onDisk("t2")); err != nil || string(got) != "of a catalog that knew it" {
+		t.Errorf("the backup t2 held: %q, %v", got, err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,6 +36,8 @@ type machine struct {
 	crash  int
 	// crashAt stops the view at the first crash point of that name, "" at none.
 	crashAt string
+	// atNow runs once, the next time the view asks the time: what another process does to the catalog then.
+	atNow func()
 }
 
 // crashed is what a crash point a test asks for panics with.
@@ -98,6 +101,13 @@ func (m *machine) passed() []string {
 }
 func (m *machine) Now() int64 {
 	// A part's end is written apart from the program, and asks the time too.
+	m.mu.Lock()
+	then := m.atNow
+	m.atNow = nil
+	m.mu.Unlock()
+	if then != nil {
+		then()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.now += 1_000_000_000
@@ -263,8 +273,8 @@ func (b *bench) create(path, text string) {
 
 // The writer (specs.md §21.2): what is new goes to the disk with the most room past min_free; a file written changes
 // its original alone; a rename is made on the file's disk, and a folder's on every disk that holds it; a deletion
-// sends the copy presented to the trash; a rename onto a name of the same disk replaces it, onto another's is
-// refused as across two filesystems; an empty folder goes; and each is what the view then presents.
+// sends the copy presented to the trash; a rename onto a name replaces it, the copy it lands on sent to the trash
+// first, whichever disk presents that name; an empty folder goes; and each is what the view then presents.
 func TestWriter(t *testing.T) {
 	b := newBench(t, "ext4")
 	ctx := t.Context()
@@ -363,8 +373,21 @@ func TestWriter(t *testing.T) {
 			t.Errorf("an entry of the view's records no modification time: %+v", e)
 		}
 	}
-	if err := b.w.Rename(ctx, "Movies/a.nfo", "Movies/a.mkv", false, root); !errors.Is(err, ErrCrossDisk) {
+	// Onto a name presented from another disk, t2, the copy the rename lands on, t1's, goes to its trash, and the
+	// rename is made on t1, which the view then presents the name from (replaceacross_test.go tests the rest).
+	if err := b.w.Rename(ctx, "Movies/a.nfo", "Movies/a.mkv", false, root); err != nil {
 		t.Errorf("onto a name presented from another disk: %v", err)
+	}
+	if b.on("t1", "Movies/a.mkv") != "new nfo" || b.on("t1", "Movies/a.nfo") != "absent" || b.on("t2", "Movies/a.mkv") != "FROM t2" {
+		t.Errorf("onto a name presented from another disk: t1 %q, its old name %q, t2 %q", b.on("t1", "Movies/a.mkv"), b.on("t1", "Movies/a.nfo"), b.on("t2", "Movies/a.mkv"))
+	}
+	if n := b.lookup("Movies/a.mkv"); n == nil || n.Disk != "t1" {
+		t.Errorf("a name replaced from another disk presents: %+v", n)
+	}
+	entries, err = catalog.TrashEntries(ctx, b.w.db)
+	last := slices.IndexFunc(entries, func(e catalog.TrashEntry) bool { return e.Path == "Movies/a.mkv" })
+	if err != nil || len(entries) != 3 || last < 0 || entries[last].Disk != "t1" || entries[last].Reason != "overwritten" {
+		t.Errorf("the trash after a replacement from another disk: %+v, %v", entries, err)
 	}
 
 	if err := b.w.Unlink(ctx, "Series/e01.mkv", root); err != nil {

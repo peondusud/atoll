@@ -118,6 +118,35 @@ func (s *sharedSession) Lose(ctx context.Context, id string, why error) error {
 	return s.s.Lose(ctx, id, why) //nolint:wrapcheck // the session's own
 }
 
+// Confirms says whether a disk still confirms, once a read of one of its files failed (specs.md §10, §14, §16): one that
+// does is there, and the read that failed is its file's fault. One that does not is lost, as Lose loses it: at once for
+// what starts, and for the session once no copy uses it.
+func (s *sharedSession) Confirms(ctx context.Context, id string, why error) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, lost := s.lost[id]; lost {
+		return false, nil
+	}
+	confirmed, cause := s.s.StillConfirms(id, why)
+	switch {
+	case confirmed:
+		return true, nil
+	case cause == nil:
+		return false, nil
+	case s.inUse[id] > 0:
+		s.lost[id] = cause
+		return false, nil
+	}
+	return false, s.s.Lose(ctx, id, cause) //nolint:wrapcheck // the session's own
+}
+
+// TimePrecision says how finely a disk holds a time, as its row says: 0 when no check read it.
+func (s *sharedSession) TimePrecision(id string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.s.TimePrecision(id)
+}
+
 // MarkChanged says that something moved, so that each file is worked out again.
 func (s *sharedSession) MarkChanged() {
 	s.mu.Lock()

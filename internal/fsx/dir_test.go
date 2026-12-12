@@ -452,7 +452,7 @@ func TestWritableFile(t *testing.T) {
 	if w, err := faulty.OpenWritable("2.part"); err == nil {
 		_ = w.Close()
 	}
-	if !slices.Equal(calls, []string{"create 2.part", "write 2.part", "filesync 2.part", "openwrite 2.part"}) {
+	if !slices.Equal(calls, []string{"create 2.part", "write 2.part", "filesync 2.part", "fileclose 2.part", "openwrite 2.part", "fileclose 2.part"}) {
 		t.Errorf("calls %q", calls)
 	}
 }

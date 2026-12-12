@@ -667,6 +667,26 @@ func TestTheUnitClosesTheCatalogsFolder(t *testing.T) {
 	}
 }
 
+// The daemon's unit starts it once the clock is set, where a service holds time-sync.target until then: what leaves
+// the trash for its age, and what is taken for a change no user made, are read from the clock (specs.md §15.6).
+func TestTheUnitWaitsForTheClock(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", "atoll.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"After=", "Wants="} {
+		var found bool
+		for _, line := range strings.Split(string(data), "\n") {
+			if rest, ok := strings.CutPrefix(line, key); ok {
+				found = found || slices.Contains(strings.Fields(rest), "time-sync.target")
+			}
+		}
+		if !found {
+			t.Errorf("deploy/atoll.service: no %stime-sync.target", key)
+		}
+	}
+}
+
 // No unit of deploy/ gives its service a mount namespace of its own: in one, what the service mounts stays its own,
 // and the host never sees it, whatever MountFlags says (systemd.exec(5)). The daemon's remount after a USB reset then
 // mounted the disk again for Atoll alone, mergerfs and the media servers keeping the dead mount, and atoll view's

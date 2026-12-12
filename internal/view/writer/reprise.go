@@ -76,7 +76,11 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 		if v.State != catalog.OpPlanned || running && w.isHeld(v.ID) {
 			continue
 		}
-		if !allows(v.Disk, v.AtNS) && !holderBack(v, allows) || !allows(v.Disk2, v.AtNS) {
+		// A replacement that sent its copy to the trash of another disk than its rename's is resolved once either is
+		// back on a mount of its own, confirmed, the other never having left (specs.md §21.2; the maintainer's decision
+		// 8 of 2026-12-09): through the handles of both, so one of the two that is away still leaves it planned. Of
+		// any other operation the trash's disk is its own.
+		if !allows(v.Disk, v.AtNS) && !holderBack(v, allows) && !allows(v.TrashDisk(), v.AtNS) || !allows(v.Disk2, v.AtNS) {
 			continue
 		}
 		if v.Kind == catalog.ViewMove {
@@ -152,6 +156,13 @@ func (w *Writer) resolve(ctx context.Context, d *ops.Disk, v *catalog.ViewOp, op
 		if v.Folder && v.FileKey == "" {
 			return catalog.OpUndone, false, nil
 		}
+		if v.RenameOp != 0 {
+			// A file's rename that ran under an operation of ops, on a driver with no RENAME_NOREPLACE (migration 0035):
+			// what its name in tmp/ holds goes to one of the rename's names first, then both names are settled by the
+			// table of §17.2, the file's old name let go of through tmp/ when it leads to it still.
+			done, err := d.ResolveViewRename(renameOp(v))
+			return doneIf(done), false, err //nolint:wrapcheck // ops says what failed
+		}
 		at, err := holdsAt(d, v.Path2, v.FileKey)
 		return doneIf(at || v.Folder && reachedLater(v, open)), false, err
 	case catalog.ViewUnlink:
@@ -220,13 +231,25 @@ func reachedLater(v *catalog.ViewOp, open []catalog.ViewOp) bool {
 }
 
 // resolveTrash resolves the move to the trash of a deletion or a replacement of the view by the table of §17.2, the
-// copy's row in the catalog its look, or its inode alone for a copy no row records (ops.ResolveViewTrash).
+// copy's row in the catalog its look, or its inode alone for a copy no row records (ops.ResolveViewTrash): on the disk
+// its operation names, d, or, for a replacement whose copy went to the trash of another disk than its rename's, that
+// disk, through its own handle; with none there, ErrNoHandle, and the operation stays planned.
 func (w *Writer) resolveTrash(ctx context.Context, d *ops.Disk, opID int64) (string, bool, error) {
 	op, found, err := catalog.OpByID(ctx, w.db, opID)
 	if err != nil || !found {
 		return catalog.OpUndone, false, err //nolint:wrapcheck // the catalog says what failed
 	}
-	done, warn, err := d.ResolveViewTrash(ctx, w.db, &op, nil)
+	var done, warn bool
+	resolve := func(on *ops.Disk) error {
+		var err error
+		done, warn, err = on.ResolveViewTrash(ctx, w.db, &op, nil)
+		return err //nolint:wrapcheck // wrapped below
+	}
+	if op.Disk == d.ID {
+		err = resolve(d)
+	} else {
+		err = w.handles.Use(op.Disk, resolve)
+	}
 	if err != nil {
 		return "", false, fmt.Errorf("%w", err)
 	}
@@ -234,11 +257,20 @@ func (w *Writer) resolveTrash(ctx context.Context, d *ops.Disk, opID int64) (str
 }
 
 // resolveReplace finishes a rename onto a name whose copy reached the trash, by the table of §17.2, and undoes one whose
-// copy did not.
+// copy did not. d is the rename's disk; the copy's is the one its operation of ops names, d or another (resolveTrash):
+// the rename is made only once the copy is in the trash, so the copy's disk is asked first, whatever d holds.
 func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.ViewOp) (string, bool, error) {
 	state, warn, err := w.resolveTrash(ctx, d, v.OpID)
 	if err != nil || state != catalog.OpDone {
 		return state, warn, err
+	}
+	if v.RenameOp != 0 {
+		// Under its operation of ops: what the rename left in tmp/ and at its names is settled first, as a file's
+		// rename is (resolve). The looks below then say whether it is made, and one that is not is made there, under
+		// the same operation. A file that waits in tmp/ still leaves the replacement planned.
+		if _, err := d.ResolveViewRename(renameOp(v)); err != nil {
+			return "", false, err //nolint:wrapcheck // ops says what failed
+		}
 	}
 	if moved, err := holdsAt(d, v.Path2, v.FileKey); err != nil || moved {
 		return catalog.OpDone, false, err
@@ -248,7 +280,7 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 		return catalog.OpDone, true, err
 	}
 	// The reprise finishes what the operation's own checks let start, by the file's inode: nothing it checks again.
-	if err := d.RenameUser(v.Path, v.Path2, false, v.FileKey, w.like(ctx), nil); err != nil {
+	if err := w.renameOn(ctx, d, v, nil); err != nil {
 		return "", false, fmt.Errorf("%w", err)
 	}
 	return catalog.OpDone, false, nil

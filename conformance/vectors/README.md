@@ -24,7 +24,7 @@ One JSON file per function. Every file has this envelope:
 - Every case may carry a `note`: a short explanation for reviewers, never read by the tests.
 - Unknown fields are errors, so a typo cannot silently disable a check. Keys are lowercase ASCII and match a field exactly, and no key appears twice in one object: Go's decoder would otherwise match `Name` or `NAME` to `name`, and keep the last of two equal keys, where Rust's fails.
 - An `error` case has `"error": true` and no expected output. It only says that the input is rejected: error messages and their wording are not part of the contract.
-- A flag (`error`, `no_key`, `absent`, `complete`, `no_rule`, `no_entry`, `no_magic`, `other_case`, `first`, `reloaded`, `gone`, `back`, `check`, `hash_pending`, `read_hashes`, `misdirected`) is `true` or left out, never `false` or `null`, so a case has one spelling. Go's decoder would read `null` as `false` where Rust's fails. The loader checks it.
+- A flag (`error`, `no_key`, `absent`, `complete`, `no_rule`, `no_entry`, `no_magic`, `other_case`, `first`, `reloaded`, `gone`, `back`, `check`, `hash_pending`, `hash_kept`, `read_hashes`, `read_kept_only`, `misdirected`) is `true` or left out, never `false` or `null`, so a case has one spelling. Go's decoder would read `null` as `false` where Rust's fails. The loader checks it.
 - Integers are exact JSON integers within the signed 64-bit range, without a fraction, an exponent or `-0`; they are never written as strings or floats.
 - Paths follow `specs.md` §29.3: `path` holds a path that is valid UTF-8; otherwise `path_b64` holds its raw bytes in standard base64 (RFC 4648, with padding), written exactly as the standard encoder writes it: no line break, no other spelling. A case has exactly one of the two.
 - A file is valid UTF-8 and never holds an unpaired `\uD800`–`\uDFFF` escape; a high surrogate escape followed by a low one is a single character. Go's decoder would silently turn an unpaired escape, or an invalid byte, into U+FFFD, and Rust's would fail, so the two versions would test different names. A name that is not valid UTF-8 goes in a `*_b64` field. The loader checks both rules.
@@ -56,6 +56,13 @@ One JSON file per function. Every file has this envelope:
 | `listen` | string | the address listened on, as written in the configuration, which `listen.json` takes |
 | `host` | string | the `Host` of a request, as a client sends it |
 | `misdirected` | boolean | `true` when the `Host` does not name the address, and the request is answered 421 |
+
+### `http_address.json` — an address no request can be sent to (§24.4, §29.5)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `address` | string | `notify.<server>.url`, `alerts.ntfy` or `alerts.gotify`, as written in the configuration; a few are addresses the schema refuses, which the table reads all the same |
+| `refused` | boolean | `true` when the fixed table refuses the address, and the configuration gets a warning at its key; `false` when the table says nothing of it, whatever answers there |
 
 ### `metrics.json` — the text of `/metrics` (§23.1)
 
@@ -309,9 +316,10 @@ What standard error, the human text of `atoll rules check` and the message of a 
 |---|---|---|
 | `now_ns` | integer | the time of the purge |
 | `older_than_ns` | integer or null | `--older-than`, in nanoseconds; null for the retention and `max_size` |
+| `clock_behind` | boolean | the clock guard stands (§15.6): nothing goes for its age, `expires_ns` or `older_than_ns`. Optional, `false` when left out |
 | `max_size` | string | `trash.max_size`, a percentage (§29.5) |
 | `disks` | array of objects | `id`, and `capacity` as the catalog last recorded it, null when none was |
-| `entries` | array of objects | the trash, in any order: `disk`, `op`, `reason`, `size` (null when unknown), `deleted_ns`, `expires_ns`, and `held` for an entry that reached the trash in this run's reprise |
+| `entries` | array of objects | the trash, in any order: `disk`, `op`, `reason`, `size` (null when unknown), `deleted_ns`, `expires_ns`, `held` for an entry that reached the trash in this run's reprise, and, for a `surplus`, `rebalance` or `renamed` entry, `unbacked` when the catalog has no verified copy of a file that holds its version on another disk that can be read, and `live` when the catalog still has a file with its version: `unbacked` alone, it never goes for room; with `live` too, it goes for no reason. The three are optional, and false when left out |
 | `purge` | array of objects | what goes, by operation: `op` and `why`, one of `expired`, `older-than` and `max-size` |
 | `full` | array of strings | the disks whose trash still holds more than `max_size` of their capacity once those are gone, by id in byte order |
 | `error` | boolean | `true` when a reason is outside the closed list, a size, a capacity or the age is negative, an operation id is below 1 or appears twice, or a disk is unlisted or listed twice |
@@ -408,11 +416,12 @@ What standard error, the human text of `atoll rules check` and the message of a 
 | `kind` | string | `trash`, `restore`, `rename`, `unlink` for a purge, `mkdir`, or `rmdir` |
 | `source`, `target` | string | `absent`, `same` or `other`, compared with `ops.file_key`, and for `mkdir` with being a folder. An `unlink` or an `rmdir` has no target, and a `mkdir` no source |
 | `changed` | boolean | optional: for `trash`, whether the file at the target, by its inode, is no longer what the copy's row says, by its size or its modification time: with the source holding that inode too, one file with two names, edited in place since; alone, not the copy, whatever has its inode number, so `other` (§17.2). With no row of that inode, true when both names lead to the file, as nothing says it is as it was, and false when the target alone does, whose inode is then all there is to go by; never for a link of the guard, which has no row |
+| `given_up` | boolean | optional, for `trash` alone: Atoll's own view journaled the move and gave it up, at the removal of a failed disk its operation needed (§25). Where the table would finish the move with the copy's name in the library free, or held by the copy itself, the move is undone, and the copy at its path again: its name in the trash goes, or the copy goes back, with its event. A name taken by another file leaves the entry in the trash, as the table says |
 | `action` | string | `finish` or `undo` |
 | `remove_source`, `remove_target` | boolean | which name must go |
 | `move_back` | boolean | whether the file at the target goes back to the source |
 | `warn` | boolean | whether it gets an `op-undone` event |
-| `error` | boolean | `true` on an unknown word or kind, or a name that kind does not have or lacks |
+| `error` | boolean | `true` on an unknown word or kind, a name that kind does not have or lacks, or `given_up` on another kind than `trash` |
 
 ### `create_row.json` — what the row of a copy made records (§14.2, §17.2)
 
@@ -465,9 +474,9 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | Field | Type | Meaning |
 |---|---|---|
 | `file` | object | `state` (one of §4), `size`, `hash` when it has one, and `running` when a job of it is running |
-| `copies` | array of objects | in any order, pending copies left out: `disk`, `position`, `verdict`, `other` when a `replaced` copy holds what is no regular file or the file another copy of its disk moved to, `state`, `size` (what its look found for a changed copy, what its row says otherwise), `due` when a changed copy's `settle` has passed, `ctime_not_later` when a changed copy's change time, as its look found it, is not later than what its row says, `readable` when its disk can be read, and `hash` when it has been read. Booleans are `false` when absent |
+| `copies` | array of objects | in any order, pending copies left out: `disk`, `position`, `verdict`, `other` when a `replaced` copy holds what is no regular file or the file another copy of its disk moved to, `state`, `size` (what its look found for a changed copy, what its row says otherwise), `due` when a changed copy's `settle` has passed, `ctime_not_later` when a changed copy's change time, as its look found it, is not later than what its row says, `readable` when its disk can be read, `aside` when it is set aside (§7), `chosen` when a copy set aside is one its user chose or made there, which says nothing of a copy that is not set aside, `mtime_moved` when a changed copy's modification time, as its look found it, is not its row's, `unreadable` when a read of a changed copy failed on a disk that confirms, and `hash` when it has been read. Booleans are `false` when absent |
 | `decision` | object | `kind` (`none`, `wait`, `read`, `modified`, `metadata` or `conflict`), and when they apply, by position: `read`, the copies to read before deciding; `changed`; `stale`, the copies a modification makes stale; `reference`, the copy read to compare with where the file had no hash; `hash`, what the file's hash becomes |
-| `error` | boolean | `true` on an unknown word, a pending copy, a disk or a position that appears twice, `other` on a copy not `replaced`, or `ctime_not_later` on a copy not changed, neither `edited` nor `replaced` without `other` |
+| `error` | boolean | `true` on an unknown word, a pending copy, a disk or a position that appears twice, `other` on a copy not `replaced`, or `ctime_not_later` or `unreadable` on a copy not changed, neither `edited` nor `replaced` without `other` |
 
 ### `metadata.json` — what a metadata-only change applies to the other copies (§15.4)
 
@@ -503,6 +512,7 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `first_seen_ns` | integer | the file's `first_seen_ns` |
 | `copies` | array of objects | its copies, in the order given: `disk`, `state`, `disk_state`, `created_by` (`user` or `atoll`) and `first_seen_ns`, all required; `verified`, `true` for a copy a read verified (`copies.verified_ns` set), `false` when left out |
 | `aside` | array of strings | the disks of the copies set aside, in the order of `copies`: each a user copy first seen after its file and never verified, `ok`, `surplus` or `unavailable`, while another copy that is not one is `ok`, `surplus` or `unavailable` on a disk not `failed` or `retired` |
+| `aside_of_a_change` | array of strings | the disks of the copies set aside for the decision of a changed copy alone (§15.4), in the order of `copies`: the same, whatever the state of the other copy's disk, `failed` or `retired` too; the disks of `aside` when left out |
 
 ### `view_node.json` — what a path of Atoll's own view presents (§21.2)
 
@@ -511,16 +521,21 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `cache_in_view` | boolean | whether the view presents the cache disks, as Atoll's own view does; `false` when left out, as with mergerfs, whose line leaves them out (`specs.md` §19) |
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `original.json` has them; `role`, `data` when left out |
 | `file` | object | optional: the file at the path, as its row holds it: `state`, `size`, `mtime_ns` and `copies`, all required; `original`, the disk `files.original_disk` names, when it names one; `conflict_held`, `true` when the file holds a conflict (§4); and `first_seen_ns`, the earliest of its copies' when left out |
-| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink`, `creation_ns` and `file_key`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise; `created_by` (`user` when left out) and `unverified` (`false`), `true` for a copy no read verified, which with the file's `first_seen_ns` say whether the copy is set aside (`aside.json`): presented only when no other copy is eligible |
+| `file.copies` | array of objects | its copies: `disk`, `state` and `first_seen_ns`, required; `size`, `mtime_ns`, `mode`, `uid`, `gid`, `nlink`, `creation_ns` and `file_key`, each left out when its row holds none; `gone_kind`, what the last look found when the copy's clock runs (`moved`, `gone`, `uncertain` or `own`), and `old_path`, the name it sits at when it has not followed its file's rename, each left out otherwise; `created_by` (`user` when left out) and `unverified` (`false`), `true` for a copy no read verified, which with the file's `first_seen_ns` say whether the copy is set aside (`aside.json`): presented only when no other copy is eligible. A `corrupt` copy holds the path where no copy of the file is `ok` or `surplus`: its last copy |
 | `entries` | array of objects | optional: the entries at the path, one a disk: `disk` and `kind` (`dir`, `symlink` or `ignored`), required; `mode`, `uid`, `gid`, `size`, `mtime_ns` and `target`, each left out when its row holds none |
 | `node` | object or null | what the path presents, null when it is absent: `kind` (`file`, `dir` or `symlink`), `disk`, the disk whose copy or entry it presents, `mode`, `uid`, `gid`, `size`, `mtime_ns` and `nlink`; `file_key`, the key of the copy a file presents, left out when its row holds none (`view_number.json`); `target` for a symlink, and `ignored`, `true` for an ignored file. The view's own process is owned by 4242:4343 in every case |
 
-### `view_number.json` — which paths of Atoll's own view share their inode number (§21.2)
+### `view_number.json` — the inode number of each path of Atoll's own view (§9, §21.2)
+
+The bytes numbered are the path's, or for a file of several links whose row records its key a byte 0, the disk's id, a byte 0 and the file key. They are hashed by BLAKE3 in its keyed mode under `key`; the first eight bytes of the hash, read as a little-endian integer, are a word, and the number is 2 plus the word modulo 2^64 − 3. A case has either `key`, `nodes` and `same`, or `word` and `number`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `nodes` | array of objects | what each path presents, as `view_node.json`'s `node` says it: `path`, `kind` (`file`, `dir` or `symlink`), `disk` and `nlink`, required; `file_key`, left out when the copy's row records none |
+| `key` | string | the key of the pool's catalog (`meta`, `view_number_key`): 32 bytes, as 64 hexadecimal digits in lower case |
+| `nodes` | array of objects | what each path presents, as `view_node.json`'s `node` says it: `path`, `kind` (`file`, `dir` or `symlink`), `disk` and `nlink`, required; `file_key`, left out when the copy's row records none; and `number`, the path's inode number under `key`, in decimal as a string, as it may be past what a JSON number holds |
 | `same` | array of arrays of integers | the groups of paths, by their index in `nodes`, that share one number; any two paths not in one group have two |
+| `word` | string | in a case of its own: the first eight bytes of a hash, read as a little-endian integer, in decimal |
+| `number` | string | in that case: the number of that word, in decimal |
 
 ### `view_part_path.json` — where the file of a part the view wrote in parallel is now (§21.2)
 
@@ -568,10 +583,25 @@ A look is `inode`, `size`, `mtime`, `ctime`, and `btime` when the file has a cre
 | `disks` | array of objects | the disks: `id`, `position` and `state`, as `view_node.json` has them; `role`, `data` when left out; `tags`, none when left out |
 | `copies` | array of objects | the file's copies: `disk` and `state`, required; `gone_kind` and `old_path`, as `view_node.json` has them, each left out when the copy has none; `first_seen_ns` (0), `created_by` (`user`) and `unverified` (`false`), which say whether the copy is set aside (`aside.json`): one is never read, but the copy presented |
 | `first_seen_ns` | integer | the file's `first_seen_ns`, the earliest of its copies' when left out |
+| `file_state`, `conflict_held` | string, boolean | the file's state, `ok` when left out, and whether the file, `corrupt`, holds a conflict, `false` when left out: of a file in `conflict`, or `corrupt` while it holds one, the copy presented alone is read, as its copies hold several versions |
 | `presented` | string | the disk whose copy the path presents, the original (`view_node.json`) |
 | `policy` | string | `read.policy`: `oldest` or `prefer-spinning` |
 | `classes` | array of strings | `read.classes` |
 | `read` | array of strings | the disks whose copy the view opens, best first |
+
+### `view_fallover.json` — which copies stand for a copy Atoll's own view cannot read (§7, §21.2)
+
+A read of the copy a file holds open failed, or, with `at_open`, the copy presented could not be opened for another reason than its absence. The view then opens each disk of `fallover` in turn; at a read, it reads the first whose own descriptor says what its own row holds, which is no pure question and is not in the vectors.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `at_open` | boolean | whether the failure is of the open, `false` when left out: nothing was read yet, and no `look` is given or asked |
+| `cache_in_view`, `disks`, `first_seen_ns`, `file_state`, `conflict_held`, `policy`, `classes` | | as `view_read.json` has them |
+| `copies` | array of objects | the file's copies, as `view_read.json` has them, each with what its row holds, left out when it holds none: `size`, `mtime_ns`, `ctime_ns`, `file_key` and `creation_ns` |
+| `read` | string | the disk of the copy that failed: the one read, or with `at_open` the one presented |
+| `look` | object | what the descriptor of the copy read says of it: `size`, `mtime_ns`, `ctime_ns` and `file_key`; left out when it says nothing, and with `at_open` |
+| `failed` | array of strings | the disks whose copy a read of this open file failed on, `read` among them; with `at_open`, those the open tried |
+| `fallover` | array of strings | the disks whose copy stands for the one that failed, best first; empty when none does |
 
 ### `view_access.json` — what Atoll's own view checks on a disk before it acts there for a caller (§21.2)
 
@@ -642,6 +672,14 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 | `precision_ns` | integer | the precision; 0, unknown, and 1 compare exactly |
 | `same` | boolean | whether each, divided by the precision and rounded down, toward the past, gives the same number |
 
+### `job_wait.json` — how long a job put back waits (§14.1)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `settle_ns` | integer | the `settle` of the job's file, in nanoseconds |
+| `attempts` | integer | the job's attempts, this failure counted |
+| `wait_ns` | integer | how long it waits from the failure before it is due again |
+
 ### `min_free.json` — what `min_free` leaves to fill (§13.1)
 
 | Field | Type | Meaning |
@@ -668,6 +706,7 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 | `reloaded` | boolean | the configuration was read again since the last pass |
 | `after_pass` | boolean | the last step the daemon took was a pass, a check aside: another step due then runs before a pass whose every reason is `events` or `due`, and `because` is empty |
 | `hash_pending` | boolean | files may be waiting for their hash |
+| `hash_kept` | boolean | with `hash_pending`, the read of a file's copies for its hashes was left at the end of a slice, kept open by the daemon: it goes on to its file's end, outside the window too |
 | `changed_pending` | boolean | the last pass left files whose changed copies must be read to be decided (§15.4) |
 | `purge_pending` | boolean | the purge of the trash stopped at its slice with entries left (§17) |
 | `scrub_pending` | boolean | copies may be due for the scrub |
@@ -688,7 +727,8 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 | `notify` | boolean | `true` when the media servers are to be told now: `notify_due_ns` has come |
 | `smart` | boolean | `true` when the disks' SMART is to be read now: `smart_due_ns` has come |
 | `balance` | boolean | `true` when the daemon is to balance now: `balance_due_ns` has come |
-| `read_hashes` | boolean | `true` when the hashes of new files are to be read now: `hash_pending`, inside the window |
+| `read_hashes` | boolean | `true` when the hashes of new files are to be read now: `hash_pending`, inside the window, or with `hash_kept` outside it |
+| `read_kept_only` | boolean | `true` when `read_hashes` is outside the window: the read kept goes on, and no file is started |
 | `backup` | boolean | `true` when the catalog is to be backed up now: `backup_pending`, inside the window, and no hash to read |
 | `scrub` | boolean | `true` when the scrub is to run now: `scrub_pending`, inside `scrub_window`, its budget not spent in this stretch, no hash to read and no backup due |
 | `scrub_opened_ns` | integer | with `scrub_pending`, inside `scrub_window`, when this stretch of it began; left out otherwise |

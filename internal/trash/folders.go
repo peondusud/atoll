@@ -41,21 +41,54 @@ func (s *Session) leftByEarlierRuns(ctx context.Context) error {
 	if err := catalog.LeftSince(ctx, s.db, from, upTo, s.Left); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	s.tidying = true
+	s.tidying, s.journalRead = true, upTo
 	return nil
+}
+
+// lookedThrough reads the journal once more for a look at the folders, and gives the operation through which that
+// look may be recorded (specs.md §17.5). It takes in the folders of the operations done since this run last read the
+// journal: another process's, as Atoll's own view sends a copy to the trash beside a pass (specs.md §21.2), which no
+// run would look at once the record passed them. And the record stops below the first operation trash or rename
+// still planned: the journal names its folder only once a reprise finishes it, for the run after that to read (the
+// maintainer's remedy of 2026-12-10, flaw 74 of conformance/models/README.md).
+//
+// The order of the three reads is what makes it hold beside another process: an operation up to the last one, read
+// first, is either still planned at the second read, and the record stops below it, or resolved by then, and the
+// third read finds it done.
+func (s *Session) lookedThrough(ctx context.Context) (int64, error) {
+	through, err := catalog.HighestOp(ctx, s.db)
+	if err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	if !s.tidying {
+		return through, nil
+	}
+	planned, err := catalog.FirstPlannedMove(ctx, s.db)
+	if err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	if err := catalog.LeftSince(ctx, s.db, s.journalRead, through, s.Left); err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	s.journalRead = through
+	if planned != 0 && planned <= through {
+		return planned - 1, nil
+	}
+	return through, nil
 }
 
 // RemoveEmptied removes the folders Atoll made that its own operations of this run, or of a run stopped before its
 // end, left empty, then each folder above one it removed that this left empty, the deepest first (specs.md §17.5). A
 // folder that holds anything, or that is not the one Atoll made, stays, and so do those above it. A run that may not
-// write removes nothing. Once every folder was looked at, on disks that could be written to, the journal records it.
+// write removes nothing. Once every folder was looked at, on disks that could be written to, the journal records it,
+// through the last operation it read, or the last below one still planned (lookedThrough).
 func (s *Session) RemoveEmptied(ctx context.Context) error {
 	if !s.apply {
 		return nil
 	}
-	through, err := catalog.HighestOp(ctx, s.db)
+	through, err := s.lookedThrough(ctx)
 	if err != nil {
-		return fmt.Errorf("catalog: %w", err)
+		return err
 	}
 	emptied := s.emptied
 	s.emptied = map[string]map[string]bool{}

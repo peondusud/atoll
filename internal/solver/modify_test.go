@@ -25,6 +25,10 @@ type modVector struct {
 		Due      bool         `json:"due"`
 		NotLater bool         `json:"ctime_not_later"`
 		Readable bool         `json:"readable"`
+		Aside    bool         `json:"aside"`
+		Chosen   bool         `json:"chosen"`
+		Moved    bool         `json:"mtime_moved"`
+		Unread   bool         `json:"unreadable"`
 		Hash     *string      `json:"hash"`
 	} `json:"copies"`
 	Decision *struct {
@@ -57,7 +61,8 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		}
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
-			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Hash: hashOf(c.Hash),
+			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, MtimeMoved: c.Moved, Unreadable: c.Unread,
+			Hash: hashOf(c.Hash),
 		})
 	}
 	return in
@@ -86,8 +91,11 @@ func TestModificationVectors(t *testing.T) {
 	}
 }
 
-// A modification never makes stale a copy it calls changed, never leaves a copy it was not given, and never
-// overwrites anything without a content that differs from what it overwrites, read or told by its size.
+// A modification never makes stale a copy it calls changed, never leaves a copy it was not given, never
+// overwrites anything without a content that differs from what it overwrites, read or told by its size, and is
+// never decided from changed copies that are each set aside, which no read has verified, but for one its user chose
+// or made there that was written: of another size, replaced, or with a modification time that moved (specs.md §7,
+// §15.4).
 func TestModifyNeverOverwritesTheSame(t *testing.T) {
 	verdicts := []CopyVerdict{VerdictUnknown, VerdictThere, VerdictEdited, VerdictReplaced, VerdictMoved, VerdictGone}
 	states := []CopyState{CopyOK, CopySurplus, CopyStale, CopyUnavailable}
@@ -99,7 +107,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		x ^= x << 5
 		return int(x % uint32(n))
 	}
-	modified := 0
+	modified, unread := 0, 0
 	for range 200000 {
 		in := &ModInput{State: StateOK, Size: int64(next(3)), Hash: hashes[next(3)], Running: next(10) == 0}
 		for p := range next(4) + 1 {
@@ -107,6 +115,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			in.Copies = append(in.Copies, ModCopy{
 				Disk: string(rune('a' + p)), Position: p, Verdict: v, Other: v == VerdictReplaced && next(5) == 0,
 				State: states[next(len(states))], Size: int64(next(3)), Due: next(5) != 0, Readable: next(5) != 0, Hash: hashes[next(3)],
+				Aside: next(3) == 0, Chosen: next(3) == 0, MtimeMoved: next(3) == 0,
 			})
 		}
 		d, err := Modify(in)
@@ -129,10 +138,26 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		if len(changed) == 0 || len(d.Changed)+len(d.Stale) != len(in.Copies) {
 			t.Fatalf("%+v: %+v", in, d)
 		}
+		if !slices.ContainsFunc(d.Changed, func(disk string) bool {
+			c := changed[disk]
+			return !c.Aside || c.Chosen && (c.Verdict != VerdictEdited || c.MtimeMoved || c.Size != in.Size)
+		}) {
+			t.Fatalf("a modification from copies set aside alone, none of them one its user chose and wrote: %+v: %+v", in, d)
+		}
 		for _, s := range d.Stale {
 			if changed[s] != nil {
 				t.Fatalf("%+v: %+v", in, d)
 			}
+		}
+		// A file never read is modified against a reference that is not set aside: one set aside may hold an older
+		// version, which another content than it does not make stale.
+		if in.Hash == nil && len(d.Stale) > 0 && changed[d.Changed[0]].Size == in.Size {
+			if !slices.ContainsFunc(in.Copies, func(c ModCopy) bool {
+				return changed[c.Disk] == nil && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) && c.Readable && !c.Aside
+			}) {
+				t.Fatalf("a modification of a file never read against a reference set aside: %+v: %+v", in, d)
+			}
+			unread++
 		}
 		for _, c := range changed {
 			if !c.Due || c.State == CopyStale || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced) || c.Other {
@@ -143,6 +168,9 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 		}
+	}
+	if unread == 0 {
+		t.Fatal("no modification of a file never read against a reference")
 	}
 	if modified == 0 {
 		t.Fatal("no case was modified")

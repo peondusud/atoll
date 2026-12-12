@@ -4,6 +4,10 @@
 # 33 minutes there). Part 1 is every package but internal/jobs; the others share internal/jobs's tests, each by its
 # index in the list go test gives, so that every test runs in exactly one part.
 #
+# Whole, a package has 90 minutes, where a part has the 45 of its runner: test/ci/run.sh runs the race beside qemu and
+# TLC on one machine, and internal/jobs, whose tests sync every write, passed 45 minutes there beside other runs
+# (2026-12-10: stopped at 45 minutes in a test that had run for 1 s, every other package passed).
+#
 #   test/ci/race.sh            every package, as test/ci/run.sh runs it
 #   RACE_PART=2/4 test/ci/race.sh
 set -euo pipefail
@@ -12,7 +16,7 @@ GO=${GO:-go}
 heavy=github.com/peondusud/atoll/internal/jobs
 
 if [ -z "${RACE_PART:-}" ]; then
-	exec $GO test -race -timeout 45m ./...
+	exec $GO test -race -timeout 90m ./...
 fi
 
 i=${RACE_PART%/*}

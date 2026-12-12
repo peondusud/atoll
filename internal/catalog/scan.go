@@ -709,6 +709,11 @@ func Entries(ctx context.Context, db *sql.DB) ([]EntryKey, error) {
 
 // Disks gives every disk, retired ones included, by position.
 func Disks(ctx context.Context, db *sql.DB) ([]Disk, error) {
+	return disksOf(ctx, db)
+}
+
+// disksOf is Disks, of the catalog or of a transaction on it.
+func disksOf(ctx context.Context, db rowsQuerier) ([]Disk, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, fs_uuid, fs_type, mount_path, root, workdir, role, position, COALESCE(domain, ''), tags,
 			capacity_bytes IS NOT NULL, COALESCE(capacity_bytes, 0), COALESCE(free_bytes, 0), state, COALESCE(last_seen_ns, 0),
@@ -966,6 +971,28 @@ func SetMarkerSeen(ctx context.Context, db *sql.DB, disk, uuid string, nowNS int
 		return fmt.Errorf("disk %s: %w", disk, err)
 	}
 	return nil
+}
+
+// HeldMissing gives the disks the catalog holds missing, by id: those a check that knows the catalog finds again only
+// by a confirmation that passes (specs.md §10).
+func HeldMissing(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id FROM disks WHERE state = 'missing' ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("disks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	held := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("disks: %w", err)
+		}
+		held[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("disks: %w", err)
+	}
+	return held, nil
 }
 
 // MarkersSeen gives, by disk id, the identifier on which each disk's own marker was seen, for the disks whose own

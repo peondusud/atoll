@@ -89,6 +89,10 @@
         {
           "path": "media/b",
           "text": "x"
+        },
+        {
+          "path": "Atoll/tmp/1.part",
+          "text": "x"
         }
       ]
     },
@@ -107,6 +111,10 @@
         {
           "path": "media/b",
           "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
         }
       ]
     },

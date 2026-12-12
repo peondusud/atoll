@@ -63,7 +63,7 @@ func capacity(ctx context.Context, c *config.Config) (out *capacityOutput, err e
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

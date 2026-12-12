@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -139,6 +140,9 @@ func TestAWatchThatEndedIsNotAlive(t *testing.T) {
 	if w.Alive("t1") {
 		t.Error("a disk never watched is alive")
 	}
+	if err := w.Ended("t1"); err != nil {
+		t.Errorf("the watch of a disk never watched ended with %v", err)
+	}
 	src := newBrokenSource(t)
 	if err := w.arm("t1", src); err != nil {
 		t.Fatal(err)
@@ -164,10 +168,33 @@ func TestAWatchThatEndedIsNotAlive(t *testing.T) {
 	if w.Alive("t1") {
 		t.Error("a watch that ended is alive")
 	}
+	// What ended it is kept for whoever watches the disk again, which says it.
+	if err := w.Ended("t1"); !errors.Is(err, unix.EBADF) {
+		t.Errorf("the watch ended with %v, want its source's error", err)
+	}
 	// Stopping it after is nothing, and the disk can be watched again.
 	w.Stop("t1")
 	if w.Alive("t1") {
 		t.Error("a watch stopped is alive")
+	}
+	if err := w.Ended("t1"); err != nil {
+		t.Errorf("the watch of a disk no longer watched ended with %v", err)
+	}
+}
+
+// A watch that still reads has not ended, whatever its source will say.
+func TestAWatchThatReadsHasNotEnded(t *testing.T) {
+	w := NewWatcher(WatcherOptions{Now: func() int64 { return 7 }, Inotify: true})
+	defer w.Close()
+	top := t.TempDir()
+	if err := os.Mkdir(filepath.Join(top, "media"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Watch(t.Context(), &config.Disk{ID: "t1", Mount: top, Root: "media"}, Unbounded); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Ended("t1"); err != nil || !w.Alive("t1") {
+		t.Errorf("a watch that reads: ended with %v, alive %v", err, w.Alive("t1"))
 	}
 }
 

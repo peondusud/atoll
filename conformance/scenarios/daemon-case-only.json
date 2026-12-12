@@ -131,6 +131,10 @@
         {
           "path": "media/film",
           "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
         }
       ]
     }

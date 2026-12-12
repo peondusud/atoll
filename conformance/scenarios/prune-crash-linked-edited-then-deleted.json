@@ -159,6 +159,10 @@
         {
           "path": "Atoll/trash",
           "kind": "dir"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
         }
       ]
     }

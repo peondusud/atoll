@@ -130,7 +130,7 @@ func TestACatalogThatCannotBeRead(t *testing.T) {
 			_, err := ReadStatus(ctx, b.db, "", nil, func(*catalog.FileRow) error { return nil })
 			return err
 		},
-		"hashes":   func() error { _, err := HashNew(ctx, b.db, c, b, b.now+1); return err },
+		"hashes":   func() error { _, err := oneSlice(ctx, b.db, c, b, b.now+1); return err },
 		"replicas": func() error { return ReadReplicas(ctx, b.db, c, b, b.now, all, all) },
 	} {
 		if err := call(); err == nil {

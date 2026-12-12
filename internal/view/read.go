@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -19,13 +20,22 @@ type ReadPolicy struct {
 	Classes []string
 }
 
+// oneVersion says whether a file's copies in sync hold one version, so that one may be read for another. Not those of a
+// file in conflict, or corrupt while it holds one: each holds its own until the conflict is resolved, and their rows
+// stay as they were (specs.md §15.4, §15.7).
+func oneVersion(file *File) bool {
+	return file.State != solver.StateConflict && !file.ConflictHeld
+}
+
 // ReadOrder gives the disks whose copy of a file the view opens, best first (specs.md §7, §21.2,
-// conformance/vectors/view_read.json). With "oldest", the copy presented alone. With "prefer-spinning", the copies that
-// hold the file at its path on a data disk online, standby, readonly or draining, but those set aside (asideOf), and
-// the copy presented in any case: those on a disk not in standby first, then by the first class of read.classes the
-// disk carries, then the copy presented, then by position.
+// conformance/vectors/view_read.json). With "oldest", the copy presented alone. With "prefer-spinning", the copies in
+// sync at the file's path on a data disk online, standby, readonly or draining, but those set aside (asideOf), and
+// the copy presented in any case, a file's last copy, corrupt, among them: those on a disk not in standby first, then
+// by the first class of read.classes the disk carries, then the copy presented, then by position. Of a file in
+// conflict, or corrupt while it holds one, the copy presented alone, whatever the policy: the others hold other
+// versions.
 func ReadOrder(disks []Disk, file *File, presented string, p ReadPolicy) []string {
-	if !p.PreferSpinning {
+	if !p.PreferSpinning || !oneVersion(file) {
 		return []string{presented}
 	}
 	byID := make(map[string]*Disk, len(disks))
@@ -49,7 +59,7 @@ func ReadOrder(disks []Disk, file *File, presented string, p ReadPolicy) []strin
 	for i := range file.Copies {
 		c := &file.Copies[i]
 		d := byID[c.Disk]
-		if c.Disk == presented || d == nil || d.Cache || !holds(c) || !readsFrom(d.State) || slices.Contains(aside, c.Disk) ||
+		if c.Disk == presented || d == nil || d.Cache || !inSync(c) || !readsFrom(d.State) || slices.Contains(aside, c.Disk) ||
 			slices.ContainsFunc(list, func(r reader) bool { return r.id == c.Disk }) {
 			continue
 		}
@@ -112,9 +122,9 @@ func (t *Tree) WithCache(inView bool) *Tree {
 
 // Open opens the data of a file node for reading, one name at a time below a disk's root and following no symlink:
 // from the disk the node presents with read.policy = "oldest", and from the first copy ReadOrder gives that opens with
-// "prefer-spinning", which the file keeps until it is closed (specs.md §7, §21.2). With none, it gives the first one's
-// error.
-func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error) {
+// "prefer-spinning", which the file keeps until it is closed, or until a read of it fails and falls over to another
+// copy in sync (ReadFile; specs.md §7, §21.2). With none, it gives the first one's error.
+func (t *Tree) Open(ctx context.Context, path string, n *Node) (*ReadFile, error) {
 	order := []string{n.Disk}
 	if t.read.PreferSpinning && n.Kind == NodeFile && !n.Ignored {
 		var err error
@@ -126,7 +136,7 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 	for _, disk := range order {
 		f, err := t.openOn(disk, path)
 		if err == nil {
-			return f, nil
+			return t.reading(ctx, path, f, disk), nil
 		}
 		if first == nil {
 			first = err
@@ -143,7 +153,7 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 		for _, p := range old {
 			for _, disk := range order {
 				if f, err := t.openOn(disk, p); err == nil {
-					return f, nil
+					return t.reading(ctx, path, f, disk), nil
 				}
 			}
 		}
@@ -158,7 +168,24 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (fsx.File, error)
 		}
 		for _, disk := range next {
 			if f, err := t.openOn(disk, path); err == nil {
-				return f, nil
+				return t.reading(ctx, path, f, disk), nil
+			}
+		}
+	}
+	// The copy presented cannot be opened, and is not gone from its name: its disk fails, or the view's check found it
+	// lost. Another copy in sync holds the same bytes, and is opened in its place, rather than an error while one is
+	// sound (specs.md §21.2; the maintainer, 2026-12-09).
+	if first != nil && !fsx.IsAbsent(first) && n.Kind == NodeFile && !n.Ignored {
+		next, names, err := t.openFallover(ctx, path, n, order)
+		if err != nil {
+			return nil, err
+		}
+		for _, disk := range next {
+			for _, name := range names {
+				if f, err := t.openOn(disk, name); err == nil {
+					slog.Warn("the copy the view presents cannot be opened, and another copy in sync is read", "path", path, "disk", n.Disk, "from", disk, "error", first)
+					return t.reading(ctx, path, f, disk), nil
+				}
 			}
 		}
 	}
@@ -180,9 +207,10 @@ func (t *Tree) oldNames(ctx context.Context, path string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(s.Paths), func(p string) bool { return p == path }), nil
 }
 
-// nextCopies gives the disks of the other copies that hold a file at its path, those Open did not try, in the order of
-// §7: the original among them, then the original of the rest, and so on. None when the path presents another thing now,
-// or what the view's own operations made, which no row holds.
+// nextCopies gives the disks of the other copies in sync that hold a file at its path, those Open did not try, in the
+// order of §7: the original among them, then the original of the rest, and so on. None when the path presents another
+// thing now, or what the view's own operations made, which no row holds; none of a file in conflict, whose copies hold
+// several versions; and never a corrupt copy, which holds its file's path only when the file has no copy in sync.
 func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []string) ([]string, error) {
 	disks, err := t.disks(ctx)
 	if err != nil {
@@ -205,8 +233,11 @@ func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []str
 		if file == nil {
 			continue
 		}
+		if !oneVersion(file) {
+			return nil, nil
+		}
 		rest := *file
-		rest.Copies = slices.DeleteFunc(slices.Clone(file.Copies), func(c Copy) bool { return slices.Contains(tried, c.Disk) })
+		rest.Copies = slices.DeleteFunc(slices.Clone(file.Copies), func(c Copy) bool { return slices.Contains(tried, c.Disk) || !inSync(&c) })
 		var out []string
 		for len(rest.Copies) > 0 {
 			got, err := Present(disks, &rest, nil, t.self)

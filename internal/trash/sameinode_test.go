@@ -63,7 +63,7 @@ func TestAFileWithTheCopysInodeGoesBackFromTheTrash(t *testing.T) {
 						return syscall.EINVAL
 					case "sync":
 						syncs++
-						if syncs == syncsOfAFirstMove-1 {
+						if syncs == syncAfterTheLink {
 							fire()
 							if err := os.Remove(filepath.Join(b.dirs["t3"], "media", "a")); err != nil {
 								b.t.Fatal(err)

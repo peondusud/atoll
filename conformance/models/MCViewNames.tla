@@ -16,6 +16,12 @@ TwoOn == [f \in {1, 2} |-> {1, 2}]
 AlonePath == [f \in {1, 2} |-> <<1, f>>]
 AloneOn == [f \in {1, 2} |-> IF f = 1 THEN {1, 2} ELSE {2}]
 
+\* D/x on disk 2 alone and D/y on disk 1 alone: a replacement of one onto the other is made on a disk that holds no
+\* copy at the new name, whichever replaces, the copy presented sent to the trash of the other disk (the maintainer's
+\* decision 8 of 2026-12-09).
+ApartPath == [f \in {1, 2} |-> <<1, f>>]
+ApartOn == [f \in {1, 2} |-> IF f = 1 THEN {2} ELSE {1}]
+
 \* D/x on disk 1 alone, the folder D on disk 1 alone: a user making a folder at its old name on disk 2 once the view
 \* renamed it (the maintainer's remedy of 2026-12-04, "Journal the holders").
 BornPath == [f \in {1} |-> <<1, 1>>]

@@ -124,7 +124,7 @@ func (d *Disk) SaveChunk(op *Op, index int64, data []byte, copyStat *fsx.Stat) e
 		return err
 	}
 	defer target.close()
-	if err := d.moveNoReplace(tmp.Dir, name, target.Dir, chunk, byKey(keyOf(&partStat))); err != nil {
+	if err := d.moveNoReplace(tmp.Dir, name, target.Dir, chunk, byKey(keyOf(&partStat)), byLink); err != nil {
 		return err
 	}
 	if err := syncEntry(target.Dir, chunk); err != nil {

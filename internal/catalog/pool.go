@@ -2,7 +2,9 @@ package catalog
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/names"
+	"github.com/peondusud/atoll/schema"
 )
 
 // Create makes a catalog for a pool, with its folder, if it does not exist, and reports whether it
@@ -21,6 +24,17 @@ func Create(ctx context.Context, file, poolID string) (created bool, err error) 
 	existed, err := fsx.Exists(file)
 	if err != nil {
 		return false, fmt.Errorf("catalog %q: %w", file, err)
+	}
+	if existed {
+		// One that has its pool is another process's to work on, and atoll init holds no lock: it is looked at as it
+		// is, and nothing is brought up to date (specs.md §9, §25). One that has none is one whose making stopped
+		// short, which nothing opens: it is made here.
+		switch err := lookAsItIs(ctx, file, poolID); {
+		case err == nil:
+			return false, nil
+		case !errors.Is(err, errNoPool):
+			return false, err
+		}
 	}
 	if !existed {
 		if err := fsx.MkdirAllClosed(path.Dir(file)); err != nil {
@@ -50,18 +64,79 @@ func writeMeta(ctx context.Context, db *sql.DB, poolID string) error {
 		case current != nil && *current != poolID:
 			return fmt.Errorf("it belongs to the pool %q, and the configuration says %q", *current, poolID)
 		case current != nil:
-			return nil
+			return ensureNumberKey(ctx, tx)
 		}
 		for _, row := range [][2]string{{"pool_id", poolID}, {"lpath_key_version", names.CollisionKeyVersion}} {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO meta(key, value) VALUES (?, ?)", row[0], row[1]); err != nil {
 				return fmt.Errorf("meta: %w", err)
 			}
 		}
-		return nil
+		return ensureNumberKey(ctx, tx)
 	})
 }
 
-func metaValue(ctx context.Context, tx *sql.Tx, key string) (*string, error) {
+// numberKeyRow is the row of meta that holds the key of the inode numbers of Atoll's own view: 32 bytes drawn at
+// random when the catalog is made, in hexadecimal, lower case (specs.md §9, §21.2).
+const numberKeyRow = "view_number_key"
+
+// ensureNumberKey draws the key of the view's inode numbers where the catalog holds none, as one a release before the
+// key made, or holds what is no key. A key that is there stays: the numbers are the same from a mount to the next.
+func ensureNumberKey(ctx context.Context, tx *sql.Tx) error {
+	current, err := metaValue(ctx, tx, numberKeyRow)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		if _, ok := parseNumberKey(*current); ok {
+			return nil
+		}
+	}
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return fmt.Errorf("the key of the view's inode numbers: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", numberKeyRow, hex.EncodeToString(key[:])); err != nil {
+		return fmt.Errorf("meta: %w", err)
+	}
+	return nil
+}
+
+// parseNumberKey reads a key as its row holds it: 64 hexadecimal digits, lower case, which is what the key read
+// writes back.
+func parseNumberKey(text string) (key [32]byte, ok bool) {
+	raw, err := hex.DecodeString(text)
+	if err != nil || len(raw) != len(key) || hex.EncodeToString(raw) != text {
+		return key, false
+	}
+	copy(key[:], raw)
+	return key, true
+}
+
+// ViewNumberKey is the key of the inode numbers of Atoll's own view, which the catalog of a pool holds from the time
+// it is made, or from its first opening by a release that has the key (specs.md §9, §21.2). It is a secret of the
+// pool: who has it can make a name of the number of another, and no command prints it.
+func ViewNumberKey(ctx context.Context, db *sql.DB) ([32]byte, error) {
+	var text string
+	err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", numberKeyRow).Scan(&text)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return [32]byte{}, fmt.Errorf("meta: no %s: the catalog draws one when a command opens it", numberKeyRow)
+	case err != nil:
+		return [32]byte{}, fmt.Errorf("meta: %w", err)
+	}
+	key, ok := parseNumberKey(text)
+	if !ok {
+		return [32]byte{}, fmt.Errorf("meta: %s is not 64 hexadecimal digits: the catalog draws another when a command opens it", numberKeyRow)
+	}
+	return key, nil
+}
+
+// rowReader reads a row: a transaction, or the catalog itself where nothing is written.
+type rowReader interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func metaValue(ctx context.Context, tx rowReader, key string) (*string, error) {
 	var value string
 	err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", key).Scan(&value)
 	switch {
@@ -73,16 +148,23 @@ func metaValue(ctx context.Context, tx *sql.Tx, key string) (*string, error) {
 	return &value, nil
 }
 
-// OpenPool opens the catalog of a pool, which atoll init created: a catalog that does not exist or
-// that belongs to another pool is refused, so a mistyped path cannot start again from nothing in
-// silence. Keys computed by another version are computed again (specs.md §9, §15.8).
+// Missing is the answer for a catalog that is not there, which says what makes one: OpenPool's, and that of a command
+// that finds no catalog to take the lock of before it opens it.
+func Missing(file string) error {
+	return fmt.Errorf("catalog %q: it does not exist: run atoll init", file)
+}
+
+// OpenPool opens the catalog of a pool, which atoll init created, for a process that holds the catalog's lock: a
+// catalog that does not exist or that belongs to another pool is refused, so a mistyped path cannot start again from
+// nothing in silence. Its schema is brought up to date, and keys computed by another version are computed again
+// (specs.md §9, §15.8, §25). What holds no lock opens it with OpenPoolAsItIs.
 func OpenPool(ctx context.Context, file, poolID string) (*sql.DB, error) {
 	existed, err := fsx.Exists(file)
 	if err != nil {
 		return nil, fmt.Errorf("catalog %q: %w", file, err)
 	}
 	if !existed {
-		return nil, fmt.Errorf("catalog %q: it does not exist: run atoll init", file)
+		return nil, Missing(file)
 	}
 	db, err := Open(ctx, file)
 	if err != nil {
@@ -94,6 +176,100 @@ func OpenPool(ctx context.Context, file, poolID string) (*sql.DB, error) {
 	return db, nil
 }
 
+// errNoPool is the answer for a catalog whose making never ended: atoll init ends it.
+var errNoPool = errors.New("it has no pool: run atoll init")
+
+// OpenPoolAsItIs opens the catalog of a pool for a process that does not hold the catalog's lock: what OpenPool
+// refuses is refused, and nothing is brought up to date. A catalog whose schema is that of a release before this one,
+// or whose keys another version computed, is refused with ErrBehind: the daemon when it starts, or a command that
+// takes the lock, brings it up to date, and a command that only reads does not change the catalog under a daemon of
+// the release before, which would refuse it from then on (specs.md §9, §25; the maintainer, 2026-12-10). No
+// transaction is begun, which would take the catalog's write lock, but to draw the key of the view's inode numbers
+// where a catalog up to date holds none: one row, which the first command that opens it writes whatever it holds
+// (specs.md §9; the maintainer, 2026-12-09).
+func OpenPoolAsItIs(ctx context.Context, file, poolID string) (*sql.DB, error) {
+	existed, err := fsx.Exists(file)
+	if err != nil {
+		return nil, fmt.Errorf("catalog %q: %w", file, err)
+	}
+	if !existed {
+		return nil, Missing(file)
+	}
+	db, err := connect(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := asItIs(ctx, db, poolID); err != nil {
+		return nil, errors.Join(fmt.Errorf("catalog %q: %w", file, err), db.Close())
+	}
+	return db, nil
+}
+
+// lookAsItIs is what OpenPoolAsItIs checks, of a catalog it does not keep open.
+func lookAsItIs(ctx context.Context, file, poolID string) error {
+	db, err := OpenPoolAsItIs(ctx, file, poolID)
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("catalog %q: %w", file, err)
+	}
+	return nil
+}
+
+// asItIs checks a catalog without bringing it up to date: its pragmas, its schema's version, its pool, and what its
+// meta rows say computed its keys. The pool comes before the version, so that a catalog of another pool, or of none,
+// is said so whatever made it, and the key of the view's inode numbers last, so that nothing is written to a catalog
+// that is refused.
+func asItIs(ctx context.Context, db *sql.DB, poolID string) error {
+	list, err := schema.Migrations()
+	if err != nil {
+		return err
+	}
+	var current, latest int
+	if err := whileBusy(ctx, func() (err error) {
+		if err := checkPragmas(ctx, db); err != nil {
+			return err
+		}
+		current, latest, err = versions(ctx, db, list)
+		return err
+	}); err != nil {
+		return err
+	}
+	if current == 0 {
+		// No migration ran: there is no meta to read.
+		return errNoPool
+	}
+	pool, err := metaValue(ctx, db, "pool_id")
+	switch {
+	case err != nil:
+		return err
+	case pool == nil:
+		return errNoPool
+	case *pool != poolID:
+		return fmt.Errorf("it belongs to the pool %q, and the configuration says %q", *pool, poolID)
+	case current < latest:
+		return fmt.Errorf("%w: its schema is version %d, and this version of Atoll has %d", ErrBehind, current, latest)
+	}
+	version, err := metaValue(ctx, db, "lpath_key_version")
+	switch {
+	case err != nil:
+		return err
+	case version == nil || *version != names.CollisionKeyVersion:
+		return fmt.Errorf("%w: another version computed the keys of its names", ErrBehind)
+	}
+	key, err := metaValue(ctx, db, numberKeyRow)
+	if err != nil {
+		return err
+	}
+	if key != nil {
+		if _, ok := parseNumberKey(*key); ok {
+			return nil
+		}
+	}
+	return inTransaction(ctx, db, func(tx *sql.Tx) error { return ensureNumberKey(ctx, tx) })
+}
+
 func checkMeta(ctx context.Context, db *sql.DB, poolID string) error {
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {
 		pool, err := metaValue(ctx, tx, "pool_id")
@@ -101,9 +277,12 @@ func checkMeta(ctx context.Context, db *sql.DB, poolID string) error {
 		case err != nil:
 			return err
 		case pool == nil:
-			return errors.New("it has no pool: run atoll init")
+			return errNoPool
 		case *pool != poolID:
 			return fmt.Errorf("it belongs to the pool %q, and the configuration says %q", *pool, poolID)
+		}
+		if err := ensureNumberKey(ctx, tx); err != nil {
+			return err
 		}
 		version, err := metaValue(ctx, tx, "lpath_key_version")
 		if err != nil {
@@ -233,14 +412,17 @@ type Disk struct {
 // lists is retired, after the others, and what the catalog knows about a disk's copies is never read
 // against another disk.
 func SyncDisks(ctx context.Context, db *sql.DB, list []Disk) error {
-	return inTransaction(ctx, db, func(tx *sql.Tx) error {
-		for i := range list {
-			if err := syncOne(ctx, tx, &list[i]); err != nil {
-				return fmt.Errorf("disk %q: %w", list[i].ID, err)
-			}
+	return inTransaction(ctx, db, func(tx *sql.Tx) error { return syncAll(ctx, tx, list) })
+}
+
+// syncAll records the list, and retires every other disk.
+func syncAll(ctx context.Context, tx *sql.Tx, list []Disk) error {
+	for i := range list {
+		if err := syncOne(ctx, tx, &list[i]); err != nil {
+			return fmt.Errorf("disk %q: %w", list[i].ID, err)
 		}
-		return retireOthers(ctx, tx, list)
-	})
+	}
+	return retireOthers(ctx, tx, list)
 }
 
 // TrySyncDisks says whether SyncDisks would take the list, and writes nothing: atoll disk add asks before it
@@ -251,12 +433,22 @@ func TrySyncDisks(ctx context.Context, db *sql.DB, list []Disk) error {
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // nothing it did may stay
-	for i := range list {
-		if err := syncOne(ctx, tx, &list[i]); err != nil {
-			return fmt.Errorf("disk %q: %w", list[i].ID, err)
-		}
+	return syncAll(ctx, tx, list)
+}
+
+// DisksIfSynced gives every disk as Disks would once SyncDisks had recorded the list, and writes nothing: what a run
+// that records nothing reads of the disks its mount check found, atoll scrub --dry-run, which takes no lock
+// (specs.md §25). It refuses what SyncDisks refuses.
+func DisksIfSynced(ctx context.Context, db *sql.DB, list []Disk) ([]Disk, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin: %w", err)
 	}
-	return retireOthers(ctx, tx, list)
+	defer func() { _ = tx.Rollback() }() // nothing it did may stay
+	if err := syncAll(ctx, tx, list); err != nil {
+		return nil, err
+	}
+	return disksOf(ctx, tx)
 }
 
 func syncOne(ctx context.Context, tx *sql.Tx, d *Disk) error {

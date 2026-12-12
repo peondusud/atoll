@@ -339,7 +339,7 @@ func TestACopyLeftIsRemovedOnlyAsItsRowSays(t *testing.T) {
 		row := rowAt(t, mount, "Series/e01")
 		op := &Op{ID: 6, Disk: "t1", Kind: catalog.OpUnlink, Path: "Series/e01", FileKey: row.FileKey.String}
 		tc.change(t, filepath.Join(mount, "media", "Series", "e01"))
-		if err := openAt(t, mount, nil).RemoveLeft(op, row); !errors.Is(err, ErrGone) {
+		if err := openAt(t, mount, nil).RemoveLeft(op, row, nil); !errors.Is(err, ErrGone) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 		if !holding(mount, "media/Series/e01", tc.text) {

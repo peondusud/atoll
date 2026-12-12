@@ -58,7 +58,7 @@ func TestARepairReadsAWildcardNameOnTheTypeNTFS(t *testing.T) {
 	var calls []string
 	b.fail[b.dirs["t3"]] = func(call, name string) error {
 		switch call {
-		case "stat", "opendir", "openfile", "names", "fileinfo", "read", "readback", "dropcache", "sync", "syncentry", "syncfs", "xattrs":
+		case "stat", "info", "opendir", "openfile", "names", "fileinfo", "read", "nextdata", "readback", "dropcache", "sync", "syncentry", "syncfs", "xattrs", "close", "fileclose":
 		default:
 			calls = append(calls, call+" "+name)
 		}

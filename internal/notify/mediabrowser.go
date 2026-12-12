@@ -39,31 +39,35 @@ type update struct {
 }
 
 // Scan names the folders, a hundred a request, all of them within a budget (notifyBase, postEach). A folder whose path
-// is not UTF-8 cannot go in JSON, and is left out.
-func (m *MediaBrowser) Scan(ctx context.Context, folders []string) error {
+// is not UTF-8 cannot go in JSON, and is left out. Past the budget, the server was told of the folders of the requests
+// it answered, and of those left out.
+func (m *MediaBrowser) Scan(ctx context.Context, folders []string) ([]string, error) {
 	var updates []update
-	for _, folder := range folders {
+	// need[i] is how many updates, from the first, folders[i] is told by: none for a folder left out.
+	need := make([]int, len(folders))
+	for i, folder := range folders {
 		if seen := Seen(m.ViewMount, folder, m.PathMap); utf8.ValidString(seen) {
 			updates = append(updates, update{Path: seen, UpdateType: "Modified"})
+			need[i] = len(updates)
 		}
 	}
 	requests := (len(updates) + updatesPerRequest - 1) / updatesPerRequest
-	ctx, cancel := context.WithTimeout(ctx, notifyBase+time.Duration(requests)*postEach)
+	budget, cancel := context.WithTimeout(ctx, notifyBase+time.Duration(requests)*postEach)
 	defer cancel()
-	for len(updates) > 0 {
-		n := min(len(updates), updatesPerRequest)
+	for sent := 0; sent < len(updates); {
+		n := min(len(updates)-sent, updatesPerRequest)
 		body, err := json.Marshal(struct {
 			Updates []update `json:"Updates"`
-		}{updates[:n]})
+		}{updates[sent : sent+n]})
 		if err != nil {
-			return fmt.Errorf("%s: %w", m.Kind, err)
+			return nil, fmt.Errorf("%s: %w", m.Kind, err)
 		}
-		if err := m.send(ctx, http.MethodPost, "/Library/Media/Updated", body); err != nil {
-			return err
+		if err := m.send(budget, http.MethodPost, "/Library/Media/Updated", body); err != nil {
+			return toldWithin(budget, folders, need, sent), err
 		}
-		updates = updates[n:]
+		sent += n
 	}
-	return nil
+	return folders, nil
 }
 
 // Check reads the server's information, which takes the key.
@@ -84,7 +88,8 @@ func (m *MediaBrowser) send(ctx context.Context, method, path string, body []byt
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint(m.URL, path), bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("%s: %w", m.Kind, err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("%s: %w", m.Kind, unreadAddress(m.Name()+".url"))
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

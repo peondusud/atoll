@@ -135,12 +135,16 @@ func Scrub(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, o
 		}
 	}
 	// Without Quarantine it writes to no disk, and so resolves nothing of what a crash left (specs.md §17.2): it only
-	// has its disks confirmed, to read through them.
+	// has its disks confirmed, to read through them. Without Apply it records nothing either, not even what its mount
+	// check finds of the disks: it takes no lock (specs.md §25).
 	var session *trash.Session
-	if opts.Apply && !opts.Quarantine {
+	switch {
+	case !opts.Apply:
+		session, err = trash.OpenUnrecorded(ctx, db, c, m)
+	case !opts.Quarantine:
 		session, err = trash.OpenToRead(ctx, db, c, m)
-	} else {
-		session, err = trash.Open(ctx, db, c, m, opts.Apply)
+	default:
+		session, err = trash.Open(ctx, db, c, m, true)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
@@ -443,18 +447,25 @@ func (s *scrubber) conflict(ctx context.Context, d *config.Disk, cp *catalog.Scr
 }
 
 func (s *scrubber) corrupt(ctx context.Context, d *config.Disk, cp *catalog.ScrubCopy, sd *ScrubDisk) error {
-	sd.Corrupt = append(sd.Corrupt, cp.Path)
-	slog.Warn("a corrupt copy", "disk", d.ID, "path", cp.Path)
-	s.changed = true
 	if s.opts.Apply {
 		if err := catalog.MarkCopyCorrupt(ctx, s.db, cp.FileID, d.ID, cp.Path, s.now); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
 	}
 	f, err := catalog.FileByID(ctx, s.db, cp.FileID)
-	if err != nil || f == nil {
+	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	if f == nil {
+		// Only under a dry run, which takes no lock: a pass removed the file since the scrub read its copy's row. The
+		// copy is passed over, as one removed under a scrub is, and the scrub goes on (specs.md §25; the maintainer,
+		// 2026-12-10: before, the dry run ended here with an error, and said nothing of the rest of its disks).
+		sd.Changed = append(sd.Changed, cp.Path)
+		return nil
+	}
+	sd.Corrupt = append(sd.Corrupt, cp.Path)
+	slog.Warn("a corrupt copy", "disk", d.ID, "path", cp.Path)
+	s.changed = true
 	healthy, err := findHealthy(ctx, s.session, f, d.ID, cp.Chunks)
 	if err != nil {
 		return err
@@ -607,7 +618,16 @@ func (s *scrubber) takeAgain(ctx context.Context, d *config.Disk, cc *catalog.Co
 		case err != nil:
 			return err
 		case healthy == nil:
-			sd.Kept = append(sd.Kept, path)
+			// Kept, unless its file has another version, which makes the file a conflict, as a repair says it.
+			outcome, err := s.run.noHealthy(ctx, f, c)
+			if err != nil {
+				return err
+			}
+			if outcome == OutcomeConflict {
+				sd.Conflict = append(sd.Conflict, path)
+			} else {
+				sd.Kept = append(sd.Kept, path)
+			}
 		case !s.opts.Apply || !s.opts.Quarantine:
 			s.toMend(path, sd)
 		default:

@@ -10,6 +10,7 @@ import (
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/ops"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // BackupOutcome is what a catalog backup did: the backup written, the old ones removed, and with
@@ -50,6 +51,12 @@ func BackupCatalog(ctx context.Context, db *sql.DB, c *config.Config, m disks.Ma
 	for i := range c.Disks {
 		d := &c.Disks[i]
 		if d.State == config.DiskFailed {
+			continue
+		}
+		// A disk that names what the catalog never gave keeps the backup it holds, of a catalog that knew it: this one is
+		// older than what the disk holds, and writes nothing there (specs.md §9).
+		if err := watch.CatalogOlder(ctx, db, m, d, nil); err != nil {
+			out.Disks = append(out.Disks, BackupDisk{ID: d.ID, Err: err})
 			continue
 		}
 		own, err := copyBackupTo(m, c.PoolID, d, seen[d.ID], written)

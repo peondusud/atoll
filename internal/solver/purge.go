@@ -39,9 +39,13 @@ func roomRank(reason string) (rank int, room, ok bool) {
 
 // TrashEntry is one entry of the trash, as the choice of what a purge reaches sees it. HasSize is false for an entry
 // of unknown size. Held says that it reached the trash in this run's reprise: it counts in its disk's trash, and does
-// not go (specs.md §17.2). Unbacked says, of a surplus or rebalance entry, that the catalog has no copy of its file
-// that holds its version on another disk: it goes only at the end of its retention, never for room (specs.md §17;
-// conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked).
+// not go (specs.md §17.2). Unbacked says, of a surplus, rebalance or renamed entry, that the catalog has no verified
+// copy of a file that holds its version on another disk that can be read: it never goes for room (specs.md §17;
+// conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked). Live says, of one Unbacked, that the
+// catalog still has a file with its version: the entry may be that file's last verified data, and goes for no reason,
+// past its time and with an age too (invariant 1; the maintainer, 2026-12-09 and 2026-12-10). Unbacked alone, its file
+// deleted or replaced since, it goes at the end of its retention, as a deleted entry does. Neither says anything of
+// another reason, nor does Live alone.
 type TrashEntry struct {
 	Disk      string
 	OpID      int64
@@ -52,14 +56,23 @@ type TrashEntry struct {
 	ExpiresNS int64
 	Held      bool
 	Unbacked  bool
+	Live      bool
 }
 
-// LooksFirst says whether an entry of that reason goes for room only once a look finds its version on another disk:
-// surplus and rebalance, the copies prune, balance and the SSD cache's transfer send there while others hold the file
-// (specs.md §17; flaw 28). What they hold may be a deleted file's last data, as a user who deletes the copies that stay
-// while one is sent leaves it.
+// LooksFirst says whether an entry of that reason goes only once a look finds its version, verified, on another disk,
+// while the catalog has a file with that version: surplus and rebalance, the copies prune, balance and the SSD cache's
+// transfer send there while others hold the file, and renamed, the copy a rename left at the old name on a disk that
+// refuses the new one (specs.md §17; flaw 28). What they hold may be a file's last verified data, as a copy that
+// turned corrupt or a disk that died since leaves it, or a deleted file's last data, as a user who deletes the copies
+// that stay while one is sent leaves it.
 func LooksFirst(reason string) bool {
-	return reason == "surplus" || reason == "rebalance"
+	return reason == "surplus" || reason == "rebalance" || reason == "renamed"
+}
+
+// waits says that an entry goes for no reason: the catalog still has a file with its version, and no verified copy of
+// it on another disk that can be read.
+func (e *TrashEntry) waits() bool {
+	return e.Unbacked && e.Live && LooksFirst(e.Reason)
 }
 
 // TrashDisk is one disk, with its capacity as the catalog last recorded it; HasCapacity is false when none was.
@@ -70,9 +83,12 @@ type TrashDisk struct {
 }
 
 // PurgeInput is the whole trash. With OlderThanNS, what was trashed at least that long ago goes, and nothing for
-// room; without it, what has reached its time, then what goes for room.
+// room; without it, what has reached its time, then what goes for room. An entry that waits for a verified copy of
+// its file's version goes in neither. With ClockBehind, the clock guard stands, and nothing goes for its age: neither
+// what has reached its time nor what OlderThanNS asks for (specs.md §15.6).
 type PurgeInput struct {
 	NowNS       int64
+	ClockBehind bool
 	OlderThanNS *int64
 	MaxSize     value.Percent
 	Disks       []TrashDisk
@@ -111,7 +127,7 @@ func ChoosePurge(in *PurgeInput) (*PurgeResult, error) {
 	for i := range in.Entries {
 		e := &in.Entries[i]
 		switch {
-		case e.Held:
+		case e.Held, e.waits(), in.ClockBehind:
 		case in.OlderThanNS != nil:
 			if e.DeletedNS <= subtractClamped(in.NowNS, *in.OlderThanNS) {
 				chosen[e.OpID] = PurgeOlderThan

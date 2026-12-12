@@ -180,6 +180,25 @@ func relist(ctx context.Context, tx *sql.Tx, disk string, e *FoundTrash, id int6
 // nextOpIDSQL gives the id SQLite gives the next operation: past its counter and past every id the table holds.
 const nextOpIDSQL = `SELECT max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0), coalesce((SELECT max(id) FROM ops), 0)) + 1`
 
+// Given is the highest id a catalog ever gave an operation and a file: the counter of each table, which no row of the
+// table is past. A disk that names one past it holds what the catalog never knew (specs.md §9).
+type Given struct {
+	Op, File int64
+}
+
+const givenSQL = `SELECT
+	max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ops'), 0), coalesce((SELECT max(id) FROM ops), 0)),
+	max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'files'), 0), coalesce((SELECT max(id) FROM files), 0))`
+
+// IDsGiven reads the highest id the catalog ever gave an operation and a file, 0 for a table that gave none.
+func IDsGiven(ctx context.Context, db *sql.DB) (Given, error) {
+	var g Given
+	if err := db.QueryRowContext(ctx, givenSQL).Scan(&g.Op, &g.File); err != nil {
+		return Given{}, fmt.Errorf("ids: %w", err)
+	}
+	return g, nil
+}
+
 // StartOpsAfter makes the next operation's id come after id, at the least: a rebuilt catalog's operations must not
 // meet the folders and parts the old ones left on the disks (specs.md §9, §17).
 func StartOpsAfter(ctx context.Context, db *sql.DB, id int64) error {

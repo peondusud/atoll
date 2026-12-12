@@ -22,7 +22,7 @@ func wildcardPool(t *testing.T, more string) (*bench, *[]string) {
 	var calls []string
 	b.fail[b.dirs["t2"]] = func(call, name string) error {
 		switch call {
-		case "stat", "opendir", "openfile", "names", "readlink", "xattrs", "sync", "syncentry", "syncfs", "fileinfo", "read", "readback", "dropcache":
+		case "stat", "info", "opendir", "openfile", "names", "readlink", "xattrs", "sync", "syncentry", "syncfs", "fileinfo", "read", "nextdata", "readback", "dropcache", "close", "fileclose":
 		default:
 			if strings.ContainsAny(name, names.Wildcards) {
 				calls = append(calls, call+" "+name)

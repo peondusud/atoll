@@ -363,6 +363,35 @@ func TestReplicateFailures(t *testing.T) {
 	}
 }
 
+// A folder of the target that is one no more once the part is to move there, a file put in its place since the look,
+// takes the path: path-taken, as when the look finds it so, and never a conflict, which is for the copy's own name
+// taken since (specs.md §14.2).
+func TestAParentTakenSinceTheLookIsAPathTaken(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "p/a", "content")
+	b.write("t2", "p/other", "theirs")
+	b.scan(false)
+	armed, placing := false, false
+	b.at["verified"] = func() { armed = true }
+	b.fail[b.dirs["t2"]] = func(call, name string) error {
+		switch {
+		case !armed || call != "opendir":
+		case name == "tmp":
+			placing = true
+		case placing && name == "p":
+			return syscall.ENOTDIR
+		}
+		return nil
+	}
+	items, _ := b.replicate("p/a", ReplicateOptions{Now: true})
+	if !placing || len(items) != 1 || items[0].Outcome != trash.OutcomePathTaken {
+		t.Fatalf("the part was to move %v: %+v", placing, items)
+	}
+	if b.exists("t2", "media/p/a") || len(b.parts("t2")) != 0 {
+		t.Error("the copy or its part stays")
+	}
+}
+
 // A source that changed waits for settle before its job runs again (specs.md §14.1).
 func TestAChangedSourceWaitsForSettle(t *testing.T) {
 	b := replicatePool(t)

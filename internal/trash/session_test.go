@@ -9,9 +9,11 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
+	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/ops"
 	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
@@ -116,6 +118,31 @@ func TestOperationsStartPastTheNamesOfADisksTmp(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A disk whose tmp/ holds only names that move no counter is opened without the catalog's write lock: nothing is
+// written for them, and a command in the middle of a transaction of its own is not waited for (cleanTmp; specs.md §9).
+func TestNamesThatMoveNoCounterTakeNoLockOfTheCatalog(t *testing.T) {
+	b := newBench(t)
+	tmp := filepath.Join(b.dirs["t2"], "Atoll", "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"x.part", "12.swap"} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte("no part of an operation"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := b.opened()
+	// Every transaction of the catalog takes its write lock as it begins.
+	tx, err := b.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if h, err := s.Handle(t.Context(), "t2"); h == nil || err != nil {
+		t.Errorf("t2, the catalog's write lock held elsewhere: %v, %v", h, err)
 	}
 }
 
@@ -389,6 +416,23 @@ func TestRetire(t *testing.T) {
 	}
 }
 
+// A transfer whose move lost its disk gives the catalog's error when the disk's state cannot be recorded: the error
+// ends the run, and is never dropped for a look at an entry the trash does not hold.
+func TestATransferGivesTheCatalogsErrorAfterAMoveThatFailed(t *testing.T) {
+	b := newBench(t)
+	s := b.opened()
+	f := b.fileA()
+	b.failOn("t3", "sync", syscall.EIO)
+	b.refuse("no_state", "UPDATE OF state ON disks")
+	got, err := s.Transfer(t.Context(), f, copyOn(f, "t3"))
+	if err == nil || got != OutcomeIOError {
+		t.Errorf("%q, %v, want io-error with the catalog's error", got, err)
+	}
+	if journal := b.text("SELECT group_concat(kind || ' ' || state, ', ') FROM ops"); journal != "trash planned" {
+		t.Errorf("the journal says %q", journal)
+	}
+}
+
 // The copy a cache disk held goes to its trash, then is purged from there at once, which gives its space back; a purge
 // that fails leaves it in the trash, for its retention or trash.max_size (specs.md §19). A disk that may only be read
 // keeps it.
@@ -570,4 +614,46 @@ func TestADiskLostWhileOpenedTakesNoWrite(t *testing.T) {
 			t.Error("a copy was written on a disk lost")
 		}
 	})
+}
+
+// A session that records nothing reads its disks as its mount check finds them, one mounted read-only since as one it
+// cannot write to, and leaves every row of the catalog's disks as it was: its state, its room, when it was last seen.
+// atoll scrub --dry-run is one, which takes no lock (specs.md §25). It confirms no disk, as a session that applies
+// nothing does not.
+func TestASessionThatRecordsNothing(t *testing.T) {
+	b := newBench(t)
+	rows := func() string {
+		return b.text("SELECT group_concat(id || ' ' || state || ' ' || last_seen_ns || ' ' || capacity_bytes, ', ') FROM (SELECT * FROM disks ORDER BY id)")
+	}
+	before := rows()
+	b.elapsed = int64(time.Hour)
+	b.capacity = 1 << 20
+	b.ro[b.dirs["t1"]] = true
+	b.confirm = map[string]int{}
+	s, err := OpenUnrecorded(t.Context(), b.db, b.config, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v := s.VerdictOf(0); v.State != disks.Readonly {
+		t.Errorf("t1's verdict: %+v", v)
+	}
+	if !s.Readable("t1") || s.Writable("t1") || !s.Writable("t2") {
+		t.Errorf("t1 readable %t, writable %t; t2 writable %t", s.Readable("t1"), s.Writable("t1"), s.Writable("t2"))
+	}
+	if h, err := s.Handle(t.Context(), "t3"); h == nil || err != nil || b.confirm[b.dirs["t3"]] != 0 {
+		t.Errorf("a handle: %v, %v, confirmed %d times", h, err, b.confirm[b.dirs["t3"]])
+	}
+	if after := rows(); after != before {
+		t.Errorf("a session that records nothing wrote the disks' rows: %s, then %s", before, after)
+	}
+	// A session that records, even one that applies nothing, writes them.
+	recording, err := Open(t.Context(), b.db, b.config, b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recording.Close()
+	if after := rows(); after == before || b.text("SELECT state FROM disks WHERE id = 't1'") != "readonly" {
+		t.Errorf("a session that records left the disks' rows: %s", after)
+	}
 }

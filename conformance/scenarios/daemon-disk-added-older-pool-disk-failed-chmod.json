@@ -1,0 +1,230 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a77, \u00a715.4",
+ "clock": "2030-01-01T00:00:00Z",
+ "description": "A disk added holds a copy of a file the pool holds, of its size, born before the pool's: the walk records it ok and unverified, and it is set aside (\u00a77). It holds an older version. The pool's only disk is then declared failed: its copy stands for nothing any more, the added disk's copy is the one that counts, and the file is degraded, one copy short. For the decision of a change of it, it stays set aside all the same, as the failed disk's row still holds the version the pool had: a chmod of it before any read is read against the file's hash, another content, and the file is a conflict, both rows as they were, nothing sent to a trash. It was a modification, the failed disk's copy stale, to be made again from the older version should that disk come back (\u00a715.4; the maintainer, 2026-12-10, for observation 19 of conformance/models/README.md).",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/a",
+   "text": "version 1",
+   "mtime_ns": 1600000000000000000
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "write",
+   "disk": "t1",
+   "path": "media/a",
+   "text": "version 2",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "add",
+    "${SANDBOX}/disks/t2"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.created_by, c.state, c.verified_ns IS NOT NULL FROM copies c ORDER BY c.disk_id",
+   "rows": [
+    [
+     "t1",
+     "user",
+     "ok",
+     1
+    ],
+    [
+     "t2",
+     "user",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "fail",
+    "t1",
+    "--yes"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT id, state FROM disks ORDER BY position",
+   "rows": [
+    [
+     "t1",
+     "failed"
+    ],
+    [
+     "t2",
+     "online"
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT f.state, c.disk_id, c.state, c.verified_ns IS NOT NULL FROM copies c JOIN files f ON f.id = c.file_id ORDER BY c.disk_id",
+   "rows": [
+    [
+     "degraded",
+     "t1",
+     "ok",
+     1
+    ],
+    [
+     "degraded",
+     "t2",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "chmod",
+   "disk": "t2",
+   "path": "media/a",
+   "mode": "0600"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT state FROM files",
+   "rows": [
+    [
+     "conflict"
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.state, c.verified_ns IS NOT NULL FROM copies c ORDER BY c.disk_id",
+   "rows": [
+    [
+     "t1",
+     "ok",
+     1
+    ],
+    [
+     "t2",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM trash",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM jobs WHERE kind = 'trash'",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t1",
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 2"
+    }
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t2",
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 1",
+     "mode": "0600"
+    },
+    {
+     "path": "Atoll/disk.toml",
+     "text": "format_version = 1\npool_id = \"p\"\ndisk_id = \"t2\"\nfs_uuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\n"
+    }
+   ]
+  }
+ ]
+}

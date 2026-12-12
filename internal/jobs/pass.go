@@ -149,6 +149,13 @@ type Outcome struct {
 	// mergerfs's branches until then, as mergerfs would present its copy, the version the user replaced or the file the
 	// user deleted, first (branch-settled, specs.md §18, §21.1). Set by a pass that writes; no part of the pass's output.
 	Unsettled []string
+	// ClockBehindNS is the newest time the catalog saw when the clock guard stood in this pass, the wall clock earlier
+	// than it, and 0 otherwise (specs.md §15.6); no part of the pass's output.
+	ClockBehindNS int64
+	// FoundCorrupt says that a read of this pass found a copy corrupt, the one a changed copy was to be compared with,
+	// a part of which cannot be read on a disk that confirms (specs.md §15.4): after a slice of the daemon's reads a
+	// pass follows, whose alerts tell of it (specs.md §15.13, §23). No part of the pass's output.
+	FoundCorrupt bool
 }
 
 // Scope holds the disks a pass of the daemon is asked to look at, by id (specs.md §15.13). The pass looks at those, and
@@ -305,6 +312,12 @@ type pass struct {
 	// the files whose copy waits for settle, and the changed copies not yet due, and when the first of them is due
 	copiesWaiting int64
 	copiesDue     sql.NullInt64
+	// clockBehind says that the clock guard stands, the wall clock earlier than newestSeen, the newest time the catalog
+	// saw: no changed copy is judged (specs.md §15.4, §15.6).
+	clockBehind bool
+	newestSeen  int64
+	// clockWaiting counts the changed copies the clock guard holds, which a dry run counts too.
+	clockWaiting int64
 	// the disks of the copies, as their rows say, of a changed file not decided yet (Outcome.Unsettled)
 	unsettled map[string]bool
 	// closed is what the watcher saw closed and quiet since: a file in immediate mode there waits for no settle.
@@ -396,6 +409,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	}
 	defer session.Close()
 	p.session = session
+	p.readClock()
 	for _, step := range []func(context.Context) error{p.look, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
@@ -405,6 +419,13 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 		}
 	}
 	return p.out, nil
+}
+
+// readClock asks the pass's session whether the clock guard stands (specs.md §15.6).
+func (p *pass) readClock() {
+	if p.newestSeen, p.clockBehind = p.session.ClockBehind(); p.clockBehind {
+		p.out.ClockBehindNS = p.newestSeen
+	}
 }
 
 func (p *pass) decided(d Decision) {
@@ -501,7 +522,7 @@ func (p *pass) look(ctx context.Context) error {
 		// A dry run confirms nothing, and asks only whether this session still holds the disk: a look at its own
 		// folders may have lost it.
 		view := p.viewPlannedOn(d.ID)
-		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), view...), ViewPlanned: view}
+		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), view...), ViewPlanned: view, Began: p.session.Began()}
 		p.planned[d.ID] = look.Planned
 		p.plannedRenames[d.ID] = renamesOn(planned, d.ID)
 		looking, asked := toWalk[d.ID]
@@ -1063,6 +1084,20 @@ func (p *pass) positions(ctx context.Context) (map[string]int, error) {
 	out := make(map[string]int, len(rows))
 	for i := range rows {
 		out[rows[i].ID] = rows[i].Position
+	}
+	return out, nil
+}
+
+// diskStates gives each disk's state as the catalog has it: with a file's copies, it says which are set aside
+// (watch.AsideDisks; specs.md §7).
+func (p *pass) diskStates(ctx context.Context) (map[string]solver.DiskState, error) {
+	rows, err := catalog.Disks(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	out := make(map[string]solver.DiskState, len(rows))
+	for i := range rows {
+		out[rows[i].ID] = solver.DiskState(rows[i].State)
 	}
 	return out, nil
 }
@@ -1886,6 +1921,10 @@ func (p *pass) follow(ctx context.Context, disk string, move watch.FolderMove, p
 // finish works out each file again, and says what still waits.
 func (p *pass) finish(ctx context.Context) error {
 	if !p.apply {
+		// A dry run counts everything as due, but what the clock guard holds, which no run decides (specs.md §15.6).
+		if p.clockWaiting > 0 {
+			p.out.Waiting, p.out.NextDue = p.clockWaiting, sql.NullInt64{Int64: p.newestSeen, Valid: true}
+		}
 		return nil
 	}
 	// What the walks found has served, and working out each file again reads them all.
@@ -1952,7 +1991,10 @@ func (p *pass) marked(context.Context) error {
 
 // planOnly works out what the plans of this pass take (specs.md §15.13): every file, unless the pass was given a scope,
 // walked no disk whole, and every disk is online or in standby, as a disk in any other state changes what its files
-// are, with time too; otherwise the files at the names its looks read, and those catalog.PlanSet adds.
+// are, with time too; otherwise the files at the names its looks read, and those catalog.PlanSet adds. A disk retired
+// counts for nothing there (the maintainer, 2026-12-10): it is out of the pool, nothing changes with time on it, and
+// its copies count nowhere, while its row stays for good. The pass that first finds a disk retired follows a start or
+// a reload of the configuration, and has no scope.
 func (p *pass) planOnly(ctx context.Context) error {
 	p.only = nil
 	if p.scope == nil {
@@ -1968,6 +2010,9 @@ func (p *pass) planOnly(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	for i := range list {
+		if list[i].State == string(solver.DiskRetired) {
+			continue
+		}
 		if list[i].State != string(solver.DiskOnline) && list[i].State != string(solver.DiskStandby) {
 			return nil
 		}
@@ -2054,7 +2099,7 @@ func (p *pass) findWaits(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
-			waits = !holdsSeen(f, id, s)
+			waits = leftWaiting(f, id, s)
 		}
 		if waits {
 			p.out.WaitDisks = append(p.out.WaitDisks, id)
@@ -2079,7 +2124,7 @@ func (p *pass) waitingNames(ctx context.Context, id string) ([]watch.Named, erro
 			if err != nil {
 				return nil, fmt.Errorf("catalog: %w", err)
 			}
-			if f == nil || holdsSeen(f, id, s) {
+			if f == nil || !leftWaiting(f, id, s) {
 				continue
 			}
 			at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == id })
@@ -2104,6 +2149,16 @@ func (p *pass) waitingNames(ctx context.Context, id string) ([]watch.Named, erro
 	return slices.CompactFunc(out, func(a, b watch.Named) bool { return a.Path == b.Path && a.Folder == b.Folder }), nil
 }
 
+// leftWaiting says that a changed copy a look found on a disk is left for a later look: its row does not hold the
+// change time found. Not one of a file in conflict: its changed copies count in nothing until the conflict is
+// resolved, their rows take no look, and the command that resolves it looks at each itself (specs.md §15.4, §15.7).
+func leftWaiting(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
+	if f != nil && f.State == string(solver.StateConflict) {
+		return false
+	}
+	return !holdsSeen(f, disk, s)
+}
+
 // holdsSeen says that a file's row on a disk holds the change time a look found of a changed copy there.
 func holdsSeen(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
 	if f == nil || (s.Verdict == solver.VerdictReplaced && !s.Regular) {
@@ -2115,8 +2170,9 @@ func holdsSeen(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
 
 // linkGuard keeps the links of the guard of each disk the pass walked in step with its copies, once everything else of
 // the pass has run, and reports each link it sends to the trash as an operation (specs.md §17). With the guard off, it
-// removes what a guard on left. A disk spared has its links kept in step too once the pass has read or written it, as
-// it is awake then: its replicas get their links at once, rather than at its next walk.
+// removes what a guard on left, of this catalog or of one before it, by one look at the folder of each such disk, which
+// is awake: a disk the pass did not walk is not opened for it. A disk spared has its links kept in step too once the
+// pass has read or written it, as it is awake then: its replicas get their links at once, rather than at its next walk.
 func (p *pass) linkGuard(ctx context.Context) error {
 	for i := range p.config.Disks {
 		id := p.config.Disks[i].ID

@@ -25,27 +25,27 @@
     {
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
-      "sha256": "c6ea0a4de076715a0b643c31be30f181b931e2eb10511830c3f156d17608ac7a"
+      "sha256": "2dec1b05d758b5c4e74e5bbbd080ef4355c0558959496df8f88132d672fcd3d1"
     },
     {
       "section": "7",
       "title": "## 7. Choosing the original",
-      "sha256": "ff8b33faae715581b33a3e009b0fe9fd9fac0989f8fb7e0a126eae3bbe971e16"
+      "sha256": "f70fd8ac7ca801b7b2316e6c1fdc495cd2f2e712d1eb387b4c519c1a5a0375de"
     },
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "a3c23749370da4b6869e558ead622fa7151d9c82f7fbaa8921cda4ae1fd637c1"
+      "sha256": "cd19e1519271b189dedd5beebe47878eb305aa40440fc0ff3a99737535afc2e0"
     },
     {
       "section": "10",
       "title": "## 10. Disk identity and mounts",
-      "sha256": "3d87d19c6a5d20935a5c5ad31b4123a659f77d00c820ae1605de19b8a61d179d"
+      "sha256": "58fed8710adc5344564f474779a7d7a03e41bc794f56d44cb522edfd185adb5d"
     },
     {
       "section": "12.3",
       "title": "### 12.3 Replication modes",
-      "sha256": "58f8c4f09d7b8dfe891780f94caaf5a04684139d6e5145a7a19b0f74065962fd"
+      "sha256": "e9892d7d5cd659af2b852d980fcff8bfad807ac43dc27d841bdf19aff964de4d"
     },
     {
       "section": "12.4",
@@ -65,17 +65,17 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "f6c706ee8204bd85602af61bf824bf30747a7676bd49b135dbe138da3e8cc4bb"
+      "sha256": "5ee4050dda2b98583ef6ff9cdfd337909b8ad6c0f05543adabc5d930b747fb98"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "ce2466ebca2481ac9c0311b05a788e0df3e6b6ad8b40f6f33865dd6bfea3b702"
+      "sha256": "f0c6190a51e288d54b7a549ae05cc6071c5144a1985a24027eb8cb69b2b3c9bb"
     },
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "66549cae232c42a694760adca7508cf099c5ccfebba03362e895938fedb9e32f"
+      "sha256": "b5c157c726d7308ab98c8e2a5a9f6f77e39a613578666dcf086d6e219c4d7ec3"
     },
     {
       "section": "14.3",
@@ -85,7 +85,7 @@
     {
       "section": "15.1",
       "title": "### 15.1 Detection",
-      "sha256": "045e137febc5b72bde12ed7a1861a0a48949a7b0774237e8e5f1ec9038477b0a"
+      "sha256": "7eb1a66a9c8417895b5f95a0270d1d57fa57e9306df089982d13d4f03c44afc7"
     },
     {
       "section": "15.2",
@@ -100,7 +100,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "c67ffb0b1b8f10ee611e392163d2a798f0fa47da8aadbf0510677aba6abb418b"
+      "sha256": "3e6683d6333c4d0baae412dcf6f867db8d1759f8b73542fe309d8f2d1791e02f"
     },
     {
       "section": "15.5",
@@ -110,77 +110,77 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "5617af937d42e9950c9ffb21d77e65ec4723dadb7a217cc1e6a7506376f57e0c"
+      "sha256": "093c32696c184f19ef259e11135471c31fb3d46dfcfa84a41112e8f150d84186"
     },
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "5758a42f282d13bc835eade73a2d451d78bcfa5f160050acf1f4cebcd6fb3e4a"
+      "sha256": "d92740ac0433a819ec8b6f1eb38952ca526db0d1875dad6a0087513cea8c3c30"
     },
     {
       "section": "15.8",
       "title": "### 15.8 Extended names",
-      "sha256": "d524a7a3af08fae340b3f124a12ac719298136d599953a64fb384f2a493269af"
+      "sha256": "f5bd3b0303b42c03e1fc11ffe5b57d6df477fb013b69451425e4dd079d899b91"
     },
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "d790c1d0a4694fce40020bb0a9e50ceb0a13791e4f7c25d002baf5e8927a0508"
+      "sha256": "43730498b14a9b5815b7bfc369a8951b05ccbe1c6d1d2806399a822ac7a77ba8"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "f6e7b77256db320631a0d2ae52fd8697fa2b926aadd9ad574bd8f6779cdaa209"
+      "sha256": "8bea0483ad34812823a51f8447747361bd21684b7596ec6011531f9ae4e1a748"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "7995410f36290f3767bbcae326a3747dba1337f4a1121d050c20e85f778c1e04"
+      "sha256": "d4fac6b55d4cf7672dee7434bee5c2429560158deed0d886b3c5cd7fab6c42a9"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "8ecd3a13a631682030928feacddf7546b786c8f772101c0f95e4595b51970bd5"
+      "sha256": "396081b9b08dc4a41c5c1bab551b062c6abb7cea731d4d85467763f322ace263"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "b6d9d7fae08fccd91b09c77acd176c6df888ab3c7f82d51f8c2c720286057f68"
+      "sha256": "fe5ba491d9196afd59b3b3c7fccd5b7edb338f026af95817bdfeb58ab8edc47f"
     },
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "dbdbd2834f8cf5e2d89a55b82e306e12bd52287aede723f521c53938d96ddd37"
+      "sha256": "58cb6aa4d5c94618fa4ce5ade5626f14365c8e269ffcab2078874ccfef671f54"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "0e9f8a3a9998197ca357b2fdff9cc23c9b1281f1f4465ac125ab7213210d8c50"
+      "sha256": "ef49d3d74aa09e5e82ba258ee247c4199ca1f844e02c3bde811f423bc339cdd5"
     },
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "34cd33a55e5220f1990651fb3b537149e97ebc6ab1dc40ec3cf9808b849f6cb7"
+      "sha256": "a8e4fe5f248a420657a68bf01d8353e571b159a751c064d173a75c8e2580d405"
     },
     {
       "section": "17.3",
       "title": "### 17.3 `atoll prune`",
-      "sha256": "464cd684e957c26f823603ffabf1c1a3da6f3c57a580f823d52bcd55454f8258"
+      "sha256": "a7bc1a59695066aa3101c7619f4d3fe871fd14cfa547d7ab00708705c7960d58"
     },
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "709319226fd596494c0a40461dc8043e208e10b6239043da3fc2f4e4fcfd15fc"
+      "sha256": "dd2a099abc1eef1cd6bef5f02a784ba7e75c80c44a6559b98d6ff16a5af1d15e"
     },
     {
       "section": "17.5",
       "title": "### 17.5 Atoll's own empty folders",
-      "sha256": "4eaed6719c827181f722af98344fbeff62c8c27a38b2634d972207097a6a2a1a"
+      "sha256": "bf34d3fc150c94b7fed09647af589252f784f093eaeccf8e780887f255b6d003"
     },
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "4e592bf513f70b19df2955a5adbbcb1a981f3b66edc2cb9b06368144e2a47c80"
+      "sha256": "93b0f6d1301e8bfe9dc2b4f1dd71f9a15d724643edbec1af387598873d015e7d"
     },
     {
       "section": "19",
@@ -200,7 +200,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "fb47fb56696e445e14a015b3c9e673ff800ffa29d55ac983fb44f5ed2c7d5a76"
+      "sha256": "df295ae5a2a36ff6bf53893b92a53bf25fb78e646b02e3a3a5cc89fcb28280eb"
     },
     {
       "section": "22",

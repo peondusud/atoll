@@ -11,15 +11,15 @@ stateDiagram-v2
     standby --> online: spinning
     online --> missing: check fails, or EIO [1]
     standby --> missing: check fails
-    missing --> online: check passes
+    missing --> online: confirmation passes [4]
     online --> readonly: second table of §10 [2] [3]
     readonly --> online: remounted
     readonly --> missing: check fails
     online --> draining: disk remove --evacuate
     draining --> missing: check fails
-    missing --> draining: check passes
+    missing --> draining: confirmation passes
     draining --> retired: disk remove --yes
-    online --> retired: disk remove --yes
+    online --> retired: disk remove --yes [5]
     readonly --> retired: disk remove --yes
     online --> failed: disk fail
     missing --> failed: disk fail
@@ -34,15 +34,15 @@ stateDiagram-v2
 | `standby` | `online` | its counters moved, it has requests under way, or it answers spinning | §10 |
 | `online` | `missing` | a mount check fails, its own marker gone (no-marker) included, or an I/O error on a disk that then does not confirm (invariant 4) | §10, §16, §17.1 |
 | `standby` | `missing` | a mount check fails | §10 |
-| `missing` | `online` | a mount check passes again; reconciliation first | §10, §18 |
+| `missing` | `online` | a confirmation passes: the mount check, then the head read past the cache, at once (flaw 69); reconciliation first | §10, §18 |
 | `online` | `readonly` | ro, ads, nocase, iocharset, errors-continue, hibernated, casefold, ascii-ci, no-journal, ignore-case or other-marker | §10 |
 | `readonly` | `online` | mounted again without what made it readonly | §10 |
 | `readonly` | `missing` | a mount check fails | §10 |
 | `online` | `draining` | `disk remove --evacuate` or `disk replace` set its state to draining | §18 |
 | `draining` | `missing` | a mount check fails; draining again once it passes | §9, §18 |
-| `missing` | `draining` | a mount check passes, its state still draining | §9, §18 |
-| `draining` | `retired` | out of the configuration once nothing depends on it, every disk's mount checked and the disk looked at first (flaw 29) | §9, §18, §25 |
-| `online` | `retired` | a disk in service nothing depends on, out of the configuration once every disk's mount is checked and the disk looked at, holding nothing the catalog does not (flaw 29) | §9, §18, §25 |
+| `missing` | `draining` | a confirmation passes (flaw 69), its state still draining | §9, §18 |
+| `draining` | `retired` | out of the configuration once nothing depends on it, every disk confirmed and the disk looked at first (flaws 29 and 70) | §9, §18, §25 |
+| `online` | `retired` | a disk in service nothing depends on, out of the configuration once every disk is confirmed and the disk looked at, holding nothing the catalog does not (flaws 29 and 70) | §9, §18, §25 |
 | `readonly` | `retired` | the same of a disk in service mounted read-only, which can be looked at; a disk missing cannot, and goes failed first | §9, §18, §25 |
 | `online` | `failed` | `disk fail`: failed even if it comes back | §18 |
 | `missing` | `failed` | `disk fail` | §18 |
@@ -54,6 +54,8 @@ stateDiagram-v2
 | [1] | `online` → `missing` | a sector the scrub could not read took its disk out at each slice, the copy never named | DONE.md, The review's sixteen decisions, made by the maintainer on 2026-11-13 |
 | [2] | `online` → `readonly` | a disk another pool's marker named was written to | DONE.md, The maintainer's answers on the alpha, 2026-11-14 |
 | [3] | `online` → `readonly` | an ext4 without a journal was written to | DONE.md, Two more decisions of the maintainer, made on 2026-11-14 |
+| [4] | `missing` → `online` | flaw 69, fixed: a disk whose device fails every read found again at each check, its grace never running out | README.md, Flaw 69, fixed |
+| [5] | `online` → `retired` | flaw 70, fixed: a disk taken out while the copy counted elsewhere was on a device that fails every read | README.md, Flaw 70, fixed |
 
 ## Copy states
 

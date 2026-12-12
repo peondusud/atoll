@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -56,11 +57,15 @@ func (p *pass) modify(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return err
+	}
 	for _, n := range list {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("modify: %w", err)
 		}
-		if err := p.modifyFile(ctx, finder, n.id, positions); err != nil {
+		if err := p.modifyFile(ctx, finder, n.id, positions, states); err != nil {
 			return err
 		}
 		if p.sinkErr != nil {
@@ -91,7 +96,7 @@ func isChanged(c *solver.ModCopy) bool {
 
 // modInput says what a modification needs of a file, but for the size a changed copy has now, which takes a look.
 // What is not due yet counts in waiting.
-func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int) (*solver.ModInput, map[string]int64, error) {
+func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int, states map[string]solver.DiskState) (*solver.ModInput, map[string]int64, error) {
 	running, err := finder.Running(ctx, f.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalog: %w", err)
@@ -105,6 +110,9 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	settle := p.config.Policy(f.Path, &size).Settle.Nanoseconds()
 	in := &solver.ModInput{State: solver.State(f.State), Size: f.Size, Hash: f.Hash, Running: running}
 	ctimes := map[string]int64{}
+	// A copy set aside is one no read has verified: what it held before a change, nothing says (specs.md §7, §15.4).
+	// It stays so here whatever the state of the disk of the copy that holds the file, one failed too.
+	aside := watch.AsideDisksOfAChange(f, states)
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		// A pending copy is nothing on its disk yet (specs.md §14.1).
@@ -115,6 +123,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		mc := solver.ModCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
 			Readable: p.looked(c.Disk) && p.session.Readable(c.Disk),
+		}
+		if mc.Aside = slices.Contains(aside, c.Disk); mc.Aside {
+			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
+				return nil, nil, err
+			}
 		}
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
@@ -140,7 +153,23 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	return in, ctimes, nil
 }
 
-func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int) error {
+// chosen says that a copy set aside is one its user chose or made there, as the catalog tells, a write into which is
+// an edit as for any copy, where any change of another copy set aside decides no modification (specs.md §15.4; the
+// maintainer, 2026-12-10): the file made again while its deletion waits, whose row has no file key until its
+// modification gives it its look (specs.md §15.10; the maintainer, 2026-12-08), or the copy an atoll trash restore
+// --to made, whose row has the inode its operation journaled (specs.md §17.4; the maintainer, 2026-12-02).
+func (p *pass) chosen(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if !c.FileKey.Valid {
+		return true, nil
+	}
+	restored, err := catalog.RestoredTo(ctx, p.db, c.Disk, c.Place(f), c.FileKey.String)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return restored, nil
+}
+
+func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int, states map[string]solver.DiskState) error {
 	f, err := finder.ByID(ctx, id)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -152,7 +181,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
 		return nil
 	}
-	in, ctimes, err := p.modInput(ctx, finder, f, positions)
+	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
 	if err != nil {
 		return err
 	}
@@ -162,6 +191,11 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			p.unsettle(in)
 		}
 		return err
+	}
+	// The clock guard stands: no change time is judged, and nothing is read (specs.md §15.4, §15.6).
+	if p.clockBehind {
+		p.clockHolds(in)
+		return nil
 	}
 	// Held by the mass-modification guard of its disk: nothing is read until someone answers (specs.md §15.6).
 	first := firstChanged(in)
@@ -181,6 +215,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			return err
 		}
 		mc.Size = look.Size
+		// A row with no modification time bounds nothing: as one that moved.
+		row := copyOn(f, mc.Disk)
+		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
@@ -207,9 +244,18 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		for _, disk := range d.Read {
 			at := slices.IndexFunc(in.Copies, func(c solver.ModCopy) bool { return c.Disk == disk })
-			sum, list, ok, err := p.readForModify(ctx, f, copyOn(f, disk), looks[disk])
-			if err != nil || !ok {
+			sum, list, got, err := p.readForModify(ctx, f, copyOn(f, disk), looks[disk])
+			if err != nil || got == readNothing {
 				return err
+			}
+			if got == readBad {
+				// The copy a changed one is compared with has no look: it did not change.
+				if looks[disk] == nil {
+					return p.unreadReference(ctx, f, copyOn(f, disk))
+				}
+				// Nothing else is read: a changed copy that cannot be read decides its file.
+				in.Copies[at].Unreadable = true
+				break
 			}
 			in.Copies[at].Hash, chunks[disk] = sum, list
 		}
@@ -228,6 +274,20 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 	}
 	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+}
+
+// clockHolds counts the changed copies of a file the clock guard holds, each due, as waiting until the clock reaches
+// the newest time the catalog saw (specs.md §15.4, §15.6). It marks no disk unsettled: as under the mass-modification
+// guard, the wait may last, and the disks of the file's other copies stay in mergerfs's branches meanwhile.
+func (p *pass) clockHolds(in *solver.ModInput) {
+	for i := range in.Copies {
+		if isChanged(&in.Copies[i]) {
+			p.clockWaiting++
+			p.copiesWaiting++
+			p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.newestSeen, Valid: true})
+			p.out.Held = true
+		}
+	}
 }
 
 // unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
@@ -358,12 +418,120 @@ func touchedAlone(journal []catalog.ViewOp, place, key string) bool {
 	return touched
 }
 
+// readGot is what a read of a copy for a modification gave.
+type readGot int
+
+const (
+	// readNothing is a read that gives nothing to decide on: the copy is gone, or moved, or its disk is lost.
+	readNothing readGot = iota
+	// readWhole is a copy read to its end, with its hashes.
+	readWhole
+	// readBad is a copy a part of which cannot be read, on a disk that confirms: the copy's fault, not its disk's.
+	readBad
+)
+
+// partLeft is what a part of a copy that could not be read leaves.
+type partLeft int
+
+const (
+	// partFailed is a read that says nothing of the copy and stops its disk, as any read that failed did.
+	partFailed partLeft = iota
+	// partAgain is a part to read once more, past the page cache.
+	partAgain
+	// partAway is a part there is nothing to decide from: its disk no longer confirms, and is lost, or its copy moved
+	// since its read began.
+	partAway
+	// partBad is a part that cannot be read again, on a disk that confirms again: the copy's fault.
+	partBad
+)
+
+// partReader reads a copy from its start, by position, as HashReader asks: a part that cannot be read is asked of
+// unread, with how many times it was read again, and read once more when that says so.
+type partReader struct {
+	file   fsx.File
+	off    int64
+	unread func(try int, cause error) bool
+}
+
+func (r *partReader) Read(b []byte) (int, error) {
+	n, err := r.file.ReadAt(b, r.off)
+	for try := 0; err != nil && !errors.Is(err, io.EOF) && r.unread(try, err); try++ {
+		n, err = r.file.ReadAt(b, r.off)
+	}
+	r.off += int64(n)
+	return n, err //nolint:wrapcheck // the caller says which copy, and io.EOF goes as a reader gives it
+}
+
+// sameRead says that a file is still what its read opened: its size, its modification time and its change time.
+func sameRead(opened, now *fsx.Stat) bool {
+	return now.Size == opened.Size && now.Mtime == opened.Mtime && now.Ctime == opened.Ctime
+}
+
+// unreadPart says what a part of a copy that a read for a modification could not read leaves, at its first read and
+// at the one after (try 1), as the reads for the hashes and the scrub say it (specs.md §15.4, §15.10, §16; invariant
+// 4): its disk's fault unless the disk confirms right after, which a disk that does not is lost for; then a part to
+// read once more, past the cache, while the copy is still what it was when its read began, as a cable or a
+// controller fails a read once; and the copy's own fault when that read fails too, on a disk that confirms again.
+// An error that is no I/O error, a look at the file that fails and a cache that cannot be dropped stop the disk, as
+// they did. Taken for the disk's, one sector that cannot be read under a changed copy sent its disk out of the pass
+// at each pass, with every change on it, and its file was never named. The error it gives is the catalog's, which
+// stops the pass.
+func (p *pass) unreadPart(ctx context.Context, disk, place string, file fsx.File, opened *fsx.Stat, try int, cause error) (partLeft, error) {
+	if !fsx.IsDiskLost(cause) {
+		return partFailed, nil
+	}
+	confirmed, err := p.session.Confirms(ctx, disk, cause)
+	switch {
+	case err != nil:
+		return partAway, fmt.Errorf("%w", err)
+	case !confirmed:
+		return partAway, nil
+	case try > 0:
+		slog.Warn("a part of a copy cannot be read, on a disk that confirms", "disk", disk, "path", place, "error", cause)
+		return partBad, nil
+	}
+	now, err := file.Info()
+	switch {
+	case err != nil:
+		slog.Warn("a copy whose read failed cannot be looked at", "disk", disk, "path", place, "error", err)
+		return partFailed, nil
+	case !sameRead(opened, &now):
+		return partAway, nil
+	}
+	if err := file.DropCache(); err != nil {
+		slog.Warn("the cache of a copy whose read failed cannot be dropped", "disk", disk, "path", place, "error", err)
+		return partFailed, nil
+	}
+	slog.Warn("a part of a copy could not be read: it is read once more, past the cache", "disk", disk, "path", place, "error", cause)
+	return partAgain, nil
+}
+
+// unreadReference records the copy a changed one was to be compared with, of a file no read hashed yet, a part of
+// which cannot be read on a disk that confirms, as a read for the hashes records it (specs.md §15.4, §15.10): corrupt,
+// and its file with it, its event first, as nothing but that read says what it holds. Nothing is decided of the
+// changed copy, as a corrupt file changes nothing: the scrub or a repair that takes the corrupt copy again settles
+// both (specs.md §16.1). A dry run records nothing.
+func (p *pass) unreadReference(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) error {
+	place := c.Place(f)
+	slog.Warn("a copy a changed one is compared with cannot be read, on a disk that confirms: it is corrupt", "disk", c.Disk, "path", place)
+	if !p.apply {
+		return nil
+	}
+	if err := catalog.MarkCopyCorrupt(ctx, p.db, f.ID, c.Disk, place, p.now); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	p.session.MarkChanged()
+	p.out.FoundCorrupt = true
+	return nil
+}
+
 // readForModify reads a copy to its end, as one read gives both hashes (specs.md §15.4, §16): a changed copy as its
-// look found it, any other as its row says. It says false when that gives nothing to decide on.
-func (p *pass) readForModify(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow, look *watch.FoundFile) ([]byte, []byte, bool, error) {
+// look found it, any other as its row says. It says readNothing when that gives nothing to decide on, and readBad of
+// a copy a part of which cannot be read on a disk that confirms (unreadPart).
+func (p *pass) readForModify(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow, look *watch.FoundFile) ([]byte, []byte, readGot, error) {
 	handle, err := p.session.Handle(ctx, c.Disk)
 	if err != nil || handle == nil {
-		return nil, nil, false, err
+		return nil, nil, readNothing, err
 	}
 	place := c.Place(f)
 	known := catalog.KnownCopy{Path: place, FilePath: f.Path, FileID: f.ID, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, FileKey: c.FileKey}
@@ -376,12 +544,12 @@ func (p *pass) readForModify(ctx context.Context, f *catalog.FileRow, c *catalog
 	file, opened, err := handle.OpenSource(place, &known)
 	switch {
 	case errors.Is(err, ops.ErrGone):
-		return nil, nil, false, nil
+		return nil, nil, readNothing, nil
 	case errors.Is(err, ops.ErrDiskLost):
-		return nil, nil, false, p.loseRead(ctx, c.Disk, err)
+		return nil, nil, readNothing, p.loseRead(ctx, c.Disk, err)
 	case err != nil:
 		slog.Warn("a copy could not be read", "disk", c.Disk, "path", place, "error", err)
-		return nil, nil, false, nil
+		return nil, nil, readNothing, nil
 	}
 	// A file only read, whose close failing changes nothing that was read from it.
 	defer func() { _ = file.Close() }()
@@ -390,22 +558,32 @@ func (p *pass) readForModify(ctx context.Context, f *catalog.FileRow, c *catalog
 	} else {
 		defer restore()
 	}
-	sum, list, err := integrity.HashReader(ctx, file)
+	// What the last part that could not be read leaves, and the error that stops the pass.
+	left, stop := partFailed, error(nil)
+	reader := &partReader{file: file, unread: func(try int, cause error) bool {
+		left, stop = p.unreadPart(ctx, c.Disk, place, file, &opened, try, cause)
+		return left == partAgain
+	}}
+	sum, list, err := integrity.HashReader(ctx, reader)
 	switch {
 	case ctx.Err() != nil:
-		return nil, nil, false, fmt.Errorf("modify: %w", ctx.Err())
+		return nil, nil, readNothing, fmt.Errorf("modify: %w", ctx.Err())
+	case err != nil && left == partBad:
+		return nil, nil, readBad, nil
+	case err != nil && left == partAway:
+		return nil, nil, readNothing, stop
 	case err != nil:
-		return nil, nil, false, p.loseRead(ctx, c.Disk, err)
+		return nil, nil, readNothing, p.loseRead(ctx, c.Disk, err)
 	}
 	after, err := file.Info()
 	if err != nil {
-		return nil, nil, false, p.loseRead(ctx, c.Disk, err)
+		return nil, nil, readNothing, p.loseRead(ctx, c.Disk, err)
 	}
 	// Moved during the read: still being written, and the next pass reads it again.
-	if after.Size != opened.Size || after.Mtime != opened.Mtime || after.Ctime != opened.Ctime {
-		return nil, nil, false, nil
+	if !sameRead(&opened, &after) {
+		return nil, nil, readNothing, nil
 	}
-	return sum[:], list, true, nil
+	return sum[:], list, readWhole, nil
 }
 
 // loseRead records that a disk failed a read, as a scan does: the pass ends partial (specs.md §15.4, §15.10).
@@ -545,6 +723,7 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	}
 	defer session.Close()
 	p.session = session
+	p.readClock()
 	planned, err := catalog.PlannedOps(ctx, db)
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalog: %w", err)
@@ -575,6 +754,10 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 	if err != nil {
 		return nil, nil, err
 	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	left = pending
 	for len(left) > 0 && m.Now() < until {
 		if err := ctx.Err(); err != nil {
@@ -586,7 +769,7 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		if err := p.lookAtFile(ctx, finder, next.FileID); err != nil {
 			return nil, nil, err
 		}
-		if err := p.modifyFile(ctx, finder, next.FileID, positions); err != nil {
+		if err := p.modifyFile(ctx, finder, next.FileID, positions, states); err != nil {
 			return nil, nil, err
 		}
 		if p.sinkErr != nil {

@@ -43,6 +43,24 @@ func IsRestoreTo(ctx context.Context, db *sql.DB, opID int64) (bool, error) {
 	return is, nil
 }
 
+// restoredToSQL finds the operation through the index of the operations by disk and inode, and its event among the
+// restores alone, through the index of the events by kind.
+const restoredToSQL = `
+	SELECT EXISTS(SELECT 1 FROM ops o WHERE o.disk_id = ?1 AND o.file_key = ?2 AND o.kind = 'create' AND o.state = 'done' AND o.path = ?3
+		AND EXISTS(SELECT 1 FROM events e WHERE e.kind = 'restore' AND json_extract(e.data, '$.op') = o.id))`
+
+// RestoredTo says whether the copy a row records at a path of a disk, with that inode, is the one an atoll trash
+// restore --to made there, as the journal tells: an operation create of that disk, done, at that path, whose part had
+// that inode, with a restore event (specs.md §17.4). Its user chose that version there, so that a write into it is an
+// edit, where any change of another copy set aside decides no modification (specs.md §15.4).
+func RestoredTo(ctx context.Context, db *sql.DB, disk, path, fileKey string) (bool, error) {
+	var is bool
+	if err := db.QueryRowContext(ctx, restoredToSQL, disk, fileKey, []byte(path)).Scan(&is); err != nil {
+		return false, fmt.Errorf("journal: %w", err)
+	}
+	return is, nil
+}
+
 // FinishRestoreTo says that a copy of a trash entry is at its path on another disk. It is recorded as a restored copy
 // is (FinishRestore), and the entry stays in its trash.
 func FinishRestoreTo(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewCopy, links *Links) error {

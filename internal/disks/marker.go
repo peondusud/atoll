@@ -201,14 +201,33 @@ func ConfirmKnown(m Machine, d *config.Disk, poolID string, seen bool) Verdict {
 	return v
 }
 
-// CheckAllKnown is CheckKnown of each disk, in the order given.
-func CheckAllKnown(ctx context.Context, m Machine, list []config.Disk, poolID string, seen Seen) ([]Verdict, error) {
+// Held says which disks are held missing, by id: by the catalog, for a command or a session, by the daemon at its
+// check (specs.md §10).
+type Held map[string]bool
+
+// CheckHeld is the check of a disk held missing: the mount check, then, where it passes, the confirmation at once. A
+// mount answers the check from the cache while its device fails every read, so a disk held missing is found again
+// only by a confirmation that passes (specs.md §10; the maintainer, 2026-12-09). A failed disk is never read (§18).
+func CheckHeld(m Machine, d *config.Disk, poolID string, seen bool) Verdict {
+	if d.State == config.DiskFailed {
+		return CheckKnown(m, d, poolID, seen)
+	}
+	return ConfirmKnown(m, d, poolID, seen)
+}
+
+// CheckAllKnown is CheckKnown of each disk, in the order given, and CheckHeld of each disk of held.
+func CheckAllKnown(ctx context.Context, m Machine, list []config.Disk, poolID string, seen Seen, held Held) ([]Verdict, error) {
 	verdicts := make([]Verdict, 0, len(list))
 	for i := range list {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("mount check: %w", err)
 		}
-		verdicts = append(verdicts, CheckKnown(m, &list[i], poolID, seen.Of(&list[i])))
+		d := &list[i]
+		if held[d.ID] {
+			verdicts = append(verdicts, CheckHeld(m, d, poolID, seen.Of(d)))
+			continue
+		}
+		verdicts = append(verdicts, CheckKnown(m, d, poolID, seen.Of(d)))
 	}
 	return verdicts, nil
 }

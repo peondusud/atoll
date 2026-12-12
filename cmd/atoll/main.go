@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -10,14 +11,17 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/names"
 	"github.com/peondusud/atoll/internal/telemetry"
+	"github.com/peondusud/atoll/internal/watch"
 )
 
 // The exit codes of specs.md §29.3.
@@ -195,6 +199,50 @@ func lockCatalog(ctx context.Context, c *config.Config, stderr io.Writer) (func(
 	})
 }
 
+// lockedCatalog takes the catalog's lock, waiting for it as lockCatalog does, and only then opens the catalog: the order
+// the daemon keeps for a pass (specs.md §15.13, §25). A command that opened the catalog first held, while it waited,
+// the catalog of before: a rebuild that ended meanwhile had set that one aside, and the command worked there, its
+// journal included. And each try for the lock closed a descriptor of the catalog's file, which drops the locks SQLite
+// holds on it for the process. done closes the catalog and then lets go of the lock, in that order for the same
+// reason. A catalog that is not there has no lock to take: the answer is the one opening it gives.
+func lockedCatalog(ctx context.Context, c *config.Config, stderr io.Writer) (db *sql.DB, done func() error, err error) {
+	file := catalogPath(c)
+	release, err := lockCatalog(ctx, c, stderr)
+	switch {
+	case fsx.IsAbsent(err):
+		return nil, nil, catalog.Missing(file)
+	case err != nil:
+		return nil, nil, err
+	}
+	db, err = catalog.OpenPool(ctx, file, c.PoolID)
+	if err != nil {
+		release()
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+	warnClockBehind(ctx, db, stderr)
+	return db, func() error {
+		err := db.Close()
+		release()
+		return err
+	}, nil
+}
+
+// warnClockBehind says, to a command that opens the catalog to write, that the clock guard stands: the wall clock is
+// earlier than the newest time the catalog saw (specs.md §15.6). What cannot be read here is said by whatever the
+// command reads next.
+func warnClockBehind(ctx context.Context, db *sql.DB, stderr io.Writer) {
+	now, err := nowOf()
+	if err != nil {
+		return
+	}
+	newest, behind, err := catalog.ClockBehind(ctx, db, now)
+	if err != nil || !behind {
+		return
+	}
+	report(stderr, fmt.Sprintf(T("warning: the clock (%s) is behind the newest time the catalog saw (%s): until it gets there, no changed copy is judged, nothing leaves the trash for its age, and what goes to the trash is dated that time. Check the clock: timedatectl"),
+		time.Unix(0, now).UTC().Format(time.RFC3339), time.Unix(0, newest).UTC().Format(time.RFC3339)))
+}
+
 // lockedConfig takes the catalog's lock for a command that edits the configuration, then reads the configuration
 // again: the command that held the lock may have written it, and this one edits what that one left (specs.md §10,
 // §25). first is the configuration as the command read it to find the catalog. Read only before the wait, the text
@@ -210,11 +258,28 @@ func lockedConfig(ctx context.Context, configPath string, first *config.Config, 
 	if err == nil && catalogPath(c) != catalogPath(first) {
 		err = errors.New(T("the configuration names another catalog since this command started: nothing is changed, run it again"))
 	}
+	if err == nil {
+		err = upToDate(ctx, c)
+	}
 	if err != nil {
 		release()
 		return nil, nil, nil, err
 	}
 	return text, c, release, nil
+}
+
+// upToDate brings the catalog up to this version of Atoll for a command that holds its lock and looks at the catalog
+// after, each time as what holds no lock does, since its --dry-run holds none: its schema and the keys of its names
+// (specs.md §9, §25).
+func upToDate(ctx context.Context, c *config.Config) error {
+	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	return nil
 }
 
 // configInPlace says what a replacement of the configuration left (fsx.ReplaceFile): the new one in place, with a
@@ -234,6 +299,14 @@ func usage(stderr io.Writer, message string) int {
 
 func failure(stderr io.Writer, err error) int {
 	report(stderr, err.Error())
+	if errors.Is(err, catalog.ErrBehind) {
+		// What brings it up to date, in the user's language (specs.md §9, §25).
+		report(stderr, T("the catalog is that of a release of Atoll before this one, and this command, which takes no lock, leaves it so: restarting the daemon brings it up to date, as does a command that takes the catalog's lock, such as atoll scan, after which a daemon of the release before refuses it"))
+	}
+	if errors.Is(err, watch.ErrCatalogOlder) {
+		// What to do, in the user's language: the error itself comes from below the CLI (specs.md §9).
+		report(stderr, T("the catalog is older than what a disk holds, as a backup put back is: atoll catalog rebuild makes a new catalog from the disks"))
+	}
 	return exitError
 }
 

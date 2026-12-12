@@ -461,7 +461,8 @@ func poolKeys() map[string]string {
 
 // noEffect warns about what the file or the preset set and what else it set makes of no effect (specs.md §24.4):
 // read.classes with read.policy = "oldest", which reads the original alone (§7), walk.max_open with
-// walk.long_paths = "skip" (§15.8), and an OTLP endpoint with no signal to send there (§23.2), among others.
+// walk.long_paths = "skip" (§15.8), and an OTLP endpoint with no signal to send there (§23.2), among others; and
+// about integrity.manifest = true, which has none whatever else is set (§16).
 func noEffect(tree map[string]any, set map[string]any) []Problem {
 	var out []Problem
 	if _, classes := set["read.classes"]; classes && text(table(tree, "read"), "policy") == "oldest" {
@@ -495,6 +496,11 @@ func noEffect(tree map[string]any, set map[string]any) []Problem {
 			out = append(out, Problem{Key: "view.xattrs_from_catalog", Message: `no effect with view.engine = "mergerfs" and no view.readonly_mount: only Atoll's own view gives attributes from the catalog`})
 		}
 	}
+	// Nothing writes a disk's manifest, and a rebuild reads none: the key is version 1's, and stays (specs.md §16, §29.3;
+	// the maintainer, 2026-12-09).
+	if set["integrity.manifest"] == true {
+		out = append(out, Problem{Key: "integrity.manifest", Message: "no effect: nothing writes Atoll/manifest.b3sum yet, nor reads one"})
+	}
 	// An endpoint with neither signal sends nothing (specs.md §23.2).
 	if t := table(tree, "telemetry"); text(t, "otlp_endpoint") != "" && t["otlp_metrics"] != true && t["otlp_logs"] != true {
 		out = append(out, Problem{Key: "telemetry.otlp_endpoint", Message: "no effect with neither otlp_metrics nor otlp_logs: nothing is sent"})
@@ -525,6 +531,28 @@ func inClear(tree map[string]any) []Problem {
 	alerts := table(tree, "alerts")
 	add("alerts.ntfy", text(alerts, "ntfy"), true, "the topic, which is its secret, and any token of alerts.ntfy_token_file,")
 	add("alerts.gotify", text(alerts, "gotify"), text(alerts, "gotify_token_file") != "", "the token of alerts.gotify_token_file")
+	return out
+}
+
+// unsendable warns about an address that no request can be sent to, by the fixed table of specs.md §29.5
+// (value.HTTPAddressFault): the schema takes it, and each notification or alert then fails (specs.md §24.4; the
+// maintainer, 2026-12-10). A media server's address, ntfy's and Gotify's, whatever secret goes with them. The warning
+// says what the table found and quotes nothing of the address, which may hold a secret. A warning, not a refusal:
+// version 1 takes such a configuration.
+func unsendable(tree map[string]any) []Problem {
+	var out []Problem
+	add := func(key, address string) {
+		if fault := value.HTTPAddressFault(address); fault != "" {
+			out = append(out, Problem{Key: key, Message: "no request can be sent to this address: " + fault + "; it is not shown, as it may hold a secret"})
+		}
+	}
+	notify := table(tree, "notify")
+	for _, kind := range []string{Plex, Jellyfin, Emby} {
+		add("notify."+kind+".url", text(table(notify, kind), "url"))
+	}
+	alerts := table(tree, "alerts")
+	add("alerts.ntfy", text(alerts, "ntfy"))
+	add("alerts.gotify", text(alerts, "gotify"))
 	return out
 }
 

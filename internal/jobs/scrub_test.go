@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -554,5 +555,92 @@ func TestAScrubThatOnlyVerifiedWorksNoStateOut(t *testing.T) {
 	}
 	if got := b.text("SELECT group_concat(state, ',') FROM (SELECT state FROM files ORDER BY lpath)"); got != "corrupt,ok" {
 		t.Errorf("the files are %s: a scrub that found a corrupt copy works the states out", got)
+	}
+}
+
+// catalogRows is every row of every table of the catalog, sorted: equal twice when nothing was written between.
+func (b *bench) catalogRows() string {
+	b.t.Helper()
+	var out strings.Builder
+	tables := b.text("SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name)")
+	for _, table := range strings.Fields(tables) {
+		fmt.Fprintf(&out, "%s:\n%s\n", table, strings.Join(b.rowLines(`SELECT * FROM "`+table+`"`), "\n"))
+	}
+	return out.String()
+}
+
+// rowLines gives each row of a query as one line, sorted.
+func (b *bench) rowLines(query string) []string {
+	b.t.Helper()
+	rows, err := b.db.QueryContext(b.t.Context(), query)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	var lines []string
+	for rows.Next() {
+		values, into := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			into[i] = &values[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			b.t.Fatal(err)
+		}
+		lines = append(lines, fmt.Sprintf("%q", values))
+	}
+	if err := rows.Err(); err != nil {
+		b.t.Fatal(err)
+	}
+	slices.Sort(lines)
+	return lines
+}
+
+// A scrub's dry run reads, and records nothing, not even what its mount check finds of the disks (specs.md §25): it
+// takes no lock, and it opened its session with the check that records, so that a dry run beside the daemon wrote the
+// disks' rows outside the lock, their state, their room, when each was last seen. It still reads each disk as that
+// check finds it: one that is away is one it could not read, and one the catalog has no row of yet has nothing due.
+func TestAScrubDryRunRecordsNothing(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	b.write("t1", "a", "x")
+	b.write("t2", "a", "x")
+	b.scan(true)
+	b.exec("UPDATE copies SET verified_ns = 1")
+	// As a disk added to the configuration since the last pass.
+	b.exec("DELETE FROM disks WHERE id = 't3'")
+	b.now += int64(month)
+	b.spaces = map[string][2]int64{b.dirs["t2"]: {1 << 30, 1 << 20}}
+	before := b.catalogRows()
+
+	out := b.scrub(ScrubOptions{})
+	if out.Partial || len(out.Disks) != 3 {
+		t.Fatalf("%+v", out)
+	}
+	for id, read := range map[string]int64{"t1": 1, "t2": 1, "t3": 0} {
+		if d := diskOf(out, id); d == nil || !d.Scrubbed || d.Read != read {
+			t.Errorf("%s: %+v, want %d copies read", id, d, read)
+		}
+	}
+	if after := b.catalogRows(); after != before {
+		t.Errorf("a dry run wrote the catalog:\n%s\nthen\n%s", before, after)
+	}
+
+	// A disk away since the last pass: the dry run could not read it, which it says, and its row stays.
+	b.gone[b.dirs["t1"]] = true
+	out = b.scrub(ScrubOptions{})
+	if t1, t2 := diskOf(out, "t1"), diskOf(out, "t2"); !out.Partial || t1 == nil || t1.Scrubbed || t2 == nil || t2.Read != 1 {
+		t.Errorf("with t1 away: %+v", out)
+	}
+	if after := b.catalogRows(); after != before {
+		t.Errorf("a dry run with a disk away wrote the catalog:\n%s\nthen\n%s", before, after)
+	}
+
+	// A scrub that records writes what the same check finds.
+	b.scrub(ScrubOptions{Apply: true})
+	if got := b.text("SELECT group_concat(id || ' ' || state, ', ') FROM (SELECT * FROM disks ORDER BY id)"); got != "t1 missing, t2 online, t3 online" {
+		t.Errorf("the disks a scrub that records leaves: %s", got)
 	}
 }

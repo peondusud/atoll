@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -195,5 +196,64 @@ func TestTheCopiesACopyFreesStartNoMoreThanTheCap(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// While as many copies run as may at once, the queue is read no further (runAll; specs.md §14): the copy after them is
+// not in the window when one ends, so it cannot start before what that one says is given, and never starts when giving
+// it stops the run. Read ahead, it was asked of, and started, right as the first ended.
+func TestNoCopyIsReadAheadWhileAsManyRunAsMay(t *testing.T) {
+	t.Parallel()
+	p := newParallel(t, "[replication]\nmax_parallel_per_ssd = 16\n", map[string]string{"t1": "ssd", "t2": "ssd"}, "t1", "t2")
+	p.write("t1", "h", "the copy that ends first")
+	for i := range copiesAtOnce - 1 {
+		p.write("t1", fmt.Sprintf("f%02d", i), fmt.Sprintf("filler %d", i))
+	}
+	p.write("t1", "z", "the copy after as many as may run")
+	p.scan(false)
+	queue := func(path string) {
+		p.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state) VALUES ('replicate', ?, 't1', 't2', 'queued')", p.fileID(path))
+	}
+	queue("h")
+	for i := range copiesAtOnce - 1 {
+		queue(fmt.Sprintf("f%02d", i))
+	}
+	queue("z")
+	session, err := trash.Open(t.Context(), p.db, p.config, p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(session.Close)
+	r := &replicator{db: p.db, config: p.config, machine: p, session: session, now: p.now, sum: &ReplicateSummary{Applied: true}}
+	if err := r.positions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	p.fault("t1", func(call, name string) error {
+		if call == "read" && strings.HasPrefix(name, "f") {
+			<-release
+		}
+		return nil
+	})
+	// skip and give are the run's own goroutine's: no lock.
+	var asked, given []string
+	refused := errors.New("what the first copy says is refused")
+	reader := catalog.NewDueReader(p.db, p.now)
+	err = r.runAll(t.Context(), reader.Next, func(j *catalog.ReplicateJob) bool {
+		asked = append(asked, j.Path)
+		return false
+	}, func(j *catalog.ReplicateJob, _ string) error {
+		given = append(given, j.Path)
+		if len(given) == 1 {
+			close(release)
+			return refused
+		}
+		return nil
+	})
+	if !errors.Is(err, refused) || len(given) == 0 || given[0] != "h" {
+		t.Fatalf("the run ended with %v, given %v", err, given)
+	}
+	if len(asked) != copiesAtOnce || slices.Contains(asked, "z") {
+		t.Errorf("asked of %v, want the %d that may run at once and never z", asked, copiesAtOnce)
 	}
 }

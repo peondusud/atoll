@@ -1,0 +1,253 @@
+{
+  "format_version": 1,
+  "spec": "§9, §17",
+  "description": "With the link guard, a backup of the catalog put back once a new file has its link is older than what the disks hold: its files would start again at an id links/ already names, and an old link would name a new file. A look that records reads the names of each disk's links/ before it takes anything of that disk in: one past the highest id the catalog had given a file as the run began fails it with 1, nothing recorded or written. atoll catalog rebuild starts its files past those names, and the next pass gives each copy its new link.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[trash]\nlink_guard = true\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "backup",
+        "--json"
+      ],
+      "stdout_json": {
+        "backup": "${SANDBOX}/backups/catalog-20300101T000000Z.db",
+        "removed": [],
+        "disks": []
+      }
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/b",
+      "text": "y",
+      "mtime_ns": 1600000000000000000
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/b",
+      "text": "y",
+      "mtime_ns": 1600000000000000000
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/1",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/2",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "put_back",
+      "name": "catalog-20300101T000000Z.db"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT seq FROM sqlite_sequence WHERE name = 'files'",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM files",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/1",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/2",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM files WHERE id <= 2",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/3",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/4",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/3",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/4",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ]
+}

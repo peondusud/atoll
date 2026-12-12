@@ -117,6 +117,12 @@ func (d *Disk) refuseLeft(paths ...string) error {
 	return nil
 }
 
+// lacksNoReplace says whether the disk was mounted, when it was opened, by a driver that refuses renameat2 with
+// RENAME_NOREPLACE whatever the name, as ntfs-3g and lowntfs-3g (specs.md §17.1).
+func (d *Disk) lacksNoReplace() bool {
+	return disks.LacksNoReplace(d.driver)
+}
+
 // renameTells says whether EINVAL from renameat2 with RENAME_NOREPLACE is a name the driver refuses, so that neither
 // link nor a plain rename is tried (specs.md §17.1).
 func (d *Disk) renameTells(err error) bool {
@@ -635,13 +641,46 @@ func (d *Disk) TrashFolderInfo(trashPath string) (*fsx.Stat, error) {
 	return &st, nil
 }
 
+// leaving says how a move lets go of its source's name on a disk whose driver has no RENAME_NOREPLACE, as ntfs-3g and
+// lowntfs-3g (specs.md §17.1). The zero value, byLink, is a link, its syncs, a look at the source's name and an unlink of
+// it: for a source of Atoll's own, in <workdir>/tmp/, trash/ or links/, where nothing else writes.
+type leaving struct {
+	// through is the id of the operation whose name in <workdir>/tmp/, <id>.part, the move goes through, for a source
+	// below the root: a file a program saves at the source's name between a look and an unlink of that name would be
+	// removed by it (moveThroughTmp).
+	through int64
+	// plain says that the target is a name of Atoll's own that only the operation names, as the one a swap parks a copy
+	// at: a look that finds it free, then a plain rename, which takes what the source's name holds in one step.
+	plain bool
+	// stays says that the move puts back what a rename brought to its target that is not the copy (putBack). A move
+	// through tmp/ brings nothing but the copy it looked at there: what its target holds instead was saved at that name
+	// since, by someone else, and stays there, errStays.
+	stays bool
+}
+
+// errStays says that a file found at a move's target on a driver without RENAME_NOREPLACE was not brought there by
+// the move, and stays.
+var errStays = errors.New("what the name holds was saved there since the move, and stays")
+
+// byLink is the move of a source of Atoll's own.
+var byLink = leaving{}
+
+// through is the move of a source below the root, by the name of an operation in <workdir>/tmp/.
+func through(op *Op) leaving {
+	return leaving{through: op.ID}
+}
+
+// staying is the put-back of what a move of a source below the root brought.
+var staying = leaving{stays: true}
+
 // moveNoReplace is renameat2 with RENAME_NOREPLACE, or link then unlink where that gives EINVAL or
 // ENOSYS. Whether EINVAL was about the flag or the name, only link can tell (measured), but on the type
 // ntfs, where it is the name's (specs.md §17.1). Unlike a rename, those are two calls, so the link is made
 // durable before the source's name goes: a device that fails between them must not leave the file with no
 // name at all. is says what the source's name must still hold once the link is durable, which that fsync
-// can make long.
-func (d *Disk) moveNoReplace(source fsx.Dir, name string, target fsx.Dir, newName string, is func(*fsx.Stat) bool) error {
+// can make long. how says how the source's name goes there: by an unlink, for a name of Atoll's own, or through
+// <workdir>/tmp/, for one below the root.
+func (d *Disk) moveNoReplace(source fsx.Dir, name string, target fsx.Dir, newName string, is func(*fsx.Stat) bool, how leaving) error {
 	err := source.Rename(name, target, newName)
 	switch {
 	case err == nil:
@@ -654,6 +693,12 @@ func (d *Disk) moveNoReplace(source fsx.Dir, name string, target fsx.Dir, newNam
 		return fmt.Errorf("%w: %w", ErrNameRefused, err)
 	case !fsx.IsFlagRefused(err):
 		return classify(err)
+	case how.stays:
+		return errStays
+	case how.through != 0:
+		return d.moveThroughTmp(source, name, target, newName, is, how.through)
+	case how.plain:
+		return movePlain(source, name, target, newName)
 	}
 	err = source.Link(name, target, newName)
 	switch {
@@ -760,7 +805,7 @@ func (d *Disk) ToTrash(op *Op, row *catalog.KnownCopy) (*Moved, error) {
 	if err != nil {
 		return nil, classify(err)
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, linked(row)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, linked(row), through(op)); err != nil {
 		return nil, err
 	}
 	// A file that took the name between the look and the move goes back: resolving the operation does
@@ -865,7 +910,7 @@ func (d *Disk) FromTrash(op *Op) (*Moved, error) {
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return nil, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byEntry(op)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byEntry(op), byLink); err != nil {
 		return nil, err
 	}
 	// What took the name in the trash since the look, or was written there since, must not pass for the entry. It
@@ -910,8 +955,10 @@ func sameFileAs(row *catalog.KnownCopy) func(*fsx.Stat) bool {
 // once that is free again, without replacing anything, and syncs both names: rename(2) moves what the old name holds
 // when it runs, which a file a program saved there since the look right before may be (specs.md §15.12, step 4,
 // §17.2). What stops it leaves the file where it is, for the table of §17.2 to say, with a line of the log. It says
-// whether it put the file back and synced it there.
-func (d *Disk) putBack(source fsx.Dir, name string, target fsx.Dir, newName string) bool {
+// whether it put the file back and synced it there. how says what is done on a driver without RENAME_NOREPLACE:
+// staying, after a move through tmp/, which brings nothing but the copy, so that nothing goes back; byLink, from a name
+// of Atoll's own a plain rename filled, as the one a swap parks a copy at.
+func (d *Disk) putBack(source fsx.Dir, name string, target fsx.Dir, newName string, how leaving) bool {
 	arrived, err := target.Stat(newName)
 	if err != nil || arrived.Kind != fsx.KindFile {
 		return false
@@ -920,8 +967,10 @@ func (d *Disk) putBack(source fsx.Dir, name string, target fsx.Dir, newName stri
 		return false
 	}
 	same := func(st *fsx.Stat) bool { return st.Ino == arrived.Ino }
-	if err := d.moveNoReplace(target, newName, source, name, same); err != nil {
-		slog.Warn("a file a rename brought that is not the copy stays at the new name", "disk", d.ID, "name", newName, "error", err)
+	if err := d.moveNoReplace(target, newName, source, name, same, how); err != nil {
+		if !errors.Is(err, errStays) {
+			slog.Warn("a file a rename brought that is not the copy stays at the new name", "disk", d.ID, "name", newName, "error", err)
+		}
 		return false
 	}
 	d.machine.Checkpoint("put-back")
@@ -983,14 +1032,14 @@ func (d *Disk) RenameFile(op *Op, row *catalog.KnownCopy) (*Moved, *fsx.Stat, er
 	if err := d.refuseColliding(target.Dir, newName, leftBy(op.Path, op.Path2, name)); err != nil {
 		return nil, nil, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, sameFileAs(row)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, sameFileAs(row), through(op)); err != nil {
 		return nil, nil, err
 	}
 	// Known at its new name as the look of the link path and the reprise know it, by the identity of §15.1, never by its
 	// inode alone (specs.md §17.2).
 	if _, err := holds(target.Dir, newName, sameFileAs(row)); err != nil {
 		if errors.Is(err, ErrGone) {
-			d.putBack(source.Dir, name, target.Dir, newName)
+			d.putBack(source.Dir, name, target.Dir, newName, staying)
 		}
 		return nil, nil, err
 	}
@@ -1248,7 +1297,9 @@ func (d *Disk) putBackFolder(source fsx.Dir, name string, target fsx.Dir, newNam
 	if arrived.Kind == fsx.KindDir {
 		err = d.moveFolderNoReplace(target, newName, source, name)
 	} else {
-		err = d.moveNoReplace(target, newName, source, name, func(st *fsx.Stat) bool { return st.Ino == arrived.Ino })
+		// A file goes back by a link and an unlink where the driver has no RENAME_NOREPLACE: the name it leaves is the one
+		// the folder's rename just made, which it holds since that rename alone.
+		err = d.moveNoReplace(target, newName, source, name, func(st *fsx.Stat) bool { return st.Ino == arrived.Ino }, byLink)
 	}
 	if err != nil {
 		slog.Warn("what a folder's rename brought that is not the folder stays at the new name", "disk", d.ID, "name", newName, "error", err)

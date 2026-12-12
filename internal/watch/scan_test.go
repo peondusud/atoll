@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +40,8 @@ type bench struct {
 	noSpace map[string]error
 	// unread says which mounts' device the read past the cache cannot read, while the mount table still answers.
 	unread map[string]bool
+	// precision is how finely every disk says it holds a time, 0 for a head that does not say.
+	precision int64
 }
 
 // pastTick lets the clock behind a change time move, which Linux 6.12 can leave the same within a
@@ -60,7 +61,7 @@ func (b *bench) Mount(mount string) disks.MountSeen {
 func (b *bench) Device(_ names.Filesystem, entry *disks.MountEntry) disks.DeviceSeen {
 	for i := range b.config.Disks {
 		if b.config.Disks[i].Mount == entry.MountPoint {
-			return disks.DeviceSeen{Device: disks.DeviceOK, Identity: &disks.Identity{ID: b.config.Disks[i].UUID}}
+			return disks.DeviceSeen{Device: disks.DeviceOK, Identity: &disks.Identity{ID: b.config.Disks[i].UUID, TimePrecisionNS: b.precision}}
 		}
 	}
 	return disks.DeviceSeen{Device: disks.DeviceGoneAway}
@@ -165,6 +166,15 @@ func (b *bench) write(disk, path, text string) {
 		b.t.Fatal(err)
 	}
 	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// gave makes the catalog one that gave its files ids up to id: the links a test places by hand are then ones of its
+// own, none past its files (specs.md §9).
+func (b *bench) gave(id int64) {
+	b.t.Helper()
+	if err := catalog.StartFilesAfter(b.t.Context(), b.db, id); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -995,8 +1005,9 @@ func TestACanceledScanIsAnError(t *testing.T) {
 	}
 }
 
-// TestReadingStopsAtAnError: an I/O error during --full stops that disk, keeps what it hashed, and
-// leaves the other disk to go on.
+// TestReadingStopsAtAnError: an I/O error during --full, on a disk that no longer confirms, stops that disk, keeps
+// what it hashed, and leaves the other disk to go on. On a disk that confirms, a read that fails is its copy's fault
+// alone (invariant 4; hashread_test.go).
 func TestReadingStopsAtAnError(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	b.write("t1", "a", "x")
@@ -1004,12 +1015,14 @@ func TestReadingStopsAtAnError(t *testing.T) {
 	b.write("t1", "c", "z")
 	b.write("t2", "d", "w")
 	b.scan(Options{})
+	b.unread = map[string]bool{}
 	b.wrap = func(disk string, d fsx.Dir) fsx.Dir {
 		if disk != "t1" {
 			return d
 		}
 		return fsx.Fault(d, func(call, name string) error {
 			if call == "read" && name == "b" {
+				b.unread[b.dirs["t1"]] = true
 				return syscall.EIO
 			}
 			return nil
@@ -1101,18 +1114,19 @@ func (d *changing) OpenFile(name string) (fsx.File, error) {
 type changingFile struct {
 	fsx.File
 	during func()
-	reader io.Reader
+	reader *bytes.Reader
 	done   atomic.Bool
 }
 
-func (f *changingFile) Read(p []byte) (int, error) {
+// ReadAt is what the hashes read a copy with, by position (specs.md §15.10).
+func (f *changingFile) ReadAt(p []byte, off int64) (int, error) {
 	if f.during != nil && !f.done.Swap(true) {
 		f.during()
 	}
 	if f.reader != nil {
-		return f.reader.Read(p) //nolint:wrapcheck // io.EOF must stay as it is
+		return f.reader.ReadAt(p, off) //nolint:wrapcheck // io.EOF must stay as it is
 	}
-	return f.File.Read(p) //nolint:wrapcheck // io.EOF must stay as it is
+	return f.File.ReadAt(p, off) //nolint:wrapcheck // io.EOF must stay as it is
 }
 
 func TestAFileThatMovesDuringTheRead(t *testing.T) {

@@ -109,7 +109,8 @@ func (l *loop) notifyDue() *int64 {
 
 // tell tells each media server of the folders it may be told of now (specs.md §21.5). A folder below which a file has
 // a copy on a missing disk is held until a disk comes back, as a scan would find that file gone (specs.md §21.4). A
-// server that cannot be told is tried again after notify.RetryAfter. A daemon in shadow mode logs what it would tell.
+// server that cannot be told is tried again after notify.RetryAfter, with all it was to be told, but what it was told
+// of before its time ran out. A daemon in shadow mode logs what it would tell.
 func (l *loop) tell(ctx context.Context) {
 	now := l.opt.Machine.Now()
 	ready := map[string][]string{}
@@ -156,15 +157,16 @@ func (l *loop) tell(ctx context.Context) {
 			q.Told(folders, now)
 			continue
 		}
-		if err := s.Scan(ctx, folders); err != nil {
+		told, err := s.Scan(ctx, folders)
+		q.Told(told, now)
+		if err != nil {
 			if ctx.Err() == nil {
-				l.log.Warn("a media server could not be told: it is tried again later", "server", s.Name(), "folders", len(folders),
-					"retry", notify.RetryAfter.String(), "error", err)
+				l.log.Warn("a media server could not be told of all: what is left is tried again later", "server", s.Name(),
+					"folders", len(folders), "told", len(told), "retry", notify.RetryAfter.String(), "error", err)
 			}
 			q.Failed(now)
 			continue
 		}
-		q.Told(folders, now)
 		l.log.Info("a media server was told", "server", s.Name(), "folders", len(folders))
 	}
 }

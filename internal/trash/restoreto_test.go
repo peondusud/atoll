@@ -2,8 +2,10 @@ package trash
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 
@@ -249,6 +251,53 @@ func TestAPartOfTwoChunksIsFilledAndReadBack(t *testing.T) {
 		if _, ok, err := verifyPart(t.Context(), part, tc.hashes, tc.size); err != nil || ok {
 			t.Errorf("%s: %v, %v", tc.name, ok, err)
 		}
+	}
+}
+
+// A part of whole chunks has a hash for each chunk and no more, and a part of no byte has none: nothing is read, written
+// or hashed past the file's end, and a file of no byte asks nothing of the context (specs.md §14.2).
+func TestAPartOfWholeChunksHasAHashForEachAndNoMore(t *testing.T) {
+	b := newBench(t)
+	content := bytes.Repeat([]byte("a"), integrity.ChunkSize)
+	b.write("t3", "one", string(content))
+	b.write("t3", "none", "")
+	handle, err := b.opened().Handle(t.Context(), "t3")
+	if err != nil || handle == nil {
+		t.Fatalf("%v, %v", handle, err)
+	}
+	dir, err := fsx.OpenDir(filepath.Join(b.dirs["t3"], "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	only := integrity.ChunkSum(content)
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	for i, tc := range []struct {
+		name string
+		ctx  context.Context
+		size int64
+		want []byte
+	}{
+		{"one", t.Context(), integrity.ChunkSize, only[:]},
+		{"none", t.Context(), 0, nil},
+		{"none", stopped, 0, nil},
+	} {
+		source, err := dir.OpenFile(tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := int64(80 + i)
+		part, err := handle.MakePart(&catalog.Op{ID: id, Disk: "t3", Kind: catalog.OpCreate, Path: tc.name, Path2: strconv.FormatInt(id, 10) + ".part"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes, err := fillPart(tc.ctx, part, source, tc.size)
+		if err != nil || !bytes.Equal(hashes, tc.want) {
+			t.Errorf("%s, %d bytes: %d hashes, want %d: %v", tc.name, tc.size, len(hashes)/integrity.HashSize, len(tc.want)/integrity.HashSize, err)
+		}
+		_ = part.Close()
+		_ = source.Close()
 	}
 }
 

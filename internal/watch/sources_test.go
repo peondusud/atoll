@@ -577,7 +577,7 @@ func nodeAt[K comparable](tree *folderTree[K], path string) *folderNode[K] {
 }
 
 // What one read of inotify says: an interrupted read is read again; an overflow, and what cannot be parsed, look at the
-// whole disk; a read that fails ends the watch with what it read; the watch of a folder that went goes with it, and the
+// whole disk, and end the watch once the read is done (TestAnOverflowEndsAWatchFolderByFolder); a read that fails ends the watch with what it read; the watch of a folder that went goes with it, and the
 // root's ends the watch; a watch no longer known says nothing (specs.md §15.1).
 func TestWhatAnInotifyReadSays(t *testing.T) {
 	root := t.TempDir()
@@ -603,7 +603,7 @@ func TestWhatAnInotifyReadSays(t *testing.T) {
 	)
 	sc.steps = []readStep{{err: unix.EINTR}, {data: batch}, {data: inotifyEvent(rootWD, unix.IN_CREATE, 0, "g")[:20]}}
 	out, pids, err := s.drain(buf)
-	if err != nil || pids != nil {
+	if !errors.Is(err, errOverflowed) || pids != nil {
 		t.Fatalf("%+v, %v, %v", out, pids, err)
 	}
 	want := []change{{path: "a/f", kind: KindWritten}, {path: "c", folder: true, kind: KindDeleted}, {kind: KindOverflow}, {kind: KindOverflow}}
@@ -675,8 +675,73 @@ func TestAFolderMovedInIsWatched(t *testing.T) {
 	}
 }
 
+// A folder that arrives and cannot be watched, or one below it, ends the watch, with what the read gave so far: nothing
+// would hear what happens there, its disk taken for watched (specs.md §15.1, "An error of the watcher ends it, with an
+// overflow"; the review of 2026-12-09). Before, the folder was left out without a word, as when the kernel has no
+// watch left to give (ENOSPC of fs.inotify.max_user_watches). A folder that went before it was listed is no error:
+// nothing is there to hear.
+func TestAFolderThatCannotBeWatchedEndsTheWatch(t *testing.T) {
+	created := change{path: "Film", folder: true, kind: KindCreated}
+	for _, c := range []struct {
+		name string
+		// refuse is the watch the kernel refuses, counted from 1 among those the folder's arrival asks for; 0 for none.
+		refuse int
+		// gone removes the folder once it is watched, before it is listed.
+		gone    bool
+		watched []string
+		ends    bool
+	}{
+		{"the folder itself", 1, false, nil, true},
+		{"a folder below it", 2, false, []string{"Film"}, true},
+		{"gone before it is listed", 0, true, []string{"Film"}, false},
+		{"watched whole", 0, false, []string{"Film", "Film/Extras"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			s, sc := scriptedInotify(t, root)
+			if err := os.MkdirAll(filepath.Join(root, "Film", "Extras"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			asked, watch := 0, s.marker.mark
+			s.marker.mark = func(dir fsx.Dir) (int32, error) {
+				if asked++; asked == c.refuse {
+					return 0, &os.SyscallError{Syscall: "inotify_add_watch", Err: unix.ENOSPC}
+				}
+				wd, err := watch(dir)
+				if c.gone {
+					if err := os.RemoveAll(filepath.Join(root, "Film")); err != nil {
+						t.Error(err)
+					}
+				}
+				return wd, err
+			}
+			sc.steps = []readStep{{data: inotifyEvent(s.tree.root.key, unix.IN_CREATE|unix.IN_ISDIR, 0, "Film")}}
+			out, _, err := s.drain(make([]byte, 4096))
+			if len(out) == 0 || out[0] != created {
+				t.Errorf("the read gave %+v, want the folder made first", out)
+			}
+			if c.ends != errors.Is(err, unix.ENOSPC) || !c.ends && err != nil {
+				t.Errorf("the read ended with %v, the watch to end: %v", err, c.ends)
+			}
+			var watched []string
+			for _, at := range []string{"Film", "Film/Extras"} {
+				if nodeAt(s.tree, at) != nil {
+					watched = append(watched, at)
+				}
+			}
+			if !slices.Equal(watched, c.watched) {
+				t.Errorf("watched %q, want %q", watched, c.watched)
+			}
+			// What ended the watch ends every read after it: nothing reads a source past its error, but none goes on.
+			if _, _, again := s.drain(make([]byte, 4096)); c.ends != (again != nil) {
+				t.Errorf("the read after it ended with %v", again)
+			}
+		})
+	}
+}
+
 // A source that cannot put a watch watches nothing, and says so: through a folder that is no folder of a disk, or an
-// instance that is gone. A folder that cannot be watched when it arrives gives nothing.
+// instance that is gone. A folder that cannot be watched when it arrives gives nothing, and leaves what ends the watch.
 func TestAWatchThatCannotBePut(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
@@ -700,6 +765,35 @@ func TestAWatchThatCannotBePut(t *testing.T) {
 	before := len(s.tree.nodes)
 	if found := s.arrive(s.tree.root, "d"); found != nil || len(s.tree.nodes) != before {
 		t.Errorf("a folder that cannot be watched: %+v, %d watched for %d", found, len(s.tree.nodes), before)
+	}
+	if !errors.Is(s.failed, unix.EBADF) || !strings.Contains(s.failed.Error(), `the folder "d" is not watched`) {
+		t.Errorf("a folder that cannot be watched leaves the watch with %v", s.failed)
+	}
+}
+
+// What ends a watch folder by folder for a folder it could not watch: any error but those of a folder that went in
+// the meantime, of which there is nothing to hear (specs.md §15.1).
+func TestWhatKeepsAFolderFromBeingWatchedEndsTheWatchUnlessItWent(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		ends bool
+	}{
+		{nil, false},
+		{unix.ENOENT, false},
+		{&os.PathError{Op: "open", Path: ".", Err: unix.ENOENT}, false},
+		{&os.PathError{Op: "readdirent", Path: ".", Err: unix.ESTALE}, false},
+		{unix.ENOSPC, true},
+		{unix.EMFILE, true},
+		{&os.PathError{Op: "readdirent", Path: ".", Err: unix.EIO}, true},
+		{errors.New("anything else"), true},
+	} {
+		got := unwatched("Films/New", c.err)
+		if c.ends != (got != nil) {
+			t.Errorf("%v: %v", c.err, got)
+		}
+		if got != nil && (!errors.Is(got, c.err) || !strings.Contains(got.Error(), `"Films/New"`)) {
+			t.Errorf("%v: %v says neither the folder nor why", c.err, got)
+		}
 	}
 }
 

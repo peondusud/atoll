@@ -167,7 +167,7 @@ func unreached(c *config.Config) []string {
 	if there, err := fsx.Exists(file); err != nil || !there {
 		return nil
 	}
-	db, err := catalog.OpenPool(ctx, file, c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, file, c.PoolID)
 	if err != nil {
 		return nil
 	}

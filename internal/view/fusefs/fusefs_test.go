@@ -63,7 +63,9 @@ type bench struct {
 	mount map[string]string
 	db    *sql.DB
 	root  *node
-	raw   fuse.RawFileSystem
+	// numbers is the inode numbers under the key of the bench's catalog.
+	numbers *view.Numbers
+	raw     fuse.RawFileSystem
 }
 
 func newBench(t *testing.T, writes bool) *bench {
@@ -123,7 +125,11 @@ func newBench(t *testing.T, writes bool) *bench {
 		t.Cleanup(w.Wait)
 	}
 	b.db = db
-	b.root = &node{tree: tree, w: w}
+	key, err := catalog.ViewNumberKey(t.Context(), db)
+	must(t, err)
+	b.numbers, err = view.NewNumbers(key)
+	must(t, err)
+	b.root = &node{tree: tree, w: w, numbers: b.numbers}
 	b.raw = fs.NewNodeFS(b.root, &fs.Options{})
 	return b
 }
@@ -507,6 +513,36 @@ func TestTheViewThatWritesAnswersAsAFilesystem(t *testing.T) {
 	}
 }
 
+// The close of a file open to write that the view let go of, its disk found lost, answers EIO: what was written to it
+// may not be on its disk. The kernel gives close(2) what FLUSH answers and nothing of what RELEASE does, so the answer
+// is Flush's, at each close of a descriptor of the file; one whose disk is there answers 0 (specs.md §21.2; the
+// maintainer, 2026-12-05).
+func TestTheCloseOfAFileLetGoAnswersEIO(t *testing.T) {
+	b := newBench(t, true)
+	var entry fuse.EntryOut
+	_, fh, _, errno := b.node("Films").Create(as(t), "c.mkv", 0, 0o644, &entry)
+	if errno != 0 {
+		t.Fatalf("create: %v", errno)
+	}
+	f := fh.(*wfile)
+	if _, errno := f.Write(as(t), []byte("half a film"), 0); errno != 0 {
+		t.Fatal(errno)
+	}
+	if errno := f.Flush(as(t)); errno != 0 {
+		t.Fatalf("the close of a descriptor of a file whose disk is there: %v", errno)
+	}
+	b.root.w.LetGo(f.f.OnDisk())
+	b.root.w.Wait()
+	for range 2 {
+		if errno := f.Flush(as(t)); errno != syscall.EIO {
+			t.Errorf("the close of a file the view let go of: %v, want EIO", errno)
+		}
+	}
+	if errno := f.Release(as(t)); errno != 0 {
+		t.Errorf("release: %v", errno)
+	}
+}
+
 // Who asks is the caller of the request, as go-fuse gives it; with no request, nobody.
 func TestTheCallerIsTheRequests(t *testing.T) {
 	ctx := fuse.NewContext(t.Context(), &fuse.Caller{Owner: fuse.Owner{Uid: 1000, Gid: 100}, Pid: 42})
@@ -585,14 +621,6 @@ func TestAttributesAndNumbers(t *testing.T) {
 	if kindMode(view.NodeKind("other")) != syscall.S_IFREG {
 		t.Error("an unknown kind is not a file")
 	}
-	if first, again := inoOf("Films/a.mkv"), inoOf("Films/a.mkv"); first != again || first == inoOf("Films/b.mkv") {
-		t.Error("the numbers of paths")
-	}
-	for _, p := range []string{"", "a", "Films", "Films/a.mkv"} {
-		if ino := inoOf(p); ino <= fuse.FUSE_ROOT_ID || ino == ^uint64(0) {
-			t.Errorf("%q: %d", p, ino)
-		}
-	}
 	if join("", "a") != "a" || join("Films", "a.mkv") != "Films/a.mkv" || join("a", "../b") != "a/../b" {
 		t.Error("join")
 	}
@@ -607,7 +635,7 @@ func TestAMountWithoutTheDeviceSaysWhy(t *testing.T) {
 		t.Skip("this machine can open /dev/fuse: test/loopdev mounts the view")
 	}
 	b := newBench(t, false)
-	if _, err := Mount(b.root.tree, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "FUSE needs it") {
+	if _, err := Mount(b.root.tree, t.TempDir(), nil, b.numbers); err == nil || !strings.Contains(err.Error(), "FUSE needs it") {
 		t.Errorf("%v", err)
 	}
 }

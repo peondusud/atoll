@@ -95,33 +95,39 @@ func diskListOn(configPath string, args []string, newMachine func() (disks.Machi
 	return exitOK
 }
 
-// knownChecks runs the mount check of every disk with the question of its marker, as a pass asks it, which takes the
-// catalog's record of which disks' own marker was seen (specs.md §10). A catalog that cannot be read is said through
-// warn, and the check then takes none as seen.
+// knownChecks runs the mount check of every disk as a check that knows the catalog does: with the question of its
+// marker, as a pass asks it, which takes the catalog's record of which disks' own marker was seen, and with the
+// confirmation at once of each disk the catalog holds missing, found again only when that passes (specs.md §10). A
+// catalog that cannot be read is said through warn, and the check then takes none as seen and none as held.
 func knownChecks(ctx context.Context, c *config.Config, m disks.Machine, warn func(error)) ([]disks.Verdict, error) {
-	seen, err := markersSeenOf(ctx, c)
+	seen, held, err := knownOf(ctx, c)
 	if err != nil {
 		warn(err)
 	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
+	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen, held)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 	return verdicts, nil
 }
 
-// markersSeenOf reads which disks' own marker the catalog records seen.
-func markersSeenOf(ctx context.Context, c *config.Config) (seen disks.Seen, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+// knownOf reads what a check asks of the catalog: which disks' own marker it records seen, and which disks it holds
+// missing.
+func knownOf(ctx context.Context, c *config.Config) (seen disks.Seen, held disks.Held, err error) {
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	list, err := catalog.MarkersSeen(ctx, db)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
-	return disks.Seen(list), nil
+	missing, err := catalog.HeldMissing(ctx, db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+	return disks.Seen(list), disks.Held(missing), nil
 }
 
 func diskListFrom(list []config.Disk, verdicts []disks.Verdict) diskListOutput {

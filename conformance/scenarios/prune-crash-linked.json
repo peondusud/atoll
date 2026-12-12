@@ -81,6 +81,11 @@
           "path": "Atoll/trash/2026-01-01/1/a",
           "size": 1024,
           "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp/1.part",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
         }
       ]
     },
@@ -120,6 +125,10 @@
           "path": "Atoll/trash/2026-01-01/1/a",
           "size": 1024,
           "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
         }
       ]
     },

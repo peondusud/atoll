@@ -114,6 +114,24 @@ func TestNothingMovesBeforeItIsJournaled(t *testing.T) {
 			t.Errorf("the link: %v", err)
 		}
 	})
+	t.Run("link guard turned off", func(t *testing.T) {
+		b := newBench(t)
+		if items, lost := b.guarded("t3", true); lost || len(items) != 0 {
+			t.Fatalf("%+v, lost %v", items, lost)
+		}
+		if _, err := os.Lstat(b.linkOf("t3", 1)); err != nil {
+			t.Fatalf("the link: %v", err)
+		}
+		// The disk is sound: the error is the catalog's alone, and it is said, not dropped for the links to make.
+		b.refuse("no_unlink", "INSERT ON ops WHEN NEW.kind = 'unlink'")
+		s := b.opened()
+		if err := s.Guard(t.Context(), "t3", false, nil); err == nil || s.Lost() {
+			t.Errorf("a link was removed without its journal, or its disk lost: %v, lost %v", err, s.Lost())
+		}
+		if _, err := os.Lstat(b.linkOf("t3", 1)); err != nil {
+			t.Errorf("the link: %v", err)
+		}
+	})
 	t.Run("a folder left empty", func(t *testing.T) {
 		b := newBench(t)
 		b.addFiles("d/x")

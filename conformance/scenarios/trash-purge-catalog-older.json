@@ -1,0 +1,345 @@
+{
+  "format_version": 1,
+  "spec": "§9, §17",
+  "description": "A command that looks at no disk, as a purge of the trash, is refused as it opens a disk to write: a backup of the catalog put back knows an entry of a disk's trash, and that trash names an operation made since, past the highest id the backup ever gave. The purge fails with 1 before it journals anything, the entry it knows kept; a dry run, which opens nothing to write, reads none of those names. atoll catalog rebuild lists both entries again.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "z",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "z",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/c",
+      "text": "longer"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        },
+        {
+          "path": "media/b",
+          "text": "y"
+        },
+        {
+          "path": "media/c",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/1/c",
+          "text": "z"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash",
+      "rows": [
+        [
+          1,
+          "overwritten"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "backup",
+        "--json"
+      ],
+      "stdout_json": {
+        "backup": "${SANDBOX}/backups/catalog-20300101T000000Z.db",
+        "removed": [],
+        "disks": []
+      }
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "longer"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "longer"
+        },
+        {
+          "path": "media/b",
+          "text": "y"
+        },
+        {
+          "path": "media/c",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/1/c",
+          "text": "z"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/3/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          1,
+          "overwritten"
+        ],
+        [
+          3,
+          "overwritten"
+        ]
+      ]
+    },
+    {
+      "do": "put_back",
+      "name": "catalog-20300101T000000Z.db"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          1,
+          "overwritten"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--older-than",
+        "1m",
+        "--dry-run"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--older-than",
+        "1m",
+        "--yes"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          1,
+          "overwritten"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM ops WHERE id > 2",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "longer"
+        },
+        {
+          "path": "media/b",
+          "text": "y"
+        },
+        {
+          "path": "media/c",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/1/c",
+          "text": "z"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/3/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"trash_listed\": 2,"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash ORDER BY op_id",
+      "rows": [
+        [
+          1,
+          "unknown"
+        ],
+        [
+          3,
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--older-than",
+        "1m",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "longer"
+        },
+        {
+          "path": "media/b",
+          "text": "y"
+        },
+        {
+          "path": "media/c",
+          "text": "longer"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/1/c",
+          "text": "z"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/3/a",
+          "text": "x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    }
+  ]
+}

@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,8 +67,9 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said bytes.Buffer
 	l := &loop{
-		opt: &Options{Machine: m, Config: &config.Config{Disks: list}}, log: slog.New(slog.DiscardHandler),
+		opt: &Options{Machine: m, Config: &config.Config{Disks: list}}, log: slog.New(slog.NewTextHandler(&said, nil)),
 		set:      &settings{checkEvery: 30 * time.Second, disksByID: map[string]*config.Disk{"t1": &list[0]}},
 		disks:    map[string]*diskState{},
 		grouping: grouping,
@@ -90,6 +93,11 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 	if err := os.Remove(root); err != nil {
 		t.Fatal(err)
 	}
+	// Another folder takes the inode number the root left, as anything made on that filesystem meanwhile may: the
+	// root made again is then another inode, and the watch alive no more from then on, before its reader said why.
+	if err := os.Mkdir(filepath.Join(top, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +107,19 @@ func TestACheckWatchesAgainADiskWhoseWatchEnded(t *testing.T) {
 		l.add(e)
 	case <-time.After(5 * time.Second):
 	}
-	for deadline := time.Now().Add(5 * time.Second); l.watcher.Alive("t1") && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// Its reader has returned once the watch says what ended it. Waiting while the watch is alive is not enough: it
+	// is alive no more from the moment its root is another folder, a moment before its reader read that and returned,
+	// and a check in between watches the disk again with nothing said of why (Watcher.Alive, Watcher.Ended). This
+	// test failed so once, under load, on 2026-12-10, the root then made again under the inode number it had left.
+	for deadline := time.Now().Add(30 * time.Second); l.watcher.Ended("t1") == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 	}
 	l.check(t.Context())
 	if !l.disks["t1"].watched || !l.watcher.Alive("t1") {
 		t.Fatalf("after the check, watched %v, alive %v", l.disks["t1"].watched, l.watcher.Alive("t1"))
+	}
+	// The log says what ended the watch, as its source said it.
+	if log := said.String(); !strings.Contains(log, "the watch of a disk ended") || !strings.Contains(log, "the watch of the root is gone") {
+		t.Errorf("the log does not say what ended the watch:\n%s", log)
 	}
 	// The disk is looked at whole: an overflow waits in the grouping, which brings a pass.
 	ripe, _, _, _ := l.grouping.Ripe(m.Now())

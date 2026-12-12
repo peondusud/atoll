@@ -168,8 +168,8 @@ func diskStateChange(configPath string, parsed diskIDArgs, change string, stdout
 			return failure(stderr, fmt.Errorf("disk remove: %w", refusal))
 		}
 	case change == changeFail && d.State != config.DiskFailed:
-		refusal, err := lookBeforeFail(ctx, c, m, d)
-		if err != nil {
+		var refusal error
+		if held, refusal, err = lookBeforeFail(ctx, c, m, d); err != nil {
 			return failure(stderr, fmt.Errorf("disk fail: %w", err))
 		}
 		if refusal != nil {
@@ -232,40 +232,31 @@ func verbOf(change string) string {
 }
 
 // lookBeforeRemoval is the look of atoll disk remove, remove-looks, the maintainer's remedy of flaw 29 (2026-11-26;
-// specs.md §18, §25; conformance/models/README.md): every disk's mount checked first, and recorded with record, so
-// that what depends on the disk is counted from what the disks hold now, which it gives as held, the other disks that
-// hold a copy; then the disk taken out, but a failed one, which nothing reads again, looked at as a scan would,
-// confirmed past the cache, writing nothing. A disk missing, one that cannot be looked at, and one that holds what the
-// catalog does not hold, stay: refusal says why.
+// specs.md §18, §25; conformance/models/README.md): every disk checked first, and recorded with record, so that what
+// depends on the disk is counted from what the disks hold now, which it gives as held, the other disks that hold a
+// copy; then the disk taken out, but a failed one, which nothing reads again, looked at as a scan would, confirmed past
+// the cache, writing nothing. A disk missing, one that cannot be looked at, and one that holds what the catalog does
+// not hold, stay: refusal says why. That check is a confirmation of each disk, one read of its head past the cache,
+// remove-confirms, the maintainer's remedy of flaw 70 (2026-12-09): a mount answers the mount check from the cache
+// while its device fails every read, and the copy of a disk that reads nothing counted, with no pass since to find it
+// missing.
 func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk, record bool) (held []string, refusal, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	var verdicts []disks.Verdict
 	if record {
-		verdicts, err = watch.CheckDisks(ctx, db, c, m, m.Now())
+		verdicts, err = watch.ConfirmDisks(ctx, db, c, m, m.Now())
 	} else {
-		verdicts, err = watch.CheckOnly(ctx, db, c, m)
+		verdicts, err = watch.ConfirmOnly(ctx, db, c, m)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w", err)
 	}
 	m.Checkpoint("remove-checked")
-	held = []string{}
-	var mine disks.Verdict
-	for i := range c.Disks {
-		e, v := &c.Disks[i], verdicts[i]
-		switch {
-		case e.ID == d.ID:
-			mine = v
-		case e.State == config.DiskFailed:
-		case v.State == disks.Readonly, v.State == disks.Online && e.State != config.DiskDraining:
-			// As the catalog records them: a draining disk online counts for nothing, one mounted read-only counts.
-			held = append(held, e.ID)
-		}
-	}
+	held, mine := heldElsewhere(c, verdicts, d.ID)
 	if d.State == config.DiskFailed {
 		return held, nil, nil
 	}
@@ -289,6 +280,24 @@ func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d
 	return held, nil, nil
 }
 
+// heldElsewhere gives, from the verdicts of a check of every disk, the disks other than one that count as holding
+// their copies, and that one's own verdict. As the catalog records them: a failed disk counts for nothing, nor a
+// draining one online, and one mounted read-only counts.
+func heldElsewhere(c *config.Config, verdicts []disks.Verdict, id string) (held []string, mine disks.Verdict) {
+	held = []string{}
+	for i := range c.Disks {
+		e, v := &c.Disks[i], verdicts[i]
+		switch {
+		case e.ID == id:
+			mine = v
+		case e.State == config.DiskFailed:
+		case v.State == disks.Readonly, v.State == disks.Online && e.State != config.DiskDraining:
+			held = append(held, e.ID)
+		}
+	}
+	return held, mine
+}
+
 // lookBeforeFail is the look of atoll disk fail, fail-settled, the maintainer's remedy of flaw 66 (2026-12-08; specs.md
 // §18, §25; conformance/models/README.md): every disk's mount checked, writing nothing, then the disk marked failed
 // looked at as disk remove looks at the disk it takes out, confirmed past the cache, writing nothing. One that holds
@@ -296,46 +305,53 @@ func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d
 // deletion or rename made there directly or through mergerfs that no pass took in yet, or a copy whose clock runs,
 // stays in service, so that the daemon decides it there, and so does one that cannot be looked at, as an I/O error says
 // nothing of what waits there (invariant 4): refusal says why. A disk missing gives up what waits there (§18).
-func lookBeforeFail(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk) (refusal, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+//
+// It gives as held the other disks that hold their copies, from a confirmation of every disk, as disk remove counts
+// (remove-confirms), recording nothing: what the command prints depends on the disk is what the user reads before
+// --yes, and the states the last pass left in the catalog counted a disk unplugged since, or one whose device fails
+// every read (the maintainer, 2026-12-09; specs.md §25). The disk it marks keeps the verdict of its own check: one
+// whose confirmation fails while the catalog holds it online is one whose look fails, and stays in service.
+func lookBeforeFail(ctx context.Context, c *config.Config, m disks.Machine, d *config.Disk) (held []string, refusal, err error) {
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	verdicts, err := watch.CheckOnly(ctx, db, c, m)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
-	var mine disks.Verdict
-	for i := range c.Disks {
-		if c.Disks[i].ID == d.ID {
-			mine = verdicts[i]
-		}
+	_, mine := heldElsewhere(c, verdicts, d.ID)
+	confirmed, err := watch.ConfirmOnly(ctx, db, c, m)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w", err)
 	}
+	held, _ = heldElsewhere(c, confirmed, d.ID)
 	if mine.State == disks.Missing {
-		return nil, nil
+		return held, nil, nil
 	}
 	report, err := watch.CompareDisk(ctx, db, c, m, d, mine)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
 	if !report.Walked {
-		return fmt.Errorf(T("it could not be looked at (%s, %s): what waits there cannot be told, so it stays in service"),
+		return nil, fmt.Errorf(T("it could not be looked at (%s, %s): what waits there cannot be told, so it stays in service"),
 			report.Verdict.Reason, report.Verdict.Message), nil
 	}
 	clocked, err := catalog.ClockedCopies(ctx, db, d.ID)
 	if err != nil {
-		return nil, fmt.Errorf("catalog: %w", err)
+		return nil, nil, fmt.Errorf("catalog: %w", err)
 	}
 	if other := len(report.Changed) + len(report.Moved) + len(report.Absent) + len(report.PathTaken) + len(report.Unreadable) +
 		len(report.TooLong); report.New > 0 || other > 0 || len(clocked) > 0 {
-		return fmt.Errorf(T("what was changed there waits for a decision, %d files new to the catalog, %d copies changed, moved, absent or unread, and %d copies whose clock runs: the daemon decides it with the disk in service, atoll daemon --until-idle, then mark it failed"),
+		return nil, fmt.Errorf(T("what was changed there waits for a decision, %d files new to the catalog, %d copies changed, moved, absent or unread, and %d copies whose clock runs: the daemon decides it with the disk in service, atoll daemon --until-idle, then mark it failed"),
 			report.New, other, len(clocked)), nil
 	}
-	return nil, nil
+	return held, nil, nil
 }
 
-// dropPlanned undoes in the catalog what is planned on a failed disk that disk remove takes out (specs.md §25).
+// dropPlanned undoes in the catalog what is planned on a failed disk that disk remove takes out, and gives up what Atoll's
+// own view left planned that needs it (specs.md §25).
 func dropPlanned(ctx context.Context, c *config.Config, id string, nowNS int64) (err error) {
 	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
@@ -349,7 +365,7 @@ func dropPlanned(ctx context.Context, c *config.Config, id string, nowNS int64) 
 // readHolds reads what the catalog knows the disk holds: what depends on it counted on the disks of held, or on those
 // the catalog last recorded holding a copy when held is nil.
 func readHolds(ctx context.Context, c *config.Config, id string, held []string, out *diskChangeOutput) (err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
@@ -390,7 +406,7 @@ func changedText(text []byte, d *config.Disk, change string, out *diskChangeOutp
 	default:
 		switch {
 		case out.PlannedOperations > 0 && d.State != config.DiskFailed:
-			return nil, fmt.Errorf(T("%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them"), out.PlannedOperations)
+			return nil, fmt.Errorf(T("%d operations wait on it: mount it, and let the daemon or atoll daemon --until-idle end them, and atoll mount those of Atoll's own view"), out.PlannedOperations)
 		case d.State == config.DiskDraining && out.Depending > 0:
 			return nil, fmt.Errorf(T("it is draining, and %d files still depend on it, among them %s: remove it once none does (atoll disk show %s)"),
 				out.Depending, shownPaths(out.DependingFirst), d.ID)
@@ -493,17 +509,26 @@ func showDisk(ctx context.Context, c *config.Config, m disks.Machine, d *config.
 	if d.Domain != "" {
 		out.Domain = &d.Domain
 	}
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	// The check asks the marker as a pass does: a disk whose own marker went is missing, no-marker (specs.md §10).
+	// The check asks the marker as a pass does: a disk whose own marker went is missing, no-marker; and one the catalog
+	// holds missing is found again only by a confirmation that passes (specs.md §10).
 	seen, err := catalog.MarkersSeen(ctx, db)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	verdict := disks.CheckKnown(m, d, c.PoolID, disks.Seen(seen).Of(d))
+	held, err := catalog.HeldMissing(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	check := disks.CheckKnown
+	if held[d.ID] {
+		check = disks.CheckHeld
+	}
+	verdict := check(m, d, c.PoolID, disks.Seen(seen).Of(d))
 	out.State = string(verdict.State)
 	switch {
 	case d.State == config.DiskFailed:

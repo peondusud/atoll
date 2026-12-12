@@ -34,7 +34,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	p.throughView = map[string]bool{}
 	for i := range open {
 		if key := sentToTrash(&open[i]); key != "" {
-			p.throughView[open[i].Disk+"\x00"+key] = true
+			// On the disk of its trash: another than the operation's for a replacement whose disk held no copy at the
+			// new name (specs.md §21.2; the maintainer's decision 8 of 2026-12-09).
+			p.throughView[open[i].TrashDisk()+"\x00"+key] = true
 		}
 	}
 	if p.viewNext, err = catalog.NextViewOp(ctx, p.db); err != nil {
@@ -769,17 +771,23 @@ func sentToTrash(v *catalog.ViewOp) string {
 }
 
 // viewPlannedOn gives the paths of the view's operations still under way on a disk: a move's on the disk it goes to and
-// on the disk it leaves (specs.md §21.2).
+// on the disk it leaves, and the name a replacement lands on, on the disk whose copy it sends to the trash, when that
+// is another than its rename's (specs.md §21.2).
 func (p *pass) viewPlannedOn(disk string) []string {
 	var paths []string
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		on := v.Disk == disk || v.Kind == catalog.ViewMove && v.Disk2 == disk
-		if v.State != catalog.OpPlanned || !on || v.Kind == catalog.ViewPart {
+		if v.State != catalog.OpPlanned || v.Kind == catalog.ViewPart {
 			continue
 		}
-		paths = append(paths, v.Path)
-		if v.Path2 != "" {
+		switch {
+		case v.Disk == disk, v.Kind == catalog.ViewMove && v.Disk2 == disk:
+			paths = append(paths, v.Path)
+			if v.Path2 != "" {
+				paths = append(paths, v.Path2)
+			}
+		case v.TrashDisk() == disk:
+			// A replacement's alone: of any other operation the trash's disk is its own, the case above.
 			paths = append(paths, v.Path2)
 		}
 	}

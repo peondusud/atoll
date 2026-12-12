@@ -393,7 +393,11 @@ func (f *wfile) Fsync(context.Context, uint32) syscall.Errno {
 	return errnoOf("the view cannot sync a file", f.f.Path, f.f.Sync())
 }
 
-func (f *wfile) Flush(context.Context) syscall.Errno { return 0 }
+// Flush answers what a program's close(2) gets: the kernel takes it from here, at each close of a descriptor of the
+// file, and nothing from Release. A file the view let go of, its disk found lost, answers EIO (specs.md §21.2).
+func (f *wfile) Flush(context.Context) syscall.Errno {
+	return errnoOf("the view cannot close a file", f.f.Path, f.f.Flushed())
+}
 
 func (f *wfile) Release(context.Context) syscall.Errno {
 	if err := f.f.Close(); err != nil {

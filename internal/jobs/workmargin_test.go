@@ -160,3 +160,40 @@ func TestADryRunListsARenamePastACopyAFolderCarries(t *testing.T) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
+
+// A refused copy is one a guard command could send to the trash only while a copy at the file's own name stands on
+// another disk that is there. A copy the same rename left behind on a third disk, verified and at hand, is no such
+// copy: with the renamed copy's disk away, neither of the two is given, each being all the other has (specs.md §15.3,
+// §15.6; invariant 1).
+func TestARefusedCopyIsNotGivenForACopyLeftBehindToo(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	b.config.Disks[1].FS = names.NTFS
+	b.config.Disks[2].FS = names.NTFS
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	b.rename("t1", "a", "a:b")
+	b.settle()
+	b.scan(true)
+	if got := b.count("SELECT count(*) FROM copies WHERE old_lpath IS NOT NULL AND verified_ns IS NOT NULL"); got != 2 {
+		t.Fatalf("%d verified copies behind", got)
+	}
+	given := func() (n []int) {
+		for _, i := range []int{1, 2} {
+			list, err := RefusedCopies(t.Context(), b.db, &b.config.Disks[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			n = append(n, len(list))
+		}
+		return n
+	}
+	if got := given(); !slices.Equal(got, []int{1, 1}) {
+		t.Fatalf("with the renamed copy's disk there: %v refused copies on t2 and t3, want one each", got)
+	}
+	b.exec("UPDATE disks SET state = 'missing' WHERE id = 't1'")
+	if got := given(); !slices.Equal(got, []int{0, 0}) {
+		t.Errorf("with the renamed copy's disk away: %v refused copies on t2 and t3, want none", got)
+	}
+}

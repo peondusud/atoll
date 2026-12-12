@@ -251,6 +251,14 @@ func TestPlanVectors(t *testing.T) {
 			t.Errorf("vector %d (%s): PlanResults gives %s, %v, want %s", i, v.Note, show(results), resultsErr, show(plan.Results))
 		}
 		checkPlanEach(t, v, &plan)
+		// What holds of every plan holds of each vector's, its number as the round: the cases written by hand are those
+		// a random input seldom reaches, as the file a plan says nothing of while a pending copy owed to its disk waits,
+		// whose result the check read all the same (the nightly rapid run of 2026-12-09, seed 12309337357375973810).
+		// Not of a plan of atoll balance, whose misplaced copies count for nothing, nor of a vector with entries, whose
+		// taken names are its own list and not what its files and entries say: the check knows neither.
+		if !in.Balance && len(in.Entries) == 0 {
+			checkPlan(t, i, in, plan)
+		}
 		if want := wantJobs(t, v.Jobs); !slices.Equal(plan.Jobs, want) && (len(plan.Jobs) > 0 || len(want) > 0) {
 			t.Errorf("vector %d (%s): jobs\n%+v, want\n%+v", i, v.Note, plan.Jobs, want)
 		}
@@ -651,13 +659,19 @@ func checkPlan(t reporter, round int, in Input, plan Plan) {
 	}
 	kept := map[string]bool{}
 	for _, f := range in.Files {
+		// A file the plan says nothing of has no copy canceled. It may hold a pending copy all the same: one owed to its
+		// disk, which waits for it while the file's other copies reach its level (owed-kept; specs.md §13.4).
+		var canceled []string
+		if r := results[f.Path]; r != nil {
+			canceled = r.Cancel
+		}
 		for _, c := range f.Copies {
 			// A pending copy whose job is running is never canceled, and holds no room: what it wrote is on its disk
 			// (specs.md §13.4, §14.1).
-			if c.Running && results[f.Path] != nil && slices.Contains(results[f.Path].Cancel, c.Disk) {
+			if c.Running && slices.Contains(canceled, c.Disk) {
 				t.Errorf("round %d: %q on %s, whose job is running, is canceled", round, f.Path, c.Disk)
 			}
-			if cancelable(&c) && !slices.Contains(results[f.Path].Cancel, c.Disk) {
+			if cancelable(&c) && !slices.Contains(canceled, c.Disk) {
 				room[c.Disk] -= f.Size
 				kept[c.Disk] = true
 			}

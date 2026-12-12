@@ -1,0 +1,29 @@
+{
+  "format_version": 1,
+  "spec": "specs.md \u00a716, \u00a724.4",
+  "description": "integrity.manifest = true loads, as version 1 holds the key, and gets a warning: nothing writes Atoll/manifest.b3sum yet, nor reads one.",
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[integrity]\nmanifest = true\n[[disk]]\nid = \"c1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/c1\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "rules",
+        "check",
+        "--json"
+      ],
+      "stdout_json": {
+        "valid": true,
+        "problems": [],
+        "warnings": [
+          {
+            "key": "integrity.manifest",
+            "later_phase": false,
+            "message": "no effect: nothing writes Atoll/manifest.b3sum yet, nor reads one"
+          }
+        ],
+        "hidden": [],
+        "unreached": null
+      }
+    }
+  ]
+}

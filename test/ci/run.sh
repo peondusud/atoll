@@ -76,7 +76,11 @@ if [ "$report" = 1 ]; then
 fi
 
 logs=$top/bin/ci/${sha:0:12}
-rm -rf "$logs" && mkdir -p "$logs" || exit 2
+# Only what this run writes goes: a run of other jobs on the same commit, at the same time or before, keeps its logs.
+mkdir -p "$logs" || exit 2
+for job in $jobs; do
+	rm -f "$logs/$job.log" "$logs/$job.result"
+done
 
 # The commit, in a volume: a bind mount of the working tree would show what is not committed, and a
 # path of the host means something else to Docker Desktop. The module cache outlives the run.

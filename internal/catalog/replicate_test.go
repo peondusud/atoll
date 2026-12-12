@@ -115,6 +115,33 @@ func TestBeginCreate(t *testing.T) {
 	}
 }
 
+// A job the reprise put back, its failed operation resolved, counts one attempt more and is due at the time given, or
+// at any time when none is (specs.md §14.1): the row and the job read before the reprise say the same.
+func TestRetryJobAsLeftGivesTheJobItsTime(t *testing.T) {
+	b, job := newReplicateDB(t)
+	for i, at := range []sql.NullInt64{{Int64: 123, Valid: true}, {}} {
+		op, err := BeginCreate(t.Context(), b.sql(), job, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Undo(t.Context(), b.sql(), op, false, 30); err != nil {
+			t.Fatal(err)
+		}
+		if err := Requeue(t.Context(), b.sql(), job, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := RetryJobAsLeft(t.Context(), b.sql(), job, at); err != nil {
+			t.Fatal(err)
+		}
+		if job.State != JobQueued || job.Attempts != int64(i)+1 || job.NotBefore != at {
+			t.Errorf("try %d: the job read before is %+v", i, job)
+		}
+		if got := b.text("SELECT state || ' ' || attempts || ' ' || COALESCE(not_before_ns, 'none') FROM jobs"); got != []string{"queued 1 123", "queued 2 none"}[i] {
+			t.Errorf("try %d: the row is %q", i, got)
+		}
+	}
+}
+
 // JobChunks stops at the first index missing: what follows a gap was never verified in order.
 func TestJobChunksStopAtAGap(t *testing.T) {
 	b, job := newReplicateDB(t)

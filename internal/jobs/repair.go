@@ -191,8 +191,8 @@ func (r *repairRun) repairOne(ctx context.Context, cc *catalog.CorruptCopy, mode
 		return nil, err
 	}
 	if healthy == nil {
-		item.Outcome = OutcomeNoHealthyCopy
-		return item, nil
+		item.Outcome, err = r.noHealthy(ctx, f, c)
+		return item, err
 	}
 	outcome, bad, err := r.repairCopy(ctx, f, c, healthy, chunks, item.Mode)
 	item.Chunks, item.Outcome = bad, outcome
@@ -317,6 +317,88 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		return OutcomeVerified, true, nil
 	}
 	return OutcomeConflict, true, nil
+}
+
+// noHealthy says what a corrupt copy with no healthy copy is (specs.md §16.1). It stays as it is, no-healthy-copy,
+// unless nothing can ever give it one while another version of its file is there: another copy, ok or surplus on a
+// disk that can be read, holds at its name a file that is no longer what its row says, a change a pass never took
+// in, as it decides nothing of a corrupt file, and that no repair reads from; or the file already holds a conflict,
+// its other copies versions of it. Nothing then says any more what the corrupt copy held: the file is a conflict,
+// every version kept (specs.md §15.7), and nothing is written to a disk.
+//
+// It waits, no-healthy-copy and nothing recorded, while a copy that may yet be the healthy one is not at hand: one on
+// a disk that is missing, or lost in this run, which may come back; one that cannot be looked at; a corrupt copy
+// that changed since, which is settled first, in its own turn, and is the healthy copy when someone put it right;
+// and a change younger than settle, as a copy still being written is no version yet (specs.md §15.4). A copy on a
+// disk failed or retired holds nothing back, nor one in another state; a copy that is gone is a deletion, no
+// version; and one that is what its row says is none either: findHealthy did not take it, or never reads it.
+func (r *repairRun) noHealthy(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (string, error) {
+	size := f.Size
+	settled := r.machine.Now() - r.config.Policy(f.Path, &size).Settle.Nanoseconds()
+	wait := func(why, disk string) (string, error) {
+		slog.Info("a corrupt copy has no healthy copy yet: "+why, "disk", c.Disk, "path", c.Place(f), "other", disk)
+		return OutcomeNoHealthyCopy, nil
+	}
+	var changed []string
+	for i := range f.Copies {
+		o := &f.Copies[i]
+		state := solver.CopyState(o.State)
+		if o.Disk == c.Disk || (state != solver.CopyOK && state != solver.CopySurplus && state != solver.CopyCorrupt) {
+			continue
+		}
+		if !r.session.Readable(o.Disk) {
+			if r.session.Away(o.Disk) {
+				return wait("another copy of its file is on a disk that is away", o.Disk)
+			}
+			continue
+		}
+		handle, err := r.session.Handle(ctx, o.Disk)
+		if err != nil {
+			return "", fmt.Errorf("%w", err)
+		}
+		if handle == nil {
+			return wait("another copy of its file is on a disk that is away", o.Disk)
+		}
+		place := o.Place(f)
+		st, there, err := handle.StatRoot(place)
+		switch {
+		case errors.Is(err, ops.ErrDiskLost):
+			if err := r.session.Lose(ctx, o.Disk, err); err != nil {
+				return "", err //nolint:wrapcheck // the session's own
+			}
+			return wait("another copy of its file is on a disk that is away", o.Disk)
+		case err != nil:
+			slog.Warn("a copy beside a corrupt one cannot be looked at", "disk", o.Disk, "path", place, "error", err)
+			return wait("another copy of its file cannot be looked at", o.Disk)
+		case !there || st.Kind != fsx.KindFile:
+			continue
+		}
+		found, err := watch.FileFrom(place, &st)
+		if err != nil {
+			// A time no row can hold is a look that says nothing yet.
+			return wait("another copy of its file cannot be looked at", o.Disk)
+		}
+		switch {
+		case watch.Unchanged(&found, &catalog.KnownCopy{Size: o.Size, MtimeNS: o.MtimeNS, CtimeNS: o.CtimeNS, FileKey: o.FileKey}):
+			continue
+		case state == solver.CopyCorrupt:
+			return wait("another copy of its file, corrupt, changed since and is settled first", o.Disk)
+		case found.CtimeNS > settled:
+			return wait("another copy of its file is still changing", o.Disk)
+		}
+		changed = append(changed, o.Disk)
+	}
+	if len(changed) == 0 && !f.ConflictHeld {
+		return OutcomeNoHealthyCopy, nil
+	}
+	slog.Warn("a corrupt copy has no healthy copy, and its file has another version: a conflict", "disk", c.Disk, "path", c.Place(f), "changed", changed, "held", f.ConflictHeld)
+	if r.record {
+		if err := catalog.ConflictBeside(ctx, r.db, f.ID, c.Disk, changed, r.machine.Now()); err != nil {
+			return "", fmt.Errorf("catalog: %w", err)
+		}
+		r.session.MarkChanged()
+	}
+	return OutcomeConflict, nil
 }
 
 // repairCopy reads a corrupt copy whole, and repairs it from a healthy one when the run applies: by chunk, or whole,

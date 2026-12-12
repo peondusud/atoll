@@ -55,7 +55,8 @@ func (g *Gotify) Send(ctx context.Context, m *Message) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(g.URL, "/")+"/message", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("gotify: %w", err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("gotify: %w", unreadAddress(g.Name()))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Gotify-Key", token)

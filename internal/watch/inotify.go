@@ -27,7 +27,9 @@ type inotifySource struct {
 	// rootDev and rootIno are the root's folder as it was first watched, and ended says that its watch went.
 	rootDev, rootIno uint64
 	ended            bool
-	tree             *folderTree[int32]
+	// failed is what kept a folder that arrived, or one below it, from being watched: the watch ends (unwatched).
+	failed error
+	tree   *folderTree[int32]
 	// moved holds the folders that left their parent in this read, by cookie, until the other end comes.
 	moved map[uint32]*folderNode[int32]
 	// read reads the instance, and wait waits for it to have something to read, at most a time, saying whether it
@@ -121,7 +123,7 @@ func (s *inotifySource) drain(buf []byte) ([]change, []int32, error) {
 				}
 			}
 			s.settleMoves()
-			return out, nil, nil
+			return out, nil, s.failed
 		case err != nil:
 			return out, nil, err
 		}
@@ -130,7 +132,9 @@ func (s *inotifySource) drain(buf []byte) ([]change, []int32, error) {
 			out = append(out, s.changes(&records[i])...)
 		}
 		if perr != nil {
+			// What could not be read is lost, as what an overflow dropped is.
 			out = append(out, change{kind: KindOverflow})
+			s.failed = overflowed(s.failed)
 		}
 		if s.ended {
 			// The root's folder was removed, or its filesystem unmounted: what is at that path now is watched by
@@ -144,6 +148,7 @@ func (s *inotifySource) drain(buf []byte) ([]change, []int32, error) {
 func (s *inotifySource) changes(r *inotifyRecord) []change {
 	switch {
 	case r.mask&unix.IN_Q_OVERFLOW != 0:
+		s.failed = overflowed(s.failed)
 		return []change{{kind: KindOverflow}}
 	case r.mask&unix.IN_IGNORED != 0:
 		switch n := s.tree.nodes[r.wd]; n {
@@ -218,12 +223,8 @@ func (s *inotifySource) arrive(parent *folderNode[int32], name string) []change 
 	if s.opened != nil {
 		s.opened(at)
 	}
-	wd, err := s.watch(sub)
-	if err != nil {
-		return nil
-	}
-	var found []change
-	_ = s.marker.all(context.Background(), sub, s.tree.add(parent, name, wd), at, &found)
+	found, err := s.marker.arrive(sub, parent, name, at)
+	s.failed = errors.Join(s.failed, err)
 	return found
 }
 

@@ -124,6 +124,12 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	// The ids the catalog had given before this scan gave any: a link past its files is no link of this scan's
+	// (specs.md §9).
+	began, err := catalog.IDsGiven(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
 		d := &c.Disks[i]
@@ -132,7 +138,7 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 			continue
 		}
 		// Confirmed as a pass's look is, and every time, as a scan records what it found (specs.md §10, §15.10).
-		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID)}
+		look := &Look{Write: true, Confirm: confirmPastCache(m, c.PoolID, seen), ConfirmEach: true, Planned: catalog.PlannedNamesOn(planned, d.ID), Began: &began}
 		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
@@ -164,33 +170,93 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 }
 
 // CheckOnly runs a mount check on every disk of the configuration, its marker's question included, and records
-// nothing: what a command that writes nothing finds (specs.md §10).
+// nothing: what a command that writes nothing finds (specs.md §10). A disk the catalog holds missing is confirmed
+// at once, as CheckDisks confirms it.
 func CheckOnly(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	return verdicts, err
+}
+
+// ConfirmOnly is CheckOnly with the confirmation of every disk at once, whatever the catalog holds of it, but a failed
+// one, which nothing reads: what atoll disk remove counts from, remove-confirms, the maintainer's remedy of flaw 70
+// (2026-12-09; specs.md §18, §25; conformance/models/README.md). A mount answers the mount check from the cache while
+// its device fails every read, so that check alone counts the copies of a disk that reads nothing, with no pass since
+// to find it missing. It records nothing.
+func ConfirmOnly(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, error) {
 	seen, err := markersSeen(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
+	every := make(disks.Held, len(c.Disks))
+	for i := range c.Disks {
+		every[c.Disks[i].ID] = true
+	}
+	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen, every)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 	return verdicts, nil
 }
 
-// CheckDisks runs a mount check on every disk of the configuration, and records what it found.
-func CheckDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
-	seen, err := markersSeen(ctx, db)
+// ConfirmDisks is ConfirmOnly, and records what it found as CheckDisks does: a disk whose confirmation fails is
+// missing, its row keeping when it was last seen.
+func ConfirmDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
+	verdicts, err := ConfirmOnly(ctx, db, c, m)
 	if err != nil {
 		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	if err := catalog.SyncDisks(ctx, db, diskRows(c, verdicts, m, now)); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	return verdicts, nil
+}
+
+// checkAll runs the mount check of every disk as one that knows the catalog does: with the question of the marker,
+// and, of a disk the catalog holds missing, the confirmation at once, so that a mount that answers from the cache
+// while its device fails every read is not taken for the disk back (specs.md §10; the maintainer, 2026-12-09). It
+// gives the markers seen with the verdicts.
+func checkAll(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) ([]disks.Verdict, disks.Seen, error) {
+	seen, err := markersSeen(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	held, err := catalog.HeldMissing(ctx, db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalog: %w", err)
+	}
+	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen, held)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+	return verdicts, seen, nil
+}
+
+// CheckDisks runs a mount check on every disk of the configuration, and records what it found. A disk the catalog
+// holds missing stays so, its row keeping when it was last seen, until its confirmation passes (specs.md §10, §18).
+func CheckDisks(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	if err != nil {
+		return nil, err
+	}
+	if err := catalog.SyncDisks(ctx, db, diskRows(c, verdicts, m, now)); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return verdicts, nil
+}
+
+// CheckUnrecorded is CheckDisks for a run that records nothing: the verdicts, and every disk's row as that check would
+// have left it, which a session reads its disks from. Nothing is written, not even when a disk was last seen: atoll
+// scrub --dry-run takes no lock (specs.md §25).
+func CheckUnrecorded(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64) ([]disks.Verdict, []catalog.Disk, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := catalog.DisksIfSynced(ctx, db, diskRows(c, verdicts, m, now))
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalog: %w", err)
+	}
+	return verdicts, rows, nil
 }
 
 func sortPaths(r *Report) {
@@ -254,6 +320,9 @@ type Look struct {
 	// Names limits the look to the names the watcher gave, and to what they hold (specs.md §15.13); nil walks the whole
 	// disk.
 	Names []Named
+	// Began is the highest ids the catalog had given as the run began, which a look that writes compares the names of
+	// the disk's links/ with, before it records anything (specs.md §9); nil reads them as the look begins.
+	Began *catalog.Given
 }
 
 // Compare walks each disk not failed and compares it with the catalog, as a scan would, and writes nothing, to the
@@ -261,13 +330,9 @@ type Look struct {
 // walk found is compared, as a scan's is.
 func Compare(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine) (*Outcome, error) {
 	now := m.Now()
-	seen, err := markersSeen(ctx, db)
+	verdicts, seen, err := checkAll(ctx, db, c, m)
 	if err != nil {
 		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	out := &Outcome{Disks: []Report{}}
 	for i := range c.Disks {
@@ -329,26 +394,17 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		return r, nil
 	}
 	var found *catalog.Walk
-	// What the view gives of the attributes from the catalog is read now, with the walk (§21.2).
-	reads, err := newXattrReader(ctx, db, c, d, look, now)
-	if err != nil {
-		return nil, err
-	}
-	if look.Names != nil {
-		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
-	} else {
-		var walked *Walked
-		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
-		var known int64
-		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
-			return nil, fmt.Errorf("catalog: %w", err)
-		}
-		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
-			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
+	// A catalog older than what the disk holds records nothing of it: its next ids would be ones the disk already names
+	// (specs.md §9). A disk whose names cannot be read is one that could not be read through; a catalog that cannot be
+	// read is the run's failure below, as the catalog older is, never the disk's.
+	var err error
+	if look.Write {
+		if err = CatalogOlder(ctx, db, m, d, look.Began); errors.Is(err, ErrNamesUnread) {
+			err = fmt.Errorf("%w: %w", ErrInterrupted, err)
 		}
 	}
-	if found != nil {
-		found.Xattrs = reads.look()
+	if err == nil {
+		found, err = lookAt(ctx, db, c, m, d, r, now, look)
 	}
 	switch {
 	case errors.Is(err, ErrInterrupted):
@@ -391,6 +447,33 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	}
 	r.Walked = true
 	return r, nil
+}
+
+// lookAt walks a disk, or looks at the names the watcher gave, and compares what it finds with the catalog.
+func lookAt(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, d *config.Disk, r *Report, now int64, look *Look) (*catalog.Walk, error) {
+	var found *catalog.Walk
+	// What the view gives of the attributes from the catalog is read now, with the walk (§21.2).
+	reads, err := newXattrReader(ctx, db, c, d, look, now)
+	if err != nil {
+		return nil, err
+	}
+	if look.Names != nil {
+		found, err = lookNamed(ctx, db, c, m, d, r, look, now, reads)
+	} else {
+		var walked *Walked
+		// Room for the copies the disk is known to hold, which is what a walk finds when nothing changed.
+		var known int64
+		if known, err = catalog.CopyCount(ctx, db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if walked, err = walkRoot(ctx, m, d, LimitsOf(c, d), reads, int(known)); err == nil {
+			found, err = compareWalk(ctx, db, c, d, walked, r, look, now, nil)
+		}
+	}
+	if found != nil {
+		found.Xattrs = reads.look()
+	}
+	return found, err
 }
 
 func needsConfirming(r *Report) bool {
@@ -1279,6 +1362,16 @@ func originalOf(f *catalog.FileRow, position map[string]int, state map[string]so
 // remedy of 2026-12-08 for flaw 65 and observation 15 of conformance/models/README.md; specs.md §7, §13.4, §15.10). The
 // state of each disk is the catalog's.
 func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	return asideDisks(f, state, solver.SetAside)
+}
+
+// AsideDisksOfAChange gives the same for the decision of a changed copy alone, where such a copy stays set aside
+// whatever the state of the disk of the copy that holds the file (solver.SetAsideOfAChange; specs.md §15.4).
+func AsideDisksOfAChange(f *catalog.FileRow, state map[string]solver.DiskState) []string {
+	return asideDisks(f, state, solver.SetAsideOfAChange)
+}
+
+func asideDisks(f *catalog.FileRow, state map[string]solver.DiskState, rule func(int64, []solver.AsideCopy) []bool) []string {
 	at := func(i int) solver.AsideCopy {
 		c := &f.Copies[i]
 		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
@@ -1298,7 +1391,7 @@ func AsideDisks(f *catalog.FileRow, state map[string]solver.DiskState) []string 
 		copies[i] = at(i)
 	}
 	var out []string
-	for i, aside := range solver.SetAside(f.FirstSeenNS, copies) {
+	for i, aside := range rule(f.FirstSeenNS, copies) {
 		if aside {
 			out = append(out, f.Copies[i].Disk)
 		}
@@ -1377,6 +1470,8 @@ type hashWriter struct {
 	states  map[string]solver.DiskState
 	pending []catalog.HashWrite
 	since   int64
+	// found says that a copy was found corrupt, or a file in conflict, by a copy that cannot be read (specs.md §16).
+	found bool
 }
 
 // newHashWriter gives a run of reads its writer, with the disks' states the catalog holds.
@@ -1401,6 +1496,23 @@ func (w *hashWriter) add(ctx context.Context, write *catalog.HashWrite, alone bo
 	w.pending = append(w.pending, *write)
 	if alone || w.machine.Now()-w.since >= hashShare {
 		return w.flush(ctx)
+	}
+	return nil
+}
+
+// addBegun takes what reading one file gave, of a read that began at began: this run's time, as add takes it, or an
+// earlier one for a read a slice left and this run went on with. That file is committed alone at its own time, what
+// waits before it: the catalog records when the read that verified a copy began, at most (specs.md §16), and this
+// run's time is past the read of the file's first bytes.
+func (w *hashWriter) addBegun(ctx context.Context, write *catalog.HashWrite, alone bool, began int64) error {
+	if began == w.stamp {
+		return w.add(ctx, write, alone)
+	}
+	if err := w.flush(ctx); err != nil {
+		return err
+	}
+	if err := catalog.WriteHashes(ctx, w.db, began, write); err != nil {
+		return fmt.Errorf("catalog: %w", err)
 	}
 	return nil
 }
@@ -1446,8 +1558,9 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 			continue
 		}
 		reader := &diskReader{report: report, skip: pathSet(report.Changed, report.Absent, movedFrom(report)),
-			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong)}
+			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong), machine: m}
 		if d := diskOf(c, report.ID); d != nil {
+			reader.disk = d
 			reader.root, err = m.OpenRoot(d.Mount, d.Root)
 			if err != nil {
 				reader.fail(err)
@@ -1472,7 +1585,7 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("scan: %w", err)
 			}
-			if err := hashFile(ctx, w, &page[i], readers, order); err != nil {
+			if _, err := hashFile(ctx, w, &page[i], readers, order, nil); err != nil {
 				return err
 			}
 		}
@@ -1494,32 +1607,18 @@ type HashSlice struct {
 	// Refused holds, by disk, the files it could not open, for a reason that says nothing of their disk, in the order
 	// it tried them: the alert no-access counts them (specs.md §23).
 	Refused map[string][]string
+	// Found says that it found a copy corrupt, or a file in conflict, by a copy that cannot be read on a disk that
+	// confirms: a pass is due, whose alerts tell of it (specs.md §15.13, §16).
+	Found bool
 }
 
-// HashNew reads the copies of the files that have no hash yet, on the disks that pass their mount check, until
-// the time until; it says whether it stopped there with some left, and which files it could not open (specs.md
-// §15.13). It walks nothing: a copy that is no longer what its row says is left as it is, for the next pass to look
-// at, and so is one on a disk that fails.
-func HashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64) (*HashSlice, error) {
-	w, err := newHashWriter(ctx, db, m, m.Now())
+// hashNew is a slice of the hashes of new files (HashKeeper.HashNew). It may end inside a file, whose read end's
+// keeper takes, and it goes on first with the read that keeper holds, whatever files come before it; without
+// startNew it reads nothing else, and says that some may be left.
+func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64, w *hashWriter, end *sliceEnd, startNew bool) (*HashSlice, error) {
+	verdicts, _, err := checkAll(ctx, db, c, m)
 	if err != nil {
 		return nil, err
-	}
-	out, err := hashNew(ctx, db, c, m, until, w)
-	if err = w.kept(ctx, err); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, until int64, w *hashWriter) (*HashSlice, error) {
-	seen, err := markersSeen(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	verdicts, err := disks.CheckAllKnown(ctx, m, c.Disks, c.PoolID, seen)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	readers := make(map[string]*diskReader, len(c.Disks))
 	defer func() {
@@ -1534,7 +1633,8 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		if verdicts[i].State == disks.Missing || d.State == config.DiskFailed {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{}}
+		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{},
+			disk: d, machine: m}
 		if reader.root, err = m.OpenRoot(d.Mount, d.Root); err != nil {
 			reader.fail(err)
 		}
@@ -1547,9 +1647,39 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 				out.Refused[id] = r.report.Refused
 			}
 		}
+		out.Found = w.found
 		return out
 	}
 	files := catalog.NewFileReader(db)
+	// went is the file whose read this slice went on with: what it gave may still wait to be written, and the file is
+	// not one to start in the same slice.
+	went := ""
+	if end.keeper.kept != nil {
+		// The read kept goes on first, whatever files come before its own: one read is kept at a time.
+		went = end.keeper.kept.row.Path
+		f, err := catalog.FileAt(ctx, db, went)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || f.Hash != nil {
+			// It has its hash by now, or is gone: nothing takes its read up.
+			end.keeper.Drop()
+		} else {
+			left, err := hashFile(ctx, w, f, readers, order, end)
+			if err != nil {
+				return nil, err
+			}
+			if left {
+				out.Left = true
+				return said(), nil
+			}
+		}
+	}
+	if !startNew {
+		// No file is started: whether one waits is the next slice's to see.
+		out.Left = true
+		return said(), nil
+	}
 	for {
 		page, err := files.NextUnhashed(ctx)
 		if err != nil {
@@ -1563,8 +1693,16 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 				out.Left = true
 				return said(), nil
 			}
-			if err := hashFile(ctx, w, &page[i], readers, order); err != nil {
+			if went != "" && page[i].Path == went {
+				continue
+			}
+			left, err := hashFile(ctx, w, &page[i], readers, order, end)
+			if err != nil {
 				return nil, err
+			}
+			if left {
+				out.Left = true
+				return said(), nil
 			}
 		}
 	}
@@ -1596,6 +1734,11 @@ type diskReader struct {
 	// lead to a file of that mount.
 	notReached map[string]bool
 	failed     bool
+	// disk and machine are what confirms the disk after a read that failed, and precision how finely it holds a time,
+	// as that confirmation's head says (specs.md §9, §10).
+	disk      *config.Disk
+	machine   disks.Machine
+	precision int64
 }
 
 func (r *diskReader) fail(err error) {
@@ -1614,6 +1757,8 @@ type copyHash struct {
 	cp     *catalog.CopyRow
 	file   [integrity.HashSize]byte
 	chunks []byte
+	// seen is the copy as the end of its read saw it.
+	seen fsx.Stat
 }
 
 // ReadReplicas re-reads the copies Atoll made of the files below a path, as a full scan reads a copy, on
@@ -1637,7 +1782,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		if !readable(d.ID) {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}}
+		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
 		root, err := m.OpenRoot(d.Mount, d.Root)
 		if err != nil {
 			reader.fail(err)
@@ -1666,7 +1811,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("replicate: %w", err)
 			}
-			if err := hashFile(ctx, w, &f, readers, order); err != nil {
+			if _, err := hashFile(ctx, w, &f, readers, order, nil); err != nil {
 				return err
 			}
 		}
@@ -1681,18 +1826,23 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 	return nil
 }
 
-func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers map[string]*diskReader, order map[string]int) error {
+// hashFile reads the copies of a file and records what they say. With end, the end of a slice may leave the read
+// inside a copy, which hashFile says, the read given to end's keeper; and the read that keeper holds of this file is
+// gone on with, when it can be.
+func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers map[string]*diskReader, order map[string]int, end *sliceEnd) (bool, error) {
 	// A file of more than a chunk has a transaction of its own: what waits is committed before it is read.
 	alone := f.Size > integrity.ChunkSize
 	if alone {
 		if err := w.flush(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
 	copies := make([]*catalog.CopyRow, 0, len(f.Copies))
 	for i := range f.Copies {
-		// A pending copy has nothing on its disk to read yet (specs.md §14.1).
-		if f.Copies[i].State != string(solver.CopyPending) {
+		// A pending copy has nothing on its disk to read yet (specs.md §14.1), and a corrupt one holds another content
+		// than its file's by what found it so: the scrub and the repair settle it (§16.1). Read as an unverified copy
+		// with another hash, it made its file hold a conflict, which a repair then left it with, its copies all alike.
+		if state := f.Copies[i].State; state != string(solver.CopyPending) && state != string(solver.CopyCorrupt) {
 			copies = append(copies, &f.Copies[i])
 		}
 	}
@@ -1706,30 +1856,87 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	slices.SortStableFunc(copies, func(a, b *catalog.CopyRow) int {
 		return cmp.Compare(asideRank(aside, a), asideRank(aside, b))
 	})
+	var kept *keptRead
+	var reading []string
+	if end != nil {
+		for _, cp := range copies {
+			reading = append(reading, cp.Disk)
+		}
+		kept = end.keeper.take(f, reading, aside, readers)
+	}
+	// When the read began: this run's time, or that of the slice a read it goes on with began in.
+	began := w.stamp
+	if kept != nil {
+		// The copy it was left in, should this slice not come to it.
+		defer kept.close()
+		began = kept.began
+	}
 	var read []copyHash
+	var bad []*catalog.CopyRow
 	for _, cp := range copies {
 		// Read alone, a copy set aside would give its file no hash, and be read whole again at each pass for nothing
 		// while the copies that stand for the file cannot be: it is read only beside one of them.
 		if len(read) == 0 && slices.Contains(aside, cp.Disk) {
-			return nil
+			break
 		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
 		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
 			continue
 		}
-		hash, ok, err := readCopy(ctx, reader, place, cp)
-		if err != nil {
-			return err
+		var going *copyReading
+		if kept != nil {
+			if done, ok := kept.doneOn(cp.Disk); ok {
+				read = append(read, copyHash{cp: cp, file: done.file, chunks: done.chunks, seen: done.seen})
+				continue
+			}
+			if slices.Contains(kept.bad, cp.Disk) {
+				bad = append(bad, cp)
+				continue
+			}
+			if kept.cur != nil && kept.cur.disk == cp.Disk {
+				going, kept.cur = kept.cur, nil
+			}
 		}
-		if ok {
+		if going == nil {
+			begun, got, err := beginCopy(reader, place, cp)
+			if err != nil {
+				return false, err
+			}
+			if begun == nil {
+				if got == copyUnreadable {
+					bad = append(bad, cp)
+				}
+				continue
+			}
+			going = begun
+		}
+		hash, got, err := going.goOn(ctx, reader, place, cp, end)
+		if err != nil {
+			return false, err
+		}
+		switch got {
+		case copyPaused:
+			end.keeper.keep(f, reading, aside, read, bad, going, began)
+			return true, nil
+		case copyRead:
 			read = append(read, hash)
+		case copyUnreadable:
+			bad = append(bad, cp)
+		}
+	}
+	write := catalog.HashWrite{FileID: f.ID}
+	for _, cp := range bad {
+		if err := w.unreadable(ctx, f, cp, readers[cp.Disk].precision, &write); err != nil {
+			return false, err
 		}
 	}
 	if len(read) == 0 {
-		return nil
+		if !write.Conflict {
+			return false, nil
+		}
+		return false, w.addBegun(ctx, &write, alone, began)
 	}
-	write := catalog.HashWrite{FileID: f.ID}
 	reference := f.Hash
 	if reference == nil {
 		// The reference is the original's copy, when it was read, or the first read, which stands for the file; never a
@@ -1756,7 +1963,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 			write.Conflict = true
 		}
 	}
-	return w.add(ctx, &write, alone)
+	return false, w.addBegun(ctx, &write, alone, began)
 }
 
 // asideRank sorts a copy set aside after the others.
@@ -1767,23 +1974,24 @@ func asideRank(aside []string, c *catalog.CopyRow) int {
 	return 0
 }
 
-// readCopy reads one copy to its end. It says false when that gives no hash to use: the name can
-// no longer be reached, or cannot be opened, or the copy moved during the read, or the disk stopped
-// answering. Only a canceled context is an error, and a process that can open no more files.
-func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow) (copyHash, bool, error) {
+// beginCopy opens a copy to read it for its hashes, and looks at it before a byte of it is read. It gives no read
+// for one that is not to be read, with copyNothing when that gives no hash to use: the name can no longer be reached,
+// or cannot be opened, or the copy is no longer what its row says, or the disk stopped answering. Only a process that
+// can open no more files is an error.
+func beginCopy(reader *diskReader, path string, cp *catalog.CopyRow) (*copyReading, int, error) {
 	file, err := fsx.OpenFileAt(reader.root, path)
 	switch {
 	case err == nil:
 	case fsx.IsUnreadableName(err):
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
-		return copyHash{}, false, nil
+		return nil, copyNothing, nil
 	case fsx.IsDiskLost(err):
 		// An I/O error alone says that the disk cannot be relied on (invariant 4).
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return nil, copyNothing, nil
 	case fsx.IsOutOfFiles(err):
 		// Nothing else opens either, on this disk or another: the reading stops, and no disk is the worse for it.
-		return copyHash{}, false, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
+		return nil, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
 	default:
 		// It refuses the account that asks, as EACCES, or its key is not loaded, ENOKEY: that says nothing of its
 		// disk, whose other files are read. It stopped them, and each slice of the daemon stopped at it again, the
@@ -1791,40 +1999,69 @@ func readCopy(ctx context.Context, reader *diskReader, path string, cp *catalog.
 		slog.Warn("a file cannot be opened to read it: it stays without a hash", "disk", reader.report.ID, "path", path, "error", err)
 		reader.report.Unreadable = append(reader.report.Unreadable, path)
 		reader.report.Refused = append(reader.report.Refused, path)
-		return copyHash{}, false, nil
+		return nil, copyNothing, nil
 	}
-	// A file only read, whose close failing changes nothing that was read from it.
-	defer func() { _ = file.Close() }()
 	before, err := file.Info()
 	if err != nil {
+		_ = file.Close()
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return nil, copyNothing, nil
 	}
 	// Before a byte of it is read: a copy that is no longer what its row says is the next pass's to look at, and a
 	// file still being written would otherwise be read from end to end, each time, to be left aside.
 	if !matchesRow(&before, cp) {
+		_ = file.Close()
 		reader.report.Changed = append(reader.report.Changed, path)
-		return copyHash{}, false, nil
+		return nil, copyNothing, nil
 	}
-	sum, chunks, err := integrity.HashReader(ctx, file)
+	hasher, err := integrity.NewHasher(integrity.ChunkSize)
+	if err != nil {
+		_ = file.Close()
+		return nil, copyNothing, fmt.Errorf("read %q on %s: %w", path, reader.report.ID, err)
+	}
+	return &copyReading{disk: reader.report.ID, place: path, file: file, before: before, hasher: hasher}, copyNothing, nil
+}
+
+// goOn reads the copy on, to its end, whose hashes it gives, the file closed; or, with end, to the end of the slice,
+// which it says with copyPaused, the file left open for the next slice. It says copyNothing when the read gives no
+// hash to use: the copy moved during the read, or the disk stopped answering; and copyUnreadable for a copy a part of
+// which cannot be read on a disk that confirms, which is the copy's fault (invariant 4). Only a canceled context is
+// an error.
+func (r *copyReading) goOn(ctx context.Context, reader *diskReader, path string, cp *catalog.CopyRow, end *sliceEnd) (copyHash, int, error) {
+	source := &copyReader{reader: reader, file: r.file, before: &r.before, path: path, off: r.off}
+	paused, err := hashOn(ctx, source, r.hasher, end)
+	r.off = source.off
+	if paused {
+		return copyHash{}, copyPaused, nil
+	}
+	// A file only read, whose close failing changes nothing that was read from it.
+	defer func() { _ = r.file.Close() }()
 	switch {
 	case ctx.Err() != nil:
-		return copyHash{}, false, fmt.Errorf("scan: %w", ctx.Err())
+		return copyHash{}, copyNothing, fmt.Errorf("scan: %w", ctx.Err())
+	case err != nil && source.unread == partBad:
+		// The disk confirmed, twice: the read that fails is the copy's fault, and its disk's other files are read.
+		slog.Warn("a copy cannot be read, on a disk that confirms", "disk", reader.report.ID, "path", path, "error", err)
+		return copyHash{}, copyUnreadable, nil
+	case err != nil && source.unread == partMoved:
+		reader.report.Changed = append(reader.report.Changed, path)
+		return copyHash{}, copyNothing, nil
 	case err != nil:
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
-	after, err := file.Info()
+	after, err := r.file.Info()
 	if err != nil {
 		reader.fail(err)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
 	reader.report.Hashed++
-	if !sameVersion(&before, &after) {
+	if !sameVersion(&r.before, &after) {
 		reader.report.Changed = append(reader.report.Changed, path)
-		return copyHash{}, false, nil
+		return copyHash{}, copyNothing, nil
 	}
-	return copyHash{cp: cp, file: sum, chunks: chunks}, true, nil
+	sum, chunks := r.hasher.Sum()
+	return copyHash{cp: cp, file: sum, chunks: chunks, seen: after}, copyRead, nil
 }
 
 // sameVersion compares two looks at one open file.

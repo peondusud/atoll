@@ -23,13 +23,18 @@
      (§19) and the view's move (§21.2) purge theirs; with "inplace", removed at its path after that look, as the
      view's move does when the trash has no room for it; atoll balance (§13.3), the same as rebalance, by prune's own
      path (trash.Session.Retire);
-   - atoll trash restore (§17.4): the newest entry of a path, its path looked at, then the entry moved back without
-     replacing anything, when its name holds the entry's file (catalog.BeginFromTrash, ops.FromTrash,
-     catalog.FinishRestore);
+   - atoll trash restore (§17.4): the newest entry of a path or, with "op", any entry, the one --op names by its
+     operation whatever else its path has there (trash.Session.RestoreOp; the maintainer, 2026-12-09), its path
+     looked at, then the entry moved back without replacing anything, when its name holds the entry's file
+     (catalog.BeginFromTrash, ops.FromTrash, catalog.FinishRestore);
    - a purge (§17, §17.4; trash.Session.Purge, PurgeUntil): what reached its expiry; with "room", what goes for room
-     too, surplus, rebalance and overwritten, as the trash may hold more than trash.max_size at any time, a surplus or
-     rebalance entry only once a look finds its version on the other disk (trash.Session.purgeFor); with "older",
-     anything, as --older-than does, the user's choice; but never an entry the reprise of the same run sent there.
+     too, surplus, rebalance and overwritten, as the trash may hold more than trash.max_size at any time; with "older",
+     anything, as --older-than does, the user's choice; but never an entry the reprise of the same run sent there. And
+     whatever the mode, a surplus or rebalance entry whose version the catalog's file still has goes only once a look
+     finds that version on the other disk, as its row says, its file not in conflict (trash.Session.purgeFor), and
+     waits, unreached, while the catalog has no such copy on a disk the session can read; one whose version the
+     catalog's file no longer has, deleted or replaced since, goes at its expiry and with "older", with no look, and
+     never for room (the maintainer, 2026-12-09 and 2026-12-10).
      For each: the links of the guard that lead to it removed first (dropLinksOf, ops.OwnLinksOf), then the operation
      unlink journaled, the name removed if it holds the entry's file (ops.PurgeEntry), and the commit
      (catalog.FinishPurge).
@@ -46,7 +51,9 @@
    folders a restore makes among them (Rename.tla's, Folders.tla's, Nested.tla's), the steps of a copy, a move without
    RENAME_NOREPLACE, the power cut and Atoll's own view (Replication.tla's), the SSD cache's own rules and the view's
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
-   and the order of a purge for room (conformance/vectors/trash_purge.json), restore --to, the chunks of a repair, an
+   and the order of a purge for room (conformance/vectors/trash_purge.json), a copy's verification and the state
+   corrupt (Scrub.tla's: a row ok with the entry's version stands here for a verified copy), the reason renamed and
+   the file found by its hash at another path, with the renames, restore --to, the chunks of a repair, an
    entry a catalog rebuild renumbered, which a restore never takes for the newest of its path while one of that path is
    not (§9, §17.4: no rebuild runs here, Rebuild.tla's), an entry from before migration 0031, known by its inode alone
    as a link's is: see README.md.
@@ -64,7 +71,7 @@ CONSTANTS
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
     UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"
     MaxUser,    \* how many times a user acts
-    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"
+    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"
     MaxTime,    \* how many ticks
     Retention,  \* [trash].retention, in ticks
     NIno,       \* the inode numbers of a disk
@@ -84,14 +91,15 @@ FixNames == {}
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
        /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"}
-       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "purge", "room", "older"}
+       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
 (* The reasons a purge for room takes before their retention ends (§17), surplus and rebalance ranked first; the
    other one here, deleted, never. *)
 RoomRsn == {"surplus", "rebalance", "overwritten"}
-(* surplus-looked, the maintainer's remedy of flaw 28 (2026-11-26), with rebalance: these go for room only once a
-   look finds their version on another disk (solver.LooksFirst). *)
+(* surplus-looked, the maintainer's remedy of flaw 28 (2026-11-26), with rebalance, and since 2026-12-09 for every
+   purge: these go, for room, by their expiry or with --older-than, only once a look finds their version on another
+   disk, while the catalog's file has it (solver.LooksFirst). *)
 LooksFirst(rsn) == rsn \in {"surplus", "rebalance"}
 
 VARIABLES
@@ -195,10 +203,16 @@ AtollFlags(F, p) ==
 AtollFs(F, p) ==
     /\ fs' = Canon(F)
     /\ ghost' = [ghost EXCEPT !.flags = AtollFlags(F, p)]
-(* the purge of an entry whose retention ended: the trash's promise kept, whatever it held (§17) *)
-ExpiredFs(F, p) ==
-    /\ fs' = Canon(F)
-    /\ ghost' = [ghost EXCEPT !.flags = AtollFlags(F, p) \ ({"lost"} \ ghost.flags)]
+(* A purge that takes a surplus or rebalance entry with no look at the other disk (the maintainer, 2026-12-09): never
+   the version a user has at the path with no copy of it left at that path on a disk that is there, mounted or
+   read-only. looked says that a look found it on the other disk right before; called only where the entry's name
+   still holds its file. *)
+Blind(F, e, looked) ==
+    LET f == cat.ops[e].f
+        v == fs.obj[fs.tr[e]].v
+    IN IF ~looked /\ LooksFirst(cat.ops[e].rsn) /\ ghost.uv[f] = v
+          /\ ~\E d \in Disks : F.ds[d] # "miss" /\ F.root[d][f] # 0 /\ F.obj[F.root[d][f]].v = v
+       THEN {"blind"} ELSE {}
 
 NewOp(p, op) == cat' = [cat EXCEPT !.ops[p] = op]
 Done(p) == [cat.ops[p] EXCEPT !.st = "done"]
@@ -637,7 +651,7 @@ AtOnceLook ==
     /\ pc.ph = "ao"
     \* then the purge, the links that lead to the entry first (§17, A purge)
     /\ pc' = IF Writable(cat.ops[pc.p].d) /\ OtherHolds(cat.ops[pc.p])
-             THEN [ph |-> "pl", e |-> pc.p, links |-> OwnLinks(pc.p), ret |-> pc.ret] ELSE pc.ret
+             THEN [ph |-> "pl", e |-> pc.p, links |-> OwnLinks(pc.p), lkd |-> TRUE, ret |-> pc.ret] ELSE pc.ret
     /\ UNCHANGED <<fs, cat, w, ghost>>
 
 (* §21.2 The view's move when the trash has no room: the copy removed at its path, journaled, after the same look. *)
@@ -661,7 +675,8 @@ InPlaceUnlink ==
     /\ UNCHANGED w
 
 -----------------------------------------------------------------------------
-(* §17.4 atoll trash restore of a path: its newest entry, back to its own disk, the path looked at first. *)
+(* §17.4 atoll trash restore of a path: its newest entry, back to its own disk, the path looked at first; with "op",
+   of an entry named by its operation: that one, whichever it is among its path's. *)
 Newest(p) == \A q \in OpIds : (InTrash(q) /\ cat.ops[q].f = cat.ops[p].f) => q <= p
 RsLook ==
     /\ pc.ph = "rs"
@@ -700,10 +715,21 @@ RsCommit ==
 
 -----------------------------------------------------------------------------
 (* §17, §17.4 A purge: what its mode reaches, each entry once, but none the reprise of the same run sent there. *)
+(* What the catalog says of the version a surplus or rebalance entry holds (trash.backings): its file still has it;
+   and the other disk has a copy that vouches for it, ok, with that version, on a disk the session can read, the file
+   not in conflict, as prune asks of the copy that stays (§17.3). *)
+Live(op) == cat.cf[op.f].on /\ cat.cf[op.f].v = op.v
+Vouched(op) == LET e == Other(op.d) IN
+               Readable(e) /\ ~cat.cf[op.f].cfl /\ cat.cr[e][op.f].st = "ok" /\ cat.cr[e][op.f].v = op.v
+(* an entry that waits, for every mode: its file is still there, and no copy vouches for it *)
+Waits(op) == LooksFirst(op.rsn) /\ Live(op) /\ ~Vouched(op)
 Reaches(mode, p) ==
-    CASE mode = "purge" -> cat.ops[p].exp <= w.now
-      [] mode = "room" -> cat.ops[p].exp <= w.now \/ cat.ops[p].rsn \in RoomRsn
-      [] mode = "older" -> TRUE
+    LET op == cat.ops[p]
+    IN /\ ~Waits(op)
+       /\ CASE mode = "purge" -> op.exp <= w.now
+            \* an entry whose file is gone is that version's last data: never for room before its expiry
+            [] mode = "room" -> op.exp <= w.now \/ (op.rsn \in RoomRsn /\ (LooksFirst(op.rsn) => Live(op)))
+            [] mode = "older" -> TRUE
 PgPick ==
     /\ pc.ph = "pg"
     /\ LET C == {p \in OpIds : InTrash(p) /\ p \notin pc.seen /\ p \notin pc.held /\ Writable(cat.ops[p].d) /\ Reaches(pc.mode, p)}
@@ -711,20 +737,20 @@ PgPick ==
           ELSE LET p == Min(C)
                    op == cat.ops[p]
                    L == OwnLinks(p)
-                   \* surplus-looked: a surplus or rebalance entry goes for room before its retention only once a look
-                   \* finds its version at the file's path on another disk, as that copy's row says; never by age
-                   looks == pc.mode = "room" /\ LooksFirst(op.rsn) /\ op.exp > w.now
-               IN pc' = [ph |-> IF looks THEN "pk" ELSE "pl", e |-> p, links |-> L, ret |-> [pc EXCEPT !.seen = @ \cup {p}]]
+                   \* surplus-looked, for every mode: a surplus or rebalance entry whose file is still there goes only
+                   \* once a look finds its version at the file's path on another disk, as that copy's row says
+                   looks == LooksFirst(op.rsn) /\ Live(op)
+               IN pc' = [ph |-> IF looks THEN "pk" ELSE "pl", e |-> p, links |-> L, lkd |-> looks, ret |-> [pc EXCEPT !.seen = @ \cup {p}]]
     /\ UNCHANGED <<fs, cat, w, ghost>>
 PgLook ==
     /\ pc.ph = "pk"
-    /\ pc' = IF OtherHolds(cat.ops[pc.e]) THEN [pc EXCEPT !.ph = "pl"] ELSE pc.ret
+    /\ pc' = IF Live(cat.ops[pc.e]) /\ Vouched(cat.ops[pc.e]) /\ OtherHolds(cat.ops[pc.e]) THEN [pc EXCEPT !.ph = "pl"] ELSE pc.ret
     /\ UNCHANGED <<fs, cat, w, ghost>>
 (* the links first, each an operation of its own; the purge goes on whatever their removal ended in *)
 PgLinks ==
     /\ pc.ph = "pl"
     /\ IF pc.links = {}
-       THEN pc' = [ph |-> "pj", e |-> pc.e, ret |-> pc.ret] /\ UNCHANGED cat
+       THEN pc' = [ph |-> "pj", e |-> pc.e, lkd |-> pc.lkd, ret |-> pc.ret] /\ UNCHANGED cat
        ELSE /\ FreeOps # {}
             /\ NewOp(Min(FreeOps), [NoOp EXCEPT !.k = "ldrop", !.st = "planned", !.d = cat.ops[pc.e].d, !.f = Min(pc.links),
                                                 !.key = cat.ops[pc.e].key])
@@ -734,7 +760,7 @@ PgJournal ==
     /\ pc.ph = "pj" /\ FreeOps # {}
     /\ LET op == cat.ops[pc.e]
        IN NewOp(Min(FreeOps), [NoOp EXCEPT !.k = "unlink", !.st = "planned", !.d = op.d, !.f = op.f, !.key = op.key, !.e = pc.e])
-    /\ pc' = [ph |-> "pu", p |-> Min(FreeOps), ret |-> pc.ret]
+    /\ pc' = [ph |-> "pu", p |-> Min(FreeOps), lkd |-> pc.lkd, ret |-> pc.ret]
     /\ UNCHANGED <<fs, w, ghost>>
 PgUnlink ==
     /\ pc.ph = "pu"
@@ -748,12 +774,14 @@ PgUnlink ==
              ELSE IF ~EntryIs(T, op.e)
              THEN \* another file there, or the entry no longer as it records it, stays, with the entry: changed
                   /\ cat' = [cat EXCEPT !.ops[q] = Undone(q)] /\ pc' = pc.ret /\ UNCHANGED <<fs, ghost>>
-             ELSE /\ IF older
-                     THEN \* --older-than: the user chose what goes
-                          /\ fs' = Canon(F)
-                          /\ ghost' = [ghost EXCEPT !.udest = @ \cup LostBy(fs, F), !.flags = @ \cup EditLost(F)]
-                     ELSE IF cat.ops[op.e].exp <= w.now THEN ExpiredFs(F, q)
-                     ELSE AtollFs(F, q)
+             ELSE /\ fs' = Canon(F)
+                  \* --older-than: the user chose what goes; an entry whose retention ended: the trash's promise
+                  \* kept, whatever it held (§17); and for each, what went with no look
+                  /\ ghost' = [ghost EXCEPT
+                         !.udest = IF older THEN @ \cup LostBy(fs, F) ELSE @,
+                         !.flags = (IF older THEN @ \cup EditLost(F)
+                                    ELSE IF cat.ops[op.e].exp <= w.now THEN AtollFlags(F, q) \ ({"lost"} \ @)
+                                    ELSE AtollFlags(F, q)) \cup Blind(F, op.e, pc.lkd)]
                   \* the operation keeps, for PurgedStaysPurged, the data it took from the trash
                   /\ cat' = [cat EXCEPT !.ops[q].o = T]
                   /\ pc' = [pc EXCEPT !.ph = "pc"]
@@ -781,7 +809,7 @@ Atoll ==
     \/ "pass" \in AtollActs /\ Start("pass", 0)
     \/ "prune" \in AtollActs /\ Start("prune", 0)
     \/ "balance" \in AtollActs /\ Start("balance", 0)
-    \/ "restore" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ Newest(p) /\ Start("restore", p)
+    \/ "restore" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ (Newest(p) \/ "op" \in AtollActs) /\ Start("restore", p)
     \/ \E m \in {"purge", "room", "older"} : m \in AtollActs /\ Start(m, 0)
     \/ RepStep \/ RepEnd \/ Decide \/ DecEnd \/ JobRun \/ JobEnd \/ TMove \/ TCommit
     \/ LGStart \/ LGStep \/ LAct \/ LCommit
@@ -800,13 +828,19 @@ LiveSpec == Spec /\ WF_vars(Atoll) /\ \A d \in Disks : WF_vars(UBack(d))
 TypeOK ==
     /\ fs.ds \in [Disks -> {"on", "miss", "ro"}]
     /\ \A p \in OpIds : cat.ops[p].st \in {"", "planned", "done", "undone"}
-    /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost"}
+    /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost", "blind"}
 
 (* §17, invariants 1 and 10: Atoll never takes the last of a version it must keep: the one a user has at a path; one
    a user deleted while the pool held it elsewhere, for the retention; an entry deleted, within its retention.
    Expired entries, and what goes for room, surplus and overwritten, are the trash's to purge (§17), and what
    --older-than purges is the user's choice. *)
 NoKeptLost == "lost" \notin ghost.flags
+
+(* §17, invariant 1 (the maintainer, 2026-12-09): a purge takes a surplus or rebalance entry with no look at the other
+   disk only when the catalog's file no longer has its version, and what it takes so is never the version a user has
+   at the path with no copy of it left there on a disk that is there: by its expiry and with --older-than as for
+   room. A disk lost between the look and the removal is the window no look closes, and is not counted here. *)
+NoBlindPurge == "blind" \notin ghost.flags
 
 (* §17.4: a restore that finishes puts back the very file its entry holds, as a user left it there, or nothing. *)
 RestoreExact == "restore-other" \notin ghost.flags

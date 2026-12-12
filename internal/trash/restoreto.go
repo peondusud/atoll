@@ -38,7 +38,7 @@ func (s *Session) readableSource(id string) bool {
 // restoreTo copies one entry to another disk, as a copy is made (specs.md §14.2, §17.4).
 func (s *Session) restoreTo(ctx context.Context, e *catalog.TrashEntry, to string) (string, error) {
 	sl := s.slots[to]
-	if sl == nil || sl.config == nil || !s.writable(to) || !s.readableSource(e.Disk) {
+	if sl == nil || sl.config == nil || !s.takesRestore(to) || !s.readableSource(e.Disk) {
 		return outcomeUnavailable, nil
 	}
 	if problems, err := names.CheckPath(e.Path, sl.config.FS); err != nil || len(problems) > 0 {
@@ -52,7 +52,7 @@ func (s *Session) restoreTo(ctx context.Context, e *catalog.TrashEntry, to strin
 	if err != nil {
 		return "", err
 	}
-	if dst == nil || src == nil || !s.writable(to) || !s.readableSource(e.Disk) {
+	if dst == nil || src == nil || !s.takesRestore(to) || !s.readableSource(e.Disk) {
 		return outcomeUnavailable, nil
 	}
 	taken, missing, err := dst.LookAt(e.Path, "")

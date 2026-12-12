@@ -45,6 +45,9 @@ type WakeInput struct {
 	Location      *time.Location
 	// HashPending says that files may be waiting for their hash, which is read inside the window.
 	HashPending bool
+	// HashKept says, with HashPending, that the read of a file's copies for its hashes was left at the end of a slice,
+	// kept open: it goes on to its file's end, outside the window too, as a read begun inside it always did.
+	HashKept bool
 	// ChangedPending says that the last pass left files whose changed copies must be read to be decided, which they
 	// are at any time (specs.md §15.4).
 	ChangedPending bool
@@ -81,8 +84,9 @@ type WakeInput struct {
 // no pass, the alerts that could not be sent, after that; Notify to tell the media servers of the folders that
 // changed, after that; Smart to
 // read the disks' SMART, after that; Balance to balance, after that; Hash to read new files' hashes, after that; Backup
-// to back the catalog up, when there is no hash to read; and Scrub to scrub, when there is neither. ScrubOpenedNS is
-// when the stretch of the scrub's window that holds now began, 0 outside it or with no scrub pending.
+// to back the catalog up, when there is no hash to read; and Scrub to scrub, when there is neither. HashKeptOnly says,
+// with Hash, that the slice goes on with the read kept and starts no file. ScrubOpenedNS is when the stretch of the
+// scrub's window that holds now began, 0 outside it or with no scrub pending.
 type WakeOutput struct {
 	Check         bool
 	Because       []string
@@ -93,6 +97,7 @@ type WakeOutput struct {
 	Smart         bool
 	Balance       bool
 	Hash          bool
+	HashKeptOnly  bool
 	Backup        bool
 	Scrub         bool
 	ScrubOpenedNS int64
@@ -176,7 +181,10 @@ func Wake(in *WakeInput) (WakeOutput, error) {
 	}
 	if in.HashPending && !in.OnBattery {
 		nowLocal := time.Unix(0, now).In(in.Location)
-		out.Hash = in.Window.Contains(nowLocal)
+		inside := in.Window.Contains(nowLocal)
+		// Outside the window, the read a slice left goes on, and nothing else of the hashes is read.
+		out.Hash = inside || in.HashKept
+		out.HashKeptOnly = !inside && in.HashKept
 		earliest(in.Window.Next(nowLocal).UnixNano())
 	}
 	if in.BackupPending && !in.OnBattery {

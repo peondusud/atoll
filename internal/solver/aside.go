@@ -24,11 +24,16 @@ func Adopted(c *AsideCopy, fileFirstSeenNS int64) bool {
 	return c.CreatedBy == CreatedByUser && c.FirstSeenNS > fileFirstSeenNS && !c.Verified && rowHolds(c.State)
 }
 
-// standsFor says that a copy can stand for its file while one a disk added brought waits for a read: one that is not
-// such a copy, holding the file as its row says, on a disk that is not failed or retired, whether it can be read now
-// or not.
+// holdsFor says that a copy holds its file in the place of one a disk added brought: one that is not such a copy,
+// holding the file as its row says, whatever its disk's state.
+func holdsFor(c *AsideCopy, fileFirstSeenNS int64) bool {
+	return rowHolds(c.State) && !Adopted(c, fileFirstSeenNS)
+}
+
+// standsFor says that a copy can stand for its file while one a disk added brought waits for a read: one that holds
+// the file in its place, on a disk that is not failed or retired, whether it can be read now or not.
 func standsFor(c *AsideCopy, fileFirstSeenNS int64) bool {
-	return rowHolds(c.State) && c.DiskState != DiskFailed && c.DiskState != DiskRetired && !Adopted(c, fileFirstSeenNS)
+	return holdsFor(c, fileFirstSeenNS) && c.DiskState != DiskFailed && c.DiskState != DiskRetired
 }
 
 // SetAside gives, for each copy of a file in the order given, whether it is set aside (the maintainer, 2026-12-08,
@@ -39,14 +44,29 @@ func standsFor(c *AsideCopy, fileFirstSeenNS int64) bool {
 // older version of the file, of its size, that a disk added brought (flaw 65 and observation 15 of
 // conformance/models/README.md).
 func SetAside(fileFirstSeenNS int64, copies []AsideCopy) []bool {
+	return setAside(fileFirstSeenNS, copies, standsFor)
+}
+
+// SetAsideOfAChange gives the same for the decision of a changed copy alone (specs.md §15.4): there a copy a disk
+// added may have brought stays set aside while a copy that is not one holds the file as its row says, whatever its
+// disk's state, failed or retired too (the maintainer, 2026-12-10, for observation 19 of
+// conformance/models/README.md). A failed disk's copy stands for nothing in the original's choice, the plan and the
+// level, but the pool held its version: a change of the adopted copy, read against the file's hash and of another
+// content, decided as modified, made that disk's copy stale, to go to the trash and be made again from an older
+// version should the disk come back.
+func SetAsideOfAChange(fileFirstSeenNS int64, copies []AsideCopy) []bool {
+	return setAside(fileFirstSeenNS, copies, holdsFor)
+}
+
+func setAside(fileFirstSeenNS int64, copies []AsideCopy, holds func(*AsideCopy, int64) bool) []bool {
 	aside := make([]bool, len(copies))
 	for i := range copies {
 		if !Adopted(&copies[i], fileFirstSeenNS) {
 			continue
 		}
-		// Copy i is adopted, so it never stands for its file itself.
+		// Copy i is adopted, so it never holds its file in another's place itself.
 		for j := range copies {
-			if standsFor(&copies[j], fileFirstSeenNS) {
+			if holds(&copies[j], fileFirstSeenNS) {
 				aside[i] = true
 				break
 			}

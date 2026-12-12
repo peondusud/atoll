@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/trash"
 )
 
@@ -221,6 +223,37 @@ func TestACopyDoesNotWaitForADiskPresentWithoutTheFolder(t *testing.T) {
 		t.Fatalf("%+v", items)
 	}
 	b.madeOpen("t3", "p", 0o755)
+}
+
+// A copy never waits for its own source as for a disk away (folderModel; specs.md §14.2): one a copy beside it lost
+// meanwhile, which the catalog says holds the folder and whose look found none, is the copy's own to fail on at its
+// next step there, its job left as it is; the folder has no model then, and nothing says to wait.
+func TestACopyDoesNotWaitForItsOwnSourceLostBesideIt(t *testing.T) {
+	b := modelPool(t)
+	b.noModelOn("t2", "p")
+	session, err := trash.Open(t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(session.Close)
+	r := &replicator{db: b.db, config: b.config, machine: b, session: session, now: b.now, sum: &ReplicateSummary{Applied: true}}
+	r.on = newSharedSession(session)
+	src, err := r.on.Handle(t.Context(), "t1")
+	if err != nil || src == nil {
+		t.Fatalf("the source: %v, %v", src, err)
+	}
+	// In use by this copy, so the session keeps its handle; lost for whatever asks next.
+	r.on.use("t1", "t3")
+	if err := r.on.Lose(t.Context(), "t1", errors.New("a copy beside it lost the disk")); err != nil {
+		t.Fatal(err)
+	}
+	if r.on.Readable("t1") {
+		t.Fatal("the source still reads")
+	}
+	m, err := r.folderModel(t.Context(), &catalog.ReplicateJob{Src: "t1", Dst: "t3", Path: "p/a"}, nil, src, "p")
+	if err != nil || m.waitFor != "" || m.like != nil {
+		t.Errorf("the model: %+v, %v, want none and no disk to wait for", m, err)
+	}
 }
 
 // A disk failed is never read again, and a disk the configuration no longer lists is retired: neither is away, and

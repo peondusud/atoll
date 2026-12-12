@@ -1,10 +1,12 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -88,6 +90,40 @@ func (d *Due) Unsent(sent []string) *Due {
 		}
 	}
 	return left
+}
+
+// PrepareOlder works out, under the catalog's lock, the one alert of a pass that failed as the catalog is older than
+// what a disk holds, found being what that disk names (specs.md §9, §23). Such a pass tells of no other condition,
+// and writes nothing, as a run that records nothing: the rows of the others stay as the last pass that succeeded
+// left them, neither ended nor sent again, and the pass that succeeds works them all out, this one ended. Its own
+// row is Record's to write, once the alert went.
+func PrepareOlder(ctx context.Context, db *sql.DB, found string, nowNS int64) (*Due, error) {
+	return Prepare(ctx, db, &Facts{CatalogOlder: found}, nowNS, false)
+}
+
+// Holds says whether an alert of that key is left to send.
+func (d *Due) Holds(key string) bool {
+	return d != nil && slices.ContainsFunc(d.Messages, func(m *Message) bool { return m.Key == key })
+}
+
+// With gives what is left to send of what waited and of what a later pass left, in key order: an alert of a key both
+// hold is the later one's, with what to record of it, and the next reminder is the later pass's, which worked its
+// conditions out last. With nothing that waited, it is the later one's alone.
+func (d *Due) With(later *Due) *Due {
+	if d == nil {
+		return later
+	}
+	both := &Due{RemindNS: later.RemindNS, rows: make(map[string]catalog.AlertRow, len(d.rows)+len(later.rows))}
+	maps.Copy(both.rows, d.rows)
+	maps.Copy(both.rows, later.rows)
+	for _, m := range d.Messages {
+		if !later.Holds(m.Key) {
+			both.Messages = append(both.Messages, m)
+		}
+	}
+	both.Messages = append(both.Messages, later.Messages...)
+	slices.SortFunc(both.Messages, func(a, b *Message) int { return cmp.Compare(a.Key, b.Key) })
+	return both
 }
 
 // RetryAfter gives how long the daemon waits before it tries again, alone, alerts that could not be sent, after that

@@ -223,6 +223,8 @@ type loop struct {
 	disks    map[string]*diskState
 	// seen is which disks' own marker the catalog recorded seen, as its check read it last (specs.md §10).
 	seen disks.Seen
+	// locks is the catalog's lock, by the catalog's path, each on a descriptor kept open (lockOf).
+	locks map[string]*fsx.KeptLock
 
 	first, reloaded, gone, back bool
 	// afterPass says that the last step the loop took was a pass, a check aside: another step due then runs before a
@@ -230,6 +232,9 @@ type loop struct {
 	afterPass bool
 	// hashPending says that files may be waiting for their hash: set by each pass, cleared once none is left.
 	hashPending bool
+	// hashKeeper keeps the read of a file a slice of the hashes left at its end, for the next slice to go on with
+	// (specs.md §15.13). It is let go whenever no slice is due, and before whatever takes its disk or its configuration.
+	hashKeeper watch.HashKeeper
 	// toRead holds the files the last pass left to read before they are decided, and readDecided says that a slice of
 	// those reads left something for a pass since: copies made stale, a guard tripped, a disk lost (specs.md §15.13).
 	toRead      []jobs.PendingRead
@@ -274,6 +279,9 @@ type loop struct {
 	heard     map[string]watch.Heard
 	again     map[string][]watch.Named
 	waitDisks []string
+	// older holds the disks that told a catalog older than them at a pass that failed, until a pass walks them: each
+	// pass looks at them, so that it fails as that one did, and the alert of it stands (specs.md §9, §15.13, §23).
+	older map[string]bool
 	// lines holds, by disk, what the last pass that walked it said of it, for the alerts after a pass that spared it.
 	lines   map[string]jobs.DiskLine
 	lastEnd *int64
@@ -332,12 +340,11 @@ func Run(ctx context.Context, opt Options) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrStartup, err)
 	}
-	// The catalog must be there, and this pool's, before anything else.
-	db, err := catalog.OpenPool(ctx, set.catalog, opt.Config.PoolID)
+	// The catalog must be there, and this pool's, before anything else. It is looked at as it is, no lock being held:
+	// one a release before this one left is brought up to date below, under the lock, once the service manager was
+	// told, since a command may hold the lock for long (specs.md §9, §25).
+	behind, err := catalogBehind(ctx, set.catalog, opt.Config.PoolID)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrStartup, err)
-	}
-	if err := db.Close(); err != nil {
 		return fmt.Errorf("%w: %w", ErrStartup, err)
 	}
 	grouping, err := watch.NewGrouping(set.debounce.Nanoseconds())
@@ -352,6 +359,8 @@ func Run(ctx context.Context, opt Options) error {
 		queues:   newQueues(set.servers, nil), changed: map[string]bool{}, heard: map[string]watch.Heard{}, lines: map[string]jobs.DiskLine{},
 	}
 	defer l.watcher.Close()
+	// The read of a file a slice of the hashes left is let go with the daemon: nothing of it is persisted.
+	defer l.hashKeeper.Drop()
 	// The UPS is read before the first pass, so that a daemon that starts on battery starts no copy.
 	l.power = newPower(opt.Log, opt.Machine.Now, opt.UPSEvery, opt.UPSDead)
 	l.power.metrics = opt.Metrics
@@ -363,6 +372,13 @@ func Run(ctx context.Context, opt Options) error {
 	defer stopReading()
 	go l.power.run(reading)
 	l.notify("READY=1")
+	if behind {
+		// Nothing looks at the catalog before: what takes no lock would be refused it.
+		if _, err := l.locked(ctx, func(*sql.DB) (*jobs.Outcome, error) { return nil, nil }); err != nil {
+			return fmt.Errorf("%w: %w", ErrStartup, err)
+		}
+		l.log.Info("the catalog of a release before this one is brought up to date")
+	}
 	l.check(ctx)
 	l.lookAtDevices(ctx)
 	for id, st := range l.disks {
@@ -462,7 +478,7 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 	backedUp := !window.IsZero() && l.backupOpened == window.UnixNano()
 	in := WakeInput{NowNS: now, CheckDueNS: l.checkDue, First: l.first, Reloaded: l.reloaded, Gone: l.gone, Back: l.back, AfterPass: l.afterPass, PassDueNS: l.passDue,
 		RipeOrigins: l.origins, LastPassEndNS: l.lastFullEnd, RescanEveryNS: l.set.rescanEvery.Nanoseconds(), Window: l.set.window, Location: l.set.location,
-		HashPending: l.hashPending && l.opt.Apply, ChangedPending: len(l.toRead) > 0, PurgePending: l.purgePending, AlertRetryDueNS: l.alertDue,
+		HashPending: l.hashPending && l.opt.Apply, HashKept: l.hashKeeper.Kept(), ChangedPending: len(l.toRead) > 0, PurgePending: l.purgePending, AlertRetryDueNS: l.alertDue,
 		// A daemon in shadow mode scrubs nothing, as it would read the same copies again and again.
 		ScrubPending: l.opt.Apply && l.lastEnd != nil && !idle,
 		ScrubWindow:  l.set.scrubWindow, ScrubBudgetNS: l.set.scrubBudget.Nanoseconds(), ScrubSpentNS: l.scrubSpent.Nanoseconds(),
@@ -476,6 +492,11 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 	out, err := Wake(&in)
 	if err != nil {
 		return false, fmt.Errorf("daemon: %w", err)
+	}
+	if !out.Hash {
+		// No slice of the hashes is due, as on battery: the read the last one left is let go, its copy closed, and its
+		// file is read from its start once one is (specs.md §15.13, §20).
+		l.hashKeeper.Drop()
 	}
 	if out.Check {
 		l.check(turn)
@@ -515,7 +536,7 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 		return false, nil
 	}
 	if out.Hash {
-		l.hash(turn)
+		l.hash(turn, out.HashKeptOnly)
 		return false, nil
 	}
 	if out.Backup {
@@ -564,6 +585,9 @@ func (l *loop) reload() {
 		return
 	}
 	l.opt.Config, l.set = c, set
+	// The read of a file a slice of the hashes left belongs to the configuration read before: its file is read from
+	// its start.
+	l.hashKeeper.Drop()
 	l.queues = newQueues(set.servers, l.queues)
 	// What was made from the configuration read before takes the new one too: the groups that wait are ripe by the
 	// new debounce, and the view's process is told by the new mount (specs.md §15.1).
@@ -626,7 +650,7 @@ func (l *loop) check(ctx context.Context) {
 	// From its end: a check that took longer than the time between two, as one that waited for a remount, would
 	// otherwise be due again at once, and it comes before every pass.
 	defer func() { l.checkDue = l.opt.Machine.Now() + l.set.checkEvery.Nanoseconds() }()
-	verdicts, err := disks.CheckAllKnown(ctx, l.opt.Machine, l.opt.Config.Disks, l.opt.Config.PoolID, l.markersSeen(ctx))
+	verdicts, err := disks.CheckAllKnown(ctx, l.opt.Machine, l.opt.Config.Disks, l.opt.Config.PoolID, l.markersSeen(ctx), l.held())
 	if err != nil {
 		l.log.Warn("the mount check stopped", "error", err)
 		return
@@ -676,7 +700,7 @@ func (l *loop) check(ctx context.Context) {
 // markersSeen reads which disks' own marker the catalog records seen, which the check asks of each disk (specs.md §10):
 // what it read last when the catalog cannot be read now, so that a disk whose marker went stays missing.
 func (l *loop) markersSeen(ctx context.Context) disks.Seen {
-	db, err := catalog.OpenPool(ctx, l.set.catalog, l.opt.Config.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, l.set.catalog, l.opt.Config.PoolID)
 	if err == nil {
 		var seen map[string]string
 		seen, err = catalog.MarkersSeen(ctx, db)
@@ -696,7 +720,12 @@ func (l *loop) markersSeen(ctx context.Context) disks.Seen {
 // marks went with the filesystem that was unmounted (specs.md §15.1). What changed meanwhile was heard by nobody: the
 // disk is looked at whole, as after an overflow, once it is watched again.
 func (l *loop) rearm(ctx context.Context, id string) {
-	l.log.Warn("the watch of a disk ended: it is watched again, and the disk looked at whole", "disk", id)
+	said := []any{"disk", id}
+	if why := l.watcher.Ended(id); why != nil {
+		// What its source said, as a folder it could not watch: a watch that went deaf said nothing.
+		said = append(said, "error", why)
+	}
+	l.log.Warn("the watch of a disk ended: it is watched again, and the disk looked at whole", said...)
 	l.unwatch(id)
 	l.watch(ctx, id)
 	l.add(watch.Event{Disk: id, Kind: watch.KindOverflow, Origin: watch.OriginUnknown, AtNS: l.opt.Machine.Now()})
@@ -740,6 +769,20 @@ func (l *loop) noteDevice(st *diskState, source string) {
 	}
 }
 
+// held gives the disks the loop holds missing. Its check finds one again only by a confirmation that passes, read at
+// once: a mount answers the check from the cache while its device fails every read, and a disk taken back on that
+// answer would have no remount tried, and a pass called for it at each check, which loses it again (specs.md §10,
+// §15.13; the maintainer, 2026-12-09).
+func (l *loop) held() disks.Held {
+	held := disks.Held{}
+	for id, st := range l.disks {
+		if st.state == disks.Missing {
+			held[id] = true
+		}
+	}
+	return held
+}
+
 // remountWanted says whether to try the remount of a disk: missing for a reason a USB reset gives, not failed, and
 // not with a volume marked dirty, which Linux mounts only by force (specs.md §10, §22).
 func remountWanted(d *config.Disk, st *diskState) bool {
@@ -758,6 +801,8 @@ func (l *loop) remount(ctx context.Context, d *config.Disk) {
 		return
 	}
 	unit, why, detail := l.mountUnitOf(ctx, d)
+	// A copy a slice of the hashes left open would hold the filesystem that is unmounted.
+	l.hashKeeper.Drop()
 	if out, err := l.command(ctx, "umount", "-l", d.Mount); err != nil {
 		l.log.Info("umount before the remount", "disk", d.ID, "error", err, "output", string(out))
 	}
@@ -852,17 +897,19 @@ func newDiskState(state disks.State) *diskState {
 }
 
 // walked records that a pass walked a disk: what changes on it from then on, its watch hears, if it has one. One that
-// begins after the pass hears nothing of what changed in between.
+// begins after the pass hears nothing of what changed in between. A disk walked names nothing past the catalog: it
+// tells a catalog older than it no more (specs.md §9).
 func (l *loop) walked(id string) {
 	if st := l.disks[id]; st != nil {
 		st.walked, st.unheard = true, !st.watched
 	}
+	delete(l.older, id)
 }
 
 // scope gives the disks a pass walks, nil for every disk (specs.md §15.13). A pass whose every reason is events or due
 // walks the disks of the ripe groups, those where the last pass found what the catalog does not hold yet, and those
 // whose watch may have missed a change: not watched all along since their last walk, or not walked since they were
-// found. It spares the others, watched all along and heard of nothing, whose copies are as the catalog says. Any other
+// found, and those that told a catalog older than them at a pass that failed since their last walk. It spares the others, watched all along and heard of nothing, whose copies are as the catalog says. Any other
 // reason walks every disk, and so does a daemon in shadow mode, which records nothing a later pass could start from.
 func (l *loop) scope(because []string) jobs.Scope {
 	if !l.opt.Apply || len(because) == 0 || slices.ContainsFunc(because, func(r string) bool { return r != BecauseEvents && r != BecauseDue }) {
@@ -884,7 +931,7 @@ func (l *loop) scope(because []string) jobs.Scope {
 	}
 	for i := range l.opt.Config.Disks {
 		id := l.opt.Config.Disks[i].ID
-		if st := l.disks[id]; st == nil || st.unheard || !st.watched || !st.walked {
+		if st := l.disks[id]; st == nil || st.unheard || !st.watched || !st.walked || l.older[id] {
 			scope[id] = jobs.Whole
 		}
 	}
@@ -940,6 +987,11 @@ func (l *loop) pass(ctx context.Context, because []string) {
 				l.log.Warn("a disk went missing", "disk", line.ID, "reason", line.Verdict.Reason, "message", line.Verdict.Message)
 			}
 		}
+		if outcome.ClockBehindNS != 0 {
+			// The clock guard stands (specs.md §15.6): the alert says it once, the log at each pass.
+			l.log.Warn("the clock is behind the newest time the catalog saw: no changed copy is judged, nothing leaves the trash for its age",
+				"newest", time.Unix(0, outcome.ClockBehindNS).UTC().Format(time.RFC3339))
+		}
 		l.branches(ctx, db, outcome.Unsettled)
 		l.purge(ctx, db)
 		due = l.prepareAlerts(ctx, db, l.withLastLines(outcome), &sink.refused)
@@ -956,6 +1008,12 @@ func (l *loop) pass(ctx context.Context, because []string) {
 		retry := end + retryAfter.Nanoseconds()
 		l.passDue = &retry
 		l.log.Error("the pass failed", "error", err)
+		// A pass that fails as the catalog is older than what a disk holds fails so until a rebuild: a daemon that
+		// records nothing more must reach its user (specs.md §9, §23; the maintainer, 2026-12-10).
+		var older *watch.OlderError
+		if errors.As(err, &older) {
+			l.alertOlder(ctx, older)
+		}
 		return
 	}
 	// What the ripe groups told of, the pass looked at; what its looks left, the next one looks at again.
@@ -1130,6 +1188,43 @@ func (l *loop) prepareAlerts(ctx context.Context, db *sql.DB, outcome *jobs.Outc
 	return nil
 }
 
+// alertOlder takes in that a pass failed as the catalog is older than what a disk holds: each pass looks at that disk
+// from then on, until one walks it, and the alert of it is raised, the one condition such a pass tells of (specs.md
+// §9, §15.13, §23). The others stay as the last pass worked them out, in the table and in the metrics. It is sent
+// once, then every 24 h while passes fail so; one that does not go is tried again alone, with what waited, as any
+// alert is, not by each pass that fails. A daemon in shadow mode sends nothing.
+func (l *loop) alertOlder(ctx context.Context, older *watch.OlderError) {
+	if l.older == nil {
+		l.older = map[string]bool{}
+	}
+	l.older[older.Disk] = true
+	l.opt.Metrics.Update(func(s *metrics.Snapshot) {
+		if !slices.ContainsFunc(s.Alerts, func(a metrics.Alert) bool { return a.Key == alerts.KeyCatalogOlder }) {
+			s.Alerts = append(s.Alerts, metrics.Alert{Key: alerts.KeyCatalogOlder, Count: 1})
+		}
+	})
+	if len(l.set.channels) == 0 || !l.opt.Apply {
+		return
+	}
+	var due *alerts.Due
+	if _, err := l.locked(ctx, func(db *sql.DB) (*jobs.Outcome, error) {
+		var err error
+		due, err = alerts.PrepareOlder(ctx, db, older.Names, l.opt.Machine.Now())
+		return nil, err
+	}); err != nil {
+		if ctx.Err() == nil {
+			l.log.Warn("the alert of a catalog older than a disk could not be worked out: the next pass tries again", "error", err)
+		}
+		return
+	}
+	if len(due.Messages) == 0 || l.unsent.Holds(alerts.KeyCatalogOlder) {
+		return
+	}
+	due = l.unsent.With(due)
+	l.unsent, l.alertDue = nil, nil
+	l.trySend(ctx, due)
+}
+
 // sendAlerts sends what a pass left to send, outside the catalog's lock, then records what went under it. What an
 // earlier pass left unsent is this pass's to say again, or not: its conditions were worked out again.
 func (l *loop) sendAlerts(ctx context.Context, due *alerts.Due) {
@@ -1192,8 +1287,8 @@ func (l *loop) remindAt(due *alerts.Due) {
 
 // readChanged reads, for a slice of time and under the catalog's lock, the changed copies the last pass left, and
 // decides their files as a pass would have (specs.md §15.4, §15.13). A slice runs no job: once nothing is left to read,
-// a pass follows when a slice left it something, the copies a modification made stale, a guard that tripped or a disk
-// lost, and its alerts with it. What a slice could not decide is the next pass's to find again.
+// a pass follows when a slice left it something, the copies a modification made stale, a guard that tripped, a disk
+// lost or a copy found corrupt, and its alerts with it. What a slice could not decide is the next pass's to find again.
 func (l *loop) readChanged(ctx context.Context) {
 	sink := &passSink{folders: map[string]bool{}}
 	var left []jobs.PendingRead
@@ -1222,7 +1317,7 @@ func (l *loop) readChanged(ctx context.Context) {
 		s.CopiedBytes += outcome.Copied
 	})
 	l.toRead = left
-	l.readDecided = l.readDecided || sink.decisions > 0 || outcome.Held || outcome.Partial
+	l.readDecided = l.readDecided || sink.decisions > 0 || outcome.Held || outcome.Partial || outcome.FoundCorrupt
 	if sink.decisions > 0 || sink.operations > 0 || outcome.Held {
 		l.log.Info("changed copies were read", "decisions", sink.decisions, "operations", sink.operations, "left", len(left), "waiting", outcome.Waiting,
 			"partial", outcome.Partial, "held", outcome.Held)
@@ -1237,15 +1332,18 @@ func (l *loop) readChanged(ctx context.Context) {
 	}
 }
 
-// hash reads new files' hashes for a slice of time, under the catalog's lock (specs.md §15.13).
-func (l *loop) hash(ctx context.Context) {
+// hash reads new files' hashes for a slice of time, under the catalog's lock (specs.md §15.13). The slice may end
+// inside a file, whose read is kept for the next one, so that no command waits for the read of a whole file; with
+// keptOnly it goes on with that read and starts no file.
+func (l *loop) hash(ctx context.Context, keptOnly bool) {
 	var out *watch.HashSlice
 	_, err := l.locked(ctx, func(db *sql.DB) (*jobs.Outcome, error) {
 		var err error
-		out, err = watch.HashNew(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Machine.Now()+hashSlice.Nanoseconds())
+		out, err = l.hashKeeper.HashNew(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Machine.Now()+hashSlice.Nanoseconds(), !keptOnly)
 		return nil, err
 	})
 	if err != nil {
+		l.hashKeeper.Drop()
 		if ctx.Err() == nil {
 			l.log.Warn("reading new files' hashes failed: the next pass tries again", "error", err)
 		}
@@ -1254,6 +1352,12 @@ func (l *loop) hash(ctx context.Context) {
 	}
 	l.hashPending = out.Left
 	l.keepUnopened(out.Refused)
+	if out.Found {
+		// A copy found corrupt, as one that cannot be read on a disk that confirms: a pass is due, whose alerts tell of
+		// it, and whose plan no longer counts on that copy (specs.md §16, §23). The slices after it read nothing of it.
+		now := l.opt.Machine.Now()
+		l.passDue = &now
+	}
 }
 
 // unopenedKept is how many files a read could not open the daemon keeps for a disk. Past it, the alert tells of that
@@ -1515,9 +1619,28 @@ func (l *loop) versionsPurged(nowNS int64) []alerts.VersionsPurged {
 	return out
 }
 
-// locked runs fn on the catalog, under its lock, which it takes after the others' and lets go of last.
+// catalogBehind looks at the catalog as it is, and says whether it is one that only the lock brings up to date:
+// whatever else refuses it stops the daemon as it starts.
+func catalogBehind(ctx context.Context, file, poolID string) (bool, error) {
+	db, err := catalog.OpenPoolAsItIs(ctx, file, poolID)
+	switch {
+	case errors.Is(err, catalog.ErrBehind):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("%w", err)
+	}
+	if err := db.Close(); err != nil {
+		return false, fmt.Errorf("%w", err)
+	}
+	return false, nil
+}
+
+// locked runs fn on the catalog, under its lock, which it takes after the others' and lets go of last. The lock is
+// the one a command takes, on a descriptor this process keeps open and never closes (specs.md §25): the daemon has
+// the catalog open for other uses meanwhile, as its API's answers, and closing a descriptor of the catalog's file,
+// which a try that fails and a lock let go of did, drops the locks SQLite holds there for the whole process.
 func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, error)) (outcome *jobs.Outcome, err error) {
-	release, err := fsx.WaitLockFile(ctx, l.set.catalog, func() { l.log.Info("waiting for the catalog: a command holds it") })
+	release, err := l.lockOf(l.set.catalog).Wait(ctx, func() { l.log.Info("waiting for the catalog: a command holds it") })
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
@@ -1526,9 +1649,20 @@ func (l *loop) locked(ctx context.Context, fn func(db *sql.DB) (*jobs.Outcome, e
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	// Closed before the lock goes: closing another descriptor of the file would drop SQLite's own locks.
 	defer func() { err = errors.Join(err, db.Close()) }()
 	return fn(db)
+}
+
+// lockOf is the lock of the catalog at a path, kept for as long as the daemon runs: one for each path the
+// configuration named, as a reload may name another.
+func (l *loop) lockOf(path string) *fsx.KeptLock {
+	if l.locks == nil {
+		l.locks = map[string]*fsx.KeptLock{}
+	}
+	if l.locks[path] == nil {
+		l.locks[path] = fsx.NewKeptLock(path)
+	}
+	return l.locks[path]
 }
 
 // branches writes mergerfs's runtime branches when they should change: every branch of the configuration but
@@ -1709,7 +1843,7 @@ func (l *loop) lookAtDevices(ctx context.Context) {
 	if !l.opt.Apply {
 		return
 	}
-	db, err := catalog.OpenPool(ctx, l.set.catalog, l.opt.Config.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, l.set.catalog, l.opt.Config.PoolID)
 	if err != nil {
 		l.log.Warn("the physical disks of the pool are not looked at", "error", err)
 		return

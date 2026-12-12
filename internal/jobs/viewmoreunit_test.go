@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -144,6 +146,41 @@ func TestTheRenamesADiskMissedFollowOneItMade(t *testing.T) {
 	}
 	if len(jobs) != 0 {
 		t.Errorf("renames on t2 while t1's job takes the view's rename back: %+v", jobs)
+	}
+}
+
+// A regular file at the old name is nothing a disk renames to follow the view (backRenamesOn; specs.md §21.2): not
+// even one on the inode the disk's entry records for the folder, which a filesystem hands out again once the folder is
+// removed, and which one that keeps no creation time cannot tell from it. A rename given for it is one a dry run lists
+// and no pass makes.
+func TestAFileAtTheOldNameIsNoRenameADiskMissed(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/e1.mkv", "the episode")
+	}
+	b.scan(true)
+	b.rename("t1", "Shows/D", "Shows/E")
+	if err := os.RemoveAll(filepath.Join(b.dirs["t2"], "media", "Shows", "D")); err != nil {
+		t.Fatal(err)
+	}
+	b.write("t2", "Shows/D", "a file now")
+	b.exec("UPDATE entries SET file_key = ?, btime_ns = NULL WHERE disk_id = 't2' AND lpath = CAST('Shows/D' AS BLOB)",
+		strconv.FormatUint(b.inodeOf("t2", "Shows/D"), 10))
+	if got := b.count("SELECT count(*) FROM entries WHERE disk_id = 't2' AND lpath = CAST('Shows/D' AS BLOB)"); got != 1 {
+		t.Fatalf("%d entries of t2 at Shows/D", got)
+	}
+	missed := catalog.ViewOp{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
+		State: catalog.OpDone, Holders: []string{"t1", "t2"}, FileKey: strconv.FormatUint(b.inodeOf("t1", "Shows/E"), 10)}
+	p := unitPass(t, b, nil)
+	p.made = map[int64]map[string]bool{}
+	p.keptOps = []standing{{op: &missed, chain: catalog.ViewChainOf([]catalog.ViewOp{missed}, &missed)}}
+	at := slices.IndexFunc(b.config.Disks, func(d config.Disk) bool { return d.ID == "t2" })
+	jobs, err := p.backRenamesOn(t.Context(), &b.config.Disks[at])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("renames on t2, whose old name holds a file: %+v", jobs)
 	}
 }
 

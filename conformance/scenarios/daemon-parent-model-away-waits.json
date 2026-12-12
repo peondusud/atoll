@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md §14.2, §15.12",
-  "description": "The daemon's copy read from a copy behind at its old path waits, io-error, while the disk that holds the folder at the file's new path, kept 0700, is away, as the catalog says, and makes nothing on its target meanwhile; the rename of the copy behind waits for that disk too (§15.12, step 3). That disk back, the copy behind is renamed into a folder made like the one there, and the copy made from it takes that folder's mode, 0700, where it was made 0755.",
+  "description": "The daemon's copy read from a copy behind at its old path waits, io-error, while the disk that holds the folder at the file's new path, kept 0700, is away, as the catalog says, and makes nothing on its target meanwhile; the rename of the copy behind waits for that disk too (§15.12, step 3). That disk back, and the ten minutes its job waits after that failure over (§14.1), the copy behind is renamed into a folder made like the one there, and the copy made from it takes that folder's mode, 0700, where it was made 0755.",
   "disks": [
     {
       "id": "t1",
@@ -172,6 +172,10 @@
     {
       "do": "mount",
       "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "10m"
     },
     {
       "do": "atoll",

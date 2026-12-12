@@ -57,6 +57,9 @@ func TestAFileOpenToWriteOnADiskFoundLostIsLetGo(t *testing.T) {
 	if n := b.heldOpen(); n != 1 {
 		t.Fatalf("%d rows held open while the file is", n)
 	}
+	if err := f.Flushed(); err != nil {
+		t.Fatalf("the close of a descriptor of the file, its disk there: %v", err)
+	}
 	b.w.LetGo(f.OnDisk())
 	b.w.Wait()
 	_, err = f.WriteAt([]byte("y"), 0)
@@ -76,6 +79,7 @@ func TestAFileOpenToWriteOnADiskFoundLostIsLetGo(t *testing.T) {
 	isLetGo(t, "Xattrs", err)
 	isLetGo(t, "SetXattr", f.SetXattr("user.a", []byte("b"), 0))
 	isLetGo(t, "RemoveXattr", f.RemoveXattr("user.a"))
+	isLetGo(t, "Flushed", f.Flushed())
 	if err := f.WritableFile.Close(); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("the file's descriptor is not closed: %v", err)
 	}

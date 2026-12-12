@@ -94,7 +94,7 @@ func TestTheHashesTellOfWhatTheyCouldNotOpen(t *testing.T) {
 		set:   &settings{catalog: file, disksByID: map[string]*config.Disk{"t1": &c.Disks[0]}},
 		disks: map[string]*diskState{"t1": {state: disks.Online, walked: true}},
 	}
-	l.hash(t.Context())
+	l.hash(t.Context(), false)
 	if want := map[string][]string{"t1": {"b", "c"}}; !maps.EqualFunc(l.unopened, want, slices.Equal[[]string]) {
 		t.Fatalf("kept %v, want %v", l.unopened, want)
 	}
@@ -103,7 +103,7 @@ func TestTheHashesTellOfWhatTheyCouldNotOpen(t *testing.T) {
 	}
 	// The slices after that pass try them again, and find nothing new.
 	l.passDue = nil
-	l.hash(t.Context())
+	l.hash(t.Context(), false)
 	if l.passDue != nil || len(l.unopened["t1"]) != 2 {
 		t.Errorf("the same files bring a pass again: %v, %v", l.passDue, l.unopened)
 	}

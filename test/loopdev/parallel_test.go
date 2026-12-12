@@ -163,9 +163,7 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 					t.Fatal("no two copies under way")
 				}
 			}
-			must(t, "dmsetup", "suspend", "--noudevsync", name)
-			must(t, "dmsetup", "reload", name, "--table", "0 "+sectors+" error")
-			must(t, "dmsetup", "resume", "--noudevsync", name)
+			swapTable(t, name, "0 "+sectors+" error")
 			items := <-done
 			lost := 0
 			for _, item := range items {
@@ -185,9 +183,7 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 			// The disk back, as after a remount: the next passes make what is left.
 			_ = exec.CommandContext(context.Background(), "umount", "-l", at).Run()
 			time.Sleep(200 * time.Millisecond)
-			must(t, "dmsetup", "suspend", "--noudevsync", name)
-			must(t, "dmsetup", "reload", name, "--table", linear)
-			must(t, "dmsetup", "resume", "--noudevsync", name)
+			swapTable(t, name, linear)
 			mountVolume(t, mapped, "", at)
 			for range 4 {
 				b.replicate("")

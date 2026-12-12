@@ -561,11 +561,9 @@ func newMapped(t *testing.T, fs names.Filesystem, extra ...string) *mappedVolume
 
 func (m *mappedVolume) table(t *testing.T, table string) {
 	t.Helper()
-	// --nolockfs: suspend otherwise syncs the filesystem first, and a move answered on a live device
+	// --nolockfs: the swap otherwise syncs the filesystem first, and a move answered on a live device
 	// would always be durable by the time the device dies, which is what this is here to break.
-	must(t, "dmsetup", "suspend", "--noudevsync", "--nolockfs", m.name)
-	must(t, "dmsetup", "reload", m.name, "--table", table)
-	must(t, "dmsetup", "resume", "--noudevsync", m.name)
+	swapTable(t, m.name, table, "--nolockfs")
 }
 
 func (m *mappedVolume) fail(t *testing.T) {

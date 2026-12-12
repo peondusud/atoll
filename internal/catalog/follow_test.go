@@ -152,6 +152,74 @@ func TestIsRestoreTo(t *testing.T) {
 	}
 }
 
+// The copy a restore to another disk made is told by its operation: a create of that disk, done, at that path, of
+// that inode, with a restore event. Not one still planned or undone, not another inode, path or disk, and not the copy
+// a replication made, whose create has no such event.
+func TestRestoredTo(t *testing.T) {
+	b := newBusyPool(t)
+	ctx := t.Context()
+	entry, ok, err := TrashEntryByRow(ctx, b.sql(), 1)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	op, err := BeginRestoreTo(ctx, b.sql(), "u2", &entry, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetCreateKey(ctx, b.sql(), op, "777"); err != nil {
+		t.Fatal(err)
+	}
+	is := func(disk, path, key string) bool {
+		t.Helper()
+		got, err := RestoredTo(ctx, b.sql(), disk, path, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if is("u2", "Q/q", "777") {
+		t.Error("an operation still planned tells of a copy restored")
+	}
+	btime := int64(4)
+	made := &NewCopy{Path: "Q/q", Size: 3, MtimeNS: 5, CtimeNS: 6, BtimeNS: &btime, FileKey: "777", Nlink: 1, Mode: 420}
+	if err := FinishRestoreTo(ctx, b.sql(), op, 100, made, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		disk, path, key string
+		want            bool
+	}{
+		{"u2", "Q/q", "777", true},
+		{"u2", "Q/q", "778", false},
+		{"u2", "Q/r", "777", false},
+		{"u1", "Q/q", "777", false},
+	} {
+		if got := is(c.disk, c.path, c.key); got != c.want {
+			t.Errorf("%s %s inode %s: %v, want %v", c.disk, c.path, c.key, got, c.want)
+		}
+	}
+	// A replication's copy: the same operation, with no restore event, then with an event of another kind.
+	b.exec(`INSERT INTO ops(id, disk_id, kind, path, path2, file_key, started_ns, state) VALUES (90, 'u2', 'create', CAST('Q/z' AS BLOB), CAST('90.part' AS BLOB), '779', 100, 'done')`)
+	if is("u2", "Q/z", "779") {
+		t.Error("a replication's copy tells of a copy restored")
+	}
+	b.exec(`INSERT INTO events(ts_ns, level, kind, data) VALUES (100, 'info', 'replicate', '{"op":90}')`)
+	if is("u2", "Q/z", "779") {
+		t.Error("a replication's copy, with its own event, tells of a copy restored")
+	}
+	// An entry put back in place: an operation restore with its restore event, no copy made on another disk.
+	b.exec(`INSERT INTO ops(id, disk_id, kind, path, path2, file_key, started_ns, state) VALUES (91, 'u2', 'restore', CAST('Q/y' AS BLOB), CAST('20260101/91/Q/y' AS BLOB), '780', 100, 'done')`)
+	b.exec(`INSERT INTO events(ts_ns, level, kind, data) VALUES (100, 'info', 'restore', '{"op":91}')`)
+	if is("u2", "Q/y", "780") {
+		t.Error("an entry put back in place tells of a copy restored to another disk")
+	}
+	// The restore undone since: no copy of its own is left.
+	b.exec("UPDATE ops SET state = 'undone' WHERE id = ?", op.ID)
+	if is("u2", "Q/q", "777") {
+		t.Error("an operation undone tells of a copy restored")
+	}
+}
+
 // FolderKey gives the inode a folder's row records on a disk, whoever made it, and nothing for what is no folder there.
 func TestFolderKey(t *testing.T) {
 	b := newBusyPool(t)

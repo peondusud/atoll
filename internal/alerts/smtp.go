@@ -69,11 +69,12 @@ type smtpTarget struct {
 	to          []string
 }
 
-// parseSMTP reads alerts.smtp. A password in it is refused: it goes in alerts.smtp_password_file.
+// parseSMTP reads alerts.smtp. A password in it is refused: it goes in alerts.smtp_password_file. One written there all
+// the same, in an address net/url does not read, is not quoted by the error either.
 func parseSMTP(raw string) (smtpTarget, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return smtpTarget{}, fmt.Errorf("alerts.smtp: %w", err)
+		return smtpTarget{}, unreadAddress("alerts.smtp")
 	}
 	t := smtpTarget{host: u.Hostname(), port: u.Port()}
 	switch u.Scheme {

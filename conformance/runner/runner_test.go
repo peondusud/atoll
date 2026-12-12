@@ -148,7 +148,10 @@ func TestRunningTheBinary(t *testing.T) {
 		{"it runs in the sandbox", `[ -f conformance.json ]`, steps(`{"do": "atoll"}`), ""},
 		{"the default clock", `grep -q 2026-01-01T00:00:00Z "$ATOLL_CONFORMANCE"`, steps(`{"do": "atoll"}`), ""},
 		{"advance moves the clock", `grep -q 2026-10-26T01:10:00Z "$ATOLL_CONFORMANCE"`, `{"format_version": 1, "clock": "2026-10-26T01:00:00Z", "steps": [{"do": "advance", "by": "10m"}, {"do": "atoll"}]}`, ""},
+		{"rewind sets the clock back", `grep -q 2026-10-26T00:50:00Z "$ATOLL_CONFORMANCE"`, `{"format_version": 1, "clock": "2026-10-26T01:00:00Z", "steps": [{"do": "rewind", "by": "10m"}, {"do": "atoll"}]}`, ""},
 		{"a bad duration", "exit 0", steps(`{"do": "advance", "by": "soon"}`), "duration"},
+		{"a bad duration to rewind by", "exit 0", steps(`{"do": "rewind", "by": "soon"}`), "duration"},
+		{"a field on the wrong step: rewind", "exit 0", steps(`{"do": "rewind", "by": "1m", "exit": 1}`), "does not apply"},
 		{"a bad clock", "exit 0", `{"format_version": 1, "clock": "tonight", "steps": [{"do": "atoll"}]}`, "clock"},
 	})
 }
@@ -222,6 +225,9 @@ func TestRefusingAScenario(t *testing.T) {
 		{"full: a disk it does not have", "exit 0", steps(`{"do": "atoll", "full": ["x"]}`), "full"},
 		{"full: a disk twice", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": []}], "steps": [{"do": "atoll", "full": ["d", "d"]}]}`, "twice"},
 		{"full on the wrong step", "exit 0", steps(`{"do": "advance", "by": "1m", "full": ["d"]}`), "does not apply"},
+		{"unread: a disk it does not have", "exit 0", steps(`{"do": "atoll", "unread": ["x"]}`), "unread"},
+		{"unread: a disk twice", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": []}], "steps": [{"do": "atoll", "unread": ["d", "d"]}]}`, "twice"},
+		{"unread on the wrong step", "exit 0", steps(`{"do": "advance", "by": "1m", "unread": ["d"]}`), "does not apply"},
 		{"a driver it does not know", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ntfs", "capacity": 10, "tree": [], "driver": "ntfs-3g"}], "steps": [{"do": "atoll"}]}`, "ntfs3 or ntfs"},
 		{"a driver of NTFS on ext4", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 10, "tree": [], "driver": "ntfs"}], "steps": [{"do": "atoll"}]}`, "only on ntfs"},
 		{"driver ntfs without RENAME_NOREPLACE", "exit 0", `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ntfs", "capacity": 10, "tree": [], "driver": "ntfs", "renameat2": false}], "steps": [{"do": "atoll"}]}`, "renameat2"},
@@ -299,6 +305,33 @@ func TestComparingATree(t *testing.T) {
 	})
 }
 
+// A file's holes are made as holes in a disk's tree, read as zeros, and an expected file holds no byte of them as data,
+// whatever reads as zeros there (specs.md §14).
+func TestHoles(t *testing.T) {
+	const holed = `{"path": "media/h", "size": 12288, "holes": [[4096, 4096]]}`
+	tree := func(tree, list string) string {
+		return `{"format_version": 1, "disks": [{"id": "d", "uuid": "u", "fs": "ext4", "capacity": 100000, "tree": [` + tree + `]}], "steps": [` + list + `]}`
+	}
+	expect := func(tree string) string { return `{"do": "expect_tree", "disk": "d", "tree": [` + tree + `]}` }
+	// The bytes of the hole are zeros, and those around it the pattern's: 4095 mod 251 and 8192 mod 251.
+	const zeros = `[ -z "$(od -An -v -tu1 -j4096 -N4096 "$PWD/disks/d/media/h" | tr -d ' 0\n')" ] && ` +
+		`[ "$(od -An -tu1 -j4095 -N1 "$PWD/disks/d/media/h" | tr -d ' ')" = 79 ] && [ "$(od -An -tu1 -j8192 -N1 "$PWD/disks/d/media/h" | tr -d ' ')" = 160 ]`
+	checkVerdicts(t, []verdictCase{
+		{"made and kept", "exit 0", tree(holed, expect(holed)), ""},
+		{"zeros there, the pattern around", zeros, tree(holed, `{"do": "atoll"}`), ""},
+		{"a hole to the end", "exit 0", tree(`{"path": "media/h", "size": 8000, "holes": [[4096, 3904]]}`, expect(`{"path": "media/h", "size": 8000, "holes": [[4096, 3904]]}`)), ""},
+		{"zeros written into the hole", `printf '\0' | dd of="$PWD/disks/d/media/h" bs=1 seek=4100 conv=notrunc status=none`, tree(holed, `{"do": "atoll"}, `+expect(holed)), "held as data"},
+		{"a hole expected where the file holds zeros as data", "exit 0", tree(`{"path": "media/h", "text": "\u0000\u0000"}`, expect(`{"path": "media/h", "text": "\u0000\u0000", "holes": [[0, 2]]}`)), "held as data"},
+		{"the pattern where a hole is expected", "exit 0", tree(`{"path": "media/h", "size": 12288}`, expect(holed)), "other content"},
+		{"holes out of order", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[8192, 4096], [0, 4096]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a hole past the end", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[8192, 8192]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"an empty hole", "exit 0", tree(`{"path": "media/h", "size": 12288, "holes": [[4096, 0]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a hole in a text", "exit 0", tree(`{"path": "media/h", "text": "ab", "holes": [[0, 3]]}`, `{"do": "atoll"}`), "holes go in order"},
+		{"a folder has no hole", "exit 0", tree(`{"path": "media/e", "kind": "dir", "holes": [[0, 1]]}`, `{"do": "atoll"}`), "a folder has only"},
+		{"a symlink has no hole", "exit 0", tree(`{"path": "media/l", "kind": "symlink", "target": "e", "holes": [[0, 1]]}`, `{"do": "atoll"}`), "a symlink has only"},
+	})
+}
+
 // A tree deeper than PATH_MAX, which no path given whole reaches, is made, changed and compared as any other: a
 // scenario can hold what is past the limit of a mergerfs branch (specs.md §15.8).
 func TestATreePastPathMax(t *testing.T) {
@@ -360,7 +393,7 @@ func TestCrashAtAndDiskFields(t *testing.T) {
 		"disks": [{"id": "t1", "uuid": "u", "fs": "ext4", "capacity": 1, "tree": [], "renameat2": false, "refuses": ["a"]},
 		          {"id": "t2", "uuid": "v", "fs": "ext4", "capacity": 1, "tree": []},
 		          {"id": "t3", "uuid": "w", "fs": "ntfs", "capacity": 1, "tree": [], "driver": "ntfs"}],
-		"steps": [{"do": "atoll", "crash_at": "moved", "full": ["t2"]}, {"do": "atoll"}]}`), nil)
+		"steps": [{"do": "atoll", "crash_at": "moved", "full": ["t2"], "unread": ["t3"]}, {"do": "atoll"}]}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,10 +440,17 @@ func TestCrashAtAndDiskFields(t *testing.T) {
 	if _, there := first["full"]; there || second["full"] != true {
 		t.Errorf("full in the first run: %v, %v", first, second)
 	}
+	third, _ := disks[2].(map[string]any)
+	if _, there := second["unread"]; there || third["unread"] != true {
+		t.Errorf("unread in the first run: %v, %v", second, third)
+	}
 	disks, _ = runs[1]["disks"].([]any)
 	second, _ = disks[1].(map[string]any)
 	if _, there := second["full"]; there {
 		t.Errorf("full in the second run: %v", second)
+	}
+	if third, _ = disks[2].(map[string]any); third["unread"] != nil {
+		t.Errorf("unread in the second run: %v", third)
 	}
 }
 
@@ -543,6 +583,21 @@ func TestSystemFiles(t *testing.T) {
 		{"the control file", "exit 0", steps(`{"do": "expect_system", "absent": ["conformance.json"]}`), "the runner's"},
 		{"write with no text", "exit 0", steps(`{"do": "write_system", "name": "a"}`), "no text"},
 		{"a field that does not apply", "exit 0", steps(`{"do": "write_system", "name": "a", "text": "x", "disk": "d"}`), "does not apply"},
+	})
+}
+
+// put_back copies a backup over the catalog, and removes the log and the shared memory beside it.
+func TestPutBack(t *testing.T) {
+	made := `[ -d backups ] || { mkdir backups && printf old > backups/b.db && printf new > catalog.db && printf log > catalog.db-wal && printf shared > catalog.db-shm; }`
+	body := func(step string) string {
+		return steps(`{"do": "atoll"}, ` + step + `, {"do": "atoll"}, {"do": "expect_system", "files": [{"name": "catalog.db", "text": "old"}], "absent": ["catalog.db-wal", "catalog.db-shm"]}`)
+	}
+	checkVerdicts(t, []verdictCase{
+		{"the backup over the catalog", made, body(`{"do": "put_back", "name": "b.db"}`), ""},
+		{"no such backup", made, body(`{"do": "put_back", "name": "c.db"}`), "c.db"},
+		{"no name", "exit 0", steps(`{"do": "put_back"}`), "no name"},
+		{"a path, not a name", "exit 0", steps(`{"do": "put_back", "name": "../atoll.toml"}`), "not a name"},
+		{"a field that does not apply", "exit 0", steps(`{"do": "put_back", "name": "b.db", "text": "x"}`), "does not apply"},
 	})
 }
 

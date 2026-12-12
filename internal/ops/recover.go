@@ -127,6 +127,9 @@ func (d *Disk) recoverOne(ctx context.Context, db *sql.DB, op *Op, nowNS int64, 
 	case catalog.OpRmdir:
 		return d.recoverRmdir(ctx, db, op, nowNS)
 	case catalog.OpRename:
+		if op.GivenUp {
+			return d.recoverViewRename(ctx, db, op, out)
+		}
 		return d.recoverRename(ctx, db, op, nowNS, out)
 	case catalog.OpCreate:
 		return d.recoverCreate(ctx, db, op, nowNS, out)
@@ -164,8 +167,9 @@ func (d *Disk) seen(path []string, op *Op) (Seen, fsx.Stat, error) {
 	}
 }
 
-// recoverTrash resolves a move to the trash left planned, by the table of specs.md §17.2. known is what the move compared
-// the copy with, for a copy that no row of the catalog records; nil takes the copy's row.
+// recoverTrash resolves a move to the trash left planned, by the table of specs.md §17.2, or, for one that Atoll's own
+// view gave up (op.GivenUp), by that table as ResolveTrashGivenUp reads it. known is what the move compared the copy
+// with, for a copy that no row of the catalog records; nil takes the copy's row.
 func (d *Disk) recoverTrash(ctx context.Context, db *sql.DB, op *Op, known *catalog.KnownCopy, nowNS int64, retention time.Duration, out *Recovered) error {
 	finish, warn, moved, err := d.trashNames(ctx, db, op, known)
 	if err != nil {
@@ -230,6 +234,13 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 			return false, false, moved, fmt.Errorf("catalog: %w", err)
 		}
 	}
+	// What a move through tmp/ left there under this operation's id goes first, the copy to one of its names, another
+	// file back to the name it left (unpark, specs.md §17.2). A link of the guard goes by an unlink, never through tmp/.
+	if op.Link == 0 {
+		if err := d.unpark(op, &row, src, dst); err != nil {
+			return false, false, moved, err
+		}
+	}
 	source, _, err := d.seen(src, op)
 	if err != nil {
 		return false, false, moved, err
@@ -242,13 +253,18 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 	if err != nil {
 		return false, false, moved, err
 	}
-	decision, err := ResolveTrash(target, source, changed)
+	// A move Atoll's own view gave up, at the removal of the disk its operation needed, puts the copy back (§25).
+	resolve := ResolveTrash
+	if op.GivenUp {
+		resolve = ResolveTrashGivenUp
+	}
+	decision, err := resolve(target, source, changed)
 	if err != nil {
 		return false, false, moved, err
 	}
 	switch {
 	case decision.RemoveTarget:
-		if err := d.dropName(dst, op.FileKey); err != nil {
+		if err := d.dropName(dst, op.FileKey, 0); err != nil {
 			return false, false, moved, err
 		}
 	case decision.MoveBack:
@@ -259,7 +275,7 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 	if !decision.Finish {
 		return false, decision.Warn, moved, d.syncUndone(src, dst)
 	}
-	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey); err != nil {
+	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return false, false, moved, err
 	}
 	// Looked at again, as the source's name going moved its change time and link count.
@@ -335,7 +351,7 @@ func (d *Disk) recoverRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int
 	if !decision.Finish {
 		return d.undoMove(ctx, db, op, src, dst, decision.Warn, nowNS)
 	}
-	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey); err != nil {
+	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, 0); err != nil {
 		return err
 	}
 	// Looked at again, as for a copy going to the trash: what is there now is what gets recorded.
@@ -437,7 +453,7 @@ func (d *Disk) recoverCreate(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		}
 		return nil
 	}
-	if err := d.finishNames(part, dst, inTmp == SeenSame, op.FileKey); err != nil {
+	if err := d.finishNames(part, dst, inTmp == SeenSame, op.FileKey, 0); err != nil {
 		return err
 	}
 	// Looked at again, once its names are durable.
@@ -527,7 +543,7 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 	if !decision.Finish {
 		return d.undoMove(ctx, db, op, src, dst, decision.Warn, nowNS)
 	}
-	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey); err != nil {
+	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return err
 	}
 	target, st, err := d.seenRenamed(dst, op, &row)
@@ -545,6 +561,28 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		return fmt.Errorf("catalog: %w", err)
 	}
 	out.Finished = true
+	return nil
+}
+
+// recoverViewRename resolves the rename a rename through Atoll's own view ran under, which the view gave up, its row
+// undone when a disk it needed was taken out (catalog.DropPlannedOn): the only rename the view journals in ops, on a
+// disk whose driver has no RENAME_NOREPLACE (migration 0035). What its name in tmp/ holds and both its names are
+// settled as the view's own reprise settles them (ResolveViewRename), and the operation ends as found, with no row of
+// a copy written: the view's journal no longer answers for the rename, and the next walk reads what the disk holds, as
+// it does of a rename the view gave up on a driver where it names no operation (specs.md §17.2, §21.2).
+func (d *Disk) recoverViewRename(ctx context.Context, db *sql.DB, op *Op, out *Recovered) error {
+	done, err := d.ResolveViewRename(op)
+	if err != nil {
+		return err
+	}
+	state := catalog.OpUndone
+	if done {
+		state = catalog.OpDone
+	}
+	if err := catalog.EndOps(ctx, db, []int64{op.ID}, state); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	out.Finished = out.Finished || done
 	return nil
 }
 
@@ -625,10 +663,25 @@ func (d *Disk) moveBack(from, to []string) error {
 	return nil
 }
 
+// belowRoot gives the id whose name in <workdir>/tmp/ the source's name of an operation goes through when a reprise
+// removes it, on a disk whose driver has no RENAME_NOREPLACE, where a move leaves both names (moveThroughTmp), and 0
+// where it goes by an unlink: on any other disk, where a file with both names is what ntfs3 leaves once a device failed
+// between the syncs of a move's two folders, measured for unlink alone (ErrNamesDisagree); and for a source of Atoll's
+// own, the link of the guard a move to the trash went from (specs.md §17, §17.2).
+func (d *Disk) belowRoot(op *Op) int64 {
+	if op.Link != 0 || !d.lacksNoReplace() {
+		return 0
+	}
+	return op.ID
+}
+
 // dropName removes one of two names of a file, after a look right before it, as the syncs before it
 // can be long: a name that no longer holds the file is someone else's, and stays (specs.md §17.1, step
-// 4). Its folder keeps its time, as it would have after the move. The caller syncs that folder.
-func (d *Disk) dropName(path []string, fileKey string) error {
+// 4). Its folder keeps its time, as it would have after the move. The caller syncs that folder. through is the id of
+// the operation for a name below the root, which goes through <workdir>/tmp/ at <id>.part, so that a file a program
+// saves at it between that look and the removal is not removed (takeName); 0 for a name of Atoll's own, in tmp/ or
+// the trash, where nothing else writes, which goes by an unlink.
+func (d *Disk) dropName(path []string, fileKey string, through int64) error {
 	parent, err := d.open(path[:len(path)-1])
 	switch {
 	case fsx.IsAbsent(err):
@@ -638,7 +691,8 @@ func (d *Disk) dropName(path []string, fileKey string) error {
 	}
 	defer parent.close()
 	name := path[len(path)-1]
-	switch _, err := holds(parent.Dir, name, byKey(fileKey)); {
+	found, err := holds(parent.Dir, name, byKey(fileKey))
+	switch {
 	case errors.Is(err, ErrGone):
 		return nil
 	case err != nil:
@@ -647,6 +701,12 @@ func (d *Disk) dropName(path []string, fileKey string) error {
 	before, err := parent.Info()
 	if err != nil {
 		return classify(err)
+	}
+	if through != 0 {
+		if err := d.takeBelowRoot(parent.Dir, name, through, found.Ino); err != nil {
+			return err
+		}
+		return restoreTime(parent.Dir, before.Mtime)
 	}
 	switch err := parent.Unlink(name); {
 	case err == nil:
@@ -681,9 +741,9 @@ func (d *Disk) syncWay(path []string) error {
 // finishNames takes the source's name away, the way to the target being durable, and makes that durable
 // before anything is committed on the strength of it: the file at the target, whose own record lost a
 // name, then the source's folder.
-func (d *Disk) finishNames(src, dst []string, removeSource bool, fileKey string) error {
+func (d *Disk) finishNames(src, dst []string, removeSource bool, fileKey string, through int64) error {
 	if removeSource {
-		if err := d.dropName(src, fileKey); err != nil {
+		if err := d.dropName(src, fileKey, through); err != nil {
 			return err
 		}
 		if err := d.syncEntryAt(dst); err != nil {

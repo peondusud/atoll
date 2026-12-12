@@ -275,9 +275,7 @@ func TestScanOfAFailingDisk(t *testing.T) {
 			if r := b.scan(watch.Options{}); r.New != 2 {
 				t.Fatalf("the first scan: %+v", r)
 			}
-			must(t, "dmsetup", "suspend", "--noudevsync", name)
-			must(t, "dmsetup", "reload", name, "--table", "0 "+sectors+" error")
-			must(t, "dmsetup", "resume", "--noudevsync", name)
+			swapTable(t, name, "0 "+sectors+" error")
 			_ = exec.CommandContext(context.Background(), "sync").Run()
 			if err := os.WriteFile("/proc/sys/vm/drop_caches", []byte("3"), 0o644); err != nil {
 				t.Fatal(err)

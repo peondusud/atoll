@@ -94,9 +94,11 @@ Max(S) == CHOOSE x \in S : \A y \in S : x >= y
 NoKids == [n \in Names |-> 0]
 NoCopy == [st |-> "none", obj |-> 0, old |-> None]
 (* An operation of the view: kind, the disk it names (a folder's, below), its two paths (a folder's <<F, 0>>), the
-   inode a file's names (key), a replacement's copy sent to the trash with the version it held at the look (tkey, tver)
-   and that operation trash's state (ts), its state, whether a pass took it in, and for a folder the folders its holders
-   held at the old name then, each with its disk, and whether the view itself made what it names on a disk (real and
+   inode a file's names (key), a replacement's copy sent to the trash with the version it held at the look (tkey, tver),
+   the disk of that copy, the rename's or another (td, the disk_id of its operation of ops; the maintainer's decision 8
+   of 2026-12-09) and that operation trash's state (ts), its state, whether a pass took it in, and for a folder the
+   folders its holders held at the old name then, each with its disk, and whether the view itself made what it names
+   on a disk (real and
    did, for the invariants alone); and for a folder's rename the disks that held the folder when it was journaled (h,
    view_holders, the maintainer's remedy of 2026-12-04), and the folder the view looked at on each before it renamed it
    there, each with its disk (hk, view_holders.folder_key, the maintainer's remedy of 2026-12-05, "holder-keys"), as
@@ -104,8 +106,8 @@ NoCopy == [st |-> "none", obj |-> 0, old |-> None]
    name (the maintainer's remedy of 2026-12-08, "keyed-left"); and the objects made before it was journaled, its time
    (nb, view_ops.at_ns, which a folder's creation time is compared with: an object of a greater index was born after
    it, "born-after", flaw 47). *)
-NoV == [k |-> "none", d |-> 0, p |-> None, q |-> None, key |-> 0, tkey |-> 0, tver |-> 0, st |-> "none", ts |-> "none",
-        taken |-> FALSE, real |-> {}, did |-> FALSE, h |-> {}, hk |-> {}, nb |-> 0]
+NoV == [k |-> "none", d |-> 0, p |-> None, q |-> None, key |-> 0, tkey |-> 0, tver |-> 0, td |-> 0, st |-> "none",
+        ts |-> "none", taken |-> FALSE, real |-> {}, did |-> FALSE, h |-> {}, hk |-> {}, nb |-> 0]
 (* d and key, of a folder's rename, are the holder its first rename moves the folder on and that folder, which the
    journal names before that rename, its first holder and 0 until then (view_ops.disk_id and file_key, flaw 19's
    remedy). *)
@@ -452,7 +454,7 @@ DoneTrue(os, rt, v) ==
     CASE o.k = "rename" -> AtIn(os, rt, o.d, o.q) = o.key
       \* a replacement whose source is gone once its copy replaced is in the trash has that left alone to finish
       \* (resolveReplace: "what was replaced is in the trash, which is all there is to finish")
-      [] o.k = "replace" -> AtIn(os, rt, o.d, o.q) = o.key \/ (o.tkey \in trash[o.d] /\ AtIn(os, rt, o.d, o.p) # o.key)
+      [] o.k = "replace" -> AtIn(os, rt, o.d, o.q) = o.key \/ (o.tkey \in trash[o.td] /\ AtIn(os, rt, o.d, o.p) # o.key)
       [] o.k = "mvdir" -> \E r \in o.real : rt[r[1]][o.q[1]] = r[2]
       \* a folder's removal once the disk its journal names, the first it went to, holds no folder at its name
       \* ("rmdir-reached", observation 10's remedy, README.md)
@@ -508,24 +510,30 @@ VRenameDo ==
           ELSE /\ SetSt(v, "undone", objs, root, FALSE) /\ vpc' = VIdle /\ UNCHANGED <<objs, root>>
     /\ UNCHANGED <<trash, dstat, mgen, cat, nextV, vsess, pc, cnt, nver>>
 
-(* Replacement (writer.replace): onto a name presented from the same disk; the copy there looked at, the operation
-   replace and its trash journaled, `overwritten`; the copy sent to the trash against that look (ops.Disk.ToTrash),
-   resolved at once by the table of §17.2 when it fails (afterFailedTrash): not moved, undone; then the rename without
-   replacing: done, or, when it fails, left planned, for the view's reprise, whatever failed. *)
+(* Replacement (writer.replace): onto a name the view presents, from the rename's disk or from another (the
+   maintainer's decision 8 of 2026-12-09, "the code follows §21.2": before, onto a name presented from the same disk
+   alone, and EXDEV from another). The rename is made on the source's disk, and one copy of the file there goes to the
+   trash first: the one the rename lands on, on that disk, or, where that disk holds none at the new name, the one
+   presented, on its own disk (td; writer.replacedOn), which the view must hold a handle on. That copy looked at, the
+   operation replace and its trash journaled, `overwritten`; the copy sent to the trash against that look
+   (ops.Disk.ToTrash), resolved at once by the table of §17.2 when it fails (afterFailedTrash): not moved, undone; then
+   the rename without replacing: done, or, when it fails, left planned, for the view's reprise, whatever failed. *)
 VReplace(p, q) ==
     /\ VAct("replace") /\ p # q
     /\ LET w == PresentFile(p, OpenOps)
            t == PresentFile(q, OpenOps)
-       IN /\ w.k = "file" /\ t.k = "file" /\ t.d = w.d /\ VUp(w.d) /\ At(w.d, p) # 0 /\ At(w.d, q) # 0
-          /\ VNew([NoV EXCEPT !.k = "replace", !.d = w.d, !.p = p, !.q = q, !.key = At(w.d, p), !.tkey = At(w.d, q),
-                              !.tver = objs[At(w.d, q)].ver, !.st = "planned", !.ts = "planned"], "trash", {})
+           td == IF w.k = "file" /\ At(w.d, q) # 0 THEN w.d ELSE t.d
+       IN /\ w.k = "file" /\ t.k = "file" /\ VUp(w.d) /\ VUp(td) /\ At(w.d, p) # 0 /\ At(td, q) # 0
+          /\ VNew([NoV EXCEPT !.k = "replace", !.d = w.d, !.td = td, !.p = p, !.q = q, !.key = At(w.d, p),
+                              !.tkey = At(td, q), !.tver = objs[At(td, q)].ver, !.st = "planned", !.ts = "planned"],
+                  "trash", {})
     /\ UNCHANGED <<disk, cat, vsess, pc, cnt, nver, ghost>>
 
 VReplaceTrash ==
     /\ VStep("trash")
     /\ LET v == vpc.v
            o == vops[v]
-           d == o.d
+           d == o.td
        IN IF ~VUp(d)
           THEN /\ vpc' = VIdle /\ UNCHANGED <<objs, trash, vops, ghost>>
           ELSE IF At(d, o.q) = o.tkey /\ objs[o.tkey].ver = o.tver
@@ -760,7 +768,13 @@ Resolve(v) ==
        THEN /\ SetSt(v, IF At(d, o.q) = o.key THEN "done" ELSE "undone", objs, root, FALSE)
             /\ UNCHANGED <<objs, root>>
        ELSE IF o.k = "replace"
-       THEN IF o.tkey \notin trash[d]
+       \* its copy's disk is asked first, through its own handle: with none there, it stays planned (resolveTrash).
+       \* A reprise with no handle there could only take the copy as not in the trash, or as in it: seven instances
+       \* tell each from the wait (README.md, 2026-12-11). None tells a reprise that reads trash[o.td] with no handle
+       \* there, as the variable holds what the code cannot read: it resolves as one with the disk there would.
+       THEN IF ~VUp(o.td)
+            THEN UNCHANGED <<objs, root, vops, ghost>>
+            ELSE IF o.tkey \notin trash[o.td]
             THEN /\ SetSt(v, "undone", objs, root, FALSE) /\ UNCHANGED <<objs, root>>
             ELSE IF At(d, o.q) # o.key /\ At(d, o.p) = o.key
             THEN IF At(d, o.q) = 0
@@ -815,7 +829,10 @@ VCheck ==
     /\ LET back == {d \in Disks : Up(d) /\ vsess[d] # mgen[d] + 1} IN
        /\ vsess' = [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
        /\ vpc' = [ph |-> "reprise",
-                  todo |-> {v \in VIds : vops[v].st = "planned" /\ (vops[v].d \in back \/ (vops[v].k = "rmdir" /\ vops[v].h \cap back # {}))}]
+                  todo |-> {v \in VIds : vops[v].st = "planned" /\ (\/ vops[v].d \in back
+                                                                    \/ vops[v].k = "rmdir" /\ vops[v].h \cap back # {}
+                                                                    \* the trash's disk, ViewOp.TrashDisk
+                                                                    \/ vops[v].k = "replace" /\ vops[v].td \in back)}]
     /\ UNCHANGED <<disk, cat, vops, nextV, pc, cnt, nver, ghost>>
 
 VRepriseOp ==
@@ -845,12 +862,26 @@ ViewSteps ==
    is below a folder's, is left as it is (jobs.viewPlannedOn); with the remedy tried for flaw 38, "holders-wait", a
    folder's rename planned on any disk its journal names as a holder too. *)
 
+(* The name a replacement lands on, on the disk whose copy it sends to the trash, when that is another than its
+   rename's (jobs.viewPlannedOn; the maintainer's decision 8 of 2026-12-09). What the wait there is for is the time
+   between the replacement's journal and its trash: a copy a user removed there directly then would read as the
+   view's own, its file deleted whatever deletes.direct says, and the replacement undone since (DirectKept, which
+   ViewReplaceDirect and the instances that replace with deletes.direct at restore check; README.md, 2026-12-11).
+   Once the copy is in the trash the wait only puts the walk's decision off: the walk reads the copy as the view's
+   own while the replacement is planned as once it is done (ThroughView), and a replacement whose copy is in the
+   trash is never undone (Resolve), nothing here taking a copy out of a trash. The wait stands in two places, Waited
+   and PlannedAtStart, and taken out of either alone no instance tells it: a walk that decides while the replacement
+   is planned finds it planned now, and planned when its pass began or journaled since, where a walk waits too
+   (SinceAt). Both are kept: the second is the code's, whose walk reads the operations once, when its pass begins. *)
+TrashAt(v, d, p) == vops[v].k = "replace" /\ vops[v].td = d /\ p = vops[v].q
+
 Waited(d, p) == \E v \in VIds :
     /\ vops[v].st = "planned"
-    /\ \/ vops[v].d = d
-       \/ "holders-wait" \in Fixes /\ vops[v].k = "mvdir" /\ d \in vops[v].h
-    /\ \/ p \in {vops[v].p, vops[v].q}
-       \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
+    /\ \/ /\ \/ vops[v].d = d
+             \/ "holders-wait" \in Fixes /\ vops[v].k = "mvdir" /\ d \in vops[v].h
+          /\ \/ p \in {vops[v].p, vops[v].q}
+             \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
+       \/ TrashAt(v, d, p)
 
 (* What a walk waits at: a name of an operation of the view planned on that disk when the pass began, as the code's
    walk reads the operations once, then, done since or not (jobs.viewPlannedOn on p.viewOps), or planned now. Before,
@@ -858,17 +889,18 @@ Waited(d, p) == \E v \in VIds :
    once it was done, against a chain the pass read ending at the first, and split their file (a modelling mistake,
    TLC, 2026-12-05, observation 1's instances). *)
 PlannedAtStart(d, p) == "pl" \in DOMAIN pc /\ \E v \in pc.pl :
-    /\ \/ vops[v].d = d
-       \/ "holders-wait" \in Fixes /\ vops[v].k = "mvdir" /\ d \in vops[v].h
-    /\ \/ p \in {vops[v].p, vops[v].q}
-       \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
+    \/ /\ \/ vops[v].d = d
+          \/ "holders-wait" \in Fixes /\ vops[v].k = "mvdir" /\ d \in vops[v].h
+       /\ \/ p \in {vops[v].p, vops[v].q}
+          \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
+    \/ TrashAt(v, d, p)
 WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p)
 
 RowObj(d, o) == \E g \in FileIds : cc[g][d].st # "none" /\ cc[g][d].obj = o
 (* A copy that went through the view to the trash, whose file's deletion propagates whatever deletes.direct says: a
    deletion's (Replication.tla's, none here) and the copy a replacement sent there, as §21.2 says of "a copy the view
    sent to the trash" (jobs.sentToTrash, flaw 18's remedy). *)
-ThroughView(d, o) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].d = d /\ vops[v].tkey = o
+ThroughView(d, o) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].td = d /\ vops[v].tkey = o
 
 (* A copy's verdict on the walk of d; a change, decided once the walk before found it too (pass.isDue). *)
 Verdict(f, d) ==
@@ -1902,6 +1934,18 @@ NoUserDataLost == \A v \in ghost.written \ ghost.udest : Held(v)
    when it did not, so that the view presents, and a pass waits at, what is there. *)
 ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
 
+(* §21.2, "a copy the view sent to the trash", and §15.5: a walk reads a copy gone as the view's own, whose file's
+   deletion propagates whatever deletes.direct says, only of a copy the view sent to the trash (ThroughView). So with
+   deletes.direct at restore a walk takes a copy that was ok out of the catalog only when the trash of its disk holds
+   it: one a user removed directly is made again. Also at the new name of a replacement of the view, on the disk of
+   the copy it is to send to the trash, between its journal and its trash: read then, a copy a user removed directly
+   would be the view's own and its file deleted, the replacement undone since. That is what a walk's wait at that
+   name is for, on the rename's disk as on the copy's (Waited, TrashAt): a property of the steps, which the
+   instances that replace with deletes.direct at restore check (README.md). *)
+DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
+                     \A f \in FileIds : cc[f][pc.d].st = "ok" /\ cc'[f][pc.d].st = "none" =>
+                         cc[f][pc.d].obj \in trash[pc.d]]_vars
+
 (* §21.2, "a disk always holds a path at the path the view presents it at": while the view runs, between its
    operations, and as long as no user acted directly on a disk, a file the view presents can be opened there: what it
    presents from a disk is at that path on it, and of a file it presents from the catalog, a copy at its path on a disk
@@ -1920,6 +1964,23 @@ Openable(p) ==
                              holding == {e \in Disks : CopyAtPath(f, e) /\ Up(e)}
                          IN holding = {} \/ \E e \in holding : \E i \in 1..Len(s.ps) : At(e, s.ps[i]) # 0
 ViewReadable == (vpc = VIdle /\ ~ghost.direct /\ \A v \in VIds : vops[v].st # "planned") => \A p \in Paths : Openable(p)
+
+(* Behind the gate (specs.md §21.2; the maintainer's decision 16 of 2026-12-09): the view journals no folder's rename
+   while an operation of its own that no pass has taken in is at one of its names. So, of two operations of the view
+   not taken in, the later a folder's rename, neither is at a name of the other; no folder's rename is carried on by a
+   later one, each a chain of its one rename; and no folder's rename, done, goes from the new name of one left
+   planned. What only such a pair starts no instance with the gate reaches: the rules specs.md marks "behind the gate,
+   never", "wait then follow", "back-pair" and "inside-past", "make-moot", "later-reached", a folder renamed above a
+   file's rename ("follow"), one renamed onto a removal's name. The instances without the gate that rename folders,
+   which reach them, run by hand, each with a twin with the gate in the CI (README.md, Behind the gate). Without the
+   gate it says nothing. *)
+BehindTheGate ==
+    Gate =>
+        /\ \A i, w \in OpenOps : i < w /\ vops[w].k = "mvdir" =>
+               \A x \in {vops[i].p, vops[i].q} \ {None} : x[1] \notin {vops[w].p[1], vops[w].q[1]}
+        /\ \A i \in OpenOps : vops[i].k = "mvdir" => Chain(i, OpenOps).steps = {}
+        /\ \A v, w \in VIds : v < w /\ vops[v].k = "mvdir" /\ vops[v].st = "planned" /\ vops[w].k = "mvdir"
+                                 /\ vops[w].st = "done" => vops[w].p # vops[v].q
 
 (* Atoll's own work never takes from a folder the name a user gave it through the view after Atoll decided that work:
    a job a pass decided before a rename of the view never carries the folder back from the name the view gave it, but

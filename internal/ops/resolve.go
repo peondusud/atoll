@@ -52,6 +52,28 @@ func ResolveTrash(target, source Seen, changed bool) (Decision, error) {
 	}
 }
 
+// ResolveTrashGivenUp decides for a copy that an operation of Atoll's own view sent to the trash, which the view gave
+// up: atoll disk remove took out the failed disk that operation needed, the rename of a replacement or the copy a moved
+// file went to, so what the move to the trash made room for is gone with that disk (specs.md §17.2, §21.2, §25; the
+// maintainer's remedy (a) of 2026-12-10). It is ResolveTrash, but where that one finishes the move with the copy's
+// name in the library free, or the copy's own still: the move is undone, the copy at its path again, by its name in the
+// trash going, or by the copy going back, with its event. A name another file took stays that file's, and the entry
+// in the trash, with its row, as the table says.
+func ResolveTrashGivenUp(target, source Seen, changed bool) (Decision, error) {
+	decision, err := ResolveTrash(target, source, changed)
+	if err != nil || !decision.Finish {
+		return decision, err
+	}
+	switch source {
+	case SeenSame:
+		return Decision{RemoveTarget: true}, nil
+	case SeenAbsent:
+		return Decision{MoveBack: true, Warn: true}, nil
+	case SeenOther:
+	}
+	return decision, nil
+}
+
 // ResolveRestore decides for an entry going back to its path. changed says that the name that alone holds the entry's
 // inode has another size or modification time than the entry records (migration 0031): a file that took that inode
 // number, or one written since, is not the entry, and is other (specs.md §17.2). Both names holding that inode lead to

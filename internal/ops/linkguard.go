@@ -419,7 +419,7 @@ func (d *Disk) LinkToTrash(op *Op) (*Moved, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey)); err != nil {
+	if err := d.moveNoReplace(source.Dir, name, target.Dir, newName, byKey(op.FileKey), byLink); err != nil {
 		return nil, err
 	}
 	if _, err := holds(target.Dir, newName, byKey(op.FileKey)); err != nil {

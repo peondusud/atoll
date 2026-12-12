@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a717, \u00a717.1",
-  "description": "A name the driver refuses cannot reach the trash: the copy stays where it is, and nothing is left behind but the trash itself.",
+  "description": "A name the driver refuses cannot reach the trash: the copy stays where it is, and nothing is left behind but the trash itself and the folder tmp/, empty. As only a link tells an EINVAL of RENAME_NOREPLACE about the name from one about the flag, the move went the way of a driver without the flag, through tmp/, where its link at the target was refused (specs.md §17.1, Without RENAME_NOREPLACE).",
   "disks": [
     {
       "id": "t1",
@@ -93,6 +93,10 @@
         },
         {
           "path": "Atoll/trash",
+          "kind": "dir"
+        },
+        {
+          "path": "Atoll/tmp",
           "kind": "dir"
         }
       ]

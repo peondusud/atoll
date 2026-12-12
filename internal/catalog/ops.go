@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -44,6 +45,11 @@ type Op struct {
 	// of a link of the link guard or of the chunks of a repair, is known by its inode alone.
 	EntrySize    sql.NullInt64
 	EntryMtimeNS sql.NullInt64
+	// GivenUp says that Atoll's own view journaled the operation and gave it up: its row of view_ops is undone while
+	// the operation is planned still, which only atoll disk remove leaves, of a failed disk the view's operation needed
+	// (DropPlannedOn). It is then a command's or the daemon's to resolve, as PlannedOps reads it: a copy sent to the
+	// trash goes back to its path (specs.md §17.2, §21.2, §25; the maintainer, 2026-12-10).
+	GivenUp bool
 }
 
 // TrashStart is what sending a copy to the trash needs.
@@ -131,7 +137,14 @@ func BeginTrash(ctx context.Context, db *sql.DB, s *TrashStart) (*Op, error) {
 }
 
 // beginTrashTx journals sending a copy to the trash within a transaction: the operation, the trash row and the event.
-func beginTrashTx(ctx context.Context, tx *sql.Tx, s *TrashStart) (*Op, error) {
+func beginTrashTx(ctx context.Context, tx *sql.Tx, asked *TrashStart) (*Op, error) {
+	// The entry is dated the newest time the catalog saw while the clock is behind it (specs.md §15.6).
+	start := *asked
+	s := &start
+	var err error
+	if s.NowNS, s.ExpiresNS, err = dated(ctx, tx, s.NowNS, s.ExpiresNS); err != nil {
+		return nil, err
+	}
 	if s.ViewFree {
 		if touched, err := viewTouches(ctx, tx, s.Path); err != nil || touched {
 			return nil, cmpErr(err, ErrViewHolds)
@@ -221,7 +234,12 @@ func FinishTrash(ctx context.Context, db *sql.DB, op *Op, restart *Restart, link
 			}
 		}
 		if restart != nil {
-			if _, err := tx.ExecContext(ctx, restartTrashSQL, restart.DeletedNS, restart.ExpiresNS, []byte(op.Path), op.ID); err != nil {
+			// A retention that starts again starts as one that starts: no earlier than the catalog saw (specs.md §15.6).
+			deleted, expires, err := dated(ctx, tx, restart.DeletedNS, restart.ExpiresNS)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, restartTrashSQL, deleted, expires, []byte(op.Path), op.ID); err != nil {
 				return fmt.Errorf("trash: %w", err)
 			}
 		}
@@ -619,8 +637,9 @@ func Undo(ctx context.Context, db *sql.DB, op *Op, warn bool, nowNS int64) error
 // out: nothing reads or writes that disk again, so no reprise ends them (failed-remove-drops, the maintainer's remedy
 // of flaw 30, 2026-11-26; specs.md §17.2, §18, §25). Each is undone, with an op-undone event, as a reprise that
 // undoes one writes; a move to the trash loses its trash row; the row of Atoll's own view that names one is undone with
-// it, as the view writes nothing to a failed disk either; a copy that was to be made there goes, with its job. Nothing on
-// the disk is touched. It gives how many it undid.
+// it, as the view writes nothing to a failed disk either; a copy that was to be made there goes, with its job. Then
+// what Atoll's own view left planned that needs the disk, with no operation of ops there, is given up (giveUpViewOps).
+// Nothing on any disk is touched. It gives how many it undid, those of the view among them.
 func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (int, error) {
 	n := 0
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
@@ -639,7 +658,7 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 			if _, err := tx.ExecContext(ctx, undoTrashSQL, []byte(op.Path), op.ID); err != nil {
 				return fmt.Errorf("trash: %w", err)
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE op_id = ? AND state = ?", OpUndone, op.ID, OpPlanned); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ?1 WHERE (op_id = ?2 OR rename_op_id = ?2) AND state = ?3", OpUndone, op.ID, OpPlanned); err != nil {
 				return fmt.Errorf("view journal: %w", err)
 			}
 			if op.Kind != OpCreate || op.Path2 == "" {
@@ -658,7 +677,11 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 				}
 			}
 		}
-		n = len(list)
+		given, err := giveUpViewOps(ctx, tx, disk, nowNS)
+		if err != nil {
+			return err
+		}
+		n = len(list) + given
 		return nil
 	})
 	if err != nil {
@@ -666,6 +689,81 @@ func DropPlannedOn(ctx context.Context, db *sql.DB, disk string, nowNS int64) (i
 	}
 	return n, nil
 }
+
+// viewOpsNeedingSQL gives the operations of Atoll's own view left planned that need a disk to be resolved, one made on
+// it or a move that leaves it, each with the operation of ops it names when that one is planned still: on another
+// disk, once DropPlannedOn undid those of the disk itself, and the rows of the view that named them.
+const viewOpsNeedingSQL = `
+	SELECT v.id, COALESCE(o.id, 0), COALESCE(o.disk_id, ''), COALESCE(o.kind, ''), COALESCE(o.path, x''), COALESCE(o.path2, x''),
+		COALESCE(o.file_key, '')
+	FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id AND o.state = 'planned'
+	WHERE v.state = 'planned' AND (v.disk_id = ?1 OR v.disk2_id = ?1) ORDER BY v.id`
+
+// giveUpViewOps undoes every operation of Atoll's own view left planned that needs a failed disk atoll disk remove
+// takes out: the view resolves a row only through a handle on its disk, both disks of a move and of a replacement, so
+// none would ever end, and each held the folders' gate closed at its names for good (specs.md §21.2, §25; the
+// maintainer's remedy (a) of 2026-12-10). What such a row journaled in ops on a disk that stays is no longer the
+// view's. A move to the trash, of a replacement's copy or of the copy a move left, and the part of a move stay
+// planned, the row that names them undone: what PlannedOps then gives a command's or the daemon's reprise, on that
+// disk, GivenUp, which puts the copy back from the trash (§17.2). A purge, of the copy a move left on a full disk, is
+// undone with its op-undone event, and never run, as the file it moved went with the disk: the move to the trash it
+// was to end is planned again, given up as any other, for the same reprise to put its entry back; one that was to
+// remove the copy at its path, with no entry, leaves it there. It gives how many rows of the view it undid.
+func giveUpViewOps(ctx context.Context, tx *sql.Tx, disk string, nowNS int64) (int, error) {
+	type given struct {
+		view int64
+		op   Op
+	}
+	list, err := queryAll(ctx, tx, func(rows *sql.Rows) (given, error) {
+		var g given
+		var path, path2 []byte
+		if err := rows.Scan(&g.view, &g.op.ID, &g.op.Disk, &g.op.Kind, &path, &path2, &g.op.FileKey); err != nil {
+			return g, fmt.Errorf("read: %w", err)
+		}
+		g.op.Path, g.op.Path2 = string(path), string(path2)
+		return g, nil
+	}, viewOpsNeedingSQL, disk)
+	if err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	for i := range list {
+		g := &list[i]
+		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET state = ? WHERE id = ? AND state = ?", OpUndone, g.view, OpPlanned); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+		if g.op.Kind != OpUnlink {
+			continue
+		}
+		if err := writeEvent(ctx, tx, nowNS, "warning", "op-undone", &g.op, ""); err != nil {
+			return 0, err
+		}
+		if err := markOp(ctx, tx, g.op.ID, OpUndone); err != nil {
+			return 0, err
+		}
+		if g.op.Path2 == "" {
+			continue
+		}
+		var trashed int64
+		err := tx.QueryRowContext(ctx, purgedTrashSQL, g.op.Disk, []byte(g.op.Path2)).Scan(&trashed)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("journal: %w", err)
+		}
+		if err := markOp(ctx, tx, trashed, OpPlanned); err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET op_id = ? WHERE id = ?", trashed, g.view); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+	}
+	return len(list), nil
+}
+
+// purgedTrashSQL gives the move to the trash, done, whose entry a purge of the view was to remove: the one that made
+// that place of the trash on that disk, which its own id names (layout).
+const purgedTrashSQL = "SELECT id FROM ops WHERE disk_id = ? AND kind = 'trash' AND path2 = ? AND state = 'done' ORDER BY id DESC LIMIT 1"
 
 // plannedOn gives every operation left planned on a disk, the view's included, by id.
 func plannedOn(ctx context.Context, tx *sql.Tx, disk string) ([]Op, error) {
@@ -691,12 +789,20 @@ func plannedOn(ctx context.Context, tx *sql.Tx, disk string) ([]Op, error) {
 	return list, nil
 }
 
-// plannedOpsSQL leaves out the operations of Atoll's own view, which only its own reprise resolves (specs.md §21.2).
+// plannedOpsSQL leaves out the operations of Atoll's own view, which only its own reprise resolves (specs.md §21.2),
+// but for those the view gave up, whose row of view_ops is undone: the last column says so (giveUpViewOps). An
+// operation is the view's when a row of view_ops names it, as its own or as the one its rename runs under (viewOwns).
 const plannedOpsSQL = `
-	SELECT id, disk_id, kind, path, COALESCE(path2, x''), COALESCE(file_key, ''), COALESCE(link, 0) FROM ops
-	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id) ORDER BY id`
+	SELECT id, disk_id, kind, path, COALESCE(path2, x''), COALESCE(file_key, ''), COALESCE(link, 0),
+		EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + `) FROM ops
+	WHERE state = 'planned' AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + ` AND v.state <> 'undone') ORDER BY id`
 
-// PlannedOps gives the operations left planned, by id, but for those of Atoll's own view.
+// viewOwns says, of a row v of view_ops and a row of ops, that the view journaled the operation: the one its row
+// names, or the rename a file's rename, or a replacement's, runs under (migration 0035). Each column has its index.
+const viewOwns = "(v.op_id = ops.id OR v.rename_op_id = ops.id)"
+
+// PlannedOps gives the operations left planned, by id, but for those of Atoll's own view; one the view gave up at the
+// removal of a disk is among them, GivenUp.
 func PlannedOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	rows, err := db.QueryContext(ctx, plannedOpsSQL)
 	if err != nil {
@@ -707,7 +813,7 @@ func PlannedOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	for rows.Next() {
 		var op Op
 		var path, path2 []byte
-		if err := rows.Scan(&op.ID, &op.Disk, &op.Kind, &path, &path2, &op.FileKey, &op.Link); err != nil {
+		if err := rows.Scan(&op.ID, &op.Disk, &op.Kind, &path, &path2, &op.FileKey, &op.Link, &op.GivenUp); err != nil {
 			return nil, fmt.Errorf("journal: %w", err)
 		}
 		op.Path, op.Path2 = string(path), string(path2)
@@ -806,7 +912,10 @@ const (
 	trashExpiredSQL = trashEntrySQL + ` AND t.expires_ns <= ?1 AND (t.expires_ns, t.id) > (?2, ?3) ORDER BY t.expires_ns, t.id LIMIT ?4`
 	trashByRowSQL   = trashEntrySQL + ` AND t.id = ?`
 	trashOfOpSQL    = trashEntrySQL + ` AND t.lpath = ?1 AND t.op_id = ?2`
-	trashDueSQL     = `SELECT EXISTS(SELECT 1 FROM trash t JOIN ops o ON o.id = t.op_id WHERE t.expires_ns <= ? AND o.state = 'done')`
+	// The entries of one operation, whatever their path: no index is by operation, so every row of trash_by_path is
+	// looked at once, which holds the operation too.
+	trashByOpSQL = trashEntrySQL + ` AND t.op_id = ? ORDER BY t.lpath, t.id`
+	trashDueSQL  = `SELECT EXISTS(SELECT 1 FROM trash t JOIN ops o ON o.id = t.op_id WHERE t.expires_ns <= ? AND o.state = 'done')`
 	// Every entry once, in the order the table holds them, which costs no sort.
 	trashWeightsSQL = `
 		SELECT t.id, t.disk_id, t.op_id, t.reason, t.size, t.deleted_ns, t.expires_ns
@@ -912,23 +1021,48 @@ func TrashEntryByRow(ctx context.Context, db *sql.DB, row int64) (TrashEntry, bo
 	return list[0], true, nil
 }
 
-// backedSQL asks whether another disk holds a copy of the file at a path, with a hash, that the catalog calls ok, at
-// that path and not found gone: through the unique index of the files' paths, then the copies of that file.
-const backedSQL = `SELECT EXISTS(SELECT 1 FROM files f JOIN copies k ON k.file_id = f.id
-	WHERE f.lpath = ?1 AND f.blake3 = ?2 AND k.disk_id <> ?3 AND k.state = 'ok' AND k.gone_ns IS NULL AND k.old_lpath IS NULL)`
+// hashesAtOnce is how many hashes FilesHolding asks of the files at once.
+const hashesAtOnce = 500
 
-// Backed says whether the catalog has a copy of an entry's file that holds its version on another disk: what a surplus
-// or rebalance entry needs to go for room, a look then finding it so (specs.md §17; conformance/models/README.md, flaw
-// 28, the maintainer's remedy surplus-looked). An entry with no hash holds a version nothing can be compared with.
-func Backed(ctx context.Context, db *sql.DB, e *TrashEntry) (bool, error) {
-	if len(e.Hash) == 0 {
-		return false, nil
+// filesHoldingSQL reads the files whose hash is one of those of a list, each with its copies. No index holds the files
+// by their hash, so the files are read once for each list, whatever its length, and the copies of those found through
+// their primary key: nothing is sorted, as the files come by id and the copies of each by disk.
+func filesHoldingSQL(hashes int) string {
+	return "SELECT " + fileColumns + " FROM (SELECT * FROM files WHERE blake3 IN (?" + strings.Repeat(",?", hashes-1) + ")) f" +
+		" LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.id, c.disk_id"
+}
+
+// FilesHolding gives the files whose hash is one of those given, each with its copies, by id: what holds the version
+// of an entry of the trash whose file is no longer at its path, as one a rename left at the old name, or whose file
+// was renamed since (specs.md §15.3, §17). It reads the files once for each 500 hashes, so a purge asks it of all the
+// entries of a page together, never of each.
+func FilesHolding(ctx context.Context, db *sql.DB, hashes [][]byte) ([]FileRow, error) {
+	var out []FileRow
+	r := NewFileReader(db)
+	for chunk := range slices.Chunk(hashes, hashesAtOnce) {
+		list, err := r.holding(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
 	}
-	var backed bool
-	if err := db.QueryRowContext(ctx, backedSQL, []byte(e.Path), e.Hash, e.Disk).Scan(&backed); err != nil {
-		return false, fmt.Errorf("%q: %w", e.Path, err)
+	// A file once, whichever lists its hash was in.
+	slices.SortFunc(out, func(a, b FileRow) int { return cmp.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(out, func(a, b FileRow) bool { return a.ID == b.ID }), nil
+}
+
+// holding reads the files whose hash is one of a list of at most hashesAtOnce.
+func (r *FileReader) holding(ctx context.Context, hashes [][]byte) ([]FileRow, error) {
+	args := make([]any, len(hashes))
+	for i := range hashes {
+		args[i] = hashes[i]
 	}
-	return backed, nil
+	rows, err := r.db.QueryContext(ctx, filesHoldingSQL(len(hashes)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("files: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return r.readFiles(rows, 1)
 }
 
 // TrashEntryOfOp gives the entry an operation sent to the trash from a path, and false when it is gone, or the
@@ -939,6 +1073,13 @@ func TrashEntryOfOp(ctx context.Context, db *sql.DB, path string, opID int64) (T
 		return TrashEntry{}, false, err
 	}
 	return list[0], true, nil
+}
+
+// TrashEntriesOfOp gives the entries of the trash that are one operation's, whatever their path, by path: one, for an
+// operation sends one file there, and none when it is gone or the operation is not done. It is what atoll trash
+// restore --op names (specs.md §17.4).
+func TrashEntriesOfOp(ctx context.Context, db *sql.DB, opID int64) ([]TrashEntry, error) {
+	return trashEntries(ctx, db, trashByOpSQL, opID)
 }
 
 // TrashDue says whether an entry whose operation is done has reached its time by nowNS.
@@ -1129,7 +1270,7 @@ func FinishRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewC
 const (
 	placesOfSQL = `
 		SELECT path2 FROM ops WHERE disk_id = ?1 AND file_key = ?2 AND path2 IS NOT NULL
-		AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.op_id = ops.id AND v.kind <> 'move') ORDER BY id`
+		AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE ` + viewOwns + ` AND v.kind <> 'move') ORDER BY id`
 	opOnDiskSQL = "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1 AND disk_id = ?2)"
 	// ?2 a folder of the trash followed by "/", ?3 by "0", the byte after it.
 	trashFolderSQL = "SELECT EXISTS(SELECT 1 FROM trash WHERE disk_id = ?1 AND trash_path >= ?2 AND trash_path < ?3)"

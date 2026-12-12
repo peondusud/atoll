@@ -17,10 +17,11 @@ import (
 // which only b names: the operations of a create name theirs by their own ids, and none comes back (§9). So the reprise
 // of a rename finds there what its swap left, and puts it at one of its names before resolving it by the table.
 
-// ErrWaitsInTmp says that the copy a swap parked in <workdir>/tmp/ waits there, as both names it may go to hold another
-// file, which nothing may replace: its rename stays planned, and each reprise tries again, until one of the names is
-// free (specs.md §15.12, Limits).
-var ErrWaitsInTmp = errors.New("the copy a swap parked in tmp/ waits there: both its names hold another file")
+// ErrWaitsInTmp says that a file waits in <workdir>/tmp/, at its operation's name, for a name that holds another file,
+// which nothing may replace: the copy a swap parked there, both names it may go to taken (specs.md §15.12, Limits), or
+// a file a move through tmp/ took from a name taken again since (§17.2). The operation stays planned, and each reprise
+// tries again, until a name is free.
+var ErrWaitsInTmp = errors.New("a file waits in tmp/ for a name that holds another file")
 
 // errHalfMade says that a swap through tmp/ stopped between its steps, for the table of §17.2 to resolve both renames:
 // what moved is not said by ErrPathTaken or ErrGone, which a caller reads as nothing moved.
@@ -42,7 +43,10 @@ func halfMade(err error) error {
 
 // swapNames is what a swap through tmp/ holds open: the folders of its two names, and tmp/.
 type swapNames struct {
-	d                  *Disk
+	d *Disk
+	// a is the swap's first rename, whose name in tmp/ the second step goes through on a driver without
+	// RENAME_NOREPLACE.
+	a                  *Op
 	dirA, dirB, tmp    fsx.Dir
 	nameA, nameB, park string
 	timeA, timeB       fsx.Time
@@ -86,7 +90,7 @@ func (d *Disk) SwapThroughTmp(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, 
 		return nil, nil, nil, nil, classify(err)
 	}
 	defer dirB.close()
-	s := &swapNames{d: d, dirA: dirA.Dir, dirB: dirB.Dir, nameA: placeA[len(placeA)-1], nameB: placeB[len(placeB)-1], rowA: rowA, rowB: rowB}
+	s := &swapNames{d: d, a: a, dirA: dirA.Dir, dirB: dirB.Dir, nameA: placeA[len(placeA)-1], nameB: placeB[len(placeB)-1], rowA: rowA, rowB: rowB}
 	lookA, err := holds(s.dirA, s.nameA, sameFileAs(rowA))
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -137,11 +141,11 @@ func (d *Disk) SwapThroughTmp(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, 
 // through makes tmp/ durable first, as the table's reprise of a syncs the folder b left (parkDurable).
 func (s *swapNames) park1() error {
 	d := s.d
-	if err := d.moveNoReplace(s.dirB, s.nameB, s.tmp, s.park, sameFileAs(s.rowB)); err != nil {
+	if err := d.moveNoReplace(s.dirB, s.nameB, s.tmp, s.park, sameFileAs(s.rowB), leaving{plain: true}); err != nil {
 		return err
 	}
 	if _, err := holds(s.tmp, s.park, sameFileAs(s.rowB)); err != nil {
-		if errors.Is(err, ErrGone) && d.putBack(s.dirB, s.nameB, s.tmp, s.park) && s.settleBack() {
+		if errors.Is(err, ErrGone) && d.putBack(s.dirB, s.nameB, s.tmp, s.park, byLink) && s.settleBack() {
 			return fmt.Errorf("%w: %w", ErrExchangedBack, err)
 		}
 		return s.parkDurable(halfMade(err))
@@ -188,14 +192,14 @@ func (s *swapNames) move2() error {
 	if err := d.refuseColliding(s.dirB, s.nameB, ""); err != nil {
 		return halfMade(err)
 	}
-	if err := d.moveNoReplace(s.dirA, s.nameA, s.dirB, s.nameB, sameFileAs(s.rowA)); err != nil {
+	if err := d.moveNoReplace(s.dirA, s.nameA, s.dirB, s.nameB, sameFileAs(s.rowA), through(s.a)); err != nil {
 		if errors.Is(err, ErrGone) && s.parkBack() {
 			return fmt.Errorf("%w: %w", ErrExchangedBack, err)
 		}
 		return halfMade(err)
 	}
 	if _, err := holds(s.dirB, s.nameB, sameFileAs(s.rowA)); err != nil {
-		if errors.Is(err, ErrGone) && d.putBack(s.dirA, s.nameA, s.dirB, s.nameB) && s.parkBack() {
+		if errors.Is(err, ErrGone) && d.putBack(s.dirA, s.nameA, s.dirB, s.nameB, staying) && s.parkBack() {
 			return fmt.Errorf("%w: %w", ErrExchangedBack, err)
 		}
 		return halfMade(err)
@@ -221,7 +225,7 @@ func (s *swapNames) unpark3() error {
 	if err := d.refuseColliding(s.dirA, s.nameA, ""); err != nil {
 		return halfMade(err)
 	}
-	if err := d.moveNoReplace(s.tmp, s.park, s.dirA, s.nameA, sameFileAs(s.rowB)); err != nil {
+	if err := d.moveNoReplace(s.tmp, s.park, s.dirA, s.nameA, sameFileAs(s.rowB), byLink); err != nil {
 		return halfMade(err)
 	}
 	if _, err := holds(s.dirA, s.nameA, sameFileAs(s.rowB)); err != nil {
@@ -255,7 +259,7 @@ func (s *swapNames) parkBack() bool {
 	d := s.d
 	err := d.refuseColliding(s.dirB, s.nameB, "")
 	if err == nil {
-		err = d.moveNoReplace(s.tmp, s.park, s.dirB, s.nameB, sameFileAs(s.rowB))
+		err = d.moveNoReplace(s.tmp, s.park, s.dirB, s.nameB, sameFileAs(s.rowB), byLink)
 	}
 	if err != nil {
 		slog.Warn("a copy a swap parked in tmp/ is not put back", "disk", d.ID, "name", s.nameB, "error", err)
@@ -350,14 +354,16 @@ func (d *Disk) parksDurable(list []Op) error {
 // name besides tmp/ leads to it too, the link of a step stopped before its unlink, the name in tmp/ goes; otherwise it
 // goes to its target when that is free, and the rename finishes, or else to the name it left when that is free, and the
 // rename is undone; with both names taken it stays, ErrWaitsInTmp, the operation planned. Another file there, which only
-// the first step brings, from the name the copy left, a file a program saved there right before, goes back to that
-// name when it is free, and waits there while that name holds another file, ErrWaitsInTmp; with the copy still at that
-// name, it is no swap's, and stays as it is. Each move is made without replacing anything, on an NTFS disk after the
-// listing of its folder, synced at its new name, then its folder, whose time is restored, then tmp/. A name taken since
-// the look, or its folder gone, leaves the next name to try. Nothing there: nothing to do.
+// the first step brings, from the name the copy left, a file a program saved there right before, or which a move
+// through tmp/ took from that name (takeName): when one of the two names leads to it too, a link stopped before its
+// unlink, the name in tmp/ goes; otherwise it goes back to that name when it is free, and waits there while that name
+// holds another file, ErrWaitsInTmp; with the copy still at that name, it is no swap's, and stays as it is, but on a
+// disk whose moves go through tmp/, where it waits too. Each move is made without replacing anything, on an NTFS disk
+// after the listing of its folder, synced at its new name, then its folder, whose time is restored, then tmp/. A name
+// taken since the look, or its folder gone, leaves the next name to try. Nothing there: nothing to do.
 func (d *Disk) unpark(op *Op, row *catalog.KnownCopy, src, dst []string) error {
 	park := d.parkOf(op)
-	parked, _, err := d.seenRenamed(park, op, row)
+	parked, parkedStat, err := d.seenRenamed(park, op, row)
 	switch {
 	case err != nil:
 		return err
@@ -376,18 +382,20 @@ func (d *Disk) unpark(op *Op, row *catalog.KnownCopy, src, dst []string) error {
 	if err != nil {
 		return err
 	}
+	if parked == SeenOther {
+		switch other, err := d.namedToo(&parkedStat, src, dst); {
+		case err != nil:
+			return err
+		case other != nil:
+			return d.dropParked(park, keyOf(&parkedStat), other)
+		}
+	}
 	if parked == SeenSame && (source == SeenSame || target == SeenSame) {
 		other := src
 		if target == SeenSame {
 			other = dst
 		}
-		if err := d.dropName(park, op.FileKey); err != nil {
-			return err
-		}
-		if err := d.syncEntryAt(other); err != nil {
-			return err
-		}
-		return d.syncFolder(park[:len(park)-1])
+		return d.dropParked(park, op.FileKey, other)
 	}
 	// Where it may go, the target first, as that finishes the rename: the copy to either name that is free, another
 	// file only back to the name it left.
@@ -406,11 +414,42 @@ func (d *Disk) unpark(op *Op, row *catalog.KnownCopy, src, dst []string) error {
 		// A name taken since the look, or the folder it goes in gone: the next place, if any.
 		slog.Warn("what a swap left in tmp/ does not go to a name of its rename", "disk", d.ID, "op", op.ID, "error", err)
 	}
-	if parked == SeenOther && source == SeenSame {
+	// With the copy at the name it left, nothing of a swap's is in tmp/: another file there stays as it is. Not where a
+	// move goes through tmp/: its own rename of that name may have brought the file, one saved there, before the copy
+	// took the name again from where the move put it. With the operation closed nothing would ever bring it back, so it
+	// waits, as while any other file holds the name.
+	if parked == SeenOther && source == SeenSame && !d.lacksNoReplace() {
 		slog.Warn("a file in tmp/ at a rename's name is no copy it moved, and stays", "disk", d.ID, "op", op.ID)
 		return nil
 	}
 	return fmt.Errorf("%w: operation %d, %s", ErrWaitsInTmp, op.ID, layout.PartName(op.ID))
+}
+
+// namedToo gives the one of two names that leads to the file a look found in tmp/, by its inode, and nil when neither
+// does: a file with a name besides the one in tmp/ loses nothing when that one goes.
+func (d *Disk) namedToo(parked *fsx.Stat, src, dst []string) ([]string, error) {
+	for _, path := range [][]string{src, dst} {
+		st, there, err := d.stat(path)
+		switch {
+		case err != nil:
+			return nil, err
+		case there && st.Kind == fsx.KindFile && st.Ino == parked.Ino:
+			return path, nil
+		}
+	}
+	return nil, nil
+}
+
+// dropParked removes the name in tmp/ of a file that another name leads to too, then syncs the file at that name, and
+// tmp/.
+func (d *Disk) dropParked(park []string, fileKey string, other []string) error {
+	if err := d.dropName(park, fileKey, 0); err != nil {
+		return err
+	}
+	if err := d.syncEntryAt(other); err != nil {
+		return err
+	}
+	return d.syncFolder(park[:len(park)-1])
 }
 
 // moveParked moves what tmp/ holds at a swap's name to a logical path, without replacing anything, and makes it durable
@@ -440,7 +479,7 @@ func (d *Disk) moveParked(park, to []string) error {
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return err
 	}
-	if err := d.moveNoReplace(from.Dir, name, target.Dir, newName, is); err != nil {
+	if err := d.moveNoReplace(from.Dir, name, target.Dir, newName, is, byLink); err != nil {
 		return err
 	}
 	if err := syncEntry(target.Dir, newName); err != nil {

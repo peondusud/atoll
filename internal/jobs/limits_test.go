@@ -230,6 +230,67 @@ func TestARestoreToReadsAWriteAfterItsRenameAsAnEdit(t *testing.T) {
 	}
 }
 
+// The copy an atoll trash restore puts back in place, on its entry's own disk, is no copy a restore to another disk
+// made: set aside as that one is, a user copy no read has verified beside the file's other copies, and written into,
+// it is a conflict as any copy set aside, every version kept where it is (specs.md §7, §15.4). The maintainer's
+// decision of 2026-12-10 keeps a write an edit for the copy --to makes alone; whether the one put back in place
+// follows it is his to confirm.
+func TestARestoreInPlaceWrittenIntoWhileSetAsideIsAConflict(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	s, err := trash.Open(t.Context(), b.db, b.config, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pruned []trash.PruneItem
+	if _, err := s.Prune(t.Context(), func(i *trash.PruneItem) error { pruned = append(pruned, *i); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if len(pruned) != 1 || pruned[0].Disk != "t3" || pruned[0].Outcome != trash.OutcomeTrashed {
+		t.Fatalf("%+v", pruned)
+	}
+	if s, err = trash.Open(t.Context(), b.db, b.config, b, true); err != nil {
+		t.Fatal(err)
+	}
+	var outcomes []string
+	if _, err := s.Restore(t.Context(), "a", func(i *trash.EntryItem) error { outcomes = append(outcomes, i.Outcome); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if len(outcomes) != 1 || outcomes[0] != trash.OutcomeRestored {
+		t.Fatalf("%v", outcomes)
+	}
+	if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't3' AND created_by = 'user' AND verified_ns IS NULL AND state = 'ok'"); got != 1 {
+		t.Fatalf("t3's copy is not a user copy no read has verified: %s", b.filesLine())
+	}
+	b.changeAgain("t3", "a", "y")
+	b.pass()
+	b.now = max(b.now, b.ctimeOf("t3", "a")+settleNS)
+	out := b.pass()
+	if !slices.Contains(out.Decisions, Decision{Path: "a", Kind: "conflict"}) {
+		t.Errorf("the write did not read as a conflict: %+v, %+v", out.Decisions, out.Operations)
+	}
+	if got := b.text("SELECT state FROM files"); got != "conflict" {
+		t.Errorf("the file is %s", got)
+	}
+	if b.read("t1", "a") != "x" || b.read("t2", "a") != "x" || b.read("t3", "a") != "y" {
+		t.Errorf("t1 holds %q, t2 %q, t3 %q", b.read("t1", "a"), b.read("t2", "a"), b.read("t3", "a"))
+	}
+	if got := b.count("SELECT count(*) FROM trash WHERE reason = 'overwritten'"); got != 0 {
+		t.Errorf("%d versions sent to a trash as overwritten, want none", got)
+	}
+}
+
 // The first limit of the fix of flaws 1 and 2 (TODO.md, 2026-11-19). A copy left planned at its name, Atoll killed once
 // the copy has its name or its disk lost then, and the user renames the file's other copy before the reprise finishes
 // it: the reprise records the copy first seen now, at or after the time the clock of the copy that moved began. The

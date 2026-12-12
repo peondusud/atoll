@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -61,6 +62,12 @@ func TestWhatAPassReadsOfAFolderRenamedPastTheView(t *testing.T) {
 			return []catalog.ViewOp{{ID: 1, Kind: catalog.ViewMkdir, Disk: "t1", Path: "Other", Folder: true, State: catalog.OpDone},
 				pastRename(2, catalog.OpDone, key)}
 		}, false, 2},
+		// A folder the view made, which its journal keys as it keys a folder's rename (migration 0034), is no rename: a
+		// user's rename of it, directly on its disk, went past nothing of the view.
+		{"a folder the view made at that name, keyed by the folder", func(key, _ string) []catalog.ViewOp {
+			return []catalog.ViewOp{{ID: 1, Kind: catalog.ViewMkdir, Disk: "t1", Path: "Shows/E", Folder: true, State: catalog.OpDone,
+				Holders: []string{"t1"}, HolderKeys: map[string]string{"t1": key}}}
+		}, false, 0},
 		{"the view's rename, keying another folder of t1", func(_, other string) []catalog.ViewOp {
 			return []catalog.ViewOp{pastRename(1, catalog.OpDone, other)}
 		}, false, 0},
@@ -107,6 +114,49 @@ func TestWhatAPassReadsOfAFolderRenamedPastTheView(t *testing.T) {
 				t.Errorf("past %v %+v, want the operation %d", ok, pm.op, tc.want)
 			}
 		})
+	}
+}
+
+// A file at the name a folder was found renamed to is not the folder the view's rename keyed there, whatever its inode,
+// which a filesystem hands out again once the folder is removed (readPast; specs.md §21.2): the user's rename went past
+// nothing of the view. Its age does not tell it apart on a filesystem that keeps no creation time; here the rename is
+// journaled after the file was born, which reads the same.
+func TestAFileAtTheNewNameIsNoFolderRenamedPastTheView(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "Shows/G", "a file, on the inode the journal keyed")
+	p := unitPass(t, b, nil)
+	op := pastRename(1, catalog.OpDone, strconv.FormatUint(b.inode("t1", "Shows/G"), 10))
+	op.AtNS = time.Now().Add(time.Hour).UnixNano()
+	p.viewOps = []catalog.ViewOp{op}
+	p.moves["t1"] = []watch.FolderMove{{From: "Shows/E", To: "Shows/G"}}
+	if err := p.readPast(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if pm, ok := p.past[folderKey{"t1", "Shows/E"}]; ok {
+		t.Errorf("past read as %+v", pm.op)
+	}
+}
+
+// A folder made through the view, which the journal keys as it keys a folder's rename (migration 0034), is no rename:
+// viewFolderMoves asks nothing of its holders, no look at its name on their disks and nothing kept of them (madeOn).
+func TestAFolderTheViewMadeIsAskedNothingOfItsHolders(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "Shows/E/e1.mkv", "the episode")
+	p := unitPass(t, b, nil)
+	p.viewOps = []catalog.ViewOp{{ID: 1, Kind: catalog.ViewMkdir, Disk: "t1", Path: "Shows/E", Folder: true, State: catalog.OpDone,
+		Holders: []string{"t1"}, HolderKeys: map[string]string{"t1": strconv.FormatUint(b.inode("t1", "Shows/E"), 10)}}}
+	looks := 0
+	b.fail[b.dirs["t1"]] = func(call, _ string) error {
+		if call == "stat" {
+			looks++
+		}
+		return nil
+	}
+	if err := p.viewFolderMoves(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if looks != 0 || len(p.made) != 0 {
+		t.Errorf("%d looks at t1, holders kept of %v", looks, p.made)
 	}
 }
 

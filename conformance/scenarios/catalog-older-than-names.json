@@ -1,0 +1,273 @@
+{
+  "format_version": 1,
+  "spec": "§9",
+  "description": "What tells a catalog older than its disks is a name of a disk's trash/ or links/ past the highest id the catalog ever gave, whatever left it, as a folder made by hand: a scan that records and a command that writes fail with 1 before anything of that disk is recorded or written, and a dry run reads none of those names. A name of tmp/ is no sign of it: the operations start past it, as before, which moves the counter, so the check comes first, and a trash folder below a part of tmp/ is still seen. A name the counter is past is no sign either. A command that opens no disk, as a purge with nothing to purge, goes on. atoll catalog rebuild starts past those names.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "Atoll/tmp/9.part",
+      "text": "half"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "Atoll/tmp/20.part",
+      "text": "half"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "Atoll/trash/2026-01-01/12/films/old.mkv",
+      "text": "gone"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--dry-run",
+        "--json"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT (SELECT count(*) FROM ops), (SELECT count(*) FROM trash)",
+      "rows": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "text": "same",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp/20.part",
+          "text": "half"
+        },
+        {
+          "path": "Atoll/trash/2026-01-01/12/films/old.mkv",
+          "text": "gone"
+        }
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--json"
+      ],
+      "stdout_has": [
+        "\"trash_listed\": 1,"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT op_id, reason FROM trash",
+      "rows": [
+        [
+          12,
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT seq >= 20 FROM sqlite_sequence WHERE name = 'ops'",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "Atoll/trash/2026-01-01/5/films/x.mkv",
+      "text": "x"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "Atoll/links/40",
+      "text": "old"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--dry-run",
+        "--json"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 1
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT seq >= 40 FROM sqlite_sequence WHERE name = 'files'",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    }
+  ]
+}

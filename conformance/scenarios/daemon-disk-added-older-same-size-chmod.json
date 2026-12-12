@@ -1,0 +1,183 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a77, \u00a715.4",
+ "clock": "2030-01-01T00:00:00Z",
+ "description": "A disk added holds a copy of a file the pool holds, of its size, born before the pool's: the walk records it ok and unverified, and it is set aside (\u00a77). It holds an older version. A chmod of it before any read moves its change time: the pass reads it, finds another content than the file's, and nothing says what the copy held before that change, the older version or an edit of the file's. The file is a conflict, both versions kept where they are, nothing sent to the trash: never a modification that would make the pool's verified copy again from the older one (\u00a715.4; the maintainer, 2026-12-09).",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/a",
+   "text": "version 1",
+   "mtime_ns": 1600000000000000000
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "write",
+   "disk": "t1",
+   "path": "media/a",
+   "text": "version 2",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "add",
+    "${SANDBOX}/disks/t2"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.created_by, c.state, c.verified_ns IS NOT NULL FROM copies c ORDER BY c.disk_id",
+   "rows": [
+    [
+     "t1",
+     "user",
+     "ok",
+     1
+    ],
+    [
+     "t2",
+     "user",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "chmod",
+   "disk": "t2",
+   "path": "media/a",
+   "mode": "0600"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT state, original_disk FROM files",
+   "rows": [
+    [
+     "conflict",
+     "t1"
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.state, c.verified_ns IS NOT NULL FROM copies c ORDER BY c.disk_id",
+   "rows": [
+    [
+     "t1",
+     "ok",
+     1
+    ],
+    [
+     "t2",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM trash",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM jobs WHERE state = 'queued'",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t1",
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 2"
+    }
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t2",
+   "tree": [
+    {
+     "path": "media/a",
+     "text": "version 1",
+     "mode": "0600"
+    },
+    {
+     "path": "Atoll/disk.toml",
+     "text": "format_version = 1\npool_id = \"p\"\ndisk_id = \"t2\"\nfs_uuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\n"
+    }
+   ]
+  }
+ ]
+}

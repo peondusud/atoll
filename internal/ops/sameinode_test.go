@@ -4,6 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -145,12 +148,51 @@ func newMount(t *testing.T) string {
 // openAt opens an ext4 disk at mount whose calls go through fail, closed with the test.
 func openAt(t *testing.T, mount string, fail func(call, name string) error) *Disk {
 	t.Helper()
-	d, err := Open(&onDisk{fail: fail}, &config.Disk{ID: "t1", Mount: mount, Root: "media", Workdir: "Atoll", FS: names.Ext4}, 0)
+	d, err := Open(&onDisk{fail: onceOpen(fail)}, &config.Disk{ID: "t1", Mount: mount, Root: "media", Workdir: "Atoll", FS: names.Ext4}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
 	return d
+}
+
+// onceOpen answers nothing to the look Open takes at a disk's top, the first call there is, and asks fail of every
+// call after it: that look is no call of an operation, and a test that counts an operation's calls, or fails the nth,
+// counts from the disk open. TestADiskWhoseTopCannotBeLookedAtIsNotOpened fails that look.
+func onceOpen(fail func(call, name string) error) func(call, name string) error {
+	opened := false
+	return func(call, name string) error {
+		if !opened {
+			opened = true
+			if call == "info" && name == "" {
+				return nil
+			}
+		}
+		if fail == nil {
+			return nil
+		}
+		return fail(call, name)
+	}
+}
+
+// A disk whose top cannot be looked at is not opened, and its top is let go of: what its mount, its device and its
+// inode are is what every operation checks its folders against (invariant 3).
+func TestADiskWhoseTopCannotBeLookedAtIsNotOpened(t *testing.T) {
+	mount := newMount(t)
+	var calls []string
+	d, err := Open(&onDisk{fail: func(call, name string) error {
+		calls = append(calls, call+" "+name)
+		if call == "info" {
+			return syscall.EIO
+		}
+		return nil
+	}}, &config.Disk{ID: "t1", Mount: mount, Root: "media", Workdir: "Atoll", FS: names.Ext4}, 0)
+	if d != nil || !errors.Is(err, syscall.EIO) || !strings.Contains(err.Error(), `disk "t1"`) {
+		t.Fatalf("the disk opened: %v, %v", d, err)
+	}
+	if !slices.Equal(calls, []string{"info ", "close "}) {
+		t.Errorf("the top was asked %q", calls)
+	}
 }
 
 // once runs fire right before the first call of a kind, then answers each call as driver does, when one is given.

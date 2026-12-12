@@ -4,7 +4,6 @@ package loopdev
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -244,6 +243,18 @@ func TestDaemonRunsForGood(t *testing.T) {
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep, other}) {
 				t.Errorf("branches with the disk back: %v", got)
 			}
+			// The file of solo/ gets its hash from a slice of the daemon's, which has its turn once no check and no pass
+			// is due: the test waits for it, reading the catalog as a command that takes no lock does, before it stops
+			// the daemon. It stopped it right after the pass above, and a pass longer than the time between two checks
+			// left the slice no turn before it (once on Linux 6.12, in qemu beside another run).
+			const hashedSQL = "SELECT (f.blake3 IS NOT NULL) || ' ' || (c.verified_ns IS NOT NULL) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'solo/x.mkv'"
+			reading, err := catalog.OpenPoolAsItIs(t.Context(), b.catalog, "p")
+			mustDo(t, err)
+			waitFor(t, "a hash for solo/x.mkv from a slice of the daemon's", func() bool {
+				var hashed string
+				return reading.QueryRowContext(t.Context(), hashedSQL).Scan(&hashed) == nil && hashed == "1 1"
+			})
+			mustDo(t, reading.Close())
 			stop()
 
 			db, err := catalog.OpenPool(t.Context(), b.config.Effective()["catalog"].(string), "p")
@@ -261,7 +272,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 				t.Errorf("alerts in all: %q", got)
 			}
 			var hashed string
-			mustDo(t, db.QueryRowContext(t.Context(), "SELECT (f.blake3 IS NOT NULL) || ' ' || (c.verified_ns IS NOT NULL) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'solo/x.mkv'").Scan(&hashed))
+			mustDo(t, db.QueryRowContext(t.Context(), hashedSQL).Scan(&hashed))
 			if hashed != "1 1" {
 				t.Errorf("solo/x.mkv: hash and verified %s, want both", hashed)
 			}
@@ -332,7 +343,9 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 // back, and the view's check, finding it on a mount of its own and confirmed, resolves the deletion: nothing moved, so it
 // is undone, the copy at its name. A third reset kills the process while a program holds a file open through the view,
 // whose copy the view holds open on the disk: its check lets go of it with its handles (§21.2, §22; the maintainer,
-// 2026-12-05), and the disk is back as when killed, the program's reads failing with EIO.
+// 2026-12-05), and the disk is back as when killed. The program's reads go on within the call, from the file's copy in
+// sync on the other disk, which the view falls over to (§21.2, "A read that fails falls over"; the maintainer,
+// 2026-12-09): before, they failed with EIO.
 func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 	needRoot(t)
 	for _, driver := range []string{"ntfs-3g", "lowntfs-3g"} {
@@ -425,8 +438,10 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 					}
 					// Past the kernel's page cache of the view's file, which the first read filled: a read reaches the view.
 					mustDo(t, unix.Fadvise(int(held.Fd()), 0, 0, unix.FADV_DONTNEED))
-					if _, err := held.ReadAt(make([]byte, 7), 0); !errors.Is(err, syscall.EIO) {
-						t.Errorf("a read of the file held open through the view, once its disk was lost: %v", err)
+					data := make([]byte, 7)
+					if n, err := held.ReadAt(data, 0); err != nil || string(data[:n]) != "another" {
+						t.Errorf("a read of the file held open through the view, once its disk was lost: %q, %v; want its copy in sync on the other disk",
+							data[:n], err)
 					}
 					if err := held.Close(); err != nil {
 						t.Errorf("its close: %v", err)
@@ -454,6 +469,10 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				}
 				if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {
 					t.Errorf("%s operations left planned", got)
+				}
+				// Asked last: what the view said is read once its process has ended, and asking ends it.
+				if said := view.said(); held != nil && !strings.Contains(said, "a read through the view failed, and goes on from another copy in sync") {
+					t.Errorf("the view does not say that the read fell over:\n%s", said)
 				}
 			})
 		}

@@ -110,6 +110,7 @@ func TestEachCommandRefusesWhatItDoesNotTake(t *testing.T) {
 		{"repair"}, {"repair", "a", "--mode", "half"}, {"repair", "a", "--disk"}, {"repair", "a", "b"},
 		{"dupes", "--min-size", "big"}, {"dupes", "--path"}, {"dupes", "x"},
 		{"trash"}, {"trash", "empty"}, {"trash", "restore"}, {"trash", "restore", "a", "--to"}, {"trash", "purge", "--older-than", "soon"},
+		{"trash", "restore", "a", "--op", "1"}, {"trash", "restore", "--op"}, {"trash", "restore", "--op", "one"}, {"trash", "restore", "--op", "1", "--op", "1"},
 		{"trash", "list", "x"},
 		{"names"}, {"names", "fix"}, {"names", "check", "--path"},
 		{"guard"}, {"guard", "confirm"}, {"guard", "confirm", "--disk", "t1", "--kind", "renames"}, {"guard", "list", "x"},

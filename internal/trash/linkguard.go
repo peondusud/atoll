@@ -33,21 +33,13 @@ type LinkItem struct {
 // With the guard on, each copy on the disk gets a link at <workdir>/links/<file id>; a link whose data lost every
 // name Atoll knows in the root goes to the trash, at its file's path; a link whose data has another name Atoll knows,
 // a copy or an entry of the trash, goes. With the guard off, every link goes the same way, a link to its file's
-// copy included, and the folder with them. Nothing is done without apply, or on a disk that cannot be written to.
-// report is told of each link sent to the trash.
+// copy included, and the folder with them: the folder itself is asked, and never the journal, as a catalog rebuilt
+// has none of the links the one before it made, which would stay and keep the data of each file deleted since (the
+// maintainer, 2026-12-10). Nothing is done without apply, or on a disk that cannot be written to. report is told of
+// each link sent to the trash.
 func (s *Session) Guard(ctx context.Context, id string, on bool, report func(*LinkItem) error) error {
 	if !s.apply || !s.writable(id) {
 		return nil
-	}
-	if !on {
-		// Off on a disk the guard never wrote to, there is nothing to remove, and no reason to open the disk.
-		used, err := catalog.GuardUsed(ctx, s.db, id)
-		if err != nil {
-			return fmt.Errorf("catalog: %w", err)
-		}
-		if !used {
-			return nil
-		}
 	}
 	handle, err := s.open(ctx, id)
 	if err != nil || handle == nil || !s.writable(id) {

@@ -171,3 +171,20 @@ With `[ups] enabled = true`, the daemon reads the UPS that `ups.nut` names from 
 - NUT's driver and `upsd` must run, on this machine or another: `upsc ups@localhost ups.status` says `OL` on line power. `upsd` listens on `127.0.0.1:3493` by default; for another machine, its `LISTEN` in `upsd.conf`, and `ups.nut = "ups@<host>"`. Reading takes no account in `upsd.users`.
 - The unit starts after `nut-server.service` when NUT runs here. Atoll shuts nothing down: upsmon keeps that, as ever.
 - A UPS that `upsd` says nothing of for 15 s is an alert, `ups-unreachable`, and the daemon goes on as on line power; one on battery that goes unheard counts as low, as upsmon counts it critical.
+
+## The clock
+
+Atoll reads the time from the machine's clock: an entry leaves the trash once its retention is over, and a copy whose change time is not later than the catalog's is taken for a change no user made (`specs.md` §15.4, §17). A clock that is wrong when the daemon starts, as on a machine whose clock lost its battery, misleads both.
+
+- The unit starts after `time-sync.target`, which waits for the clock only where a service holds it until the clock is synchronized. Enable the one that goes with the machine's time service: `systemctl enable systemd-time-wait-sync.service` with systemd-timesyncd, `systemctl enable chrony-wait.service` with chrony. With none, the target is reached at once.
+- While the clock is behind the newest time the catalog saw, the daemon judges no changed copy, takes nothing from the trash for its age, and dates what goes to the trash that time (`specs.md` §15.6): the alert `clock-behind` says so, and each command on standard error. It ends when the clock is right: `timedatectl`.
+- Nothing tells a clock that is ahead from one that is right: a purge then takes what that clock says has reached its time. Once it is set right, the guard above holds until the clock gets to the times written meanwhile; when that is far, `atoll catalog rebuild` makes a catalog that holds none of them.
+
+## A backup of the catalog put back
+
+The catalog is a cache of what the disks hold, and `atoll catalog rebuild` makes it again from them (`specs.md` §9). A backup, one of the seven beside the catalog (`<catalog folder>/backups/`) or a disk's `Atoll/catalog/catalog.db`, is of use while the catalog is lost or damaged and a rebuild, which reads every copy whole, would take too long.
+
+- Stop the daemon and every `atoll mount`, copy the backup over the catalog, and remove `<catalog>-wal` and `<catalog>-shm` beside it, which SQLite would otherwise play into the backup.
+- A backup is the catalog of the moment it was made. The next scan takes what happened since as any change made while Atoll did not run, and a copy Atoll made since as a user's.
+- When a disk's trash or links name an operation or a file made since, the catalog's next ids would be ones that disk already names: the commands that write and the daemon's passes stop with exit code 1, name the disk and the id found, and write nothing more. Run `atoll catalog rebuild`. The daemon's log says so at each pass, and its alert `catalog-older` once, of high priority, then every 24 h while its passes fail so, as each does from then on while that disk is there: nothing new is taken in and no copy is made, so that a new file is not protected (`specs.md` §23).
+- A rebuild loses what only the catalog knew: which copies Atoll made, the queue, the guards' answers, the standing alerts, where each scrub stopped, and why and when each entry of the trash went (`specs.md` §9).

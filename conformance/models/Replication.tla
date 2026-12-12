@@ -27,7 +27,8 @@ CONSTANTS
     Level,      \* the copies each file wants: replicas + 1 (specs.md §4)
     Phys,       \* [Disks -> Nat]: the physical disk below each disk (specs.md §10, R-06)
     Start,      \* [Files -> SUBSET Disks]: where each file has a copy, in sync and verified, at the start
-    LinkDisks,  \* the disks whose driver lacks RENAME_NOREPLACE: link, then unlink (specs.md §17.1)
+    LinkDisks,  \* the disks whose driver lacks RENAME_NOREPLACE: link, and the source's name let go of through tmp/
+                \* (specs.md §17.1)
     MaxUser,    \* how many times a user writes, replaces, creates or deletes
     MaxCrash,   \* how many times Atoll is killed (kill -9)
     MaxCut,     \* how many power cuts
@@ -182,14 +183,21 @@ PlannedAt(d, f) == (\E p \in PlannedOn(d) : ops[p].f = f /\ ~ops[p].link) \/ Vie
 (* A version some name holds durably, on any disk, missing or not: in the library or in a trash. A part in tmp/ is
    no copy: a file deleted while a replica of it was being made is the user's to lose (specs.md §17, Limits). *)
 Kept == {M(f) : f \in Files} \cup {X(p) : p \in OpIds} \cup LinkNames
-Holds(os, ds, v) == \E d \in Disks, n \in Kept : ds[d][n] # 0 /\ os[ds[d][n]].dver = v
+(* But for the name in tmp/ of a move to the trash still planned: a file that its move through tmp/ took from the
+   source's name, by its plain rename (ghost.taken), waits there for that name to be free (specs.md §17.2), and the
+   operation, planned, is what brings it back. Once the operation is done or undone, nothing would: a file left there
+   then is lost. A file the move only linked there has its own name still: when that one goes, a user took it away,
+   and the link is no copy of theirs. *)
+Waiting(d, n) == \E p \in OpIds : n = T(p) /\ ops[p].k = "trash" /\ ops[p].st = "planned" /\ ops[p].d = d
+Counts(d, n, o) == o # 0 /\ (n \in Kept \/ (Waiting(d, n) /\ o \in ghost.taken))
+Holds(os, ds, v) == \E d \in Disks, n \in Names : Counts(d, n, ds[d][n]) /\ os[ds[d][n]].dver = v
 (* The same without the entries of the trash a transfer of the SSD cache made, which it purges at once (§19): a version
    a user's action leaves only there is the user's to lose, as one whose last copy they edit or delete directly; and
    with the cache, a version the kernel no longer shows at any other name, as once the transfer moved its copy, a name
    the source's sync is about to take away holding it durably still. *)
 Surplus(n) == \E p \in OpIds : n = X(p) /\ ops[p].k = "trash" /\ ops[p].reason = "surplus"
-HoldsKept(os, ds, v) == \E d \in Disks, n \in Kept : ds[d][n] # 0 /\ os[ds[d][n]].dver = v /\ ~Surplus(n)
-SeesKept(os, vs, v) == \E d \in Disks, n \in Kept : vs[d][n] # 0 /\ os[vs[d][n]].ver = v /\ ~Surplus(n)
+HoldsKept(os, ds, v) == \E d \in Disks, n \in Names : Counts(d, n, ds[d][n]) /\ os[ds[d][n]].dver = v /\ ~Surplus(n)
+SeesKept(os, vs, v) == \E d \in Disks, n \in Names : Counts(d, n, vs[d][n]) /\ os[vs[d][n]].ver = v /\ ~Surplus(n)
 UserLost(os, ds, vs, v) == v # 0 /\ (~HoldsKept(os, ds, v) \/ (CacheDisks # {} /\ ~SeesKept(os, vs, v)))
 SyncObjs(os, S) == [o \in DOMAIN os |-> IF o \in S THEN [os[o] EXCEPT !.dver = os[o].ver] ELSE os[o]]
 OnDisk(os, d) == {o \in DOMAIN os : os[o].d = d}
@@ -239,7 +247,9 @@ AllOnline == \A e \in Disks : Up(e) /\ cdisk[e] = "online"
 (* What the view reads a file from (view.Tree.Open, read.policy = "oldest"): the disk it presents, or the next copy that
    holds the file at its path, in the order of §7, a copy set aside after those that are not, when the one it presents
    from the catalog is no longer at its name, as a move of Atoll's own leaves it until its commit (README.md, flaw 9,
-   fixed: the view once read nothing then). *)
+   fixed: the view once read nothing then). Of a file in conflict the view opens no other copy, as each holds its own
+   version (README.md, flaw 73): ViewPresentsLatest, the one use of ReadDisk, claims nothing of such a file, so the
+   definition is not narrowed for it. *)
 HereAt(f, e) == crow[f][e].obj # 0 /\ vol[e][M(f)] = crow[f][e].obj
 ReadDisk(f) ==
     LET d == ViewDisk(f)
@@ -278,7 +288,7 @@ Init ==
     /\ nver = NFiles
     \* vlast: the version a user last wrote through the view; 0 for no claim, as before any or once deleted through it
     /\ ghost = [written |-> {f \in Files : Start[f] # {}}, udest |-> {}, udel |-> {}, latest |-> [f \in Files |-> f], flags |-> {},
-                vlast |-> [f \in Files |-> 0]]
+                vlast |-> [f \in Files |-> 0], taken |-> {}]
     /\ vops = [v \in VIds |-> NoVOp]
     /\ nextV = 1
     /\ vpc = VDown
@@ -424,20 +434,43 @@ PassStart ==
    link follows the table above with the link as its source, and nothing is ever found edited in place"). *)
 Src(p) == IF ops[p].link THEN Ln(ops[p].f) ELSE M(ops[p].f)
 
+(* §17.2: what a move through tmp/ left at <op id>.part is settled before the table looks at the two names (ops.unpark).
+   A file that the source's or the target's name leads to as well loses its name in tmp/. The copy alone there, by the
+   identity its row gives (isCopy), goes to the target when that is free, or else to the source's name. Another file,
+   which the move took from the source's name, or the copy edited, goes back to that name when it is free. With no
+   name to go to it waits there, whatever holds the source's name, the copy too, and the operation stays planned
+   (TrashWaits): the reprise goes on with the disk's next operation (ToResolve; ops.Recover). *)
+UnparkedOf(v0, src, tgt, park, isCopy) ==
+    LET k == v0[park]
+    IN IF k = 0 THEN v0
+       ELSE IF k = v0[src] \/ k = v0[tgt] THEN [v0 EXCEPT ![park] = 0]
+       ELSE IF isCopy /\ v0[tgt] = 0 THEN [v0 EXCEPT ![tgt] = k, ![park] = 0]
+       ELSE IF v0[src] = 0 THEN [v0 EXCEPT ![src] = k, ![park] = 0]
+       ELSE v0
+ParkedCopy(d, p) ==
+    LET key == ops[p].key
+        row == crow[ops[p].f][d]
+    IN vol[d][T(p)] = key /\ ~(row.obj = key /\ objs[key].gen # row.gen)
+Unparked(d, p) == UnparkedOf(vol[d], Src(p), X(p), T(p), ParkedCopy(d, p))
+TrashWaits(d, p) == Unparked(d, p)[T(p)] # 0
+ToResolve(d) == {p \in PlannedOn(d) : ~(ops[p].k = "trash" /\ TrashWaits(d, p))}
+SeenIn(v0, n, key) == IF v0[n] = 0 THEN "absent" ELSE IF key # 0 /\ v0[n] = key THEN "same" ELSE "other"
+
 TrashLook(d, p) ==
     LET f == ops[p].f
         key == ops[p].key
-        sr == Seen(d, Src(p), key)
+        v0 == Unparked(d, p)
+        sr == SeenIn(v0, Src(p), key)
         row == crow[f][d]
         edited == ~ops[p].link /\ (row.obj # key \/ objs[key].gen # row.gen)     \* both names lead to it, edited since
-        tg0 == Seen(d, X(p), key)
+        tg0 == SeenIn(v0, X(p), key)
         tg == IF ~ops[p].link /\ tg0 = "same" /\ sr # "same" /\ row.obj = key /\ objs[key].gen # row.gen THEN "other" ELSE tg0
     IN [tg |-> tg, sr |-> sr, edited |-> edited]
 
 (* What the table of §17.2 makes the two names hold, and whether the operation is done or undone. *)
 TrashNames(d, p) ==
     LET s == TrashLook(d, p)
-        v0 == vol[d]
+        v0 == Unparked(d, p)
     IN CASE s.tg = "same" /\ s.sr = "same" /\ s.edited -> [v0 EXCEPT ![X(p)] = 0]
          [] s.tg = "same" /\ s.sr = "same" -> [v0 EXCEPT ![Src(p)] = 0]
          [] s.tg = "other" /\ s.sr = "absent" -> [v0 EXCEPT ![Src(p)] = v0[X(p)], ![X(p)] = 0]
@@ -449,7 +482,7 @@ TrashOut(d, p) ==
 TrashResolveNames(d, p) ==
     LET v1 == TrashNames(d, p)
     IN /\ vol' = [vol EXCEPT ![d] = v1]
-       /\ dur' = [dur EXCEPT ![d][Src(p)] = v1[Src(p)], ![d][X(p)] = v1[X(p)]]
+       /\ dur' = [dur EXCEPT ![d][Src(p)] = v1[Src(p)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
        /\ objs' = SyncObjs(objs, {v1[Src(p)], v1[X(p)]} \ {0})
 
 RepTrash(d, p) ==
@@ -498,9 +531,9 @@ RepLink(d, p) ==
        /\ UNCHANGED vol
 
 RepriseOp ==
-    /\ pc.ph = "reprise" /\ InSess(pc.d) /\ Ok(pc.d) /\ PlannedOn(pc.d) # {}
+    /\ pc.ph = "reprise" /\ InSess(pc.d) /\ Ok(pc.d) /\ ToResolve(pc.d) # {}
     /\ LET d == pc.d
-           p == Min(PlannedOn(d))
+           p == Min(ToResolve(d))
        IN CASE ops[p].k = "trash" -> RepTrash(d, p)
             [] ops[p].k \in {"link", "unlink"} /\ ops[p].link -> RepLink(d, p)
             [] ops[p].k = "unlink" -> RepUnlink(d, p)
@@ -629,7 +662,7 @@ Droppable(d, q) ==
     /\ ~\E f \in Files : rjob[f][d].on /\ rjob[f][d].part = q
 
 RepriseTidy ==
-    /\ pc.ph = "reprise" /\ InSess(pc.d) /\ Ok(pc.d) /\ PlannedOn(pc.d) = {}
+    /\ pc.ph = "reprise" /\ InSess(pc.d) /\ Ok(pc.d) /\ ToResolve(pc.d) = {}
     /\ LET d == pc.d IN
        vol' = [vol EXCEPT ![d] = [n \in Names |-> IF \E q \in OpIds : n = T(q) /\ Droppable(d, q) THEN 0 ELSE vol[d][n]]]
     /\ pc' = [ph |-> "reprise", d |-> NextIn(pc.d, SessDisks)]
@@ -754,7 +787,9 @@ DecideFile ==
            L == R \ (G \cup O)
            \* invariant 11: a copy decided gone that its disk's trash/ or tmp/ holds, visibly or durably, was Atoll's own
            \* move, but for one the view sent there for a deletion, which a user asked (§21.2)
-           ownTaken == \E g \in G, n \in WorkNames : ~ViewTrashName(g, n) /\ crow[f][g].obj \in {vol[g][n], dur[g][n]}
+           \* (a row of a file made again records no object, and is none of them: made-again-replaces)
+           ownTaken == \E g \in G, n \in WorkNames :
+                           crow[f][g].obj # 0 /\ ~ViewTrashName(g, n) /\ crow[f][g].obj \in {vol[g][n], dur[g][n]}
            deletion == /\ O = {} /\ ~cfile[f].conflict /\ L # {}
                        /\ \A e \in L : look[f][e] = NoLook /\ Peer(f, e, G)
            minSeen == Min({crow[f][g].seen : g \in G \cup O})
@@ -821,7 +856,17 @@ ModifyFile ==
            C == Changed(f)
            vs == {objs[look[f][d].obj].ver : d \in C}
            v == CHOOSE x \in vs : TRUE
-           conflict == (\E d \in C : crow[f][d].st = "stale") \/ Cardinality(vs) > 1
+           \* Copies set aside, each one a disk added may have brought: whatever changed them, a chmod, a rewrite or
+           \* another file in their place, of another content than the file's they are a conflict, of whatever size,
+           \* as no read ever verified one and nothing says that it held the file's version before (the maintainer's
+           \* decisions of 2026-12-09, for a change of the metadata alone, and of 2026-12-10, for every change;
+           \* README.md, Scan and adoption). The file made again while its deletion waits, whose row records no
+           \* object, is its user's own doing, and a modification as it was (made-again-replaces); the model has no
+           \* restore, whose copy to another disk is the other one a write into which stays an edit.
+           asideAll == \A d \in C : Aside(f, d) /\ crow[f][d].obj # 0
+           conflict == \/ \E d \in C : crow[f][d].st = "stale"
+                       \/ Cardinality(vs) > 1
+                       \/ vs # {cfile[f].ver} /\ asideAll
            taken(d) == [crow[f][d] EXCEPT !.obj = look[f][d].obj, !.gen = look[f][d].gen, !.cg = look[f][d].cg,
                           !.gver = objs[look[f][d].obj].ver, !.verified = TRUE, !.doubt = FALSE,
                           !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]
@@ -920,8 +965,14 @@ TrashPick ==
     /\ UNCHANGED <<phys, look, cnt, nver, ghost>>
 
 (* §17.1 steps 2 to 4: the name still holds the copy, compared with its row right before the move; then the move
-   without replacing anything. Without RENAME_NOREPLACE: link, fsync of the file then of the target folder, a look
-   at the source's name (inode, size, mtime), unlink. Write 4 of §6.1, and the first half of write 2. *)
+   without replacing anything. Without RENAME_NOREPLACE (§17.1, Without RENAME_NOREPLACE), no call removes a name only
+   while it holds a given file, so the source's name goes through tmp/, at <op id>.part: a link of it there; a look at
+   that name (inode, size, mtime), then the link from it to the target (TrashTmpLook); fsync of the file then of the
+   target folder (TrashLinkSync); the name in tmp/ removed and a look at the source's name (TrashLetGo); a plain rename
+   of the source's name into tmp/, which takes what it holds when it runs (TrashTake); and what arrived there looked
+   at, another file than the copy given back the name it left (TrashGive). The look and the rename are steps of their
+   own, so that a user's save may come between them (README.md, flaw 71: the look and an unlink were one step of the
+   model, where the code made two calls). Write 4 of §6.1, and the first half of write 2. *)
 TrashMove ==
     /\ pc.ph = "tstep" /\ pc.s = "journaled"
     /\ LET p == pc.p
@@ -938,8 +989,8 @@ TrashMove ==
                   /\ pc' = [ph |-> "trash", i |-> pc.i + 1]
                   /\ UNCHANGED <<objs, vol, ghost>>
              ELSE IF d \in LinkDisks
-             THEN /\ vol' = [vol EXCEPT ![d][X(p)] = key]
-                  /\ pc' = [pc EXCEPT !.s = "linked"]
+             THEN /\ vol' = [vol EXCEPT ![d][T(p)] = key]
+                  /\ pc' = [pc EXCEPT !.s = "tlinked"]
                   /\ UNCHANGED <<objs, ops, tjob, ghost>>
              ELSE /\ vol' = [vol EXCEPT ![d][M(f)] = 0, ![d][X(p)] = key]
                   /\ ghost' = Flag(Flag(ghost, "inv10-replacement", replacing),
@@ -958,38 +1009,102 @@ TrashLinkSync ==
     /\ pc' = [pc EXCEPT !.s = "lsynced"]
     /\ UNCHANGED <<vol, dstat, mgen, cat, sess, look, cnt, nver, ghost>>
 
-TrashUnlink ==
+(* Steps 2 and 3 of a move without RENAME_NOREPLACE: the look at the name in tmp/, where nothing else writes, by the
+   inode, the size and the modification time, then the link from it to the target, which so never holds another file
+   than the copy that look found. An edit since the look right before: the name in tmp/ goes, and tmp/ is synced,
+   so that no name of the operation stays there, durable, once it is committed undone (ops.dropPark; README.md,
+   Modelling mistakes: the code once left that sync out, and the walk took what a power cut would bring back for a
+   move of Atoll's own). *)
+TrashTmpLook ==
+    /\ pc.ph = "tstep" /\ pc.s = "tlinked"
+    /\ LET p == pc.p
+           f == ops[p].f
+           d == ops[p].d
+           key == ops[p].key
+       IN /\ Ok(d)
+          /\ IF vol[d][T(p)] = key /\ objs[key].gen = crow[f][d].gen
+             THEN /\ vol' = [vol EXCEPT ![d][X(p)] = key]
+                  /\ pc' = [pc EXCEPT !.s = "linked"]
+                  /\ UNCHANGED <<dur, ops, tjob>>
+             ELSE /\ vol' = [vol EXCEPT ![d][T(p)] = 0]
+                  /\ dur' = [dur EXCEPT ![d][T(p)] = 0]
+                  /\ ops' = [ops EXCEPT ![p].st = "undone"]
+                  /\ tjob' = [tjob EXCEPT ![f][d] = NoTJob]
+                  /\ pc' = [ph |-> "trash", i |-> pc.i + 1]
+    /\ UNCHANGED <<objs, dstat, mgen, cfile, crow, cdisk, nextOp, rjob, tick, sess, look, cnt, nver, ghost>>
+
+(* Step 5: the name in tmp/ removed, the copy durable at the target, then a look at the source's name. Nothing there, or
+   another file: it stays as it is, and the move is made; the look after it (§17.1, step 4) finds the copy edited
+   through the source's name before that name went, and the move is resolved at once, as a reprise would (TrashResolve).
+   The copy's inode: its name is taken, in a step of its own. *)
+TrashLetGo ==
     /\ pc.ph = "tstep" /\ pc.s = "lsynced"
     /\ LET p == pc.p
            f == ops[p].f
            d == ops[p].d
            key == ops[p].key
-           linked == vol[d][M(f)] = key /\ objs[key].gen = crow[f][d].gen
+           edited == crow[f][d].obj = key /\ objs[key].gen # crow[f][d].gen
+       IN /\ Ok(d)
+          /\ vol' = [vol EXCEPT ![d][T(p)] = 0]
+          \* the source's name no longer the copy's: nothing to take, and tmp/ is synced (ops.takeName)
+          /\ dur' = IF vol[d][M(f)] = key THEN dur ELSE [dur EXCEPT ![d][T(p)] = 0]
+          /\ pc' = [pc EXCEPT !.s = IF vol[d][M(f)] = key THEN "srclooked" ELSE IF edited THEN "resolve" ELSE "moved"]
+    /\ UNCHANGED <<objs, dstat, mgen, cat, sess, look, cnt, nver, ghost>>
+
+(* Step 6: a plain rename of the source's name to <op id>.part, which takes what that name holds when it runs: the copy,
+   or a file a program saved there since the look. Nothing there: the name went by itself. *)
+TrashTake ==
+    /\ pc.ph = "tstep" /\ pc.s = "srclooked"
+    /\ LET p == pc.p
+           f == ops[p].f
+           d == ops[p].d
+           key == ops[p].key
+           edited == crow[f][d].obj = key /\ objs[key].gen # crow[f][d].gen
+       IN /\ Ok(d)
+          /\ IF vol[d][M(f)] = 0
+             THEN \* the name went since the look: nothing to take, and tmp/ is synced (ops.takeName)
+                  /\ dur' = [dur EXCEPT ![d][T(p)] = 0]
+                  /\ pc' = [pc EXCEPT !.s = IF edited THEN "resolve" ELSE "moved"]
+                  /\ UNCHANGED vol
+             ELSE /\ vol' = [vol EXCEPT ![d][T(p)] = vol[d][M(f)], ![d][M(f)] = 0]
+                  /\ pc' = [pc EXCEPT !.s = "taken"]
+                  /\ UNCHANGED dur
+    /\ ghost' = [ghost EXCEPT !.taken = @ \cup ({vol[ops[pc.p].d][M(ops[pc.p].f)]} \ {0, ops[pc.p].key})]
+    /\ UNCHANGED <<objs, dstat, mgen, cat, sess, look, cnt, nver>>
+
+(* Step 6, the look at what arrived in tmp/. The copy: its name there goes, and the move is made. Another file: it goes
+   back to the name it left, by a link, which replaces nothing, synced there, then its folder, and its name in tmp/ goes;
+   while that name holds yet another file it waits in tmp/, made durable there, the operation planned, for a reprise
+   (TrashWaits), and the pass goes on with its next job. *)
+TrashGive ==
+    /\ pc.ph = "tstep" /\ pc.s = "taken"
+    /\ LET p == pc.p
+           f == ops[p].f
+           d == ops[p].d
+           key == ops[p].key
+           x == vol[d][T(p)]
+           edited == crow[f][d].obj = key /\ objs[key].gen # crow[f][d].gen
            replacing == ops[p].reason = "deleted" /\ objs[key].ver = ghost.latest[f] /\ ghost.latest[f] \notin ghost.udel
        IN /\ Ok(d)
-          /\ IF vol[d][M(f)] = 0 /\ crow[f][d].obj = key /\ objs[key].gen # crow[f][d].gen
-             THEN \* the source's name went by itself, but the link no longer holds what the copy's row says: edited
-                  \* through the source's name before it went. The look after the move (§17.1, step 4) finds it is not
-                  \* the copy, and the move is resolved at once, as a reprise would (TrashResolve).
-                  /\ pc' = [pc EXCEPT !.s = "resolve"]
-                  /\ UNCHANGED <<objs, vol, dur, ops, tjob, ghost>>
+          /\ IF x = key
+             THEN /\ vol' = [vol EXCEPT ![d][T(p)] = 0]
+                  /\ ghost' = IF edited THEN ghost
+                              ELSE Flag(Flag(ghost, "inv10-replacement", replacing),
+                                        "inv10-unchanged", objs[key].ver # crow[f][d].gver)
+                  /\ pc' = [pc EXCEPT !.s = IF edited THEN "resolve" ELSE "moved"]
+                  /\ dur' = [dur EXCEPT ![d][T(p)] = 0]
+                  /\ UNCHANGED objs
              ELSE IF vol[d][M(f)] = 0
-             THEN \* the source's name went by itself: the link is the file's name now, the move is done
-                  /\ pc' = [pc EXCEPT !.s = "moved"]
-                  /\ UNCHANGED <<objs, vol, dur, ops, tjob, ghost>>
-             ELSE IF ~linked
-             THEN \* an edit or a replacement since the look: the link goes, the outcome is changed, undone
-                  /\ vol' = [vol EXCEPT ![d][X(p)] = 0]
-                  /\ ops' = [ops EXCEPT ![p].st = "undone"]
-                  /\ tjob' = [tjob EXCEPT ![f][d] = NoTJob]
+             THEN /\ vol' = [vol EXCEPT ![d][M(f)] = x, ![d][T(p)] = 0]
+                  /\ dur' = [dur EXCEPT ![d][M(f)] = x, ![d][T(p)] = 0]
+                  /\ objs' = SyncObjs(objs, {x})
+                  /\ pc' = [pc EXCEPT !.s = IF edited THEN "resolve" ELSE "moved"]
+                  /\ UNCHANGED ghost
+             ELSE /\ dur' = [dur EXCEPT ![d][T(p)] = x]
+                  /\ objs' = SyncObjs(objs, {x})
                   /\ pc' = [ph |-> "trash", i |-> pc.i + 1]
-                  /\ UNCHANGED <<objs, dur, ghost>>
-             ELSE /\ vol' = [vol EXCEPT ![d][M(f)] = 0]
-                  /\ ghost' = Flag(Flag(ghost, "inv10-replacement", replacing),
-                                   "inv10-unchanged", objs[key].ver # crow[f][d].gver)
-                  /\ pc' = [pc EXCEPT !.s = "moved"]
-                  /\ UNCHANGED <<objs, dur, ops, tjob>>
-    /\ UNCHANGED <<dstat, mgen, cfile, crow, cdisk, nextOp, rjob, tick, sess, look, cnt, nver>>
+                  /\ UNCHANGED <<vol, ghost>>
+    /\ UNCHANGED <<dstat, mgen, cat, sess, look, cnt, nver>>
 
 (* §17.1, step 4, and §17.2: a move whose look after it found that what moved is not the copy is resolved at once, as a
    reprise would, from what both names hold then: first the names, as the table says, each made durable; then the
@@ -1018,7 +1133,8 @@ TrashResolved ==
     /\ UNCHANGED <<phys, cdisk, nextOp, tick, sess, look, cnt, nver>>
 
 (* §17.1 step 5: fsync of the file at its new name, then of the target folder (target-synced); the time of the
-   source's folder restored, then its fsync (source-synced). *)
+   source's folder restored, then its fsync (source-synced). A move through tmp/ synced tmp/ as it ended, before any
+   of these, so that no name stays there once the operation is committed (ops.takeName; TrashLetGo, TrashTake, TrashGive). *)
 TrashSync ==
     /\ pc.ph = "tstep" /\ pc.s \in {"moved", "tsynced"}
     /\ LET p == pc.p
@@ -1230,7 +1346,10 @@ CopyRecheck ==
 
 (* The re-read without cache against the chunk hashes, which gives the whole-file hash, recorded before anything is
    renamed with what the part is then, its change time among it (part_look; verified); one that is not the file's hash
-   drops the copy as changed. *)
+   drops the copy as changed. No instance reaches that drop, an assertion of FALSE in it stopping none (2026-12-11):
+   nothing rots here and no read goes wrong, so a part holds what its source held. In the code a source that is still
+   what it was when the copy began, and does not read as its file's hash, is asked what the scrub asks (§14.2), which
+   is Scrub.tla's whole read. *)
 CopyVerify ==
     /\ pc.ph = "cstep" /\ pc.s = "synced"
     /\ LET p == pc.p
@@ -1530,7 +1649,7 @@ XferLinkCommit ==
 
 (* ops.PurgeEntry: the file in the trash looked at by its inode, then unlinked: another file there stays, undone. The
    copies on data disks are looked at right before (XHeld), which the model takes in the same step as the unlink, as
-   it takes the look and the act of the daemon's moves: one that is not as its row says, or on a disk that cannot be
+   it takes the look and the act of the daemon's moves that one call makes: one that is not as its row says, or on a disk that cannot be
    read, undoes the purge, the entry kept in the cache's trash (README.md, flaw 8, fixed: the purge once leaned on the
    catalog alone). *)
 XferPurge ==
@@ -1902,11 +2021,16 @@ VStop ==
    look right before it; at a reprise, the copy's row in the catalog, when one records that object. The trash's name
    alone holding the copy's object is the copy only with that gen, and with no row its inode is all there is; both names
    leading to it are one file, edited since or not, as no row can say otherwise. *)
+VUnparked(d, v, hasRow, rgen) ==
+    LET o == vops[v]
+        isCopy == vol[d][T(o.p)] = o.key /\ ~(hasRow /\ objs[o.key].gen # rgen)
+    IN UnparkedOf(vol[d], M(o.f), X(o.p), T(o.p), isCopy)
 VTrashLook(d, v, hasRow, rgen) ==
     LET o == vops[v]
-        sr == Seen(d, M(o.f), o.key)
+        v0 == VUnparked(d, v, hasRow, rgen)
+        sr == SeenIn(v0, M(o.f), o.key)
         edited == ~hasRow \/ objs[o.key].gen # rgen
-        tg0 == Seen(d, X(o.p), o.key)
+        tg0 == SeenIn(v0, X(o.p), o.key)
         tg == IF tg0 = "same" /\ sr # "same" /\ hasRow /\ edited THEN "other" ELSE tg0
     IN [tg |-> tg, sr |-> sr, edited |-> edited]
 VTrashOut(d, v, hasRow, rgen) ==
@@ -1918,14 +2042,16 @@ VTrashResolveNames(d, v, hasRow, rgen) ==
     LET f == vops[v].f
         p == vops[v].p
         s == VTrashLook(d, v, hasRow, rgen)
-        v0 == vol[d]
+        v0 == VUnparked(d, v, hasRow, rgen)
         v1 == CASE s.tg = "same" /\ s.sr = "same" /\ s.edited -> [v0 EXCEPT ![X(p)] = 0]
                 [] s.tg = "same" /\ s.sr = "same" -> [v0 EXCEPT ![M(f)] = 0]
                 [] s.tg = "other" /\ s.sr = "absent" -> [v0 EXCEPT ![M(f)] = v0[X(p)], ![X(p)] = 0]
                 [] OTHER -> v0
     IN /\ vol' = [vol EXCEPT ![d] = v1]
-       /\ dur' = [dur EXCEPT ![d][M(f)] = v1[M(f)], ![d][X(p)] = v1[X(p)]]
+       /\ dur' = [dur EXCEPT ![d][M(f)] = v1[M(f)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
        /\ objs' = SyncObjs(objs, {v1[M(f)], v1[X(p)]} \ {0})
+(* §17.2: what the deletion's move through tmp/ left there has no name to go to, and the operation stays planned. *)
+VTrashWaits(d, v) == VUnparked(d, v, VRowHas(v), VRowGen(v))[T(vops[v].p)] # 0
 
 (* §21.2, The view's journal: what the view left planned, in the order of the ids, on each disk it holds a handle on;
    one on another disk stays planned, for its next start (writer.Reprise). A file made is done when something is at its
@@ -1951,6 +2077,8 @@ VRepriseOp ==
                       /\ ops' = [ops EXCEPT ![o.p].st = "undone"]
                       /\ vops' = [vops EXCEPT ![v].st = "undone"]
                       /\ vpc' = next /\ UNCHANGED <<objs, ghost>>
+                 [] o.k = "unlink" /\ VTrashWaits(d, v) ->
+                      /\ vpc' = next /\ UNCHANGED <<objs, vol, dur, ops, vops, ghost>>
                  [] o.k = "unlink" ->
                       /\ VTrashResolveNames(d, v, VRowHas(v), VRowGen(v))
                       /\ vpc' = [ph |-> "vrepcommit", v |-> v, out |-> VTrashOut(d, v, VRowHas(v), VRowGen(v))]
@@ -2192,13 +2320,32 @@ VDelMove ==
                   /\ vpc' = VIdle
                   /\ UNCHANGED vol
              ELSE IF d \in LinkDisks
-             THEN /\ vol' = [vol EXCEPT ![d][X(o.p)] = src]
-                  /\ vpc' = [vpc EXCEPT !.s = "linked"]
+             THEN /\ vol' = [vol EXCEPT ![d][T(o.p)] = src]
+                  /\ vpc' = [vpc EXCEPT !.s = "tlinked"]
                   /\ UNCHANGED <<ops, vops>>
              ELSE /\ vol' = [vol EXCEPT ![d][M(o.f)] = 0, ![d][X(o.p)] = src]
                   /\ vpc' = [vpc EXCEPT !.s = "after"]
                   /\ UNCHANGED <<ops, vops>>
     /\ UNCHANGED <<objs, dur, dstat, mgen, cfile, crow, cdisk, nextOp, rjob, tjob, tick, pc, sess, look, cnt, nver, ghost, nextV,
+                   vsess, vpart, vfile>>
+
+(* The look at the name in tmp/ (inode, size, mtime), then the link from it to the trash's name: another file than the
+   copy the deletion looked at, or that copy edited, and the name in tmp/ goes, undone (TrashTmpLook). *)
+VDelTmpLook ==
+    /\ vpc.ph = "del" /\ vpc.s = "tlinked"
+    /\ LET o == vops[vpc.v]
+           d == o.d
+       IN /\ VOk(d)
+          /\ IF vol[d][T(o.p)] = o.key /\ objs[o.key].gen = o.gen
+             THEN /\ vol' = [vol EXCEPT ![d][X(o.p)] = o.key]
+                  /\ vpc' = [vpc EXCEPT !.s = "linked"]
+                  /\ UNCHANGED <<dur, ops, vops>>
+             ELSE /\ vol' = [vol EXCEPT ![d][T(o.p)] = 0]
+                  /\ dur' = [dur EXCEPT ![d][T(o.p)] = 0]
+                  /\ ops' = [ops EXCEPT ![o.p].st = "undone"]
+                  /\ vops' = [vops EXCEPT ![vpc.v].st = "undone"]
+                  /\ vpc' = VIdle
+    /\ UNCHANGED <<objs, dstat, mgen, cfile, crow, cdisk, nextOp, rjob, tjob, tick, pc, sess, look, cnt, nver, ghost, nextV,
                    vsess, vpart, vfile>>
 
 VDelLinkSync ==
@@ -2210,26 +2357,57 @@ VDelLinkSync ==
     /\ vpc' = [vpc EXCEPT !.s = "lsynced"]
     /\ UNCHANGED <<vol, dstat, mgen, cat, pc, sess, look, cnt, nver, ghost, vops, nextV, vsess, vpart, vfile>>
 
-(* The look at the source's name before the unlink: inode, size and modification time, as the link moved the change
-   time. Gone by itself, the link is the file's name now; another file or an edit, the link goes, undone. *)
-VDelUnlink ==
+(* The name in tmp/ removed, then the look at the source's name: nothing there or another file, and it stays as it is;
+   the copy's inode, and its name is taken, in a step of its own (TrashLetGo). *)
+VDelLetGo ==
     /\ vpc.ph = "del" /\ vpc.s = "lsynced"
     /\ LET o == vops[vpc.v]
            d == o.d
-           src == vol[d][M(o.f)]
        IN /\ VOk(d)
-          /\ IF src = 0
-             THEN /\ vpc' = [vpc EXCEPT !.s = "after"] /\ UNCHANGED <<vol, ops, vops>>
-             ELSE IF src # o.key \/ objs[o.key].gen # o.gen
-             THEN /\ vol' = [vol EXCEPT ![d][X(o.p)] = 0]
-                  /\ ops' = [ops EXCEPT ![o.p].st = "undone"]
-                  /\ vops' = [vops EXCEPT ![vpc.v].st = "undone"]
-                  /\ vpc' = VIdle
-             ELSE /\ vol' = [vol EXCEPT ![d][M(o.f)] = 0]
+          /\ vol' = [vol EXCEPT ![d][T(o.p)] = 0]
+          /\ dur' = IF vol[d][M(o.f)] = o.key THEN dur ELSE [dur EXCEPT ![d][T(o.p)] = 0]
+          /\ vpc' = [vpc EXCEPT !.s = IF vol[d][M(o.f)] = o.key THEN "srclooked" ELSE "after"]
+    /\ UNCHANGED <<objs, dstat, mgen, cat, pc, sess, look, cnt, nver, ghost, vops, nextV, vsess, vpart, vfile>>
+
+(* The plain rename of the source's name into tmp/, which takes what it holds when it runs (TrashTake). *)
+VDelTake ==
+    /\ vpc.ph = "del" /\ vpc.s = "srclooked"
+    /\ LET o == vops[vpc.v]
+           d == o.d
+       IN /\ VOk(d)
+          /\ IF vol[d][M(o.f)] = 0
+             THEN /\ dur' = [dur EXCEPT ![d][T(o.p)] = 0]
+                  /\ vpc' = [vpc EXCEPT !.s = "after"] /\ UNCHANGED vol
+             ELSE /\ vol' = [vol EXCEPT ![d][T(o.p)] = vol[d][M(o.f)], ![d][M(o.f)] = 0]
+                  /\ vpc' = [vpc EXCEPT !.s = "taken"]
+                  /\ UNCHANGED dur
+    /\ ghost' = [ghost EXCEPT !.taken = @ \cup ({vol[vops[vpc.v].d][M(vops[vpc.v].f)]} \ {0, vops[vpc.v].key})]
+    /\ UNCHANGED <<objs, dstat, mgen, cat, pc, sess, look, cnt, nver, vops, nextV, vsess, vpart, vfile>>
+
+(* What arrived in tmp/: the copy, whose name there goes; another file, which goes back to the name it left, synced
+   there, and waits in tmp/ while that name holds yet another, made durable there, the operations planned for the
+   view's reprise (TrashGive). *)
+VDelGive ==
+    /\ vpc.ph = "del" /\ vpc.s = "taken"
+    /\ LET o == vops[vpc.v]
+           d == o.d
+           x == vol[d][T(o.p)]
+       IN /\ VOk(d)
+          /\ IF x = o.key
+             THEN /\ vol' = [vol EXCEPT ![d][T(o.p)] = 0]
+                  /\ dur' = [dur EXCEPT ![d][T(o.p)] = 0]
                   /\ vpc' = [vpc EXCEPT !.s = "after"]
-                  /\ UNCHANGED <<ops, vops>>
-    /\ UNCHANGED <<objs, dur, dstat, mgen, cfile, crow, cdisk, nextOp, rjob, tjob, tick, pc, sess, look, cnt, nver, ghost, nextV,
-                   vsess, vpart, vfile>>
+                  /\ UNCHANGED objs
+             ELSE IF vol[d][M(o.f)] = 0
+             THEN /\ vol' = [vol EXCEPT ![d][M(o.f)] = x, ![d][T(o.p)] = 0]
+                  /\ dur' = [dur EXCEPT ![d][M(o.f)] = x, ![d][T(o.p)] = 0]
+                  /\ objs' = SyncObjs(objs, {x})
+                  /\ vpc' = [vpc EXCEPT !.s = "after"]
+             ELSE /\ dur' = [dur EXCEPT ![d][T(o.p)] = x]
+                  /\ objs' = SyncObjs(objs, {x})
+                  /\ vpc' = VIdle
+                  /\ UNCHANGED vol
+    /\ UNCHANGED <<dstat, mgen, cat, pc, sess, look, cnt, nver, ghost, vops, nextV, vsess, vpart, vfile>>
 
 (* §17.1, step 4: afterwards the trash's name must hold the copy, by its inode, size and modification time. Otherwise
    the move is resolved at once by the table of §17.2, as the daemon resolves one (writer.afterFailedTrash; README.md, flaw
@@ -2257,7 +2435,8 @@ VDelResolved ==
     /\ vpc' = VIdle
     /\ UNCHANGED <<phys, cfile, crow, cdisk, nextOp, rjob, tjob, tick, pc, sess, look, cnt, nver, nextV, vsess, vpart, vfile>>
 
-(* §17.1 step 5: fsync of the file at its new name and of the trash's folder, then of the source's folder. *)
+(* §17.1 step 5: fsync of the file at its new name and of the trash's folder, then of the source's folder; a move
+   through tmp/ synced tmp/ as it ended, before these (VDelLetGo, VDelTake, VDelGive). *)
 VDelSync ==
     /\ vpc.ph = "del" /\ vpc.s \in {"moved", "tsynced"}
     /\ LET o == vops[vpc.v]
@@ -2281,7 +2460,8 @@ VDelFinish ==
 
 (* A disk that cannot be relied on at any step of a deletion: its operations stay planned, for the view's reprise. *)
 VDelLost ==
-    /\ vpc.ph = "del" /\ vpc.s \in {"journaled", "looked", "linked", "lsynced", "after", "moved", "tsynced"}
+    /\ vpc.ph = "del" /\ vpc.s \in {"journaled", "looked", "tlinked", "linked", "lsynced", "srclooked", "taken", "after",
+                                    "moved", "tsynced"}
     /\ ~VOk(vops[vpc.v].d)
     /\ vpc' = VIdle
     /\ UNCHANGED <<phys, cat, pc, sess, look, cnt, nver, ghost, vops, nextV, vsess, vpart, vfile>>
@@ -2294,7 +2474,7 @@ ViewSys ==
     \/ VStart \/ VCheck \/ VRepriseOp \/ VRepriseCommit \/ VRepriseEnd
     \/ VCreateMake \/ VPartBegin \/ VPartMake \/ VPartsDone \/ VClose
     \/ \E e \in Disks : VPartSeal(e) \/ VPartWritten(e) \/ VPartDrop(e)
-    \/ VDelLook \/ VDelMove \/ VDelLinkSync \/ VDelUnlink \/ VDelAfter \/ VDelResolved \/ VDelSync \/ VDelFinish \/ VDelLost
+    \/ VDelLook \/ VDelMove \/ VDelTmpLook \/ VDelLinkSync \/ VDelLetGo \/ VDelTake \/ VDelGive \/ VDelAfter \/ VDelResolved \/ VDelSync \/ VDelFinish \/ VDelLost
 
 -----------------------------------------------------------------------------
 
@@ -2304,7 +2484,8 @@ Atoll ==
     \/ WalkStart \/ WalkEnd \/ WalkDone
     \/ DecideFile \/ DecideSkip \/ DecideDone
     \/ ModifyFile \/ ModifySkip \/ ModifyDone
-    \/ TrashPick \/ TrashMove \/ TrashLinkSync \/ TrashUnlink \/ TrashResolve \/ TrashResolved \/ TrashSync \/ TrashCommit
+    \/ TrashPick \/ TrashMove \/ TrashTmpLook \/ TrashLinkSync \/ TrashLetGo \/ TrashTake \/ TrashGive
+    \/ TrashResolve \/ TrashResolved \/ TrashSync \/ TrashCommit
     \/ TrashLost
     \/ PlanStep
     \/ CopyPick \/ CopyPart \/ CopyKey \/ CopySourceLost \/ CopyData \/ CopyRecheck \/ CopyVerify
@@ -2374,10 +2555,12 @@ Inv11_OwnOpsNotUsers ==
             (crow[f][d].obj = o \/ \E p \in OpIds : ops[p].k = "create" /\ ops[p].st = "planned" /\ ops[p].d = d /\ ops[p].f = f)
 
 (* 12. The journal comes first: every part in a tmp/ and every entry in a trash, visible or durable, is named by an
-   operation of that disk that the catalog committed. *)
+   operation of that disk that the catalog committed: a part by its copy's, and the name a move to the trash goes
+   through in tmp/ by that move's (§17.1, Without RENAME_NOREPLACE). *)
 Inv12_JournalFirst ==
     /\ \A d \in Disks, p \in OpIds :
-        /\ (vol[d][T(p)] # 0 \/ dur[d][T(p)] # 0) => (ops[p].k = "create" /\ ops[p].d = d)
+        /\ (vol[d][T(p)] # 0 \/ dur[d][T(p)] # 0)
+           => ((ops[p].k = "create" \/ (ops[p].k = "trash" /\ ~ops[p].link /\ d \in LinkDisks)) /\ ops[p].d = d)
         /\ (vol[d][X(p)] # 0 \/ dur[d][X(p)] # 0) => (ops[p].k = "trash" /\ ops[p].d = d)
     \* and every link of the guard, by an operation link of that disk and file
     /\ \A d \in Disks, f \in Files : Guard # "none" =>

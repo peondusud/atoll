@@ -75,6 +75,10 @@ func TestAnExchangeThatTookAnotherFileIsExchangedBack(t *testing.T) {
 		t.Fatalf("the exchange back made %q", back)
 	}
 	for i, call := range back {
+		// A close that fails says nothing: each name and each folder was synced before it (closes).
+		if closing(call) {
+			continue
+		}
 		where := fmt.Sprintf("call %d of %d (%s) of the exchange back failing", i+1, len(back), call)
 		mount, _, err := run(i + 1)
 		if errors.Is(err, ErrExchangedBack) || !errors.Is(err, ErrGone) {
@@ -128,10 +132,12 @@ func TestARenameThatTookAnotherFilePutsItBack(t *testing.T) {
 	}
 }
 
-// A move without RENAME_NOREPLACE whose source's name took another file once the link was made and durable keeps that
-// file at its name and drops the link: a replacement since the look must not lose its name for what was linked, and
-// nothing moved, ErrGone. A disk that fails that unlink is the disk lost, the link kept (specs.md §17.1).
-func TestALinkWhoseSourceTookAnotherFileGoes(t *testing.T) {
+// A move without RENAME_NOREPLACE whose source's name took another file once its copy was linked in tmp/ keeps that
+// file at its name and moves the copy from the name in tmp/, which holds what the look found: a replacement since the
+// look is a file saved after the move, as on a driver whose rename is one step, and the link at the target never is of
+// another file than the copy. A disk that fails the unlink of the name in tmp/ is the disk lost, the copy at its new
+// name, the name in tmp/ left for the reprise (specs.md §17.1).
+func TestALinkedMoveWhoseSourceTookAnotherFileIsMade(t *testing.T) {
 	const saved = "a file saved at a"
 	for _, fails := range []bool{false, true} {
 		mount := newMount(t)
@@ -140,19 +146,60 @@ func TestALinkWhoseSourceTookAnotherFileGoes(t *testing.T) {
 		op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: row.FileKey.String}
 		hook := onceAfter("link", "stat", func() { save(t, mount, "media/a", saved) }, asNTFS3G)
 		_, _, err := openAt(t, mount, func(call, name string) error {
-			if fails && call == "unlink" && name == "b" {
+			if fails && call == "unlink" && name == "7.part" {
 				return syscall.EIO
 			}
 			return hook(call, name)
 		}).RenameFile(op, row)
 		switch {
-		case !holding(mount, "media/a", saved):
-			t.Errorf("failing %v: the file saved is not at its name", fails)
-		case !fails && (!errors.Is(err, ErrGone) || !absent(mount, "media/b")):
-			t.Errorf("%v; the link there: %v", err, !absent(mount, "media/b"))
-		case fails && (!errors.Is(err, ErrDiskLost) || !holding(mount, "media/b", "film")):
-			t.Errorf("the unlink failing: %v; the link there: %v", err, !absent(mount, "media/b"))
+		case !holding(mount, "media/a", saved) || !holding(mount, "media/b", "film"):
+			t.Errorf("failing %v: the file saved is not at its name, or the copy not at its new one", fails)
+		case !fails && (err != nil || !absent(mount, "Atoll/tmp/7.part")):
+			t.Errorf("%v; the name in tmp/ there: %v", err, !absent(mount, "Atoll/tmp/7.part"))
+		case fails && (!errors.Is(err, ErrDiskLost) || !holding(mount, "Atoll/tmp/7.part", "film")):
+			t.Errorf("the unlink failing: %v; the name in tmp/ there: %v", err, !absent(mount, "Atoll/tmp/7.part"))
 		}
+	}
+}
+
+// A copy edited or replaced at its name before its link in tmp/ is not moved: the look at the name in tmp/ finds what
+// the link took, the link goes, nothing is at the target, ErrGone (specs.md §17.1).
+func TestALinkedMoveOfAnotherFileThanTheCopyMovesNothing(t *testing.T) {
+	const saved = "a file saved at a"
+	mount := newMount(t)
+	put(t, mount, "media/a", "film")
+	row := rowAt(t, mount, "a")
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: row.FileKey.String}
+	hook := once("link", func() { save(t, mount, "media/a", saved) }, asNTFS3G)
+	_, _, err := openAt(t, mount, hook).RenameFile(op, row)
+	if !errors.Is(err, ErrGone) || !holding(mount, "media/a", saved) || !absent(mount, "media/b") || !absent(mount, "Atoll/tmp/7.part") {
+		t.Errorf("%v; at b: %v; in tmp/: %v", err, !absent(mount, "media/b"), !absent(mount, "Atoll/tmp/7.part"))
+	}
+}
+
+// A file found at the target of a move through tmp/ that is not the copy was saved there since, as that move brings
+// nothing but the copy it looked at: it stays at that name, where the same on a driver whose rename is one step may be
+// what the rename brought, and goes back (specs.md §15.12, step 4, §17.1).
+func TestWhatIsSavedAtTheTargetOfALinkedMoveStays(t *testing.T) {
+	const saved = "a file saved at b"
+	mount := newMount(t)
+	put(t, mount, "media/a", "film")
+	row := rowAt(t, mount, "a")
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: row.FileKey.String}
+	// The rename's look at its target is the first stat of b once tmp/ is synced for the name that went.
+	hook := onceAfter("sync", "stat", func() { save(t, mount, "media/b", saved) }, asNTFS3G)
+	synced := false
+	_, _, err := openAt(t, mount, func(call, name string) error {
+		if call == "sync" && name == "tmp" {
+			synced = true
+		}
+		if !synced {
+			return asNTFS3G(call, name)
+		}
+		return hook(call, name)
+	}).RenameFile(op, row)
+	if !errors.Is(err, ErrGone) || !holding(mount, "media/b", saved) || !absent(mount, "media/a") {
+		t.Errorf("%v; the file saved at b: %v; a name at a: %v", err, holding(mount, "media/b", saved), !absent(mount, "media/a"))
 	}
 }
 

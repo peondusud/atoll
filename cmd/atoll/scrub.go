@@ -107,7 +107,12 @@ func runScrub(configPath string, args []string, stdout, stderr io.Writer) int {
 }
 
 func scrub(ctx context.Context, c *config.Config, m disks.Machine, p *scrubArgs) (out *jobs.ScrubOutcome, err error) {
-	db, err := catalog.OpenPool(ctx, catalogPath(c), c.PoolID)
+	// A dry run holds no lock, and brings nothing up to date (specs.md §9, §25).
+	open := catalog.OpenPool
+	if p.dryRun {
+		open = catalog.OpenPoolAsItIs
+	}
+	db, err := open(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

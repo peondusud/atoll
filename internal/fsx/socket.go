@@ -14,8 +14,9 @@ import (
 )
 
 // ListenSocket makes a Unix socket of the system disk with mode 0660, never wider for a moment, in a folder that must
-// be there already: the local API's (specs.md §25.1). A socket an earlier run left at that path is replaced; anything
-// else there stays, and is an error. Closing the listener removes the socket.
+// be there already: the local API's (specs.md §25.1). A socket an earlier run left at that path, one nothing listens
+// on, is replaced; one that still answers, and anything else there, stays, and is an error. Closing the listener
+// removes the socket.
 func ListenSocket(ctx context.Context, path string) (net.Listener, error) {
 	if _, err := os.Stat(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("its folder: %w", err)
@@ -27,6 +28,9 @@ func ListenSocket(ctx context.Context, path string) (net.Listener, error) {
 	case st.Mode().Type() != fs.ModeSocket:
 		return nil, fmt.Errorf("%s is no socket, and stays", path)
 	default:
+		if err := nobodyListens(ctx, path); err != nil {
+			return nil, err
+		}
 		if err := os.Remove(path); err != nil {
 			return nil, fmt.Errorf("the socket an earlier run left: %w", err)
 		}
@@ -42,6 +46,23 @@ func ListenSocket(ctx context.Context, path string) (net.Listener, error) {
 		return nil, errors.Join(fmt.Errorf("%w", err), l.Close())
 	}
 	return l, nil
+}
+
+// nobodyListens says that the socket at a path is one an earlier run left: a connection to it is refused. One that is
+// made is another daemon's, whose place is not taken; one that fails any other way, as on a socket of another kind or
+// one whose queue is full, says nothing of who listens, and the socket stays too. A connection to a Unix socket is
+// made or fails at once: nothing here waits.
+func nobodyListens(ctx context.Context, path string) error {
+	c, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	switch {
+	case err == nil:
+		_ = c.Close()
+		return fmt.Errorf("%s still answers, and stays: another daemon listens there", path)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return nil
+	default:
+		return fmt.Errorf("%s may still be listened on, and stays: %w", path, err)
+	}
 }
 
 // Peer is who connected to a Unix socket, as the kernel recorded it when the connection was made (SO_PEERCRED): the

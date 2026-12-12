@@ -22,8 +22,11 @@ const requestTimeout = 10 * time.Second
 type Server interface {
 	// Name is the configuration table that sets the server.
 	Name() string
-	// Scan asks the server to scan folders, each a path relative to the top of the view, as the server sees them.
-	Scan(ctx context.Context, folders []string) error
+	// Scan asks the server to scan folders, each a path relative to the top of the view, as the server sees them. It
+	// gives the folders the server was told of: all of them with no error, those asked before its time ran out when it
+	// did, the rest then tried again later, and none when the server did not answer 2xx, which is tried again with all
+	// it was to be told (specs.md §21.5).
+	Scan(ctx context.Context, folders []string) (told []string, err error)
 	// Check asks the server something that changes nothing, which its token or key must open: atoll notify test.
 	Check(ctx context.Context) error
 }
@@ -118,6 +121,31 @@ func do(client *http.Client, req *http.Request, limit int64) ([]byte, error) {
 // endpoint joins a server's URL and a path.
 func endpoint(base, path string) string {
 	return strings.TrimRight(base, "/") + path
+}
+
+// unreadAddress is the answer for a media server's address that makes no request, as net/url does not read it, though
+// the configuration's schema takes it: an escape that is none, a port that is no number, a control character. It names
+// the key that holds the address and quotes nothing of it, neither whole nor the part net/url's own error names: an
+// address may hold a user and a password, which a "/" in it turns into what net/url takes for a port (specs.md §24.4).
+func unreadAddress(key string) error {
+	return errors.New(key + ": not an address that can be read, as a % escape, a host, a port or a character in it is not valid; " +
+		"it is not shown, as it may hold a secret")
+}
+
+// toldWithin gives what a notification that failed told its server of, when done of the things it was to ask were
+// asked and folders[i] is told by the first need[i] of them: those folders when its time ran out, its budget's or
+// its caller's, and none when the server did not answer 2xx within the time of a request.
+func toldWithin(budget context.Context, folders []string, need []int, done int) []string {
+	if budget.Err() == nil {
+		return nil
+	}
+	var told []string
+	for i, f := range folders {
+		if need[i] <= done {
+			told = append(told, f)
+		}
+	}
+	return told
 }
 
 // requestContext gives a request its time.

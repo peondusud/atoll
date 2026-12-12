@@ -21,8 +21,21 @@ type ModCopy struct {
 	// CtimeNotLater says that a changed copy's change time, as its look found it, is not later than its row's: no
 	// user changed it, as any change moves the change time forward and no program can set it back.
 	CtimeNotLater bool
-	Readable      bool   // its disk can be read in this pass
-	Hash          []byte // what a read gave, nil until it is read
+	Readable      bool // its disk can be read in this pass
+	// Aside says that the copy is set aside (SetAside): no read has verified it, and it may hold an older version of
+	// the file, of its size, that a disk added brought (specs.md §7).
+	Aside bool
+	// Chosen says of a copy set aside that its user chose or made that version there, as the catalog tells: the copy an
+	// atoll trash restore --to made, by its operation in ops (specs.md §17.4), or the file made again while its deletion
+	// waits, a row with no file key (specs.md §15.10). A write into it is an edit, as for any copy. It says nothing of a
+	// copy that is not set aside.
+	Chosen bool
+	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
+	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
+	MtimeMoved bool
+	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
+	Unreadable bool
+	Hash       []byte // what a read gave, nil until it is read
 }
 
 // ModInput is a file a copy of which may have changed. Hash is the file's, nil when it has none, and Running says
@@ -62,7 +75,8 @@ type ModDecision struct {
 
 // Modify says what a pass does with a file whose copy is edited or replaced (specs.md §15.4). It reads nothing:
 // asked with copies not yet read, it says which to read, and asked again with what they gave, it decides. An error
-// means a value outside its closed list, a pending copy, or a disk or position that appears twice.
+// means a value outside its closed list, a pending copy, a disk or position that appears twice, or what only a changed
+// copy has on one that is not.
 func Modify(in *ModInput) (ModDecision, error) {
 	g, err := gate(in)
 	if err != nil || g.kind != "" {
@@ -71,25 +85,37 @@ func Modify(in *ModInput) (ModDecision, error) {
 	copies, changed, others := g.copies, g.changed, g.others
 	d := ModDecision{Changed: disksOf(changed)}
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
-	// power cut that left it empty or short, or a disk put back from an older image; or the changed copies differ.
-	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater }) ||
+	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
+	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
+	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ.
+	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater || c.Unreadable }) ||
 		slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
 		d.Kind = ModConflict
 		return d, nil
 	}
-	if changed[0].Size != in.Size && len(changed) == 1 {
-		d.Kind, d.Stale = ModModified, disksOf(others)
-		return d, nil
+	// A copy set aside was never read, so nothing says that it held the file's version before its change (specs.md
+	// §7): an older version a disk added brought, touched or written into, holds another content than the file's, which
+	// no change of it makes the file's. Where each changed copy is one, what would be a modification is a conflict, every
+	// version kept where it is (the maintainer, 2026-12-09, and of every change, 2026-12-10); decided as modified, it
+	// went over the pool's verified copies, theirs to the trash. One its user chose or made there is another matter: a
+	// write into it is an edit (keptAside).
+	aside := !slices.ContainsFunc(changed, func(c *ModCopy) bool { return !keptAside(c, in.Size) })
+	if changed[0].Size != in.Size {
+		// Another size is another content, with nothing read.
+		if aside {
+			d.Kind = ModConflict
+			return d, nil
+		}
+		if len(changed) == 1 {
+			d.Kind, d.Stale = ModModified, disksOf(others)
+			return d, nil
+		}
 	}
 	var reference *ModCopy
 	if changed[0].Size == in.Size && in.Hash == nil && len(others) > 0 {
-		at := slices.IndexFunc(others, func(c *ModCopy) bool {
-			return c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) && c.Readable
-		})
-		if at < 0 {
+		if reference = referenceOf(others); reference == nil {
 			return ModDecision{Kind: ModWait}, nil
 		}
-		reference = others[at]
 	}
 	if read := toRead(copies, changed, reference); len(read) > 0 {
 		// What cannot be read now waits for a pass that can.
@@ -115,8 +141,47 @@ func Modify(in *ModInput) (ModDecision, error) {
 		}
 		return d, nil
 	}
+	// Of the file's size and another content, read: the same conflict, where each changed copy is set aside. And where
+	// the reference is a copy set aside, of a file never read: nothing says that it ever held the file's version, so
+	// that another content than it is no modification, which would make it stale, and the pool's copies that this
+	// pass cannot read with it (the maintainer, 2026-12-10, for observation 18 of conformance/models/README.md).
+	if aside || reference != nil && reference.Aside {
+		d.Kind = ModConflict
+		return d, nil
+	}
 	d.Kind, d.Stale, d.Hash = ModModified, disksOf(others), content
 	return d, nil
+}
+
+// referenceOf gives the copy a file never read is compared with (specs.md §15.4): the first by position, of the copies
+// that did not change, that is there, ok or surplus, on a disk that can be read, a copy that is not set aside first.
+// One set aside, which a disk added may have brought with an older version, is the reference only where no other can
+// be read (specs.md §7). With none, nil.
+func referenceOf(others []*ModCopy) *ModCopy {
+	var aside *ModCopy
+	for _, c := range others {
+		if c.Verdict != VerdictThere || (c.State != CopyOK && c.State != CopySurplus) || !c.Readable {
+			continue
+		}
+		if !c.Aside {
+			return c
+		}
+		if aside == nil {
+			aside = c
+		}
+	}
+	return aside
+}
+
+// keptAside says that a changed copy is one set aside whose change makes no content the file's: any change of one a
+// disk added may have brought, and of one its user chose or made there (Chosen), a change of its metadata alone, as
+// far as a look tells: the same file, not another at its name, of the file's size, with the modification time its row
+// has, as a chmod or a chown leaves it. Written, replaced, or of another size, that one was edited, as any copy is.
+func keptAside(c *ModCopy, size int64) bool {
+	if !c.Aside {
+		return false
+	}
+	return !c.Chosen || c.Verdict == VerdictEdited && !c.MtimeMoved && c.Size == size
 }
 
 // ModifyGate says what Modify says before anything depends on a size: ModNone with nothing to decide, ModWait
@@ -225,8 +290,8 @@ func checkMod(in *ModInput) error {
 		if c.Other && c.Verdict != VerdictReplaced {
 			return fmt.Errorf("modification: %q holds another file, and is %s", c.Disk, c.Verdict)
 		}
-		if c.CtimeNotLater && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
-			return fmt.Errorf("modification: %q has a change time to compare, and is not changed", c.Disk)
+		if (c.CtimeNotLater || c.Unreadable) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
+			return fmt.Errorf("modification: %q has a change time to compare, or a read that failed, and is not changed", c.Disk)
 		}
 		switch c.State {
 		case CopyOK, CopySurplus, CopyStale, CopyCorrupt, CopyUnavailable:

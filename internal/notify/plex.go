@@ -1,11 +1,13 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -58,48 +60,75 @@ type section struct {
 // Scan reads Plex's libraries, then asks each library that holds a folder for a scan of it; a folder above a library
 // asks for a scan of that library's folder. A folder in no library asks for nothing. What it is to ask is known
 // before it asks anything, and bounded (maxLibrariesOfAFolder), and all of it is asked within a budget (notifyBase,
-// refreshEach).
-func (p *Plex) Scan(ctx context.Context, folders []string) error {
+// refreshEach), for the folders that ask for the fewest scans first, so that one that asks for more than a slow Plex
+// answers in that time, as the top of the view above many libraries, keeps no other from being told. Past the budget,
+// Plex was told of the folders all of whose scans were asked, and of those in no library.
+func (p *Plex) Scan(ctx context.Context, folders []string) ([]string, error) {
 	sections, err := p.sections(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type refresh struct{ key, path string }
-	asked := map[refresh]bool{}
+	seen := make([]string, len(folders))
+	count := make([]int, len(folders))
+	order := make([]int, len(folders))
+	for i, folder := range folders {
+		seen[i] = Seen(p.ViewMount, folder, p.PathMap)
+		asks, within := scansOf(sections, seen[i])
+		if within > maxLibrariesOfAFolder {
+			return nil, fmt.Errorf("plex: %s is in %d library folders, more than the %d of a server: it asked for no scan", seen[i], within, maxLibrariesOfAFolder)
+		}
+		count[i], order[i] = len(asks), i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(count[a], count[b]) })
+	// planned is the place of each scan in the plan, from 1, and need[i] how many scans of the plan, from its first,
+	// folders[i] is told by: its own, and those a folder before it put there.
+	planned := map[refresh]int{}
 	var plan []refresh
-	for _, folder := range folders {
-		seen := Seen(p.ViewMount, folder, p.PathMap)
-		within := 0
-		for _, s := range sections {
-			for _, l := range s.Location {
-				r := refresh{key: s.Key}
-				switch {
-				case Within(seen, l.Path):
-					r.path = seen
-					within++
-				case Within(l.Path, seen):
-					r.path = l.Path
-				default:
-					continue
-				}
-				if !asked[r] {
-					asked[r] = true
-					plan = append(plan, r)
-				}
+	need := make([]int, len(folders))
+	for _, i := range order {
+		asks, _ := scansOf(sections, seen[i])
+		for _, r := range asks {
+			if planned[r] == 0 {
+				plan = append(plan, r)
+				planned[r] = len(plan)
+			}
+			need[i] = max(need[i], planned[r])
+		}
+	}
+	budget, cancel := context.WithTimeout(ctx, notifyBase+time.Duration(len(plan))*refreshEach)
+	defer cancel()
+	for done, r := range plan {
+		if err := p.get(budget, "/library/sections/"+url.PathEscape(r.key)+"/refresh?path="+url.QueryEscape(r.path), nil); err != nil {
+			return toldWithin(budget, folders, need, done), err
+		}
+	}
+	return folders, nil
+}
+
+// refresh is a scan Plex is asked for: of a path, in the library of a key.
+type refresh struct{ key, path string }
+
+// scansOf gives the scans a folder asks for, by the path Plex sees for it: one of the folder in each library that
+// holds it, and one of each library folder below it; and how many library folders hold it.
+func scansOf(sections []section, seen string) (asks []refresh, within int) {
+	for _, s := range sections {
+		for _, l := range s.Location {
+			r := refresh{key: s.Key}
+			switch {
+			case Within(seen, l.Path):
+				r.path = seen
+				within++
+			case Within(l.Path, seen):
+				r.path = l.Path
+			default:
+				continue
+			}
+			if !slices.Contains(asks, r) {
+				asks = append(asks, r)
 			}
 		}
-		if within > maxLibrariesOfAFolder {
-			return fmt.Errorf("plex: %s is in %d library folders, more than the %d of a server: it asked for no scan", seen, within, maxLibrariesOfAFolder)
-		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, notifyBase+time.Duration(len(plan))*refreshEach)
-	defer cancel()
-	for _, r := range plan {
-		if err := p.get(ctx, "/library/sections/"+url.PathEscape(r.key)+"/refresh?path="+url.QueryEscape(r.path), nil); err != nil {
-			return err
-		}
-	}
-	return nil
+	return asks, within
 }
 
 // Check reads Plex's libraries.
@@ -134,7 +163,8 @@ func (p *Plex) get(ctx context.Context, path string, v any) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint(p.URL, path), nil)
 	if err != nil {
-		return fmt.Errorf("plex: %w", err)
+		// Only the address makes no request, and its error quotes it.
+		return fmt.Errorf("plex: %w", unreadAddress(p.Name()+".url"))
 	}
 	req.Header.Set("Accept", "application/json")
 	if p.TokenFile != "" {

@@ -20,6 +20,7 @@ type asideVector struct {
 	FirstSeenNS *int64            `json:"first_seen_ns"`
 	Copies      []asideCopyVector `json:"copies"`
 	Aside       *[]string         `json:"aside"`
+	OfAChange   *[]string         `json:"aside_of_a_change"`
 	Note        string            `json:"note"`
 }
 
@@ -53,6 +54,20 @@ func TestSetAsideVectors(t *testing.T) {
 		if !slices.Equal(got, *v.Aside) {
 			t.Errorf("vector %d (%s): set aside %q, want %q", i, v.Note, got, *v.Aside)
 		}
+		// For the decision of a changed copy alone, the same disks unless the vector names others.
+		want := *v.Aside
+		if v.OfAChange != nil {
+			want = *v.OfAChange
+		}
+		got = []string{}
+		for j, aside := range SetAsideOfAChange(*v.FirstSeenNS, copies) {
+			if aside {
+				got = append(got, disks[j])
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("vector %d (%s): set aside for the decision of a change %q, want %q", i, v.Note, got, want)
+		}
 	}
 }
 
@@ -65,5 +80,8 @@ func TestSetAsideKeepsItsInput(t *testing.T) {
 	before := slices.Clone(copies)
 	if got := SetAside(1, copies); !slices.Equal(got, []bool{false, true}) || !slices.Equal(copies, before) {
 		t.Errorf("got %v, input %+v", got, copies)
+	}
+	if got := SetAsideOfAChange(1, copies); !slices.Equal(got, []bool{false, true}) || !slices.Equal(copies, before) {
+		t.Errorf("for the decision of a change: got %v, input %+v", got, copies)
 	}
 }

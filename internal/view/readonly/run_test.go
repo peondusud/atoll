@@ -92,6 +92,14 @@ func (m *awayMachine) Now() int64 {
 	return m.now
 }
 
+// asked counts the questions put to the clock: one at the view's start, one at each of its checks, and one each time
+// its writer journals or resolves an operation.
+func (m *awayMachine) asked() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.now / 1_000_000_000
+}
+
 func (m *awayMachine) ReadPastCache(fs names.Filesystem, e *disks.MountEntry) disks.DeviceSeen {
 	m.mu.Lock()
 	failing := m.failing[e.MountPoint]
@@ -158,11 +166,12 @@ type runBench struct {
 	o       Options
 	logs    *bytes.Buffer
 	logMu   *sync.Mutex
-	// served is what the view's mount gave, tree and writer what it was given.
-	served *fakeServed
-	tree   *view.Tree
-	w      *writer.Writer
-	mounts chan struct{}
+	// served is what the view's mount gave, tree, writer and numbers what it was given.
+	served  *fakeServed
+	tree    *view.Tree
+	w       *writer.Writer
+	numbers *view.Numbers
+	mounts  chan struct{}
 }
 
 // lockedBuffer is a log's writer that the view's loop and the test read at once.
@@ -235,8 +244,8 @@ func newRunBench(t *testing.T) *runBench {
 	}
 	b.o = Options{Config: c, DB: db, Machine: b.machine, Point: point, Every: 10 * time.Millisecond,
 		Log: slog.New(slog.NewTextHandler(lockedBuffer{mu: b.logMu, buf: b.logs}, nil)),
-		mount: func(tree *view.Tree, _ string, w *writer.Writer) (served, error) {
-			b.tree, b.w = tree, w
+		mount: func(tree *view.Tree, _ string, w *writer.Writer, numbers *view.Numbers) (served, error) {
+			b.tree, b.w, b.numbers = tree, w, numbers
 			b.mounts <- struct{}{}
 			return b.served, nil
 		}}
@@ -273,6 +282,46 @@ func (b *runBench) start(ctx context.Context) <-chan error {
 		b.t.Fatal("the view was never mounted")
 	}
 	return ended
+}
+
+// The view numbers its paths under the key the catalog holds, the same at each mount (specs.md §21.2); with no key in
+// the catalog, which every command that opens it draws, it mounts nothing.
+func TestTheViewIsNumberedUnderTheCatalogsKey(t *testing.T) {
+	var first uint64
+	b := newRunBench(t)
+	for range 2 {
+		ctx, stop := context.WithCancel(t.Context())
+		ended := b.start(ctx)
+		key, err := catalog.ViewNumberKey(t.Context(), b.o.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := view.NewNumbers(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := b.numbers.Path("Films/a.mkv")
+		if got != want.Path("Films/a.mkv") || (first != 0 && got != first) {
+			t.Errorf("Films/a.mkv has the number %d, want %d under the catalog's key, %d at the mount before", got, want.Path("Films/a.mkv"), first)
+		}
+		first = got
+		stop()
+		if err := <-ended; err != nil {
+			t.Fatalf("the view ended with %v", err)
+		}
+	}
+	if _, err := b.o.DB.ExecContext(t.Context(), "DELETE FROM meta WHERE key = 'view_number_key'"); err != nil {
+		t.Fatal(err)
+	}
+	err := Run(t.Context(), b.o)
+	if err == nil || !strings.Contains(err.Error(), "view_number_key") {
+		t.Errorf("with no key in the catalog: %v", err)
+	}
+	select {
+	case <-b.mounts:
+		t.Error("the view was mounted with no key")
+	default:
+	}
 }
 
 // The view read only (specs.md §21.2): mounted once its first check read every disk, each file read from its
@@ -358,7 +407,9 @@ func TestTheViewSaysWhatItsMountAndUnmountMet(t *testing.T) {
 	}
 
 	b = newRunBench(t)
-	b.o.mount = func(*view.Tree, string, *writer.Writer) (served, error) { return nil, errors.New("no device") }
+	b.o.mount = func(*view.Tree, string, *writer.Writer, *view.Numbers) (served, error) {
+		return nil, errors.New("no device")
+	}
 	if err := Run(t.Context(), b.o); err == nil || !strings.Contains(err.Error(), "mount at "+b.o.Point) {
 		t.Errorf("%v", err)
 	}
@@ -443,9 +494,19 @@ func (b *runBench) planned() int {
 	return n
 }
 
-// checks lets the view's check run some twenty times.
+// checks waits until the view's check ran some twenty times more, each with what it resolves after, however long one
+// takes: a check asks the clock once, as it begins, so the clock asked twenty times more is at least eighteen checks
+// begun and ended since. Sleeping twenty periods was not that: on 2026-12-11 the CI's cover job, every package's
+// tests at once, read what was left planned while the check that had just found the disk again was still resolving
+// it, and failed.
 func (b *runBench) checks() {
-	time.Sleep(20 * b.o.Every)
+	b.t.Helper()
+	from := b.machine.asked()
+	for deadline := time.Now().Add(60 * time.Second); b.machine.asked() < from+20; time.Sleep(b.o.Every) {
+		if time.Now().After(deadline) {
+			b.t.Fatalf("the view's check ran %d times in a minute, want twenty:\n%s", b.machine.asked()-from, b.said())
+		}
+	}
 }
 
 // The view's check every 30 s resolves what a disk lost left planned only once a check found that disk lost, missing

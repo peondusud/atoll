@@ -32,12 +32,26 @@
      again; a look that finds someone else's write stops the repair, the copy left as it is; a repair
      that stops otherwise resolved as §16.1 says, the run knowing whether it wrote; by file: the
      copy sent to the trash, its copy made again by the next pass; without auto_repair (Mode "off"), quarantined: sent
-     to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub;
+     to the trash; with no healthy copy, left as it is; a corrupt copy left in the root taken again by the next scrub,
+     its file a conflict when it has no healthy copy while its file has another version, every other copy at hand
+     (§16.1);
    - the reprise of a repair left planned (§16.1, Reprise);
+   - another read than the scrub's (§14.2, §15.10, OtherRead): a copy that is made, of this copy as its source, or a
+     read for the hashes, a full scan's or atoll replicate --force's, that meets a chunk it cannot read on a disk that
+     confirms, asks what the scrub asks, and says what the scrub says: the copy corrupt, left in the root for the next
+     scrub of its disk, or its file a conflict;
+   - a copy that is made, of this copy as its source, whose part verifies and does not read as its file's hash (§14.2;
+     WholeStart, WholeRead, WholeEnd; the maintainer, 2026-12-10): its source looked at, read again whole past the page
+     cache, a chunk at a step, and looked at once more. Changed, nothing is concluded; read as the file's, the first
+     read was a bad one, and the copy is made again; otherwise it says what the scrub says, the copy corrupt or its
+     file a conflict;
    - a pass (§15.4), which takes a copy changed against its row in as a modification, its content the file's version,
      the other copies sent to the trash and made again from it, or waits, as a guard holds it; it decides nothing of a
      file corrupt or in conflict, and makes again a copy that went to the trash; the copy it reads verified by a read
-     that began with the pass, each it makes by one that began before the rename that gave it its change time.
+     that began with the pass, each it makes by one that began before the rename that gave it its change time. A
+     changed copy a sector of which cannot be read, on a disk that confirms, is no modification, as nothing can hash
+     it, and not corrupt, as its times moved: its file is a conflict, every version kept (PassUnread; the maintainer,
+     2026-12-10). Before, the pass lost that disk at each pass and decided nothing, which is its not running.
    A user edits a chunk of a copy in place, directly or through the view, keeping its modification time (touch -r) or
    not; the world rots a chunk, makes a sector unreadable, makes a read through the cache come back wrong once, loses a
    disk and brings it back, and the clock ticks; Atoll's process may be killed between any two steps.
@@ -60,7 +74,13 @@
    it could not be read, the copy corrupt in the root for good. torn-foreign and unread-found, the maintainer's remedies of
    2026-11-26, are what every instance does; torn-index, checked and holding not, is gone from the model.
 
-   What it leaves out: a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here it waits), the
+   What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it, a pass that
+   compares a changed copy with it among them (§15.4: the tests' of internal/jobs); a conflict
+   held under a corrupt file, so that every reader here takes a copy of a file that is ok only and one copy at most is
+   corrupt (OneCorrupt): the corrupt copy that waits for another, corrupt, that changed, and the one that joins the
+   conflict its file holds (§16.1) are the tests' of internal/jobs; the part of a copy that
+   cannot be read back, made again (§14.2); a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here
+   it waits), the
    pipeline of a copy (Replication.tla's: one step here), the trash's purge (Trash.tla's), renames and inodes (an
    atomic save is a new inode, which every look sees), the scrub's time windows, scrub_every and the order of disks,
    files of another size: see README.md. *)
@@ -78,7 +98,7 @@ CONSTANTS
     WorldActs,   \* some of "rot", "sector", "flip", "lose"
     WorldDisks,  \* the disks the world acts on
     MaxWorld,
-    AtollActs,   \* some of "scrub", "pass", "budget", "kill"
+    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read"
     MaxKill,
     Fixes        \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
 
@@ -92,7 +112,7 @@ ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Old \subseteq Disks /\ Un
        /\ Mode \in {"chunk", "file", "off"}
        /\ UserActs \subseteq {"edit", "keep"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"rot", "sector", "flip", "lose"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
-       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill"} /\ MaxKill \in Nat
+       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read"} /\ MaxKill \in Nat
        /\ Fixes \subseteq FixNames
 
 VARIABLES
@@ -145,6 +165,17 @@ Edited(d) == w.at[d] /\ \E i \in Chunks : w.ch[d][i] > 0 /\ w.ch[d][i] # cat.wan
 (* §16: a healthy copy: ok on a disk that can be read, read whole, every chunk the file's, its times its row's *)
 Healthy(e) == cat.cs[e] = "ok" /\ w.up[e] /\ Holds(e) /\ Times(e) = Row(e)
 HealthyOf(d) == {e \in Disks \ {d} : Healthy(e)}
+(* §16.1 (the maintainer, 2026-12-10): another copy, ok on a disk that can be read, whose name holds a file that is no
+   longer what its row says: someone changed it, nothing took the change in while the file is corrupt, and no repair
+   reads from it. Its settle is not here: a change still young is the step below not taken yet. AtHand (the
+   maintainer, 2026-12-11): every other copy is on a disk that can be read, where it may be looked at; the disks
+   failed or retired, which hold nothing back, are not here. Another: nothing can give the corrupt copy a healthy
+   one while its file has another version. One copy at most is corrupt here (OneCorrupt), as every reader takes a
+   copy of a file that is ok only: another corrupt copy that changed, settled first, and the conflict a file holds
+   while another copy is corrupt, which the corrupt copy joins, are left out. *)
+Beside(d) == {e \in Disks \ {d} : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e] /\ Times(e) # Row(e)}
+AtHand(d) == \A e \in Disks \ {d} : cat.cs[e] = "none" \/ w.up[e]
+Another(d) == HealthyOf(d) = {} /\ AtHand(d) /\ Beside(d) # {}
 First(S) == CHOOSE x \in S : \A y \in S : x <= y
 Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
 (* the file's state once a copy's state is cs: corrupt while a copy is, then ok, but a conflict *)
@@ -236,21 +267,32 @@ ScrubEnd ==
 -----------------------------------------------------------------------------
 (* A corrupt copy healed (§16, §16.1): from the first healthy copy, by Mode; with none, it stays. A corrupt copy left in
    the root is taken again by the next scrub of its disk, unless it changed since it was found corrupt, which settles
-   into a conflict (Conflicts.tla's) and waits here. *)
+   into a conflict (Conflicts.tla's) and waits here. With no healthy copy while its file has another version, a copy
+   that changed since or the conflict the file already holds, its file is a conflict, every version kept (the
+   maintainer, 2026-12-10 and 2026-12-11; jobs.repairRun.noHealthy): the copy ok and never verified, its row as it is,
+   each changed copy no longer verified, its row as it is too, and nothing written. No other copy is corrupt here
+   (OneCorrupt). It waits while another copy is not at hand. *)
 TakeAgain(d) ==
     /\ "scrub" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "corrupt" /\ ~cat.op[d].on /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
-    /\ HealthyOf(d) # {}
+    /\ (HealthyOf(d) # {} \/ Another(d))
     /\ pc' = [Idle EXCEPT !.ph = "heal", !.d = d]
     /\ UNCHANGED <<w, cat, ghost>>
 
 Heal ==
     /\ pc.ph = "heal"
     /\ LET d == pc.d  H == HealthyOf(d) IN
-       /\ IF H = {} \/ ~w.up[d]
-          THEN pc' = Idle   \* no healthy copy, or its disk lost: it stays, corrupt
-          ELSE pc' = [pc EXCEPT !.ph = IF Mode = "chunk" THEN "bad" ELSE "move", !.e = First(H)]
-       /\ UNCHANGED <<w, cat, ghost>>
+       IF ~w.up[d] \/ (H = {} /\ ~Another(d))
+       \* its disk lost, or no healthy copy and nothing to say of its file yet: it stays, corrupt
+       THEN pc' = Idle /\ UNCHANGED <<cat, ghost>>
+       ELSE IF H # {}
+       THEN pc' = [pc EXCEPT !.ph = IF Mode = "chunk" THEN "bad" ELSE "move", !.e = First(H)] /\ UNCHANGED <<cat, ghost>>
+       ELSE /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.fst = "conflict",
+                                  !.ver = [x \in Disks |-> IF x = d \/ x \in Beside(d) THEN FALSE ELSE cat.ver[x]]]
+            /\ Flag(IF \E e \in Disks \ {d} : cat.cs[e] = "ok" /\ Holds(e) /\ Times(e) = Row(e)
+                    THEN {"conflict-beside-healthy"} ELSE {})
+            /\ pc' = Idle
+    /\ UNCHANGED w
 
 (* By file, or quarantined: the copy, looked at against its row right before, sent to the trash whole; the next pass
    makes it again from the healthy copy (§16, §16.1, §17.1). *)
@@ -451,12 +493,81 @@ Reprise(d) ==
     /\ UNCHANGED pc
 
 -----------------------------------------------------------------------------
+(* Another read than the scrub's (§14.2, §15.10; the maintainer, 2026-12-09 and 2026-12-10): a copy that is made, of
+   this copy as its source, or a read for the hashes, a full scan's or atoll replicate --force's, meets a chunk it
+   cannot read, on a disk that confirms. The copy's name, size and times looked at, the chunk read again past the page
+   cache, then the scrub's rule (jobs.copier.unreadable, watch.hashWriter.unreadable): the copy corrupt, or its file a
+   conflict for a copy never verified or whose times cannot tell an edit. One step, as the run does nothing else
+   between those; nothing is healed then, and the corrupt copy stays in the root for the next scrub of its disk to take
+   again. A disk that does not confirm is lost, nothing concluded, which is this step not taken. The copy of a file
+   that has no hash yet, corrupt whatever read it before, is not here: the model's file has its hashes. Says is what
+   the scrub says of a copy that does not hold its file's content, its times its row's (§16): its file a conflict, for
+   a copy never verified or whose times cannot tell an edit; otherwise the copy corrupt, and its file with it. *)
+Says(d) ==
+    IF ~cat.ver[d] \/ Unvouched(d)
+    THEN cat' = [cat EXCEPT !.fst = "conflict"] /\ UNCHANGED ghost
+    ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
+         /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
+OtherRead(d, i) ==
+    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
+    /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
+    /\ i \in w.bad[d]
+    /\ Says(d)
+    /\ UNCHANGED <<w, pc>>
+
+(* A copy that is made, of this copy as its source, whose part verifies and does not read as its file's hash (§14.2; the
+   maintainer, 2026-12-10; jobs.copier.notItsFiles): what it read of its source, through the cache, is not the file's
+   content, by rot, by an edit its times do not tell, or by a read wrong once. The source's name, size and times looked
+   at, it is read again whole past the page cache, a chunk at a step, the world and the user acting between two, and
+   looked at once more. A source changed is a modification, for the next pass, and nothing is concluded; one that then
+   reads as the file's content was read wrong the first time, and its copy is made again, which is nothing here; one
+   that does not gets what the scrub says of a chunk that does not match (Says). A chunk it cannot read on the way is
+   OtherRead's: its source looked at, then what the scrub says. A disk that does not confirm is lost, and nothing is
+   concluded. Whatever the first read gave, the second and the two looks decide: the copy starts this from any copy ok
+   whose times are its row's. *)
+WholeStart(d) ==
+    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
+    /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
+    /\ pc' = [Idle EXCEPT !.ph = "whole", !.d = d, !.st = Times(d), !.i = 1]
+    /\ UNCHANGED <<w, cat, ghost>>
+
+WholeRead ==
+    /\ pc.ph = "whole"
+    /\ LET d == pc.d  i == pc.i IN
+       IF ~w.up[d]
+       THEN \* the disk does not confirm: lost, and nothing concluded (invariant 4)
+            /\ pc' = Idle /\ UNCHANGED <<w, cat, ghost>>
+       ELSE IF i \in w.bad[d]
+       THEN \* a chunk that cannot be read, its source looked at first: changed, for the next pass; otherwise what
+            \* the scrub says of it, as OtherRead
+            /\ IF Times(d) # pc.st THEN UNCHANGED <<cat, ghost>> ELSE Says(d)
+            /\ pc' = Idle /\ UNCHANGED w
+       ELSE \* read past the page cache: what the chunk holds
+            /\ w' = [w EXCEPT !.flip[d] = @ \ {i}]
+            /\ pc' = [pc EXCEPT !.ph = IF i = 2 THEN "wend" ELSE "whole", !.i = 2,
+                                !.bad = IF w.ch[d][i] = cat.want[i] THEN @ ELSE @ \cup {i}]
+            /\ UNCHANGED <<cat, ghost>>
+
+WholeEnd ==
+    /\ pc.ph = "wend"
+    /\ LET d == pc.d IN
+       IF ~w.up[d] \/ Times(d) # pc.st \/ pc.bad = {}
+       THEN \* its disk lost, nothing concluded; changed, for the next pass; or read as the file's content: the first
+            \* read was a bad one, and the copy is made again
+            UNCHANGED <<cat, ghost>>
+       ELSE Says(d)
+    /\ pc' = Idle
+    /\ UNCHANGED w
+
+-----------------------------------------------------------------------------
 (* A pass (§15.4): a copy changed against its row taken in as a modification, its content the file's version; each
    other copy at its path sent to the trash, overwritten, and made again from it; a copy that went made again. It decides
    nothing of a file corrupt or in conflict. A guard may hold the change: the pass then waits, which is its not running. *)
 PassModify(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
-    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ d \notin w.bad[d]
+    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] = {}
     /\ \A x \in Disks : ~cat.op[x].on
     /\ \A x \in Disks \ {d} : w.up[x]
     /\ LET v == w.ch[d]  others == Disks \ {d} IN
@@ -475,6 +586,19 @@ PassModify(d) ==
                              !.rct = [x \in Disks |-> IF x = d THEN w.ct[d] ELSE w.ct[x] + 1],
                              !.racy = [x \in Disks |-> IF x = d THEN ReadNow(d) ELSE "racy"]]
     /\ UNCHANGED <<pc, ghost>>
+(* A pass (§15.4; the maintainer, 2026-12-10): a changed copy a sector of which cannot be read, its disk there, which
+   is its confirming: read once more, it cannot be read again, as nothing but a write gives a sector back. Its file is a
+   conflict, every version kept: nothing is written to a disk, the copy loses its verification, and no row changes
+   otherwise. Whatever the other disks: nothing of them is read. ScrubPassUnread holds that the pass decides of
+   such a copy (EventuallyDecided). No instance holds that it says so of that copy alone, the guard on its sector,
+   which is the case itself, nor the verification the copy loses, as nothing here reads a copy of a file in
+   conflict: the tests of internal/jobs hold both (README.md). *)
+PassUnread(d) ==
+    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
+    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] # {}
+    /\ \A x \in Disks : ~cat.op[x].on
+    /\ cat' = [cat EXCEPT !.fst = "conflict", !.ver[d] = FALSE]
+    /\ UNCHANGED <<w, pc, ghost>>
 PassMake(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle"
     /\ cat.cs[d] = "none" /\ w.up[d] /\ ~w.at[d] /\ HealthyOf(d) # {}
@@ -527,9 +651,11 @@ Tick ==
 
 -----------------------------------------------------------------------------
 Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJournal \/ RSave \/ RLook \/ RWrite
-         \/ RTimes \/ RCommit
+         \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd
 Atoll == \/ Steps
-         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassMake(d)
+         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassMake(d)
+                           \/ WholeStart(d)
+         \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
 World == \/ Kill \/ RTear \/ Tick
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
          \/ \E d \in Disks, i \in Chunks : Rot(d, i) \/ Sector(d, i) \/ Flip(d, i)
@@ -542,6 +668,8 @@ Spec == Init /\ [][Next]_vars
    disk comes back. *)
 LiveSpec == /\ Spec /\ WF_vars(Steps)
             /\ \A d \in Disks : SF_vars(TakeAgain(d)) /\ SF_vars(Reprise(d)) /\ SF_vars(PassMake(d)) /\ WF_vars(Back(d))
+(* And a pass decides of a copy changed against its row once the lock lets it (§15.4). *)
+LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d))
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -549,9 +677,10 @@ TypeOK ==
                         /\ w.bad[d] \subseteq Chunks /\ w.flip[d] \subseteq Chunks
     /\ cat.fst \in {"ok", "corrupt", "conflict"}
     /\ \A d \in Disks : cat.racy[d] \in {"old", "racy", "sound"}
-    /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit"}
+    /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit",
+                 "whole", "wend"}
     /\ ghost.flags \subseteq {"edit-called-corrupt", "edit-repaired", "unsaved", "bad-source", "verified-wrong", "last-moved",
-                              "sound-corrupt", "taken-torn"}
+                              "sound-corrupt", "taken-torn", "conflict-beside-healthy"}
 
 (* Invariant 9, §16: no user's edit is called corrupt, nor repaired away, by a write over it or a move of its copy to
    the trash. *)
@@ -573,12 +702,24 @@ NoUserTakenForTorn == "taken-torn" \notin ghost.flags
 (* Invariant 1, §16: a corrupt copy never leaves its path as the file's last copy at its path ("nothing is lost to a
    scrub"); the healthy copy found may be a user's newer version by then, which the next pass takes in. *)
 LastKept == "last-moved" \notin ghost.flags
+(* §16.1 (the maintainer, 2026-12-11): no conflict is said of a corrupt copy while another copy of its file, healthy,
+   is only away: at its return the corrupt copy is mended from it. *)
+NoConflictBesideHealthy == "conflict-beside-healthy" \notin ghost.flags
+(* What this model leaves out of §16.1 rests on it: one copy at most is corrupt in the catalog. *)
+OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt" => d = e
 
 (* Liveness: once the world is done, a corrupt copy with a healthy copy elsewhere is no longer corrupt; one without
-   stays at its path, reported. One whose times cannot tell an edit since the read that last verified it began, as a
+   stays at its path, reported, unless its file has another version and every other copy is at hand, which makes
+   its file a conflict (§16.1, the maintainer, 2026-12-10 and 2026-12-11): it is no longer corrupt then either. One
+   whose times cannot tell an edit since the read that last verified it began, as a
    repair that stopped once it wrote, or committed, leaves its row (racy-conflict, the maintainer's rule of 2026-12-05),
    settles into a conflict, every version kept, for the user to resolve: no read tells its rot from an edit then. *)
 Healed == \A d \in Disks : cat.cs[d] = "corrupt" =>
-              (HealthyOf(d) = {} \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
+              ((HealthyOf(d) = {} /\ ~Another(d)) \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
 EventuallyHealed == <>[]Healed
+(* Liveness (§15.4; the maintainer, 2026-12-10): once the world is done, no copy changed against its row stays
+   undecided under a file that is ok, a sector of it unreadable or not: a pass took it in, or called its file a
+   conflict. Taken for its disk's, the read that failed left it so at each pass. *)
+Decided == \A d \in Disks : cat.fst = "ok" /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] => Times(d) = Row(d)
+EventuallyDecided == <>[]Decided
 =============================================================================
