@@ -29,7 +29,7 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 
 TODO.md: dm-flakey was used by no test, and no operation of Atoll ran on a failing btrfs device. The first test of a device that drops its writes (above) ran a copy on btrfs; the tests of a device that fails with `dm-error`, under way or before, ran on ext4, XFS and the three NTFS drivers since 2026-11-06, btrfs never among them.
 
-- **btrfs among `failingDrivers`**: the twenty-two tests that range over it, in `remedies_test.go`, `rename_test.go`, `replicate_test.go`, `trash_test.go` and `view_test.go` (a confirmation, a copy, a rename, a folder's rename, a move to the trash and a restore on a device that fails during them, the view's recheck after a disk lost, and the drivers' runs of renames, deletions, copies, refreshes, prunes and the view), now run on btrfs too.
+- **btrfs among `failingDrivers`**: the eight tests that range over it now run on btrfs too: `TestConfirmationOfAFailingDevice`, `TestADeviceThatFailsDuringAnOperation` and `TestADeviceThatFailsDuringARestore` (`trash_test.go`), `TestADeviceThatFailsDuringARename` and `TestADeviceThatFailsDuringAFolderRename` (`rename_test.go`), `TestADeviceThatFailsDuringACopy` (`replicate_test.go`), `TestTheViewsRecheckOnADiskStillFailing` (`remedies_test.go`) and `TestViewBrowsesNoDisk` (`view_test.go`).
 - **Checked**: gofmt and vet with the tag `loopdev`. Their first run is a qemu run filtered to them, then the next whole one; a test btrfs answers otherwise is read before anything is changed.
 
 ## Break glass through the binary alone, 2026-12-12 (`test/loopdev/breakglassbinary_test.go`)
