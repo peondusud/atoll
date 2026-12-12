@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The release `v0.1.1`, 2026-12-12 (specs.md §26, §27)
+
+- The maintainer merged pull request #39 at 16:12 UTC: `main` is `f0a8740`, the tree of `beta`'s `111b50c`. The CI of `main` passed on that commit whole (run 48996109153, 22 jobs, 17:02 UTC).
+- Claude pushed the tag `v0.1.1` on `f0a8740` at 17:02 UTC, annotated as `v0.1.0` was (his approval of that once, 2026-12-12). `release.yml` passed (run 49001288273: `ci`, `build`, `draft`) and drafted the release with seven files: the two `.deb`, the two archives, their SBOMs and `SHA256SUMS`. The maintainer publishes it.
+- `conformance/frozen/v0.1.1.json`, what `v0.1.1` shipped of the contracts, written by `test/ci/freeze-release.sh v0.1.1` from the tag's tree (`TestContractsKeepWhatEachReleaseShipped` holds every later change to it), committed on `beta`.
+
 ## The soak of 8 hours of the release `v0.1.1`, 2026-12-12 (specs.md §26)
 
 `TestDaemonSoak` on `035b8fa`, the candidate's code (flaws 75 to 78 fixed, `golang.org/x/sys` v0.51.0), in qemu without KVM on Debian 13's Linux 6.12.121, `SOAK=8h SOAK_FILES=200000`, from 2026-12-12 at 02:24 to 10:43 UTC. It passed. Its log is `bin/soak-v011/soak.log`.
