@@ -310,12 +310,16 @@ func resetPeak(t *testing.T) {
 	}
 }
 
+// soakMemoryCap is §26's 200 MB, in bytes.
+const soakMemoryCap = 200_000_000
+
 // TestDaemonSoak: the daemon that runs for good, for -atoll.soak, on two ext4 disks, while a writer adds, edits,
 // renames and deletes files every second or so. It logs the memory at the end of the first pass, which finds every
 // copy of a catalog that knows none, and every tenth of the run, at the end of the pass that follows it, each with the
 // most the process held since the sample before. At the end, the heap in use after a collection, its open files and
 // its goroutines must not have grown past the second tenth's by more than a tenth and 8 MiB, 16 files and 16
-// goroutines: what a daemon that runs for days would keep growing (specs.md §26). No pass may be held by a guard, and
+// goroutines: what a daemon that runs for days would keep growing (specs.md §26). On 200,000 files a disk, the most the
+// process held, the first pass included, must be under §26's 200 MB. No pass may be held by a guard, and
 // the last tenth must run at least half the passes of the second: a pass that costs more as the catalog grows would
 // run fewer.
 func TestDaemonSoak(t *testing.T) {
@@ -436,6 +440,11 @@ func TestDaemonSoak(t *testing.T) {
 	}
 	if last.files > first.files+16 || last.goroutines > first.goroutines+16 {
 		t.Errorf("open files %d → %d, goroutines %d → %d", first.files, last.files, first.goroutines, last.goroutines)
+	}
+	// specs.md §26: under 200 MB of memory for 200,000 files, of which the process's peak, the first pass's included,
+	// is the most it held. Fewer files say nothing of that figure.
+	if *soakFiles >= 200000 && most >= soakMemoryCap {
+		t.Errorf("the process held %.1f MiB at most, past the 200 MB (%.1f MiB) of specs.md §26", float64(most)/(1<<20), float64(soakMemoryCap)/(1<<20))
 	}
 	mu.Lock()
 	defer mu.Unlock()

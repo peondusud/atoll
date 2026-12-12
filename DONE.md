@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## A gate for §26's 200 MB, 2026-12-12 (`test/loopdev/soak_test.go`)
+
+TODO.md's documents item: §26's "under 200 MB of memory for 200,000 files" had no gate; each soak's peak was read by hand.
+
+- **`TestDaemonSoak`** now fails when the most its process held (VmHWM, sampled at the first pass and at each tenth), the first pass included, reaches 200,000,000 bytes, once it runs on 200,000 files a disk (`SOAK_FILES=200000`); fewer files say nothing of that figure. The last peaks: 189.6 MiB on 2026-12-08, 1.1 MiB under it, so a regression of a MiB fails the soak.
+- Chosen alone, to confirm (CONFIRM.md, line 143): the MB read as 10^6 bytes, as §26 writes MB beside MiB elsewhere, and the first pass counted.
+- **Checked**: vet and the linter with the tag `loopdev`. It runs with the next soak; the 8 h soak of the v0.1.1 candidate running now is of a commit before it, and its peak is read by hand.
+
 ## §30 brought up to date, 2026-12-12 (`specs.md`)
 
 TODO.md's documents item: a third of §30, the risks and open questions, was stale. What each point now says, from what the specs and the research decided since:

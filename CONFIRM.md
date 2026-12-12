@@ -82,4 +82,8 @@ From "`CopyVerify` asserts what no instance reached" (DONE.md):
 
 142. Of TODO.md's two ways for the drop of `CopyVerify` that no instance reached, the step taken out with its reason written, an assertion in its place that every instance checks, rather than an instance that reaches it: reaching it needs rot or a read gone wrong in `Replication.tla`, which `Scrub.tla` models already.
 
+From "A gate for §26's 200 MB" (DONE.md):
+
+143. `TestDaemonSoak` fails when the most its process held, the first pass's peak included, reaches §26's 200 MB read as 200,000,000 bytes (190.7 MiB), on 200,000 files a disk only; the last peaks measured, 189.6 MiB on 2026-12-08, leave 1.1 MiB. The other reading, 200 MiB, would leave 10.4.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.
