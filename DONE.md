@@ -25,6 +25,14 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## The holes of a copy: three tests more, 2026-12-12 (`internal/jobs/holesmore_test.go`, `internal/fsx/fault.go`)
+
+A gap of TODO.md's tests, no code of a copy changed.
+
+- `TestAFileThatIsOneHoleIsCopiedAsOne`: a source of two chunks and a thousand bytes that holds no data is copied with none either, and reads as the same zeros.
+- `TestAHoleThatReadsAsDataIsCopiedAsData`: a source whose filesystem calls its data a hole, as OpenZFS did in 2023, has its data copied, never zeros in its place. The fault layer gives a test that lie: `fsx.ErrNoDataClaimed`, given by a test's hook for `nextdata`, makes `NextData` answer that no data lies past its offset. Checked by hand that it kills the mutant that drops the check of zeros (the copy then ends `io-error`).
+- `TestASourceWrittenIntoAHoleWhileItIsCopiedEndsChanged`: data written into a hole of the source past the look that found it ends the copy as `changed`, with no copy made and its job waiting.
+
 ## golangci-lint v2.16.0 and GoReleaser v2.20.6, 2026-12-12 (`.github/workflows/`, `test/`, `Makefile`, `README.md`, `LESSONS.md`)
 
 The two pins TODO.md had seen behind, each in a commit of its own, by the digest of its image's index as Docker Hub gives it (`docker buildx imagetools inspect`, which gives v2.15.0's pinned digest for v2.15.0).
