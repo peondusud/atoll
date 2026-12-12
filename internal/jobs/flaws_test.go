@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/config"
+	"github.com/peondusud/atoll/internal/view"
+	"github.com/peondusud/atoll/internal/view/writer"
 )
 
 // The code's tests of the flaws of conformance/models/README.md still open go here, behind the build tag flaws, each
@@ -120,16 +122,14 @@ func TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles(t *testing.T) {
 	}
 }
 
-// Flaw 81 (conformance/models/README.md): a folder's operation of the view done, then a disk of it failed, or for a
-// make taken out of the pool too, before any pass. A rename or a removal of a folder through the view is done on every
-// disk that holds it: the failed disk's entries stay at the old names, each pass queues a folder's job and a rename
-// for that disk, which end disk-unavailable, and the operation is never taken in (taking the disk out settles it). A
-// make on a disk failed or taken out stays open, the view presenting the folder from a disk never read again.
+// Flaw 81 (conformance/models/README.md): a folder's rename or removal through the view, done on every disk that
+// holds it, then one of those disks failed before any pass: the failed disk's entries stay at the old names, each
+// pass queues a folder's job and a rename for that disk, which end disk-unavailable, and the operation is never taken
+// in (taking the disk out settles it).
 func TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles(t *testing.T) {
 	cases := []struct{ op, gone, how string }{
 		{"rename", "t1", "failed"}, {"rename", "t2", "failed"},
 		{"rmdir", "t1", "failed"}, {"rmdir", "t2", "failed"},
-		{"mkdir", "t1", "failed"}, {"mkdir", "t1", "retired"},
 	}
 	for _, c := range cases {
 		t.Run(c.op+", "+c.gone+", "+c.how, func(t *testing.T) {
@@ -143,8 +143,6 @@ func TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles(t *testing.T) 
 			switch c.op {
 			case "rename":
 				err = b.viewOf().Rename(t.Context(), "Shows/D", "Shows/F", false, viewer)
-			case "mkdir":
-				_, err = b.viewOf().Mkdir(t.Context(), "Shows/G", 0o755, viewer)
 			case "rmdir":
 				err = b.viewOf().Rmdir(t.Context(), "Shows/E", viewer)
 			}
@@ -163,5 +161,73 @@ func TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles(t *testing.T) 
 				t.Errorf("one more pass still decides %+v and runs %+v", out.Decisions, out.Operations)
 			}
 		})
+	}
+}
+
+// Flaw 80 (conformance/models/README.md), its other kinds: what the view made or wrote on the disk it presents from, a
+// file made, a symbolic link, a hard link, a write, an extended attribute, a folder made, then that disk failed or
+// taken out of the pool before any pass. No walk will ever show it, and the operation stays open for good, holding
+// back the later ones at its paths.
+func TestFlaw80AViewOperationWhoseDiskIsThenTakenOutSettles(t *testing.T) {
+	for _, op := range []string{"create", "symlink", "link", "write", "xattr", "mkdir"} {
+		for _, how := range []string{"failed", "retired"} {
+			t.Run(op+", "+how, func(t *testing.T) {
+				b := newBench(t, "t1", "t2")
+				b.write("t1", "Films/a.mkv", "x")
+				b.write("t2", "Films/a.mkv", "x")
+				b.scan(true)
+				gone := b.presented("Films/a.mkv")
+				w := b.viewOf()
+				var err error
+				switch op {
+				case "create":
+					var f *writer.File
+					if f, _, err = w.Create(t.Context(), "Films/new.mkv", 0o644, viewer); err == nil {
+						gone = f.OnDisk()
+						if _, err = f.WriteAt([]byte("new"), 0); err == nil {
+							err = f.Close()
+						}
+					}
+				case "symlink":
+					_, err = w.Symlink(t.Context(), "Films/s", "a.mkv", viewer)
+				case "link":
+					_, err = w.Link(t.Context(), "Films/a.mkv", "Films/b.mkv", viewer)
+				case "mkdir":
+					var n *view.Node
+					if n, err = w.Mkdir(t.Context(), "Films/G", 0o755, viewer); err == nil {
+						gone = n.Disk
+					}
+				case "write", "xattr":
+					n, lerr := w.Tree().Lookup(t.Context(), "Films/a.mkv")
+					if lerr != nil {
+						t.Fatal(lerr)
+					}
+					if op == "xattr" {
+						err = w.SetXattr(t.Context(), "Films/a.mkv", n, "user.probe", []byte("v"), 0, viewer)
+						break
+					}
+					var f *writer.File
+					if f, err = w.Open(t.Context(), "Films/a.mkv", n, viewer); err == nil {
+						if _, err = f.WriteAt([]byte("y"), 0); err == nil {
+							err = f.Close()
+						}
+					}
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.takeOut(gone, how)
+				for range 4 {
+					b.settle()
+					b.now += settleNS + 60_000_000_000
+				}
+				if open := b.openViewOps(); len(open) != 0 {
+					t.Errorf("%d operations of the view no pass takes in: %+v", len(open), open)
+				}
+				if out := b.pass(); len(out.Decisions) != 0 || len(out.Operations) != 0 {
+					t.Errorf("one more pass still decides %+v and runs %+v", out.Decisions, out.Operations)
+				}
+			})
+		}
 	}
 }

@@ -2014,36 +2014,36 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"the trash's disk too"**: `carriedOut` reads, on a disk never read again, a replacement done whose trash is on that disk, its copy at the replacement's new name reading gone through the view, overwritten, as the walk of that disk would have read it (`jobs.wentThroughView`): the file replaced deleted, the file renamed at its name, the operation taken in as any other, compared with what the view presents from t1. Recommended: a replacement is one operation on two disks, and the remedy of 2026-12-11 named what the view did on the disk taken out.
 - (b) A limit, written in §21.2 and §25: a replacement across two disks, its trash's disk failed or taken out before a pass, stays open, and so does the file renamed, until the user renames it again.
 
-### Flaw 80: a new file the view moved for room, its new disk then failed or taken out, leaves the view's operations open for good
+### Flaw 80: what the view made or wrote on a disk then failed or taken out, before any pass, leaves its operation open for good
 
-Found on 2026-12-12 in the code, by a test written after flaw 79, not by TLC: no model has the view's move of a new file that ran out of space (`view.move_on_enospc`, off by default, §21.2). Shown by `TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails with the disk failed and with it taken out.
+Found on 2026-12-12 in the code, by tests written after flaw 79, not by TLC: no model has a disk failed or taken out under these kinds of operations of the view. Shown by `TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles` and `TestFlaw80AViewOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fail in every case, the disk failed and taken out. The remedy of 2026-12-11, "carried out on the other disks", covers a file's rename, a replacement and a deletion (§21.2); every other kind is left out:
 
-1. `view.move_on_enospc = true`. A new file `Films/new.mkv` is made through the view on t1; a write runs out of space there, and the view moves the file to t2, its copy left on t1 sent to the trash and purged once the same bytes are verified on t2 (invariant 2). Done.
-2. Before any pass recorded the file, t2 is lost, then failed (`atoll disk fail --yes`), or taken out (`atoll disk remove`).
-3. No walk will ever read t2, and the catalog never held the file: the view's creation of it and its move are compared with what the catalog presents, which holds nothing there, and never agree. Both stay open for good: the view presents `Films/new.mkv` from t2, a disk never read again (`EIO` on its read; invariant 14 asks the view to present no unavailable copy), and the folders' gate stays closed at that name.
+1. `Films/a.mkv` on t1 and t2, in sync, presented from t1. Through the view, on t1: a file made (`create`), a symbolic link, a hard link `Films/b.mkv`, a write into `a.mkv`, an extended attribute set on it, or a folder made; or, with `view.move_on_enospc`, a new file moved for room to t1, its copy on the full disk t2 purged (invariant 2). Done.
+2. Before any pass, t1 is lost, then failed (`atoll disk fail --yes`), or taken out (`atoll disk remove`).
+3. No walk will ever read t1, and the catalog never recorded what the view did there: the operation is never taken in, and holds back for good the later operations of the view at, below or above its paths (§21.2). A name the view made on t1 stays presented from it, a disk never read again: a folder made answers "the disk of that copy cannot be read now" to a rename through the view; a file moved for room is presented and unreadable (`EIO`), where invariant 14 asks the view to present no unavailable copy.
 
-The file's only copy went with t2, as any file written to a disk that fails before a copy is made; nothing Atoll held is lost. The disk the file left failed instead settles.
-
-Candidate remedies, the maintainer's to choose:
-
-- (a) **"gone with its disk"**: a pass takes in, as moot, the view's move done to a disk never read again, and the creation it came from, when the catalog holds no copy of that file: the view stops presenting it, and the gate opens. Recommended: it is what "carried out on the other disks" (2026-12-11) gives a file whose only copy was there, and the view then presents nothing unreadable.
-- (b) A limit, written in §21.2 and §25, with `move_on_enospc` experimental: the file stays presented and unreadable until a catalog rebuild.
-
-### Flaw 81: a folder's operation of the view done, then a disk of it failed, or for a make taken out, leaves the operation open for good
-
-Found on 2026-12-12 in the code, by a test written after flaws 79 and 80, not by TLC: `ViewNames.tla`'s failed disk leaves a folder's operations out. Shown by `TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails in six cases. The remedy of 2026-12-11, "carried out on the other disks", covers a file's rename, a replacement and a deletion (§21.2), not a folder's operation.
-
-1. `Shows/D/x.mkv` and `Shows/E` on t1 and t2, in sync. Through the view: `Shows/D` renamed to `Shows/F`, or `Shows/E` removed, each on both disks that hold it; or `Shows/G` made, on t1 alone. Done.
-2. Before any pass, a disk is lost, then failed (`atoll disk fail --yes`); for the make, t1 failed, or taken out (`atoll disk remove`).
-3. A rename or a removal: the failed disk's entries stay at the old names, as no walk reads that disk again. The take-in waits for a disk that holds the folder at the old name and nothing at the new, as one that missed it (observation 5, §21.2); each pass queues, for the failed disk, a folder's job and the rename of its copy below, which end `disk-unavailable`, at every pass. Taking the disk out (`atoll disk remove`) drops its entries and settles it.
-4. A make: the folder went with its disk, and the operation stays open for good, failed or taken out; the view goes on presenting `Shows/G` from that disk, and a rename of it through the view answers "the disk of that copy cannot be read now".
-
-Nothing is lost: no copy is in play, and the other disks hold what the view presents, but the folder made.
+What the view made or wrote there went with t1, as anything written to a disk that fails before a copy is made: the bytes of a file made or written, the link, the attribute, the folder; `a.mkv` keeps the version t2 holds. Nothing Atoll held is lost. The symbolic link's target is not journaled (`view_ops`, §9), so the journal cannot make it again.
 
 Candidate remedies, the maintainer's to choose:
 
-- (a) **"carried out, folders too"**: the remedy of 2026-12-11 read for a folder's operations: a disk failed or taken out is read as its walk would have found it after the folder's operations of the view done there, its entries and its copies below moved along a folder's rename, an entry gone by a removal, so that nothing is queued for it and the operation is taken in as the others; and a make done on a disk failed or taken out, its folder gone with the disk, is taken in as moot, the view presenting it no longer. Recommended: the same rule for files and folders, and no job queued for a disk that is never read again.
-- (b) A limit, written in §21.2 and §25: a rename or a removal waits for the failed disk to be taken out; a make on a disk failed or taken out stays presented until a catalog rebuild.
+- (a) **"gone with its disk"**: once the disk is failed or taken out, a pass takes in, as moot, an operation of the view of these kinds done there that no pass took in: what it made or wrote went with the disk, and the view presents what the other disks hold, nothing at a name only that disk held. Recommended: one rule for every kind, which holds back nothing later, and the core's simplest; what the journal could carry out (a hard link, a folder made) is a name made seconds before a disk failed.
+- (b) **"carried out where the journal can"**: a hard link and a folder made are carried out on the other disks from the journal, as the remedy of 2026-12-11 does for a rename, then taken in; a file made or written, a symbolic link and an attribute are taken in as moot, as in (a). More code, and a name the user made kept.
+- (c) A limit, written in §21.2 and §25: the operation stays open, and what it holds back with it, until a catalog rebuild.
+
+### Flaw 81: a folder's rename or removal through the view, a disk of it then failed before any pass, leaves the operation open until that disk is taken out
+
+Found on 2026-12-12 in the code, by a test written after flaws 79 and 80, not by TLC: `ViewNames.tla`'s failed disk leaves a folder's operations out. Shown by `TestFlaw81AViewFolderOperationWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails in four cases.
+
+1. `Shows/D/x.mkv` and `Shows/E` on t1 and t2, in sync. Through the view, `Shows/D` renamed to `Shows/F`, or `Shows/E` removed, on both disks, which hold it. Done.
+2. Before any pass, t1 or t2 is lost, then failed (`atoll disk fail --yes`).
+3. The failed disk's entries stay at the old names, as no walk reads that disk again. The take-in waits for a disk that holds the folder at the old name and nothing at the new, as one that missed it (observation 5, §21.2); for a rename, each pass queues, for the failed disk, a folder's job and the rename of its copy below, which end `disk-unavailable`, at every pass. Taking the disk out (`atoll disk remove`) drops its entries and settles it.
+
+Nothing is lost: no copy is in play, and the other disk holds what the view presents.
+
+Candidate remedies, the maintainer's to choose:
+
+- (a) **"carried out, folders too"**: the remedy of 2026-12-11 read for a folder: a failed disk is read as its walk would have found it after the folder's renames and removals of the view done there, its entries and its copies below moved along a rename, an entry gone by a removal, so that nothing is queued for it and the operation is taken in as the others. Recommended: the same rule as for a file's rename, and no job queued for a disk that is never read again.
+- (b) A limit, written in §21.2 and §25: the operation waits for the failed disk to be taken out.
 
 ### Modelling mistakes, found by TLC and fixed
 
