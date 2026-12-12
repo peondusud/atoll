@@ -10,7 +10,7 @@ Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons
 - **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy; no model expects a failure.
 - **Checks.** `c49b3c0`, the head before the model's fixes: the race detector on every package, lint, the scenarios, the loop-device tests in qemu on Linux 6.12 and 7.3, and the 297 instances the CI runs with TLC 1.7.4, all passed. `dc20b04`: lint, the scenarios and the frozen contracts' tests passed; with the swap taken out, `ViewMvOverRestoreLive` fails again, as it should; the view's 77 CI instances passed; the 54 run by hand, running (to about 20:30 UTC).
 - **Open in the models**: the models of flaws 80 and 81 (item 5 below).
-- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; the line of `CLAUDE.md` that names TLC 1.8.0, his to change to 1.7.4; the register's lines 145 to 149, 154, 156 and 157, none of data or a contract.
+- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted. The register is empty, and `CLAUDE.md` names TLC 1.7.4 (his answers of about 18:55 UTC, DONE.md).
 
 ## Decided by the maintainer on 2026-12-12, about 10:45 UTC, to build after `v0.1.1`
 

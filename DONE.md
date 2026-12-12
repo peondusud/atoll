@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-12, at about 18:55 UTC
+
+Three answers, each the recommended one, in dialogs:
+
+- **The register's lines 145 and 146** (flaw 81's remedy, "carried out, folders too", as built): "Confirmés". A failed disk's entry follows a folder's operation of the view only where the operation keyed that folder on that disk, or keyed none there; the copies below it have their clocks started and are decided as copies found moved once due, no row moved at once.
+- **The register's lines 147, 148, 149, 154, 156 and 157**, none of data or a contract: "Confirmées en bloc". `CONFIRM.md` is empty; its next line is 158.
+- **The line of `CLAUDE.md` that names TLC**: "Claude l'écrit". Written: `tla2tools.jar` 1.7.4, as `test/tla/run.sh` pins it since his answer of about 10:45 UTC; nothing else of `CLAUDE.md` changed.
+
 ## The release `v0.1.1`, 2026-12-12 (specs.md §26, §27)
 
 - The maintainer merged pull request #39 at 16:12 UTC: `main` is `f0a8740`, the tree of `beta`'s `111b50c`. The CI of `main` passed on that commit whole (run 48996109153, 22 jobs, 17:02 UTC).

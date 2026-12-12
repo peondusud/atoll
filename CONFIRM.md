@@ -19,6 +19,7 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 - on 2026-12-11, from about 19:10 to 19:40 UTC, every line this register then held: the 105 choices of Part 2, made alone since his answers of 2026-12-10, 55 of them in a block and 50, marked, by entry, and two readings of his words for item 23, then being built. `DONE.md` gives each answer ("The maintainer's answers of 2026-12-11"). Part 1 held observation 21 alone, which he had answered that day at about 12:20 UTC.
 - on 2026-12-11, at about 23:25 UTC, every line this register then held: the 13 choices of Part 2, lines 106 to 118, made alone since his answers of that evening, one of them marked, in a block. `DONE.md` gives the answer ("The maintainer's answers of 2026-12-11, at about 23:25 UTC").
 - on 2026-12-12, at about 10:45 UTC, every line this register then held: the 25 choices of Part 2, lines 119 to 143, made alone since his answers of 2026-12-11, 10 of them marked, by entry, and 15 in a block; with four answers of Part 1's kind, put to him the same morning: the remedies of flaws 79, 80 and 81, and the TLC jar. `DONE.md` gives each answer ("The maintainer's answers of 2026-12-12").
+- on 2026-12-12, at about 18:55 UTC, every line this register then held: lines 145 to 149, 154, 156 and 157, made alone since his answers of about 14:00 UTC, none of data or a contract, 145 and 146 by their entry and the rest in a block. `DONE.md`, "The maintainer's answers of 2026-12-12, at about 18:55 UTC".
 
 ## Part 1: questions and limits that are his
 
@@ -26,25 +27,6 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-From "Flaws 79, 80 and 81 fixed, 2026-12-12" (DONE.md):
+Nothing waits here.
 
-145. Flaw 81: a failed disk's entry follows a folder's operation of the view only where it records the folder the operation keyed on that disk, or the operation keyed none there, as `catalog.FinishRmdir` keys a removal.
-146. Flaw 81: the copies below the folder on the failed disk have their clocks started, and are decided as copies found moved once due, as on a disk whose walk found them; no copy row is moved at once.
-147. Flaws 79 and 80: their remedies as prepared before his answer, unchanged but for their comments.
-
-From "The break-glass test through the binary, in qemu" (DONE.md):
-
-148. The test takes the loop-device benches' guards, a debounce of a second and the guards' counts alone, and waits that debounce between its passes, rather than a library large enough for the default guards.
-
-From "The models of the night, by TLC, 2026-12-12" (DONE.md):
-
-149. `Scrub.tla`'s `EventuallyJoined`, `<>[]~cat.held`, checked by `ScrubHeldLive` beside `EventuallyHealed`, whose `Healed` reads `Another` itself: a property apart from the mechanism, which probe P2 showed the instance needed.
-
-From "Flaws 82 and 83 fixed, and the models of flaws 79 to 83, 2026-12-12" (DONE.md):
-
-154. `EventuallyStill` asks the pool at rest whenever no pass and no step of the view is under way, `<>[]((pc = PIdle /\ vpc = VIdle) => Still)`, rather than idle for good, which the passes' fairness forbids.
-
-156. The swap of `ViewNames.tla` (`Swap`, `SwapAt`, 2026-12-12) counts a user's move only: a copy `moved` that the view's renames explain (`BackWaits`, `JobBack`, `Caught`, `Follows`, `PastCopy`) is no part of one; both copies' disks up and both due; and a clause of `DirectKept` for a file another's copy was moved onto, its copies not made again, as §15.5 has it for an overwriting move.
-157. A copy gone in a rename, behind its file or with its file `moved` on another disk, fixed in the model as a modelling mistake found by reading (`GoneInRename`, conformance/models/README.md), rather than put to the maintainer as an observation: the model differed from §15.12's table, which the code follows; no property told the two apart.
-
-The lines go on from 158: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; and 119 to 143, which `git show e724f4a:CONFIRM.md` gives.
+The lines go on from 158: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; and 145 to 157, which `git show 661733e:CONFIRM.md` gives.

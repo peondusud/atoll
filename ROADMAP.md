@@ -100,7 +100,6 @@ Every phase up to 2b is done in the code, and no flaw of the models is open: fla
 
 - **The release `v0.1.1`**: tagged on `main`'s `f0a8740` on 2026-12-12 once its CI passed, drafted by `release.yml`, its contracts frozen (DONE.md). His to publish.
 - **The work past it**, 48 commits on `bin/wt-next`: flaws 79 to 83 fixed, an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), their models, the two modelling mistakes, and TLC pinned to `v1.7.4`. It goes to `beta` and a new pull request once its last instances of the models pass.
-- **His to decide**: the register's lines left (`CONFIRM.md`), none of data or a contract; the line of `CLAUDE.md` that names TLC 1.8.0.
 - **The models of flaws 80 and 81** (TODO.md, item 5): what the view makes or writes, and a folder's rename or removal, on a disk then failed or taken out, are checked by the code's tests alone.
 - **The tries on his own hardware** (TODO.md, item 16, and phase 1a's list): the notifications on his claimed Plex; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges, the standby readings of 2026-12-11 a first look (DONE.md); the SSD cache on a real SSD; the UPS through NUT on his own UPS; the remount of a USB disk that resets.
 - **Then phase 3**, the Rust rewrite, against the frozen contracts, the conformance suite and the models.
