@@ -11,7 +11,7 @@ import (
 // transfer it would start (specs.md §20).
 func (b *bench) passPowered(onBattery OnBattery) *Outcome {
 	b.t.Helper()
-	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, nil, onBattery)
+	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, nil, onBattery, nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -80,14 +80,14 @@ func TestADryRunOnBatteryListsNoCopy(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
 	b.write("t1", "a", "x")
 	b.scan(false)
-	out, err := RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, nil, always(true))
+	out, err := RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, nil, always(true), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := outcomeOf(out, KindReplicate, "a"); got != "" {
 		t.Errorf("%q", got)
 	}
-	out, err = RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, nil, always(false))
+	out, err = RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, nil, always(false), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

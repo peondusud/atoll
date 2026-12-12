@@ -39,7 +39,7 @@ func TestMeasureAViewOperation(t *testing.T) {
 	// A pass with nothing to do, given a name, as a reference.
 	timed := func(what string, scope Scope) *Outcome {
 		start := time.Now()
-		out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, scope, nil)
+		out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, scope, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

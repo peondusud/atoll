@@ -32,6 +32,7 @@ func TestWakeVectors(t *testing.T) {
 		PurgePending  bool     `json:"purge_pending"`
 		Purge         bool     `json:"purge"`
 		AlertRetryNS  *int64   `json:"alert_retry_due_ns"`
+		PassHeldNS    *int64   `json:"pass_held_ns"`
 		SendAlerts    bool     `json:"send_alerts"`
 		ScrubPending  bool     `json:"scrub_pending"`
 		ScrubWindow   string   `json:"scrub_window"`
@@ -75,7 +76,7 @@ func TestWakeVectors(t *testing.T) {
 				Window: w, Location: loc, HashPending: v.HashPending, HashKept: v.HashKept, ScrubPending: v.ScrubPending, ScrubWindow: scrubWindow,
 				ScrubBudgetNS: v.ScrubBudgetNS, ScrubSpentNS: v.ScrubSpentNS, ScrubSpentOpenedNS: v.ScrubSpentAt, BackupPending: v.BackupPend,
 				SmartDueNS: v.SmartDueNS, NotifyDueNS: v.NotifyDueNS, BalanceDueNS: v.BalanceDueNS, ChangedPending: v.ChangedPend, PurgePending: v.PurgePending, AlertRetryDueNS: v.AlertRetryNS,
-				OnBattery: v.OnBattery,
+				OnBattery: v.OnBattery, PassHeldNS: v.PassHeldNS,
 			})
 		}
 		switch {

@@ -310,7 +310,7 @@ func TestADryRunGoesOnWhenASparedDiskWentAway(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { _ = os.Rename(away, mount) })
-	out, err := RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, Scope{"t1": Whole}, nil)
+	out, err := RunLaterOn(t.Context(), b.db, b.config, b, false, nil, nil, Scope{"t1": Whole}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

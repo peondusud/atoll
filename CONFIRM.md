@@ -58,4 +58,11 @@ From "An operation of the view done on a disk then failed or taken out is carrie
 131. [data] A copy read `moved` from the journal keeps its row's change time and links, as no look can give others, and so keeps `verified_ns` (a move that hides no edit, `SameDate`).
 132. Such an operation is taken in as moot once the catalog holds no copy on that disk at the name it emptied, rather than by what the view presents, which would look for it on a disk no look reads.
 
+From "A pass that fails for a catalog older than a disk holds the next back, and looks at that disk first" (DONE.md):
+
+133. [data] While the next pass is held back, the start, a reload and a disk gone or back still start one: what changed may end it, as a disk unplugged or a configuration that no longer has it. Only `events`, `due` and `rescan` wait.
+134. The count of passes failed so goes on across a pass that failed otherwise, as a catalog locked a moment: only a pass that ends sets it back to the first wait.
+135. The disks looked at first are all those the daemon holds as having told it, in the order of their ids, not the last one alone; their names alone are read, the walk of each coming in its turn.
+136. A disk told of that is failed, missing, unreadable or no longer in the pool is not looked at first, and names that cannot be read there say nothing: the walk, in its turn, takes the disk for one that could not be read through, as it did.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -436,5 +437,37 @@ func TestTheAlertOfAnOlderCatalogWithNoChannelOrInShadowMode(t *testing.T) {
 				t.Errorf("recorded %+v, %v; asked %q; waiting %+v", rows, err, keys, l.unsent)
 			}
 		})
+	}
+}
+
+// A pass that fails as the catalog is older than what a disk holds holds the next back, for events, due and the
+// rescan: 5 min after the first, twice as long after each, up to 1 h, as an alert that did not go is tried again, since
+// each would read the disks again to fail the same way (specs.md §9; the maintainer, 2026-12-12). One that fails
+// otherwise is tried again a minute later, and holds nothing back.
+func TestAPassFailingForAnOlderCatalogHoldsTheNextBackLongerEachTime(t *testing.T) {
+	c := bench(t, "")
+	file, _ := c.Effective()["catalog"].(string)
+	machine, err := disks.NewMachine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &loop{opt: &Options{Machine: machine, Config: c, Apply: true, Metrics: metrics.NewRecorder("test")}, set: &settings{catalog: file},
+		log: slog.New(slog.DiscardHandler)}
+	older := &watch.OlderError{Disk: "t1", Names: "disk t1: its trash names the operation 9, and the catalog gave none past 7"}
+	const end = int64(1_800_000_000_000_000_000)
+	for i, want := range []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, time.Hour, time.Hour} {
+		l.passFailed(t.Context(), end, fmt.Errorf("look: %w", older))
+		if l.passHeld == nil || *l.passHeld != end+want.Nanoseconds() || l.passDue == nil || *l.passDue != *l.passHeld {
+			t.Fatalf("failure %d: held until %v, due %v; want both %s after it ended", i+1, l.passHeld, l.passDue, want)
+		}
+	}
+	l.passFailed(t.Context(), end, errors.New("catalog: database is locked"))
+	if l.passHeld != nil || l.passDue == nil || *l.passDue != end+time.Minute.Nanoseconds() {
+		t.Errorf("a pass that failed otherwise: held until %v, due %v; want nothing held, due a minute later", l.passHeld, l.passDue)
+	}
+	// What fails so again goes on from where it was: the catalog is no less older for a failure of another kind.
+	l.passFailed(t.Context(), end, older)
+	if l.passHeld == nil || *l.passHeld != end+time.Hour.Nanoseconds() {
+		t.Errorf("failing so again: held until %v, want an hour after it ended", l.passHeld)
 	}
 }

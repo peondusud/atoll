@@ -338,9 +338,11 @@ type pass struct {
 	// (specs.md §15.13). takenUnder is, in a slice of those reads, the answer the file now decided was taken under.
 	later      bool
 	takenUnder int64
-	out        *Outcome
-	sink       Sink
-	sinkErr    error
+	// older holds the disks that told a catalog older than them at a pass that failed: looked at first (olderFirst).
+	older   []string
+	out     *Outcome
+	sink    Sink
+	sinkErr error
 }
 
 type folderKey struct {
@@ -381,18 +383,21 @@ func RunClosed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 // §15.13): a file whose changed copies must be read to be decided is left in the outcome's ToRead, for ReadChanged. A
 // dry run records nothing, so it reads in its pass what it must to say what it would decide.
 func RunLater(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed) (*Outcome, error) {
-	return RunLaterOn(ctx, db, c, m, apply, sink, closed, nil, nil)
+	return RunLaterOn(ctx, db, c, m, apply, sink, closed, nil, nil, nil)
 }
 
 // RunLaterOn is RunLater for a pass that walks only some disks (specs.md §15.13): those of the scope, and those whose
 // rows or operations call for a look. It spares the others: no walk, no confirmation, and their copies read as their
 // rows say, as a walk of a disk where nothing changed since its last walk would find them. A nil scope walks every disk.
-// With onBattery, it starts no copy and no transfer while the UPS runs on battery: each waits (specs.md §20).
-func RunLaterOn(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed, scope Scope, onBattery OnBattery) (*Outcome, error) {
+// With onBattery, it starts no copy and no transfer while the UPS runs on battery: each waits (specs.md §20). The disks
+// of older, which told a catalog older than them at a pass that failed, it looks at first, their names alone, before it
+// walks any disk (specs.md §9).
+func RunLaterOn(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed, scope Scope, onBattery OnBattery, older []string) (*Outcome, error) {
 	p := newPass(db, c, m, apply, sink, closed)
 	p.later = apply
 	p.scope = scope
 	p.onBattery = onBattery
+	p.older = older
 	return p.run(ctx)
 }
 
@@ -510,6 +515,9 @@ func (p *pass) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := p.olderFirst(ctx); err != nil {
+		return err
+	}
 	if p.start && p.apply {
 		RecordDevices(ctx, p.db, p.config, p.machine, func(i int) bool {
 			return p.session.VerdictOf(i).State != disks.Missing && p.session.Readable(p.config.Disks[i].ID)
@@ -591,6 +599,29 @@ func (p *pass) look(ctx context.Context) error {
 	}
 	if p.sink != nil {
 		p.sinkErr = p.sink.Disks(p.out.Disks)
+	}
+	return nil
+}
+
+// olderFirst looks first at the disks that told a catalog older than them at a pass that failed, at the names of their
+// trash and links alone, before any disk is walked: while the catalog is older, the pass fails there, having walked no
+// disk and woken no other (specs.md §9; the maintainer, 2026-12-12). A dry run reads none of those names, as its walks
+// do not; nor is a disk read that is failed, missing, or no longer in the pool. Names it cannot read say nothing: its
+// walk, in its turn, takes the disk for one that could not be read through.
+func (p *pass) olderFirst(ctx context.Context) error {
+	if !p.apply {
+		return nil
+	}
+	for _, id := range p.older {
+		for i := range p.config.Disks {
+			d := &p.config.Disks[i]
+			if d.ID != id || d.State == config.DiskFailed || p.session.VerdictOf(i).State == disks.Missing || !p.session.Readable(id) {
+				continue
+			}
+			if err := watch.CatalogOlder(ctx, p.db, p.machine, d, p.session.Began()); err != nil && !errors.Is(err, watch.ErrNamesUnread) {
+				return fmt.Errorf("%w", err)
+			}
+		}
 	}
 	return nil
 }
