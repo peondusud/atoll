@@ -25,6 +25,16 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## An operation of the view done on a disk then failed or taken out is carried out on the other disks, 2026-12-12 (`internal/jobs/viewops.go`, `internal/jobs/pass.go`, `internal/catalog/scan.go`, `internal/catalog/viewops.go`, §21.2, §25)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC (TODO.md, item 3 of the section of 2026-12-11, 23:25), the recommended one.
+
+- A file's rename through the view, `done` on the disk of the copy presented, which no pass took in before that disk was failed or taken out of the pool, stayed open for good: no walk of that disk would ever show it, the file stayed at its old name on the other disk, and a folder's rename through the view at those names was refused for good. Now a pass reads a copy on a disk never read again as its walk would have found it, from the view's operations of files done there and not taken in, in the order of their ids (`jobs.carriedOut`): `moved` along the renames and replacements from its place to the last new name, with its row's change time and links, or gone, sent to the trash by a deletion, or by a replacement onto its place (an overwriting move). The pass starts that copy's clock right after its looks (`jobs.startTakenOut`, `catalog.StartClocks`), so that the file is decided once due, as one with a copy moved or gone: the rename followed on the other disks, or the deletion, its copies to the trash. Each such operation is taken in as moot once the catalog holds no copy on that disk at the name it emptied (`jobs.carriedOutAll`, `catalog.CopyPlacedOn`).
+- A replacement and a deletion through the view take the same way: the remedy named a file's rename, and they are the same case (to confirm).
+- A disk only `missing` may come back with what the view did there: its operations wait for its walk, as they always did (`TestAViewRenameDoneOnADiskMissingWaitsForIt`).
+- §21.2 says it, its fingerprint renewed; §25, of `disk remove`, says that a done operation is not given up. No model has it: `ViewNames.tla` has no disk failed or taken out, `Disks.tla` no view, both confirmed unchanged; a model of it is TODO.md's item 8.
+- Tests: `TestAViewRenameDoneOnADiskThenTakenOutIsCarriedOutOnTheOthers` and `TestAViewReplacementOrDeletionDoneOnADiskThenTakenOutIsCarriedOutOnTheOthers` (`internal/jobs/viewtakenout_test.go`), failed and taken out each, which all failed on the code as it was and fail with the change switched off.
+- To confirm (`CONFIRM.md`, lines 129 to 132).
 
 ## An open through a lost disk's node opens the copy the path presents now, 2026-12-12 (`internal/view/fallover.go`, §21.2)
 

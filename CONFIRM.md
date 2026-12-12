@@ -51,4 +51,11 @@ From "An open through a lost disk's node opens the copy the path presents now" (
 
 128. [data] The copy the path presents now is tried first, as the remedy's words say, under `read.policy = "prefer-spinning"` too, where the fall-over would otherwise try a copy on a spinning disk first; the others follow in the fall-over's order. The two-disk bench of the fall-over tests has one stand-in, so no test tells this order from the fall-over's.
 
+From "An operation of the view done on a disk then failed or taken out is carried out on the other disks" (DONE.md):
+
+129. [data] A replacement and a deletion through the view, done on a disk then failed or taken out, are carried out on the other disks too, as a file's rename is: the remedy named the rename, and the three are one case.
+130. [data] The copy on that disk is found at each name of the operation by the file at that path, its copy there: a copy behind, of another file at that name (`old_lpath`), is left to follow its own file.
+131. [data] A copy read `moved` from the journal keeps its row's change time and links, as no look can give others, and so keeps `verified_ns` (a move that hides no edit, `SameDate`).
+132. Such an operation is taken in as moot once the catalog holds no copy on that disk at the name it emptied, rather than by what the view presents, which would look for it on a disk no look reads.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

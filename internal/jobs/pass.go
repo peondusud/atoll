@@ -266,6 +266,7 @@ type pass struct {
 	pulled          map[int64]bool // the files decided on an earlier page, with what wanted their name
 	stayed          map[int64]bool // what was decided and did not leave its path
 	undecided       map[int64]bool // of a dry run: what it saw and has not decided yet
+	carried         map[int64]bool // the files whose copy on a disk never read again the view's operations moved or sent away
 	// the files with a job running, its operation left planned once the reprises are over: each waits for its
 	// decisions, as for its modifications (specs.md §14.1, §15.12)
 	running map[int64]bool
@@ -415,7 +416,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	defer session.Close()
 	p.session = session
 	p.readClock()
-	for _, step := range []func(context.Context) error{p.look, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
+	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
@@ -1002,6 +1003,9 @@ func (p *pass) heldBy(disk string, goneNS int64) bool {
 // holds its copies as their rows say.
 func (p *pass) verdictOf(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen {
 	if !p.looked(c.Disk) {
+		if s := p.carriedOut(f, c); s != nil {
+			return s
+		}
 		return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictUnknown}
 	}
 	if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil {
@@ -1146,7 +1150,10 @@ func (p *pass) decide(ctx context.Context) error {
 // decideUnwritten goes over the files a dry run saw: no clock says so in the catalog, so it reads every
 // file, a page at a time, and keeps none it does not need.
 func (p *pass) decideUnwritten(ctx context.Context, positions map[string]int) error {
-	p.undecided = map[int64]bool{}
+	p.undecided = maps.Clone(p.carried)
+	if p.undecided == nil {
+		p.undecided = map[int64]bool{}
+	}
 	for _, list := range p.seen {
 		for i := range list {
 			if v := list[i].Verdict; v == solver.VerdictMoved || isGoneLike(v) {

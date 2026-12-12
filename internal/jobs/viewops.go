@@ -682,6 +682,98 @@ func (p *pass) heldOnly(move watch.FolderMove, disks []string) []string {
 	return slices.DeleteFunc(disks, func(id string) bool { return !slices.Contains(holders, id) })
 }
 
+// takenOut says whether a disk is never read again: failed, or no longer in the pool.
+func (p *pass) takenOut(disk string) bool {
+	return p.failed(disk) || !p.configured(disk)
+}
+
+// startTakenOut starts the clock of each copy that the view's operations of files done on a disk never read again,
+// which no pass took in, did something to (carriedOut), as a walk of that disk would have found it gone from its name:
+// the file is then decided as one with a copy moved or gone, once that clock is due, and the pass carries the operation
+// out on the other disks (the maintainer's remedy of 2026-12-11, "carried out on the other disks"). A dry run writes
+// nothing, and decides those files all the same (carried). A copy found at the operation's names by the file at that
+// path: one behind, of another file, follows its own file.
+func (p *pass) startTakenOut(ctx context.Context) error {
+	clocks := map[string][]catalog.CopyClock{}
+	seen := map[string]bool{}
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.State != catalog.OpDone || v.Folder || !p.takenOut(v.Disk) ||
+			v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace && v.Kind != catalog.ViewUnlink {
+			continue
+		}
+		for _, path := range []string{v.Path, v.Path2} {
+			if path == "" || seen[v.Disk+"\x00"+path] {
+				continue
+			}
+			seen[v.Disk+"\x00"+path] = true
+			f, err := catalog.FileAt(ctx, p.db, path)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if f == nil {
+				continue
+			}
+			at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == v.Disk && c.Place(f) == path })
+			if at < 0 || f.Copies[at].GoneNS.Valid {
+				continue
+			}
+			s := p.carriedOut(f, &f.Copies[at])
+			if s == nil {
+				continue
+			}
+			if p.carried == nil {
+				p.carried = map[int64]bool{}
+			}
+			p.carried[f.ID] = true
+			clocks[v.Disk] = append(clocks[v.Disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
+		}
+	}
+	if !p.apply {
+		return nil
+	}
+	for _, disk := range slices.Sorted(maps.Keys(clocks)) {
+		if err := catalog.StartClocks(ctx, p.db, disk, p.now, clocks[disk]); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+// carriedOut gives what the view's operations of files done on a disk never read again, failed or taken out of the
+// pool, which no pass took in, did to a copy there, as a walk of that disk would have found it, in the order of their
+// ids: moved, along the renames and replacements from its place, to the last new name, with its row's change time and
+// links; or gone, sent to the trash by a deletion, or by a replacement onto its place, an overwriting move. None when
+// they did nothing to it, or the disk is read: no look can tell it otherwise, and the pass carries those operations
+// out on the other disks from the journal, the file going to its new name there as a disk behind follows a rename, or
+// deleted, then takes them in (specs.md §21.2; the maintainer's remedy of 2026-12-11, "carried out on the other
+// disks"). Before, they stayed open for good, the file at its old name on the other disks.
+func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen {
+	if !p.takenOut(c.Disk) {
+		return nil
+	}
+	place, moved := c.Place(f), false
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.State != catalog.OpDone || v.Disk != c.Disk || v.Folder {
+			continue
+		}
+		switch {
+		case v.Kind == catalog.ViewReplace && v.Path2 == place:
+			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: true}
+		case v.Kind == catalog.ViewUnlink && v.Path == place:
+			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
+		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place:
+			place, moved = v.Path2, true
+		}
+	}
+	if !moved {
+		return nil
+	}
+	return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictMoved, Target: place, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64,
+		SameDate: true}
+}
+
 // failed says whether a disk of the pool is failed: never read again, it holds nothing back.
 func (p *pass) failed(disk string) bool {
 	return slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool { return d.ID == disk && d.State == config.DiskFailed })
@@ -1256,6 +1348,8 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 		var undone bool
 		var err error
 		switch {
+		case p.takenOut(v.Disk) && (v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink || v.Kind == catalog.ViewRename && !v.Folder):
+			undone, err = p.carriedOutAll(ctx, v)
 		case v.Kind == catalog.ViewReplace, v.Kind == catalog.ViewRename && !v.Folder:
 			undone, err = p.fileUndone(ctx, v)
 		case v.Kind == catalog.ViewRename:
@@ -1322,6 +1416,18 @@ func (p *pass) makeMissed(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		return false, err
 	}
 	return found && st.Kind == fsx.KindDir && isFolder(&st, key, missed.AtNS), nil
+}
+
+// carriedOutAll says that a file's operation of the view on a disk never read again is carried out, the catalog
+// holding no copy on that disk at the name it emptied, its old name, as the pass decided it from the journal
+// (carriedOut): taken in as it is, as the view's tree, laid over the catalog, would look for it on a disk no look reads,
+// and it was never taken in (the maintainer's remedy of 2026-12-11, "carried out on the other disks").
+func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	there, err := catalog.CopyPlacedOn(ctx, p.db, v.Disk, v.Path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return !there, nil
 }
 
 // fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved,
