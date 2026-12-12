@@ -149,8 +149,8 @@ lint:
 # release's build checks them (test/ci/release-names.sh). From a clone: a git worktree's .git names a
 # folder the container does not have. What the container writes goes back to whoever runs make. The image's
 # GOTOOLCHAIN is local: auto lets its go fetch go.mod's version when the image holds an older one, so the build
-# takes the Go a release takes. goreleaser/goreleaser:v2.20.5, the GoReleaser of release.yml, by its digest.
-GORELEASER_IMAGE := goreleaser/goreleaser@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80
+# takes the Go a release takes. goreleaser/goreleaser:v2.20.6, the GoReleaser of release.yml, by its digest.
+GORELEASER_IMAGE := goreleaser/goreleaser@sha256:c936fa7223dad39e2f0dfee643bfc14d14a55acc96ae8a7bc68f02633e24a223
 release-snapshot:
 	docker run --rm -v "$(CURDIR):/src" -w /src -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory \
 		-e GIT_CONFIG_VALUE_0=/src -e GOTOOLCHAIN=auto --entrypoint sh $(GORELEASER_IMAGE) -c \
