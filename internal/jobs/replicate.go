@@ -805,6 +805,11 @@ func (c *copier) kept(ctx context.Context, part *ops.Part) (int, error) {
 	buf := make([]byte, integrity.ChunkSize)
 	good := 0
 	for ; good*integrity.HashSize < len(recorded); good++ {
+		// A part of tens of GiB takes minutes to read again: cancelled, the re-read stops at the next chunk, and the
+		// chunks recorded stay for the next run to resume from (CLAUDE.md: every long loop can be cancelled).
+		if err := ctx.Err(); err != nil {
+			return 0, fmt.Errorf("replicate: %w", err)
+		}
 		n, err := part.ReadAt(buf, int64(good)*integrity.ChunkSize)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, c.partUnread(ctx, good, err)

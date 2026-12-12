@@ -25,6 +25,13 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## A resumed part's re-read stops once cancelled, 2026-12-12 (`internal/jobs/replicate.go`)
+
+A cost of TODO.md: a copy that resumes its part read it again whole against the hashes recorded before it looked at its context, minutes for a part of tens of GiB, so that a daemon stopped then waited for it. The re-read now stops at the next chunk once cancelled, as every long loop can be (CLAUDE.md), the chunks recorded kept for the next run to resume from. No behaviour of a copy that runs to its end changes; no contract.
+
+- Test first, which failed (the part read whole, 3 chunks, once cancelled at its first): `TestAResumedPartsReReadStopsOnceCancelled` (`internal/jobs/keptcancel_test.go`), the copy then resumed by the next run and ended.
+- The named mutation equivalents of `replicate.go` moved with their lines.
+
 ## The scrub's pages each a seek of an index, migration 0036, 2026-12-12 (`schema/migrations/0036_copies_scrub.sql`, `internal/catalog/scrub.go`, `conformance/vectors/catalog.json`, §9)
 
 The maintainer's answer of 2026-12-12, about 01:39 UTC, "migration v1", the recommended one (TODO.md, "Cost, `ScrubDue`").
