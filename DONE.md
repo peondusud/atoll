@@ -25,6 +25,17 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## The maintainer's answers of 2026-12-12, at about 10:45 UTC (flaws 79 to 81, the TLC jar, and `CONFIRM.md`)
+
+Put to him in dialogs from about 05:20 UTC, while he was away, and answered on his return; each answer the recommended one. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").
+
+- **Flaw 79**, a replacement through the view across two disks, its trash's disk then failed or taken out before any pass: **"the trash's disk too"**, the copy replaced there read as gone through the view, an overwriting move, as that disk's walk would have read it. To build (TODO.md).
+- **Flaw 80**, what the view made or wrote on a disk then failed or taken out before any pass: **"gone with its disk"**, taken in as moot. To build (TODO.md).
+- **Flaw 81**, a folder's rename or removal through the view, a disk of it then failed before any pass: **"carried out, folders too"**, the failed disk read as its walk would have found it after the view's folder operations, nothing queued for it. To build (TODO.md).
+- **The TLC jar**: pin `v1.7.4`, the last release that is not a pre-release, and run every model with it; a model that does not pass with it is put to him before anything changes. `CLAUDE.md`, which names 1.8.0, is his to change.
+- **The register, by entry**, its ten lines marked [data], each confirmed: 120 (a trash job of an overwriting move under `restore` stands only while a look finds the other file's copy at that name), 121 (the two steps of a handover reported as the code decides them), 122 (a file moved onto one handed over is renamed on the other disk first), 124 and 125 (flaw 77: only the disk's own answer gives a replacement up at once; a source gone entirely does too, its copy back from the trash), 128 (the copy the path presents now tried first, under `prefer-spinning` too), 129 to 131 (a replacement and a deletion carried out too, the copy found by the file at that path, a copy read `moved` keeping its change time, links and `verified_ns`), 133 (the start, a reload and a disk gone or back still start a pass held back).
+- **The register, in a block**: its 15 other lines, 119, 123, 126, 127, 132 and 134 to 143 (`git show e724f4a:CONFIRM.md`). Nothing is to build from them. `CONFIRM.md` holds nothing; its lines go on from 144.
+
 ## btrfs among the failing devices, 2026-12-12 (`test/loopdev/trash_test.go`, `failingDrivers`)
 
 TODO.md: dm-flakey was used by no test, and no operation of Atoll ran on a failing btrfs device. The first test of a device that drops its writes (above) ran a copy on btrfs; the tests of a device that fails with `dm-error`, under way or before, ran on ext4, XFS and the three NTFS drivers since 2026-11-06, btrfs never among them.
