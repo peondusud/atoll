@@ -10,7 +10,7 @@ Nineteen modules hold it: `Replication.tla`, the daemon's passes, and since 2026
 make model-check                         # every instance the CI runs, each against what it expects
 make model-by-hand                       # those it leaves out, marked "by hand" (below, Behind the gate); each week in models-weekly.yml
 test/tla/run.sh Copy.cfg Live.cfg        # some of them, whatever marks them
-make model-flaws                         # the black-box scenarios of the flaws still open, and their tests: flaw 75's two, in internal/jobs
+make model-flaws                         # the black-box scenarios of the flaws still open, and their tests: flaw 76's, in internal/jobs
 ```
 
 `test/tla/run.sh` needs only Docker: it runs TLC in `eclipse-temurin:25.0.5.1_2-jre-noble`, with 2 workers, a 2 GiB heap and 2 CPUs, so that it leaves the machine to whatever else runs there. It downloads `tla2tools.jar` 1.8.0 once into `bin/tla/`, git-ignored, and checks its SHA-256. Each instance's log, with the full trace of a violation, goes to `bin/tla/<instance>.log`. With `--inside`, it runs TLC where it is, in that image, as the CI's `tla` job and `test/ci/run.sh` do.
@@ -1913,6 +1913,36 @@ The remedies:
 - **(a) the name too**, the maintainer's choice of 2026-12-11: a copy gone from a name where an operation of the view that no pass took in sent a copy to the trash, on that disk, went through the view, whatever inode its row holds. Its deletion propagates under `restore` as under `propagate`, and the operation is taken in. The version saved directly stays in the trash of its disk, the file deleted or replaced after it by its user.
 - **(b) the view looks first**: it sends a copy to the trash only when the disk holds at the name the copy the catalog knows, and answers an error otherwise, until a pass recorded the change. A deletion or a rename through the view right after a direct save then fails for a moment.
 - **(c) a limit written in §21.2.** The way out by hand is not verified.
+
+**Fixed on 2026-12-12 with (a).** The code: `jobs.throughViewOf` reads, besides the inode of each copy an operation of the view sent to the trash, the name it found that copy at on its disk, once that operation is done; `wentThroughView` takes a copy gone from that name on that disk for the view's own, whatever inode its row holds (`internal/jobs/viewops.go`). The two tests above pass, moved to `internal/jobs/viewdirectsave_test.go` beside a test of what is read by inode and by name and one of the place a copy is read at, an old name below a folder the view renamed; ten mutants of the rule by hand, each killed (2026-12-11). §21.2 says it. The model: `TrashedAt(d, p)`, a replacement done and not taken in whose copy went to the trash of `d` from `p`, beside `ThroughView` where a walk reads a copy gone, and in `DirectKept`. The ten instances that replace give what they expect on it (2026-12-11, `test/tla/run.sh` in a copy, 2 workers): the six without a user's direct save at `restore` with the very states they had, and four with fewer, the copies gone taken in where they were made again: `ViewReplaceDirect` 382,463 (384,151), `ViewReplaceApartRestore` 2,447,051 (2,468,620), `ViewReplaceAcrossRestore` 4,577,902 (4,603,499), `ViewNamesRestore` 845,414 (847,926).
+
+| Instance | Expects | What it explores | States | Time |
+|---|---|---|---|---|
+| `FlawViewSavedRestoreLive` | liveness | D/x and D/y on both disks, `deletes.direct = "restore"`: a user saves once directly on a disk, a new version renamed onto D/x before any walk records it, the view replaces once, `atoll mount` is stopped once and a disk lost once; `EventuallySettled` and `DirectKept`. It finds flaw 76 (below) first, and passes once its remedies are in | 376,614 | 1 min 04 s |
+
+TLC finds flaw 76 in it before anything of flaw 75, and so it did in the probe of 2026-12-11 on the model before this remedy, at `restore` (357,995 states) as at `propagate` (369,097): no instance tells this remedy from none until flaw 76's are in. The code's tests do.
+
+### Flaw 76: a replacement through the view onto a name whose copies on two disks hold two versions leaves the view's operation open for good
+
+Found on 2026-12-11 by TLC (`EventuallySettled` in `FlawViewSavedRestoreLive`, written for flaw 75, and in the probe of the model before flaw 75's remedy, at `propagate` as at `restore`); shown that day in the code by a test in a copy not kept, before flaw 75's remedy as after it, with the default, `deletes.direct = "propagate"`.
+
+The code's form:
+
+1. `Films/a.mkv` and `Films/b.mkv` on disks 1 and 2, in sync; the view presents both from disk 1.
+2. A program saves a new version of `Films/a.mkv` directly on disk 2. No pass records it.
+3. `Films/b.mkv` is renamed onto `Films/a.mkv` through the view: what disk 1 holds at `Films/a.mkv` goes to its trash, `overwritten`, and `Films/b.mkv` is renamed onto it there; disk 2 is left to the pass (decision 8).
+4. For good: each pass decides `path-taken` of `Films/b.mkv` and runs a replica of `Films/a.mkv` from disk 2 to disk 1 that ends `conflict`; the file `Films/a.mkv` is `pending`, its one copy disk 2's edit, never replicated; the operation of the view is never taken in; the view presents `Films/a.mkv` from disk 1 and nothing at `Films/b.mkv`, which disk 2 holds.
+
+The same without the view (a test in a copy not kept, 2026-12-12): `Films/b.mkv` renamed onto `Films/a.mkv` directly on disk 1 alone, on the disk or through mergerfs while disk 2 was away, disk 2's copy of `Films/a.mkv` edited; the same loop, `Films/a.mkv` `pending` and never replicated, `Films/b.mkv` waiting at its target for good.
+
+TLC's forms: the same edit made on disk 2 once the view replaced and before a pass followed (the probe at `restore`); and the edit recorded, disk 1's copy `stale` and not made again yet, the rename landing on disk 1 and sending that stale copy to the trash, the copy presented, disk 2's, never dealt with (`FlawViewSavedRestoreLive`). The code does not reach the last as such: a pass sends a stale copy to the trash as soon as it finds it, on battery too (a test in a copy not kept, 2026-12-12), and the rename then lands on a free name; it would where that move failed. Nothing is lost: each version is at a name or in a trash.
+
+The remedies, the maintainer's of 2026-12-12, each the recommended one:
+
+- **a conflict**, where the copy at the name replaced, on another disk, changed since its row: it is not the version the view replaced. The file is a conflict holding both versions, the view's where the rename landed and the edit on its own disk; the source's copy on that disk goes to its trash, its bytes staying at the new name; the operation is taken in, and `atoll conflicts resolve --keep` ends the conflict. The others put: the view wins (the edit to the trash, `overwritten`); the view refuses (an error until a pass recorded the change). The same rule holds for a rename made without the view (the maintainer, 2026-12-12, "the same remedy"): one rule of the pass, whoever renamed.
+- **followed by the pass**, where that copy is the one presented, in sync, and the copy the rename landed on was stale (decision 8, "the others by the pass"): to its trash, `overwritten`, and the source renamed onto the name there. The other put: a limit written.
+
+Seen on the code as it is: `internal/jobs/flaws_test.go`, behind the build tag `flaws` (`make model-flaws`), `TestFlaw76AReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict`, at `propagate` and at `restore`, and `TestFlaw76ARenameOntoAFileEditedOnAnotherDiskIsAConflict`, without the view, which fail.
 
 ### Modelling mistakes, found by TLC and fixed
 

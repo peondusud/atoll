@@ -25,6 +25,8 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+From "Flaw 75 fixed with \"the name too\", and flaw 76 recorded, 2026-12-12" (DONE.md):
+
+119. A copy gone from a name is read as the view's own by that name only once the operation of the view that sent a copy to the trash from it is `done`; while it is `planned`, a walk waits at that name already (`TrashAt`), and the reprise resolves it by the inode it journaled. The other reading: any operation not taken in, planned too.
 
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

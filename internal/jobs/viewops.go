@@ -31,14 +31,7 @@ func (p *pass) readViewOps(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	p.viewOps = open
-	p.throughView = map[string]bool{}
-	for i := range open {
-		if key := sentToTrash(&open[i]); key != "" {
-			// On the disk of its trash: another than the operation's for a replacement whose disk held no copy at the
-			// new name (specs.md §21.2; the maintainer's decision 8 of 2026-12-09).
-			p.throughView[open[i].TrashDisk()+"\x00"+key] = true
-		}
-	}
+	p.throughView, p.trashedAt = throughViewOf(open)
 	if p.viewNext, err = catalog.NextViewOp(ctx, p.db); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
@@ -970,9 +963,37 @@ func (p *pass) viewPath(path string) string {
 	return trail[len(trail)-1]
 }
 
-// wentThroughView says whether a copy went through the view to the trash.
-func (p *pass) wentThroughView(disk string, fileKey string) bool {
-	return fileKey != "" && p.throughView[disk+"\x00"+fileKey]
+// throughViewOf gives what the view sent to the trash, by the operations no pass has taken in: the copies by disk and
+// inode, and the names by disk, those of the operations done (specs.md §21.2). Each on the disk of its trash: another
+// than the operation's for a replacement whose disk held no copy at the new name (the maintainer's decision 8 of
+// 2026-12-09).
+func throughViewOf(open []catalog.ViewOp) (byKey, byName map[string]bool) {
+	byKey, byName = map[string]bool{}, map[string]bool{}
+	for i := range open {
+		v := &open[i]
+		key := sentToTrash(v)
+		if key == "" {
+			continue
+		}
+		byKey[v.TrashDisk()+"\x00"+key] = true
+		// The name, once the operation is done and so what it found there in the trash; while it is planned, a walk
+		// waits at that name on that disk (viewPlannedOn).
+		if v.State == catalog.OpDone {
+			byName[v.TrashDisk()+"\x00"+v.Path2OrPath()] = true
+		}
+	}
+	return byKey, byName
+}
+
+// wentThroughView says whether a copy went through the view to the trash: its inode is the one an operation of the
+// view no pass has taken in sent there, or its place is the name where such an operation, done, sent a copy there, on
+// its disk, whatever inode its row holds. A file a program saved at that name directly on the disk, which no pass
+// recorded, is another inode than its row's, and the view sent that one: before, its copy read as removed directly,
+// made again under deletes.direct = "restore", and the view's operation was never taken in, the view presenting
+// another tree than the disks held for good (conformance/models/README.md, flaw 75, the maintainer's remedy of
+// 2026-12-11, "the name too").
+func (p *pass) wentThroughView(disk, fileKey, place string) bool {
+	return fileKey != "" && p.throughView[disk+"\x00"+fileKey] || p.trashedAt[disk+"\x00"+place]
 }
 
 // deletedThroughView says whether the view deleted the file at a path, or replaced it, which no pass has taken in yet:

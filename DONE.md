@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 75 fixed with "the name too", and flaw 76 recorded, 2026-12-12 (`internal/jobs/viewops.go`, §21.2, `ViewNames.tla`)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC, "the name too" (TODO.md, item 1 of that section; `conformance/models/README.md`, flaw 75): a copy gone from a name where an operation of the view that no pass took in, done, sent a copy to the trash, on that disk, went through the view, whatever inode its row holds. With `deletes.direct = "restore"`, a file saved directly and then deleted or replaced through the view before any pass now settles: its deletion propagates, the operation is taken in.
+
+- The code: `jobs.throughViewOf` gives, besides the copies sent to the trash by inode, the names they were found at once their operation is done; `pass.wentThroughView` reads either, at the place a copy sits, an old name below a folder the view renamed included. Tests: flaw 75's two, moved from `flaws_test.go` to `viewdirectsave_test.go`, beside `TestWhatTheViewSentToTheTrashIsReadByInodeAndByName` and `TestACopyIsReadAgainstTheViewsNamesWhereItSits`. Ten mutants of the rule by hand (skip-none, done-true, done-not, name-disk, name-path, or-and, no-name, no-key, place-path, read-none), each killed.
+- specs.md §21.2 says it, its fingerprint renewed. `ViewNames.tla`: `TrashedAt`, in a walk's reading of a copy gone and in `DirectKept`; the other models that cite §21.2 (Conflicts, Copies, Mergerfs, Rebuild, Replication, Trash, ViewMove) confirmed unchanged, none modelling a copy the view sent to the trash at a name: `Replication.tla` has no `deletes.direct`, its deletions always propagating.
+- TLC (2026-12-11, in a copy, 2 workers): the ten instances that replace give what they expect, four at `restore` with fewer states (README.md). The new instance `FlawViewSavedRestoreLive` found flaw 76 first, and so did the probe of the model before the remedy at `restore` and at `propagate`: it expects `liveness` until flaw 76's remedies.
+- **Flaw 76 recorded** (README.md): a replacement through the view onto a name whose copy on another disk holds an edit made directly, not recorded, leaves the operation open and the file `pending` for good, at `propagate` as at `restore`; its test, `TestFlaw76AReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict`, behind the tag `flaws`, fails. The maintainer's remedies of 2026-12-12, about 00:00 UTC, both recommended: a conflict where that copy changed since its row; followed by the pass where it was the one presented and the copy the rename landed on stale; and the same rule for a rename made directly on one disk, which loops the same way (its own test).
+- To confirm (`CONFIRM.md`, line 119): the name is read only once the operation is `done`.
+
+Checks: the packages the change reaches, whole; `golangci-lint`, with the tags `flaws` and `loopdev` too; the mutation equivalents; then on the commit, the race detector, lint and the scenarios, and the instances of `MCViewNames.tla`, those of the CI and those by hand, with flaw 76's remedy.
+
 ## The maintainer's answers of 2026-12-11, at about 23:25 UTC (`CONFIRM.md`, and three remedies)
 
 Put to him in one dialog, at his word ("status?", and whether what is left could be done ahead), each answer the recommended one. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").

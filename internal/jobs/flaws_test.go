@@ -3,74 +3,86 @@
 package jobs
 
 import (
+	"fmt"
 	"testing"
 )
 
 // The code's tests of the flaws of conformance/models/README.md still open go here, behind the build tag flaws, each
 // failing until the maintainer's remedy is in.
 
-// flaw75Settled says what holds once the passes after an operation of the view have run, whichever remedy is chosen,
-// the view refusing the operation included: no operation of the view is left open, the view presents each name where
-// a disk holds a file and nowhere else, as plain mergerfs would at that point, and one more pass has nothing to do.
-func (b *bench) flaw75Settled(t *testing.T, names ...string) {
-	t.Helper()
-	for range 2 {
-		b.settle()
-		b.now += settleNS + 60_000_000_000
-	}
-	b.scan(true)
-	for range 2 {
-		b.settle()
-		b.now += settleNS + 60_000_000_000
-	}
-	if open := b.openViewOps(); len(open) != 0 {
-		t.Errorf("%d operations of the view no pass takes in: %+v", len(open), open)
-	}
-	for _, name := range names {
-		held := b.readMedia("t1", name) != "absent" || b.readMedia("t2", name) != "absent"
-		if from := b.presented(name); held != (from != "") {
-			t.Errorf("%s: t1 holds %q, t2 holds %q, and the view presents it from %q", name, b.readMedia("t1", name), b.readMedia("t2", name), from)
-		}
-	}
-	out := b.pass()
-	if len(out.Decisions) != 0 || len(out.Operations) != 0 {
-		t.Errorf("one more pass still decides %+v and runs %+v", out.Decisions, out.Operations)
+// Flaw 76 (conformance/models/README.md): a program saves a new version of a file directly on one disk, and before any
+// pass records it another file is renamed onto that name through the view, the name presented from the other disk, its
+// old version. The maintainer's remedy of 2026-12-12, "conflict": the copy at the name on the disk of the edit changed
+// since its row, so it is not the version the view replaced; the file is a conflict holding both versions, the view's
+// where the rename landed and the edit on its own disk, the source's copy on the disk of the edit goes to its trash, its
+// bytes staying at the new name, and the view's operation is taken in. Before, with deletes.direct at "propagate" as at
+// "restore", the file stayed pending and never replicated, the operation open, and the source no more presented though a
+// disk held it, for good.
+func TestFlaw76AReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict(t *testing.T) {
+	for _, direct := range []string{"propagate", "restore"} {
+		t.Run(direct, func(t *testing.T) {
+			b := newBenchWith(t, fmt.Sprintf("[deletes]\ndirect = %q\n", direct), "t1", "t2")
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "Films/a.mkv", "x")
+				b.write(id, "Films/b.mkv", "the other film")
+			}
+			b.scan(true)
+			from := b.presented("Films/a.mkv")
+			if b.presented("Films/b.mkv") != from {
+				t.Fatalf("a presented from %s, b from %s", from, b.presented("Films/b.mkv"))
+			}
+			edited := map[string]string{"t1": "t2", "t2": "t1"}[from]
+			b.changeAgain(edited, "Films/a.mkv", "a new version of a")
+			if err := b.viewOf().Rename(t.Context(), "Films/b.mkv", "Films/a.mkv", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.viewSettled(t, "Films/a.mkv", "Films/b.mkv")
+			if got := b.text("SELECT state FROM files WHERE CAST(lpath AS TEXT) = 'Films/a.mkv'"); got != "conflict" {
+				t.Errorf("a is %q, want a conflict", got)
+			}
+			if got := b.readMedia(from, "Films/a.mkv"); got != "the other film" {
+				t.Errorf("%s holds %q at a, want the version the view renamed there", from, got)
+			}
+			if got := b.readMedia(edited, "Films/a.mkv"); got != "a new version of a" {
+				t.Errorf("%s holds %q at a, want the edit made there", edited, got)
+			}
+			if got := b.readMedia(edited, "Films/b.mkv"); got != "absent" {
+				t.Errorf("%s still holds %q at b", edited, got)
+			}
+			if n := b.count("SELECT count(*) FROM trash WHERE CAST(lpath AS TEXT) = 'Films/b.mkv' AND disk_id = '" + edited + "'"); n != 1 {
+				t.Errorf("%d entries of b in the trash of %s, want 1", n, edited)
+			}
+		})
 	}
 }
 
-// Flaw 75 of conformance/models/README.md, a deletion: with deletes.direct = "restore", a program saves a new version
-// of a file directly on the disk whose copy the view presents, beside the name and renamed onto it, and before any
-// pass records it the file is deleted through the view. The view sends what it finds at the name to the trash and
-// journals that file's inode; the copy's row holds the inode of the version before, so the pass does not take the copy
-// gone for the view's own (jobs.wentThroughView), restores it from the other disk as a copy removed directly, and the
-// view's operation is never taken in: the view presents nothing at a name both disks hold.
-func TestFlaw75ADeletionThroughTheViewOfACopySavedDirectlySettles(t *testing.T) {
-	b := newBenchWith(t, "[deletes]\ndirect = \"restore\"\n", "t1", "t2")
-	b.write("t1", "Films/a.mkv", "x")
-	b.write("t2", "Films/a.mkv", "x")
-	b.scan(true)
-	disk := b.presented("Films/a.mkv")
-	b.write(disk, "Films/a.mkv.part", "a new version")
-	b.rename(disk, "Films/a.mkv.part", "Films/a.mkv")
-	// A remedy may have the view refuse the deletion until a pass recorded the change: either way the pool settles.
-	_ = b.viewOf().Unlink(t.Context(), "Films/a.mkv", viewer)
-	b.flaw75Settled(t, "Films/a.mkv")
-}
-
-// Flaw 75, a replacement: the same save, then another file renamed through the view onto that name. The copy the
-// replacement found at the new name is not taken for gone through the view either: the other disk keeps the file
-// replaced at that name and the file renamed at its old one, a replica of the old version is tried at each pass and
-// ends in a conflict, and the view presents the new name from one disk and nothing at the old name the other holds.
-func TestFlaw75AReplacementThroughTheViewOfACopySavedDirectlySettles(t *testing.T) {
-	b := newBenchWith(t, "[deletes]\ndirect = \"restore\"\n", "t1", "t2")
+// Flaw 76 without the view: a file renamed directly onto another on one disk alone, as on the disk or through mergerfs
+// while the other disk was away, the copy of the file replaced on the other disk edited. The maintainer's remedy of
+// 2026-12-12, "the same remedy": one rule of the pass, whoever renamed. Before, the file replaced stayed pending and was
+// never replicated, and the file renamed waited at its target for good.
+func TestFlaw76ARenameOntoAFileEditedOnAnotherDiskIsAConflict(t *testing.T) {
+	b := newBenchWith(t, "", "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Films/a.mkv", "x")
 		b.write(id, "Films/b.mkv", "the other film")
 	}
 	b.scan(true)
-	disk := b.presented("Films/a.mkv")
-	b.write(disk, "Films/a.mkv.part", "a new version")
-	b.rename(disk, "Films/a.mkv.part", "Films/a.mkv")
-	_ = b.viewOf().Rename(t.Context(), "Films/b.mkv", "Films/a.mkv", false, viewer)
-	b.flaw75Settled(t, "Films/a.mkv", "Films/b.mkv")
+	b.changeAgain("t2", "Films/a.mkv", "a new version of a")
+	b.rename("t1", "Films/b.mkv", "Films/a.mkv")
+	b.viewSettled(t, "Films/a.mkv", "Films/b.mkv")
+	if got := b.text("SELECT state FROM files WHERE CAST(lpath AS TEXT) = 'Films/a.mkv'"); got != "conflict" {
+		t.Errorf("a is %q, want a conflict", got)
+	}
+	if got := b.readMedia("t1", "Films/a.mkv"); got != "the other film" {
+		t.Errorf("t1 holds %q at a, want the version renamed there", got)
+	}
+	if got := b.readMedia("t2", "Films/a.mkv"); got != "a new version of a" {
+		t.Errorf("t2 holds %q at a, want the edit made there", got)
+	}
+	if got := b.readMedia("t2", "Films/b.mkv"); got != "absent" {
+		t.Errorf("t2 still holds %q at b", got)
+	}
+	if n := b.count("SELECT count(*) FROM trash WHERE CAST(lpath AS TEXT) = 'Films/b.mkv' AND disk_id = 't2'"); n != 1 {
+		t.Errorf("%d entries of b in the trash of t2, want 1", n)
+	}
 }

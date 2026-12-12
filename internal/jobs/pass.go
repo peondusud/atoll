@@ -196,11 +196,13 @@ type PendingRead struct {
 }
 
 type pass struct {
-	// viewOps are the operations of Atoll's own view no pass has taken in, and throughView the copies, by disk and
-	// inode, it sent to the trash (specs.md §21.2); viewSince the smallest id of an operation of the view this pass
-	// decides nothing from: the first planned when it began, or the next to come (flaw 22's remedy).
+	// viewOps are the operations of Atoll's own view no pass has taken in, throughView the copies, by disk and inode,
+	// they sent to the trash, and trashedAt the names, by disk, where those done sent one (specs.md §21.2; flaw 75);
+	// viewSince the smallest id of an operation of the view this pass decides nothing from: the first planned when it
+	// began, or the next to come (flaw 22's remedy).
 	viewOps     []catalog.ViewOp
 	throughView map[string]bool
+	trashedAt   map[string]bool
 	viewSince   int64
 	// viewNext is the id the next operation of the view took when the pass began, and viewLater the operations of the
 	// view journaled since, read once its walks ran, before it decides (specs.md §21.2; flaw 43, the maintainer's
@@ -1052,7 +1054,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.Copies = append(file.Copies, solver.PropCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: c.OldPath,
-			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String),
+			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: p.wentThroughView(c.Disk, c.FileKey.String, c.Place(f)),
 			Left: p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 		})

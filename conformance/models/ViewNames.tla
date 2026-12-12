@@ -899,8 +899,15 @@ WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p)
 RowObj(d, o) == \E g \in FileIds : cc[g][d].st # "none" /\ cc[g][d].obj = o
 (* A copy that went through the view to the trash, whose file's deletion propagates whatever deletes.direct says: a
    deletion's (Replication.tla's, none here) and the copy a replacement sent there, as §21.2 says of "a copy the view
-   sent to the trash" (jobs.sentToTrash, flaw 18's remedy). *)
+   sent to the trash" (jobs.sentToTrash, flaw 18's remedy): the one whose row holds the object the replacement sent
+   (ThroughView), or, once the replacement is done, the one gone from the name where it found what it sent, on that
+   disk, whatever object its row holds (TrashedAt): a file a user saved there directly, which no walk recorded, is
+   another object than its row's, and that is what the view sent (jobs.wentThroughView; README.md, flaw 75, the
+   maintainer's remedy of 2026-12-11, "the name too": before, with deletes.direct at restore, the copy read as removed
+   directly was made again, the replacement never taken in, which EventuallySettled fails in
+   FlawViewSavedRestoreLive). *)
 ThroughView(d, o) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].td = d /\ vops[v].tkey = o
+TrashedAt(d, p) == \E v \in OpenOps : vops[v].k = "replace" /\ vops[v].st = "done" /\ vops[v].td = d /\ vops[v].q = p
 
 (* A copy's verdict on the walk of d; a change, decided once the walk before found it too (pass.isDue). *)
 Verdict(f, d) ==
@@ -1160,7 +1167,7 @@ WalkFile(f, d) ==
                        IF e = d THEN [r EXCEPT !.obj = vd.by]
                        ELSE IF cc[f][e].st = "ok" THEN [cc[f][e] EXCEPT !.st = "stale"] ELSE cc[f][e]]]
               [] OTHER ->
-                   IF Direct = "propagate" \/ ThroughView(d, r.obj)
+                   IF Direct = "propagate" \/ ThroughView(d, r.obj) \/ TrashedAt(d, Place(f, d))
                    THEN LET rows1 == [e \in Disks |->
                                         IF e = d THEN NoCopy
                                         ELSE IF cc[f][e].st \in {"ok", "stale"} THEN [cc[f][e] EXCEPT !.st = "del"]
@@ -1937,14 +1944,16 @@ ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
 (* §21.2, "a copy the view sent to the trash", and §15.5: a walk reads a copy gone as the view's own, whose file's
    deletion propagates whatever deletes.direct says, only of a copy the view sent to the trash (ThroughView). So with
    deletes.direct at restore a walk takes a copy that was ok out of the catalog only when the trash of its disk holds
-   it: one a user removed directly is made again. Also at the new name of a replacement of the view, on the disk of
+   it, or a replacement of the view done and not taken in sent one there from the name where it sat (TrashedAt), as
+   what a user saved there directly since its row was recorded is what the view sent (flaw 75): one a user removed
+   directly is made again. Also at the new name of a replacement of the view, on the disk of
    the copy it is to send to the trash, between its journal and its trash: read then, a copy a user removed directly
    would be the view's own and its file deleted, the replacement undone since. That is what a walk's wait at that
    name is for, on the rename's disk as on the copy's (Waited, TrashAt): a property of the steps, which the
    instances that replace with deletes.direct at restore check (README.md). *)
 DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
                      \A f \in FileIds : cc[f][pc.d].st = "ok" /\ cc'[f][pc.d].st = "none" =>
-                         cc[f][pc.d].obj \in trash[pc.d]]_vars
+                         cc[f][pc.d].obj \in trash[pc.d] \/ TrashedAt(pc.d, Place(f, pc.d))]_vars
 
 (* §21.2, "a disk always holds a path at the path the view presents it at": while the view runs, between its
    operations, and as long as no user acted directly on a disk, a file the view presents can be opened there: what it
