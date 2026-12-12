@@ -64,5 +64,8 @@ From "A pass that fails for a catalog older than a disk holds the next back, and
 134. The count of passes failed so goes on across a pass that failed otherwise, as a catalog locked a moment: only a pass that ends sets it back to the first wait.
 135. The disks looked at first are all those the daemon holds as having told it, in the order of their ids, not the last one alone; their names alone are read, the walk of each coming in its turn.
 136. A disk told of that is failed, missing, unreadable or no longer in the pool is not looked at first, and names that cannot be read there say nothing: the walk, in its turn, takes the disk for one that could not be read through, as it did.
+138. The scrub's index, `copies_scrub` (migration `0036`), is partial, of the copies `ok` or `surplus` alone, beyond the answer's `copies(disk_id, verified_ns)`: whole, SQLite, with no statistics, took it for the lookup of a disk's old names (`KeysTaken`), which reads the copies of a disk by name.
+139. The test of the scrub's pages checks their plan, a seek of the index with no sort, and compares them with the read before on drawn catalogs; a benchmark times a whole scrub's pages: in place of the count of rows a page reads that the answer named, which this SQLite build does not give (no `sqlite_stmt` table).
+140. The scrub's two queries name their index (`INDEXED BY copies_scrub`): a catalog where SQLite could not use it fails the read, rather than reading every copy of the disk again.
 
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

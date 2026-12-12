@@ -25,6 +25,17 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## The scrub's pages each a seek of an index, migration 0036, 2026-12-12 (`schema/migrations/0036_copies_scrub.sql`, `internal/catalog/scrub.go`, `conformance/vectors/catalog.json`, §9)
+
+The maintainer's answer of 2026-12-12, about 01:39 UTC, "migration v1", the recommended one (TODO.md, "Cost, `ScrubDue`").
+
+- Migration `0036`: `copies_scrub`, an index of the copies on `(disk_id, verified_ns)`, partial, of the copies `ok` or `surplus` alone: the table is WITHOUT ROWID, so each entry ends with its file, as the pages read. Whole first, it was taken by SQLite, which has no statistics, for the lookup of a disk's old names in `KeysTaken`, whose test (`TestKeysTaken`) failed: partial, no query of another kind takes it.
+- `ScrubDue` reads a page in two seeks of it: the copies never verified, by file, from past the last file; then the others verified at or before the time due, by that time, then by file, from past the last key (`scrubNeverSQL`, `scrubVerifiedSQL`, each naming the index). Before, one query whose order took the copies never verified for `-1` read every copy of the disk and sorted those due, for each page.
+- Measured: a whole scrub's pages of a disk of 20,000 copies due, 0.10 s, where the read before took 5.1 s (`BenchmarkTheScrubsPages`).
+- §9 says it, its fingerprint renewed. The models that cite §9, `Conflicts.tla`, `Rebuild.tla`, `Rename.tla`, `Replication.tla` and `Trash.tla`, hold no index and no page: confirmed unchanged; so is `Scrub.tla`, as the copies come in the same order.
+- Tests: the vectors of `catalog.json` (the indexes of §9, the key of `copies_scrub` and that it is partial), which failed without the migration; `TestTheScrubsPagesSeekTheirIndex`, each page a seek of the index, no sort, no scan, where the read before sorted; `TestTheScrubsPagesGiveWhatTheReadBeforeGave`, page by page, on twelve drawn catalogs, every page size, time due and folder.
+- To confirm (`CONFIRM.md`, lines 138 to 140): the index partial; the plan and the benchmark in place of a count of rows; the queries naming the index.
+
 ## A pass that fails for a catalog older than a disk holds the next back, and looks at that disk first, 2026-12-12 (`internal/daemon/wake.go`, `internal/daemon/run.go`, `internal/jobs/pass.go`, `conformance/vectors/daemon_wake.json`, §9, §15.13)
 
 The maintainer's answer of 2026-12-12, about 01:39 UTC, "both", the recommended one (TODO.md, "Cost, a pass that fails as the catalog is older than a disk").
