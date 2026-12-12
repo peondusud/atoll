@@ -124,6 +124,11 @@ type PropCopy struct {
 	// ThroughView says that the copy went through Atoll's own view, to the trash: the user deleted the file, which
 	// propagates whatever deletes.direct says (specs.md §21.2).
 	ThroughView bool
+	// Overwritten says that the copy lost its name to an overwriting move, another file's copy renamed onto it: a
+	// replacement, a modification and never a deletion (invariant 10), which restore does not make again, as it makes
+	// again only what was deleted; its deletion propagates whatever deletes.direct says, and the rename is followed
+	// (specs.md §15.5; conformance/models/README.md, flaw 76, the maintainer's remedy of 2026-12-12, as at propagate).
+	Overwritten bool
 	// Left says that the copy is left as it is, at a wildcard name on a disk of the type ntfs: a restore reads it only
 	// when no other copy is there, and the trash refuses its job of a deletion, which its file then waits for (specs.md
 	// §15.8).
@@ -518,7 +523,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		return PropDecision{Path: f.Path, Kind: PropHeld, Copies: everyCopy(f, ActStay)}
 	case len(left) == 0:
 		return PropDecision{Path: f.Path, Kind: PropGone, Copies: everyCopy(f, ActDrop)}
-	case (direct == "propagate" || slices.ContainsFunc(gone, isThroughView)) && isDeletion(f, gone, left):
+	case (direct == "propagate" || slices.ContainsFunc(gone, isThroughView) || slices.ContainsFunc(gone, isOverwritten)) && isDeletion(f, gone, left):
 		d := PropDecision{Path: f.Path, Kind: PropDeletion, Src: gone[0].Disk}
 		for i := range f.Copies {
 			action := ActTrash
@@ -556,6 +561,8 @@ func decideRest(f *PropFile, direct string) PropDecision {
 }
 
 func isThroughView(c *PropCopy) bool { return c.ThroughView }
+
+func isOverwritten(c *PropCopy) bool { return c.Overwritten }
 
 func mustWait(f *PropFile) bool {
 	if f.Running && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return goneLike(c.Verdict) || c.Verdict == VerdictMoved }) {

@@ -29,6 +29,11 @@ type CopySeen struct {
 	// Regular says that a copy replaced is replaced by a regular file: only that is a modification (specs.md §15.4).
 	// CtimeNS is then that file's change time, as it is an edited copy's.
 	Regular bool
+	// Overwritten says that a copy gone lost its name to an overwriting move, another row's copy renamed onto it: a
+	// replacement, a modification and never a deletion (invariant 10), whose deletion propagates whatever deletes.direct
+	// says (specs.md §15.5; conformance/models/README.md, flaw 76, the maintainer's remedy of 2026-12-12, as at
+	// propagate).
+	Overwritten bool
 }
 
 // folderID is what makes a folder the same one.
@@ -377,7 +382,7 @@ func (c *compared) ownFiles(d *config.Disk, look *Look, gone map[string]bool) (m
 func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 	v, target := o.verdict, o.target
 	k := o.k.known()
-	seen := CopySeen{FileID: k.FileID}
+	seen := CopySeen{FileID: k.FileID, Overwritten: o.overwritten}
 	switch {
 	case v == solver.VerdictMoved && target.claims > 1:
 		// Two rows say that one name is theirs, as hard links seen as two files can.

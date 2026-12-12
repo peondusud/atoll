@@ -29,4 +29,8 @@ From "Flaw 75 fixed with \"the name too\", and flaw 76 recorded, 2026-12-12" (DO
 
 119. A copy gone from a name is read as the view's own by that name only once the operation of the view that sent a copy to the trash from it is `done`; while it is `planned`, a walk waits at that name already (`TrashAt`), and the reprise resolves it by the inode it journaled. The other reading: any operation not taken in, planned too.
 
+From "Flaw 76's restore form fixed with \"as at propagate\", 2026-12-12" (DONE.md):
+
+120. [data] The trash job of a deletion an overwriting move decided under `restore` stands only while a look of its pass finds the other file's copy moved to that name; a pass that no longer finds it (the other file renamed again, or its copy gone) cancels the job, and the old version stays where it is. The other reading: the job stands for good once decided.
+
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

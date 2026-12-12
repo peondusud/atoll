@@ -2,6 +2,17 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 76's restore form fixed with "as at propagate", 2026-12-12 (`internal/watch/verdict.go`, `internal/solver/propagate.go`, `internal/jobs/work.go`, §15.5)
+
+The maintainer's remedy of 2026-12-12, about 00:25 UTC (TODO.md, item 4 of the section of 2026-12-11, 23:25): with `deletes.direct = "restore"`, a copy whose name another file's copy was renamed onto, its own file nowhere, was not deleted but replaced, a modification and never a deletion (invariant 10); its file's deletion propagates as under `propagate`, and the rename is followed.
+
+- The code: a walk's `overwritten` mark reaches the pass (`CopySeen.Overwritten`) and the solver (`PropCopy.Overwritten`), which propagates the deletion whatever `deletes.direct` says; the deletion's trash job stands while a look of its pass finds the other file's copy moved to that name (`jobs.overwrittenAt`), as each look finds it again while that file waits for the name. A vector in `conformance/vectors/propagation.json`, its field `overwritten` in the vectors' README.
+- §15.5 says it, its fingerprint renewed. The models that cite §15.5 (Attribution, Guards, Rebuild, Replication, Trash, ViewNames) confirmed unchanged: none has a user's overwriting move; modelling one is TODO.md item 5.
+- `TestFlaw76ARenameOntoAnotherFileUnderRestoreIsFollowed` moves out of `flaws_test.go` to `overwritten_test.go` as `TestARenameOntoAnotherFileUnderRestoreIsFollowed`, and passes.
+- To confirm (`CONFIRM.md`, line 120): the job stands only while a look finds the other file's copy moved there; a later pass that finds it no more, under `restore`, cancels it, the old version left in place.
+
+Checks: the solver, watch, vectors and fingerprints tests whole, the jobs tests of renames, deletions, restores and the trash, the lint; the rest with flaw 76's other forms.
+
 ## Flaw 75 fixed with "the name too", and flaw 76 recorded, 2026-12-12 (`internal/jobs/viewops.go`, §21.2, `ViewNames.tla`)
 
 The maintainer's remedy of 2026-12-11, about 23:25 UTC, "the name too" (TODO.md, item 1 of that section; `conformance/models/README.md`, flaw 75): a copy gone from a name where an operation of the view that no pass took in, done, sent a copy to the trash, on that disk, went through the view, whatever inode its row holds. With `deletes.direct = "restore"`, a file saved directly and then deleted or replaced through the view before any pass now settles: its deletion propagates, the operation is taken in.

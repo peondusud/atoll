@@ -1208,7 +1208,23 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		v := p.verdictOf(f, &o).Verdict
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || p.deletedThroughView(f.Path)) && !bad && !gained, nil
+	return (p.direct == "propagate" || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path)) && !bad && !gained, nil
+}
+
+// overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an
+// overwriting move: a replacement, a modification and never a deletion (invariant 10), whose deletion stands whatever
+// deletes.direct says, as restore makes again only what was deleted (specs.md §15.5; conformance/models/README.md, flaw
+// 76, the maintainer's remedy of 2026-12-12, as at propagate). Each look finds it again while that file waits for the
+// name.
+func (p *pass) overwrittenAt(id int64, path string) bool {
+	for _, seen := range p.seen {
+		if slices.ContainsFunc(seen, func(s watch.CopySeen) bool {
+			return s.FileID != id && s.Verdict == solver.VerdictMoved && s.Target == path
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // stillStands says whether a job stands, and removes what does not.
