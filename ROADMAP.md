@@ -96,11 +96,11 @@ Every item of phase 1b is done. What the beta still needs is the alpha's: the me
 
 ## Left, as of 2026-12-12
 
-Every phase up to 2b is done in the code, and no flaw of the models is open: flaws 75 to 83 were fixed on 2026-12-12, each with the maintainer's remedy, test-first. One gap of a model is open, not of the code: `ViewNames.tla` decides two crossed overwriting moves one by one where the code swaps them (TODO.md). What is left before the core is done:
+Every phase up to 2b is done in the code, and no flaw of the models is open: flaws 75 to 83 were fixed on 2026-12-12, each with the maintainer's remedy, test-first, and every model passes, two modelling mistakes of `ViewNames.tla` fixed that day. What is left before the core is done:
 
-- **The release of the fixes, `v0.1.1`**: flaws 18 to 78 and scrutineer's findings 9 to 14, fixed after `v0.1.0`, after a soak of 8 hours of its code on 200,000 files a disk, on 2026-12-12 (DONE.md). Pull request #39, its candidate, passed the CI whole; the maintainer merges it, Claude pushes its tag once the CI of `main` passed (his approval of that once), and the release is his to publish.
-- **The work past it**, built and checked on `bin/wt-next`, 45 commits: flaws 79 to 83 fixed, an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), their models, and TLC pinned to `v1.7.4`. It goes to `beta` and a new pull request after the release.
+- **The release `v0.1.1`**: tagged on `main`'s `f0a8740` on 2026-12-12 once its CI passed, drafted by `release.yml`, its contracts frozen (DONE.md). His to publish.
+- **The work past it**, 48 commits on `bin/wt-next`: flaws 79 to 83 fixed, an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), their models, the two modelling mistakes, and TLC pinned to `v1.7.4`. It goes to `beta` and a new pull request once its last instances of the models pass.
 - **His to decide**: the register's lines left (`CONFIRM.md`), none of data or a contract; the line of `CLAUDE.md` that names TLC 1.8.0.
-- **The review of 2026-12-09, the rest** (TODO.md): what waits for a test before a fix, the costs at every pass, and the tests, models and documents it named; the models of flaws 80 and 81, and the model's gap of crossed overwriting moves.
+- **The models of flaws 80 and 81** (TODO.md, item 5): what the view makes or writes, and a folder's rename or removal, on a disk then failed or taken out, are checked by the code's tests alone.
 - **The tries on his own hardware** (TODO.md, item 16, and phase 1a's list): the notifications on his claimed Plex; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges, the standby readings of 2026-12-11 a first look (DONE.md); the SSD cache on a real SSD; the UPS through NUT on his own UPS; the remount of a USB disk that resets.
 - **Then phase 3**, the Rust rewrite, against the frozen contracts, the conformance suite and the models.
