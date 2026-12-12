@@ -2014,6 +2014,21 @@ Candidate remedies, the maintainer's to choose:
 - (a) **"the trash's disk too"**: `carriedOut` reads, on a disk never read again, a replacement done whose trash is on that disk, its copy at the replacement's new name reading gone through the view, overwritten, as the walk of that disk would have read it (`jobs.wentThroughView`): the file replaced deleted, the file renamed at its name, the operation taken in as any other, compared with what the view presents from t1. Recommended: a replacement is one operation on two disks, and the remedy of 2026-12-11 named what the view did on the disk taken out.
 - (b) A limit, written in §21.2 and §25: a replacement across two disks, its trash's disk failed or taken out before a pass, stays open, and so does the file renamed, until the user renames it again.
 
+### Flaw 80: a new file the view moved for room, its new disk then failed or taken out, leaves the view's operations open for good
+
+Found on 2026-12-12 in the code, by a test written after flaw 79, not by TLC: no model has the view's move of a new file that ran out of space (`view.move_on_enospc`, off by default, §21.2). Shown by `TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles` (`internal/jobs/flaws_test.go`, behind the tag `flaws`), which fails with the disk failed and with it taken out.
+
+1. `view.move_on_enospc = true`. A new file `Films/new.mkv` is made through the view on t1; a write runs out of space there, and the view moves the file to t2, its copy left on t1 sent to the trash and purged once the same bytes are verified on t2 (invariant 2). Done.
+2. Before any pass recorded the file, t2 is lost, then failed (`atoll disk fail --yes`), or taken out (`atoll disk remove`).
+3. No walk will ever read t2, and the catalog never held the file: the view's creation of it and its move are compared with what the catalog presents, which holds nothing there, and never agree. Both stay open for good: the view presents `Films/new.mkv` from t2, a disk never read again (`EIO` on its read; invariant 14 asks the view to present no unavailable copy), and the folders' gate stays closed at that name.
+
+The file's only copy went with t2, as any file written to a disk that fails before a copy is made; nothing Atoll held is lost. The disk the file left failed instead settles.
+
+Candidate remedies, the maintainer's to choose:
+
+- (a) **"gone with its disk"**: a pass takes in, as moot, the view's move done to a disk never read again, and the creation it came from, when the catalog holds no copy of that file: the view stops presenting it, and the gate opens. Recommended: it is what "carried out on the other disks" (2026-12-11) gives a file whose only copy was there, and the view then presents nothing unreadable.
+- (b) A limit, written in §21.2 and §25, with `move_on_enospc` experimental: the file stays presented and unreadable until a catalog rebuild.
+
 ### Modelling mistakes, found by TLC and fixed
 
 - A modification was decided while another copy of its file sat at a name of an operation planned on that copy's disk, that disk away: the code's pass makes it wait, whatever that disk's state, as only a reprise can tell what is there (§15.4; `jobs.modInput`, whose `p.planned` holds the names of every disk's planned operations, the view's among them, when the pass begins), as `Replication.tla`'s `ModifyWaits` has it, and so does the model now (`ModPlanned`). TLC found it on 2026-12-12 in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, at first taken for a flaw: `D/x` renamed through the view onto `D/y` on disk 1, a replacement whose rename failed once `D/y`'s copy was in disk 1's trash, then disk 1 lost; `D/x` saved directly on disk 2, a modification the model decided while disk 1 was away, disk 1's copy `stale`; disk 1 back, the view's reprise finished the rename of the old version, which the passes took for an edit of `D/y`, and the view's operation was never taken in. Nothing was lost. The code waits there and settles, `D/y` holding the new version on both disks, `D/x` gone and each older version in a trash, under `propagate` as under `restore`: `TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles` (`internal/jobs/viewplannedsave_test.go`) passes on the code as it was.

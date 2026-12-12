@@ -2,7 +2,13 @@
 
 package jobs
 
-import "testing"
+import (
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/peondusud/atoll/internal/config"
+)
 
 // The code's tests of the flaws of conformance/models/README.md still open go here, behind the build tag flaws, each
 // failing until the maintainer's remedy is in.
@@ -47,5 +53,69 @@ func TestFlaw79AViewReplacementAcrossDisksWhoseTrashDiskIsThenTakenOutSettles(t 
 				t.Errorf("one more pass still decides %+v and runs %+v", out.Decisions, out.Operations)
 			}
 		})
+	}
+}
+
+// Flaw 80 (conformance/models/README.md): a new file Atoll's own view moved to another disk once a write ran out of
+// space (view.move_on_enospc, specs.md §21.2), the disk it went to, which holds its only copy, then failed or taken out
+// of the pool before any pass recorded it. The file went with that disk; the view's creation of it and its move are
+// to be taken in all the same, as nothing will ever show them. Before, both stayed open for good, the view presenting
+// the file from a disk never read again and closing the folders' gate at its name. The disk it left failed instead
+// settles (no flaw).
+func TestFlaw80AViewMoveWhoseDiskIsThenTakenOutSettles(t *testing.T) {
+	for _, which := range []string{"went to"} {
+		for _, how := range []string{"failed", "retired"} {
+			t.Run(which+", "+how, func(t *testing.T) {
+				b := newBench(t, "t1", "t2")
+				b.write("t1", "Films/a.mkv", "x")
+				b.write("t2", "Films/a.mkv", "x")
+				b.scan(true)
+				c, err := config.Parse([]byte(strings.Replace(b.base, "[view]\n", "[view]\nmove_on_enospc = true\n", 1)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved := b.config
+				b.config = c
+				w := b.viewOf()
+				b.config = saved
+				f, _, err := w.Create(t.Context(), "Films/new.mkv", 0o644, viewer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				full := f.OnDisk()
+				other := map[string]string{"t1": "t2", "t2": "t1"}[full]
+				if _, err := f.WriteAt([]byte("first part "), 0); err != nil {
+					t.Fatal(err)
+				}
+				b.fail[b.dirs[full]] = func(call, name string) error {
+					if call == "write" && name == "new.mkv" {
+						return syscall.ENOSPC
+					}
+					return nil
+				}
+				if _, err := f.WriteAt([]byte("second part"), 11); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+				delete(b.fail, b.dirs[full])
+				gone := other
+				if which == "left" {
+					gone = full
+				}
+				b.takeOut(gone, how)
+				for range 4 {
+					b.settle()
+					b.now += settleNS + 60_000_000_000
+				}
+				if open := b.openViewOps(); len(open) != 0 {
+					t.Errorf("%d operations of the view no pass takes in: %+v", len(open), open)
+				}
+				if got := b.presented("Films/new.mkv"); got != "" {
+					t.Errorf("the view presents Films/new.mkv from %s", got)
+				}
+			})
+		}
 	}
 }
