@@ -2,6 +2,101 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The soak of 8 hours of the release `v0.1.1`, 2026-12-12 (specs.md §26)
+
+`TestDaemonSoak` on `035b8fa`, the candidate's code (flaws 75 to 78 fixed, `golang.org/x/sys` v0.51.0), in qemu without KVM on Debian 13's Linux 6.12.121, `SOAK=8h SOAK_FILES=200000`, from 2026-12-12 at 02:24 to 10:43 UTC. It passed. Its log is `bin/soak-v011/soak.log`.
+
+- **No fault**: 549 passes after the first, none held nor partial, no error, and two warnings, expected, as `smartctl` reads nothing of a loop device in the guest.
+- **Memory, at each of the ten tenths**: 3.5 to 3.7 MiB of heap in use from the second tenth on, 9 goroutines, 15 open files, with no growth; 41.7 to 44.2 MiB resident; a peak of 167.3 to 168.6 MiB, under the 200 MB (190.7 MiB) at every tenth, of which the Go runtime held 143.9 to 148.0 MiB. The first pass, which finds the 400,000 copies of a catalog that knows none, took 13 min 30 s and peaked at 181.0 MiB, the most the process held, 9.7 MiB under the 200 MB. The catalog grew from 74.6 to 100.2 MiB, about 3.2 MiB an hour, its events and its journal, as in the soaks before.
+- **The passes**: 16.3 s at the median, 175.1 s at most, with 94 to 96 operations a pass at the end. The machine ran the candidate's other checks beside it the whole time, two heavy containers at once (the race detector, the models by TLC, qemu), which is what a pass's time moves with (8.9 s at the median on 2026-11-21, alone).
+- **The candidate's checks**, on `5fcfd77` and `e1f3cb7`, each passed: the race detector on every package (53 min 10 s), lint and the scenarios, the 70 instances of `MCViewNames.tla` the CI runs, the instances by hand, and the loop-device tests in qemu on Linux 6.12 and 7.3.
+
+## A scenario left behind by flaw 76's remedy, 2026-12-12 (`conformance/scenarios/daemon-overwriting-move-unverified.json`)
+
+The scenarios of the v0.1.1 candidate (`5fcfd77`) failed on one, 1 of 735: an overwriting move over a file whose other copy no scan has read expected that copy `kept` and the moved file waiting for its name for good, what §15.12 says the code did before flaw 76's remedy ("before, a file `b` with a copy that changed, or one no scan had read, was `kept`"). The maintainer confirmed on 2026-12-12 that "followed by the pass" holds for copies never verified too, built with flaw 76 (`8b3f1e6`), whose commit ran no scenario.
+
+- **The scenario says it now**: the overwritten file decided `deleted`, its copy on t2 sent to the trash, then at the next run the moved file `renamed` there, nothing copied again; t2 holds `media/b` with the moved content and the old one in its trash; the events `copy-gone`, `trash`, `rename`; the journal's two operations done. Its expectations are what the binary gives, each read against §15.12's sentence.
+- **Checked**: the scenario alone against a conformance build of the candidate; the whole set with lint, next.
+
+## A release's attestations, 2026-12-12 (`.github/workflows/release.yml`, README.md, specs.md §26)
+
+A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an attestation any workflow of the repository signed, from any ref, and only the archives and packages were attested.
+
+- The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
+- The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
+- Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+
+## Three modelling mistakes of `ViewNames.tla`, which TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, 2026-12-12 (`conformance/models/ViewNames.tla`, `README.md`, `internal/jobs/viewplannedsave_test.go`)
+
+TLC found the instance's liveness violated once flaw 78's remedy was in the model, first taken for a new flaw, then twice more as each was fixed. Shown on the code first: it settles in all three traces, and the model did not do what the code and the specs do. No specs.md section changes.
+
+- A modification waits while another copy of its file sits at a name of an operation planned on that copy's disk, whatever that disk's state (§15.4; `jobs.modInput`, `p.planned`), as `Replication.tla`'s `ModifyWaits` has it: in the model now (`ModPlanned`). Before, the model decided a save made directly on disk 2 while disk 1, away, held a replacement of the view planned at the file's name; disk 1 back, the reprise finished the rename of the old version, the passes took it for an edit of the other file, and the view's operation was never taken in.
+- A copy whose name holds what another file's copy moved to, its own object nowhere, lost it to an overwriting move and is gone, the move through the view's rename of an object no row holds among them (`watch.compared.resolve`: `claims`, `overwritten`; §15.12): in the model now (`Verdict` over `Verdict0`). Before, the model took the object the view renamed there for a new version of the file it replaced, made the file that moved again at its old name under `restore`, and the view's operation was never taken in.
+- A stale copy's move counts as any copy's, and a stale copy that moved is not made again at its name (`solver.wanted`, `decideRename`; the trash job `overwritten`, undone when the stale copy is no longer at its name): in the model now (`Changed`, `Movers`, `NoneMoved`, `WalkFile`, `FollowFile`). Before, a save made directly on disk 2 while disk 1, the view's, was lost right after its replacement of the file, left the stale copy the view moved on disk 1 behind, made the file again at its old name, and the view's operation was never taken in.
+- Tests on the code as it was, each under `propagate` and `restore`: `TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles`, `TestAReplacementOfASourceSavedDirectlyFinishedByTheViewsRepriseSettles` and `TestASourceSavedOnTheOtherDiskWhileTheViewsDiskIsLostAfterItsReplacementSettles` (`internal/jobs/viewplannedsave_test.go`). `FlawViewSavedRestoreLive` gives what it expects, `pass` (425,226 states, 7 min); README.md lists the three mistakes.
+- To confirm (`CONFIRM.md`, line 137): all three taken for modelling mistakes, fixed without a remedy of the maintainer's.
+
+## Flaw 78 fixed with "the source too", and the maintainer's answers of 2026-12-12, about 01:39 UTC (`internal/watch/verdict.go`, `internal/watch/scan.go`, `internal/jobs/viewops.go`, `internal/jobs/pass.go`, §21.2, `ViewNames.tla`)
+
+The maintainer's remedy of 2026-12-12, about 01:28 UTC (TODO.md, item 7 of the section of 2026-12-11, 23:25), the recommended one.
+
+- The walk: a pass gives each walk the view's renames and replacements of files on its disk, done when it began and not taken in, with the inode each renamed, in the order of their ids (`jobs.viewRenamedOn`, `watch.Look.ViewRenamed`). A row the walk finds gone at the old name of one is `moved` to the file found at the new name with that inode, at a name no row holds or another file's row holds, whatever inode the row holds, also along a chain of such renames of the same inode; one back to a name it passed ends (`watch.compared.viaView`). The copy moved with another size or time than its row's is an edit, which the next look reads once its change time is `settle` old: the rename is followed on the other disks, the new version copied there, the old version to their trash.
+- §21.2 says it; its fingerprint renewed.
+- `ViewNames.tla`: `ViewMovedFrom` gives `Verdict` the same, for chains of two; `FlawViewSavedRestoreLive` expects `pass`. The other models that cite §21.2 model no view's rename: confirmed unchanged (README.md).
+- Tests: `TestARenameThroughTheViewOfASourceSavedDirectlySettles` (`internal/jobs/viewdirectsave_test.go`, onto another file and onto a free name), which failed on the code as it was behind the tag `flaws` and fails with the walk given no renames; `TestTheViewsRenamesAWalkReadsAreItsFilesDoneOnThatDisk`; `TestACopyGoneFromAViewRenamesOldNameWentWhereItTookItsInode` (`internal/watch/viewrenamed_test.go`). `internal/jobs/flaws_test.go` is gone: no flaw is open.
+- To confirm (`CONFIRM.md`, line 127): the model's chain of two and its `~RowObj`.
+
+The maintainer's answers of 2026-12-12, about 01:39 UTC, each the recommended one:
+
+- A pass that fails as the catalog is older than a disk (TODO.md, "Cost"): **both**, a longer wait between tries, 5 minutes then twice as long up to an hour, and the disk that told it looked at first. To build.
+- The scrub's pages (TODO.md, "Cost"): **a migration of format version 1**, `0036`, an index on `copies(disk_id, verified_ns)`, which this answer approves. To build.
+- Flaw 78's chain of the view's renames of one inode: **confirmed**.
+
+## Flaw 77 fixed with "undone and put back", 2026-12-12 (`internal/view/writer/writer.go`, `internal/catalog/viewops.go`, §21.2, `ViewNames.tla`)
+
+The maintainer's remedy of 2026-12-12, about 01:10 UTC (TODO.md, item 6 of the section of 2026-12-11, 23:25).
+
+- The writer: a replacement whose rename fails once its copy is in the trash, with the disk's own answer that the rename cannot be made (the source gone or holding another file, `ErrGone`, `ErrChanged`; the new name taken, `ErrPathTaken`), looks at the new name once more: the rename made after all is `done`; otherwise the operation is given up at once (`writer.unmade`, `catalog.GiveUpViewOp`): its row of `view_ops` `undone`, its rename's operation of `ops` too where it names one (settled on its disk first, `ops.ResolveViewRename`), the move to the trash left `planned`, which the next reprise of a command or of the daemon resolves as an operation the view gave up, the copy going back from the trash (`ops.ResolveTrashGivenUp`). The caller is answered as the rename failed. Any other failure leaves it `planned` for the view's reprise, as before.
+- §21.2 says it; its fingerprint renewed.
+- `ViewNames.tla`: `VReplaceOnto`'s failure on a disk up is `undone` and given up (`gu`); `GivenBack` puts the copy back before a pass begins on that disk up; a walk waits at its name until then (`Waited`). `FlawViewSavedRestoreLive` then finds flaw 78, recorded with its test behind the tag `flaws` (README.md), and expects its liveness violation. The other models that cite §21.2 confirmed unchanged (README.md).
+- `DirectKept` lets a walk at restore take out a copy of a file an overwriting move replaced (`ReplacedBy`), as flaw 76's "as at propagate" has it: TLC found the property too strict in `ViewReplaceAcrossRestore` on flaw 76's model.
+- Test: `TestAReplacementWhoseSourceASaveTookIsUndoneAndPutBack` (`internal/view/writer/replacechanged_test.go`), failing on the code as it was.
+- To confirm (`CONFIRM.md`, lines 124 to 126): only the disk's own answer gives the operation up; a source gone also gives it up, the copy put back; in the model, the put-back before the pass rather than at its start.
+
+## Flaw 76 fixed with "a conflict" and "followed by the pass", 2026-12-12 (`internal/solver/propagate.go`, `internal/jobs/pass.go`, `internal/jobs/work.go`, `internal/watch/verdict.go`, §15.12, `ViewNames.tla`)
+
+The maintainer's remedies of 2026-12-12, about 00:00 and 00:25 UTC (TODO.md, item 4 of the section of 2026-12-11, 23:25), and his answers of about 01:00 UTC.
+
+- The solver: a file whose name an overwriting move took, none of its other copies changed since its row nor moved, nor it in conflict or corrupt, is replaced: a deletion whatever `deletes.direct` says and whatever verified its other copies (`replacedByMove`); otherwise it is handed over (`handovers`): the file that moved there deleted first, its copy at the name staying (`deleted`), then gone or kept, the holder taking that copy (`adopt`), which its modification decides, `conflict` when another copy changed. Ten vectors in `conformance/vectors/propagation.json`.
+- The pass: the files that moved onto the files of a page are taken into it (`moversOnto`); the deletion of the first step keeps its jobs while a look finds the copy moved (`handing`); the copy adopted takes the verdict `replaced` (`handOver`); a walk gives an overwritten copy the change time of what holds its name.
+- §15.12 says it, and a limit the maintainer chose to write: the disk of the move lost before the first pass that reads it, an edit made directly on another disk is recorded first and goes to the trash. §15.4's line of limits follows. Fingerprints renewed.
+- `ViewNames.tla`: `Over`, `Movers`, `ReplacedBy`, `HandD`, `HandsOverAt`, `MovedOnto`, `Changed` counting a stale copy whose name a move took, `DirectKept` letting a copy another row takes out; `FlawViewSavedRestoreLive` expects pass. The other models that cite §15.4 or §15.12 confirmed unchanged (README.md).
+- Tests: `TestAReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict` (at `propagate` and `restore`; the operation taken in once the conflict is resolved), `TestARenameOntoAFileEditedOnAnotherDiskIsAConflict` and `TestARenameOntoAFileWhoseOtherCopyWasNeverVerifiedIsFollowed`, in `internal/jobs/overwritten_test.go`; the first two moved out of `flaws_test.go`, the last failing on the commit before.
+- Confirmed by the maintainer, about 01:00 UTC: the operation of the view taken in once the conflict is resolved, as flaw 26's; "followed by the pass" when no scan read the other copies. To confirm (`CONFIRM.md`, lines 121 to 123): the reports of the two steps; a file that moved there and elsewhere too renamed first; the change time of an overwritten copy.
+
+## Flaw 76's restore form fixed with "as at propagate", 2026-12-12 (`internal/watch/verdict.go`, `internal/solver/propagate.go`, `internal/jobs/work.go`, §15.5)
+
+The maintainer's remedy of 2026-12-12, about 00:25 UTC (TODO.md, item 4 of the section of 2026-12-11, 23:25): with `deletes.direct = "restore"`, a copy whose name another file's copy was renamed onto, its own file nowhere, was not deleted but replaced, a modification and never a deletion (invariant 10); its file's deletion propagates as under `propagate`, and the rename is followed.
+
+- The code: a walk's `overwritten` mark reaches the pass (`CopySeen.Overwritten`) and the solver (`PropCopy.Overwritten`), which propagates the deletion whatever `deletes.direct` says; the deletion's trash job stands while a look of its pass finds the other file's copy moved to that name (`jobs.overwrittenAt`), as each look finds it again while that file waits for the name. A vector in `conformance/vectors/propagation.json`, its field `overwritten` in the vectors' README.
+- §15.5 says it, its fingerprint renewed. The models that cite §15.5 (Attribution, Guards, Rebuild, Replication, Trash, ViewNames) confirmed unchanged: none has a user's overwriting move; modelling one is TODO.md item 5.
+- `TestFlaw76ARenameOntoAnotherFileUnderRestoreIsFollowed` moves out of `flaws_test.go` to `overwritten_test.go` as `TestARenameOntoAnotherFileUnderRestoreIsFollowed`, and passes.
+- To confirm (`CONFIRM.md`, line 120): the job stands only while a look finds the other file's copy moved there; a later pass that finds it no more, under `restore`, cancels it, the old version left in place.
+
+Checks: the solver, watch, vectors and fingerprints tests whole, the jobs tests of renames, deletions, restores and the trash, the lint; the rest with flaw 76's other forms.
+
+## Flaw 75 fixed with "the name too", and flaw 76 recorded, 2026-12-12 (`internal/jobs/viewops.go`, §21.2, `ViewNames.tla`)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC, "the name too" (TODO.md, item 1 of that section; `conformance/models/README.md`, flaw 75): a copy gone from a name where an operation of the view that no pass took in, done, sent a copy to the trash, on that disk, went through the view, whatever inode its row holds. With `deletes.direct = "restore"`, a file saved directly and then deleted or replaced through the view before any pass now settles: its deletion propagates, the operation is taken in.
+
+- The code: `jobs.throughViewOf` gives, besides the copies sent to the trash by inode, the names they were found at once their operation is done; `pass.wentThroughView` reads either, at the place a copy sits, an old name below a folder the view renamed included. Tests: flaw 75's two, moved from `flaws_test.go` to `viewdirectsave_test.go`, beside `TestWhatTheViewSentToTheTrashIsReadByInodeAndByName` and `TestACopyIsReadAgainstTheViewsNamesWhereItSits`. Ten mutants of the rule by hand (skip-none, done-true, done-not, name-disk, name-path, or-and, no-name, no-key, place-path, read-none), each killed.
+- specs.md §21.2 says it, its fingerprint renewed. `ViewNames.tla`: `TrashedAt`, in a walk's reading of a copy gone and in `DirectKept`; the other models that cite §21.2 (Conflicts, Copies, Mergerfs, Rebuild, Replication, Trash, ViewMove) confirmed unchanged, none modelling a copy the view sent to the trash at a name: `Replication.tla` has no `deletes.direct`, its deletions always propagating.
+- TLC (2026-12-11, in a copy, 2 workers): the ten instances that replace give what they expect, four at `restore` with fewer states (README.md). The new instance `FlawViewSavedRestoreLive` found flaw 76 first, and so did the probe of the model before the remedy at `restore` and at `propagate`: it expects `liveness` until flaw 76's remedies.
+- **Flaw 76 recorded** (README.md): a replacement through the view onto a name whose copy on another disk holds an edit made directly, not recorded, leaves the operation open and the file `pending` for good, at `propagate` as at `restore`; its test, `TestFlaw76AReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict`, behind the tag `flaws`, fails. The maintainer's remedies of 2026-12-12, about 00:00 UTC, both recommended: a conflict where that copy changed since its row; followed by the pass where it was the one presented and the copy the rename landed on stale; and the same rule for a rename made directly on one disk, which loops the same way (its own test).
+- To confirm (`CONFIRM.md`, line 119): the name is read only once the operation is `done`.
+
+Checks: the packages the change reaches, whole; `golangci-lint`, with the tags `flaws` and `loopdev` too; the mutation equivalents; then on the commit, the race detector, lint and the scenarios, and the instances of `MCViewNames.tla`, those of the CI and those by hand, with flaw 76's remedy.
+
 ## The maintainer's answers of 2026-12-11, at about 23:25 UTC (`CONFIRM.md`, and three remedies)
 
 Put to him in one dialog, at his word ("status?", and whether what is left could be done ahead), each answer the recommended one. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").

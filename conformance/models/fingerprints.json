@@ -100,12 +100,12 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "3e6683d6333c4d0baae412dcf6f867db8d1759f8b73542fe309d8f2d1791e02f"
+      "sha256": "61a16ff00e17df947af0c6f86fe5bcab4b5924871831852ccfab7a7f81bba43b"
     },
     {
       "section": "15.5",
       "title": "### 15.5 Deletions directly on one disk",
-      "sha256": "70937a3fd3075e7b18d7f7e04f2b9a10cecce0da92a1e75884ba9f6534090919"
+      "sha256": "00e2a73242d04b84112abec700d95159a2ece7f1745edebd7047fa2c97685d5d"
     },
     {
       "section": "15.6",
@@ -130,7 +130,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "8bea0483ad34812823a51f8447747361bd21684b7596ec6011531f9ae4e1a748"
+      "sha256": "3ce66a08fc3eceec7b6a8b4a20b6f6e19f9fd38641f1dcd6ec3f3a1fcc359c89"
     },
     {
       "section": "15.13",
@@ -200,7 +200,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "df295ae5a2a36ff6bf53893b92a53bf25fb78e646b02e3a3a5cc89fcb28280eb"
+      "sha256": "c7a3164ed8393bab57171f65a33c36f49b4aadb85331166221512f60fd162c9f"
     },
     {
       "section": "22",

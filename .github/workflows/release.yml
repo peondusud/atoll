@@ -6,7 +6,7 @@
 #   build  builds, packs and writes the notes with GoReleaser (.goreleaser.yaml), which publishes nothing, with
 #          `contents: read` alone: the commit's code, its hooks and its tools run with no permission to write anything.
 #          What it made goes to the run's artifact `dist`.
-#   draft  checks that artifact against the build's SHA256SUMS, attests the provenance of each archive and package, and
+#   draft  checks that artifact against the build's SHA256SUMS, attests the provenance of each archive, package and SBOM and of SHA256SUMS, and
 #          drafts the release with them, the SBOMs, SHA256SUMS and the notes. It checks nothing out and runs none of the
 #          commit's code: only gh and the attestation action, on the build's files, with `contents: write`,
 #          `id-token: write` and `attestations: write`.
@@ -114,7 +114,7 @@ jobs:
             echo
             echo '```'
             echo 'sha256sum --ignore-missing -c SHA256SUMS'
-            echo "gh attestation verify atoll_${version}_linux_amd64.tar.gz --repo $GITHUB_REPOSITORY"
+            echo "gh attestation verify atoll_${version}_linux_amd64.tar.gz --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref refs/tags/$TAG"
             echo '```'
             echo
             cat dist/CHANGELOG.md
@@ -175,6 +175,8 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.deb
+            dist/*.sbom.json
+            dist/SHA256SUMS
       # A draft of this tag already there, from an earlier run, has its files and notes replaced; a published release is
       # never touched. A tag with a suffix, -alpha.N, -beta.N or -rc.N, is a prerelease.
       - name: The draft

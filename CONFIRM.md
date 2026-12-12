@@ -25,6 +25,26 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+From "Flaw 75 fixed with \"the name too\", and flaw 76 recorded, 2026-12-12" (DONE.md):
+
+119. A copy gone from a name is read as the view's own by that name only once the operation of the view that sent a copy to the trash from it is `done`; while it is `planned`, a walk waits at that name already (`TrashAt`), and the reprise resolves it by the inode it journaled. The other reading: any operation not taken in, planned too.
+
+From "Flaw 76's restore form fixed with \"as at propagate\", 2026-12-12" (DONE.md):
+
+120. [data] The trash job of a deletion an overwriting move decided under `restore` stands only while a look of its pass finds the other file's copy moved to that name; a pass that no longer finds it (the other file renamed again, or its copy gone) cancels the job, and the old version stays where it is. The other reading: the job stands for good once decided.
+
+From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
+
+121. [data] The two steps of a handover are reported as the code decides them: the file that moved there `deleted` in the first pass, its copies at its own path to the trash as `deleted`, the holder waiting; then that file `gone`, or `kept` with a copy at its own path that changed, and the holder `modified` or `conflict`.
+122. [data] A file that moved onto a file handed over and moved elsewhere too, on another disk, is renamed there first, as a rename candidate, its copy at the name left behind until it leaves; the holder waits meanwhile.
+123. A walk gives a copy whose name another file's copy took the change time of what holds that name, so that the debounce of the modification the handover decides runs from the move, as a replaced copy's runs from its change.
+124. [data] Flaw 77: only the disk's own answer that the rename cannot be made gives the replacement up at once (the source gone or holding another file, the new name taken); an I/O error, a disk that cannot be relied on, or a look that fails leaves it `planned` for the view's reprise, as before (invariant 4: an error is never an answer about a file).
+125. [data] Flaw 77: a source gone entirely, removed directly between the trash and the rename, also gives the replacement up, and the copy replaced goes back from the trash, as for a source saved over; the view's reprise at its start still ends such an operation `done`, the copy staying in the trash, as §17.2's table has it.
+126. Flaw 77 in `ViewNames.tla`: the put-back is a step before a pass begins on the copy's disk, which the pass waits for, where the code's reprise runs at the pass's start; a walk meanwhile waits at the copy's name.
+
+From "Flaw 78 fixed with \"the source too\"" (DONE.md):
+
+127. Flaw 78 in `ViewNames.tla`: `ViewMovedFrom` follows chains of two renames of the view, as no instance has more than two operations, and asks that no row hold the object found at the new name (`~RowObj`), where the code asks that the name hold no row or another file's row.
+137. What TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model is taken for three modelling mistakes, fixed in `ViewNames.tla` without a remedy of the maintainer's, not for a flaw: the code already waits at a planned operation on a copy's disk whatever its state (§15.4), counts a move through the view's rename as an overwriting move (§15.12), and follows a stale copy's move rather than making it again at its old name (`solver.wanted`; the trash job `overwritten`), and settles in all three traces, which three tests show on the code as it was.
 
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.

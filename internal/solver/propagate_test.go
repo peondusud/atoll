@@ -91,6 +91,7 @@ type propVector struct {
 			GuardHeld bool         `json:"guard_held"`
 			Size      int64        `json:"size"`
 			Through   bool         `json:"through_view"`
+			Overwrite bool         `json:"overwritten"`
 			Left      bool         `json:"left"`
 			ViewMoved bool         `json:"view_moved"`
 			PastView  bool         `json:"past_view"`
@@ -134,7 +135,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 			file.Copies = append(file.Copies, PropCopy{
 				Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Target: c.Target, Due: *c.Due, GoneNS: c.GoneNS,
 				CreatedBy: *c.CreatedBy, FirstSeenNS: *c.FirstSeen, Verified: *c.Verified, OldPath: c.OldPath, GuardHeld: c.GuardHeld, Size: c.Size,
-				ThroughView: c.Through, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale,
+				ThroughView: c.Through, Overwritten: c.Overwrite, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale,
 			})
 		}
 		in.Files = append(in.Files, file)

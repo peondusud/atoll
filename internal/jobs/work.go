@@ -1206,9 +1206,29 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 			return false
 		}
 		v := p.verdictOf(f, &o).Verdict
+		// The copy a handover gives up is no user's act on it: it is what the deletion follows.
+		if p.handing[f.ID] && v == solver.VerdictMoved {
+			return false
+		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || p.deletedThroughView(f.Path)) && !bad && !gained, nil
+	return (p.direct == "propagate" || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+}
+
+// overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an
+// overwriting move: a replacement, a modification and never a deletion (invariant 10), whose deletion stands whatever
+// deletes.direct says, as restore makes again only what was deleted (specs.md §15.5; conformance/models/README.md, flaw
+// 76, the maintainer's remedy of 2026-12-12, as at propagate). Each look finds it again while that file waits for the
+// name.
+func (p *pass) overwrittenAt(id int64, path string) bool {
+	for _, seen := range p.seen {
+		if slices.ContainsFunc(seen, func(s watch.CopySeen) bool {
+			return s.FileID != id && s.Verdict == solver.VerdictMoved && s.Target == path
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // stillStands says whether a job stands, and removes what does not.
@@ -1372,7 +1392,8 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 	}
 	for i := range d.Copies {
 		a := &d.Copies[i]
-		if a.Action == solver.ActStay {
+		// A copy adopted stays where it is, as its row: its modification decides it.
+		if a.Action == solver.ActStay || a.Action == solver.ActAdopt {
 			continue
 		}
 		plan := p.planOf(a.Disk)
@@ -1415,7 +1436,7 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 			plan.renames = append(plan.renames, catalog.RenameRow{
 				FileID: f.ID, Place: a.Target, Target: d.Target, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, BtimeNS: c.BtimeNS, FileKey: c.FileKey, Verified: c.VerifiedNS,
 			})
-		case solver.ActClear, solver.ActOwnFile, solver.ActStay:
+		case solver.ActClear, solver.ActOwnFile, solver.ActStay, solver.ActAdopt:
 		}
 	}
 	return nil
