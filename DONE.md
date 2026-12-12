@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Three modelling mistakes of `ViewNames.tla`, which TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, 2026-12-12 (`conformance/models/ViewNames.tla`, `README.md`, `internal/jobs/viewplannedsave_test.go`)
+
+TLC found the instance's liveness violated once flaw 78's remedy was in the model, first taken for a new flaw, then twice more as each was fixed. Shown on the code first: it settles in all three traces, and the model did not do what the code and the specs do. No specs.md section changes.
+
+- A modification waits while another copy of its file sits at a name of an operation planned on that copy's disk, whatever that disk's state (§15.4; `jobs.modInput`, `p.planned`), as `Replication.tla`'s `ModifyWaits` has it: in the model now (`ModPlanned`). Before, the model decided a save made directly on disk 2 while disk 1, away, held a replacement of the view planned at the file's name; disk 1 back, the reprise finished the rename of the old version, the passes took it for an edit of the other file, and the view's operation was never taken in.
+- A copy whose name holds what another file's copy moved to, its own object nowhere, lost it to an overwriting move and is gone, the move through the view's rename of an object no row holds among them (`watch.compared.resolve`: `claims`, `overwritten`; §15.12): in the model now (`Verdict` over `Verdict0`). Before, the model took the object the view renamed there for a new version of the file it replaced, made the file that moved again at its old name under `restore`, and the view's operation was never taken in.
+- A stale copy's move counts as any copy's, and a stale copy that moved is not made again at its name (`solver.wanted`, `decideRename`; the trash job `overwritten`, undone when the stale copy is no longer at its name): in the model now (`Changed`, `Movers`, `NoneMoved`, `WalkFile`, `FollowFile`). Before, a save made directly on disk 2 while disk 1, the view's, was lost right after its replacement of the file, left the stale copy the view moved on disk 1 behind, made the file again at its old name, and the view's operation was never taken in.
+- Tests on the code as it was, each under `propagate` and `restore`: `TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles`, `TestAReplacementOfASourceSavedDirectlyFinishedByTheViewsRepriseSettles` and `TestASourceSavedOnTheOtherDiskWhileTheViewsDiskIsLostAfterItsReplacementSettles` (`internal/jobs/viewplannedsave_test.go`). `FlawViewSavedRestoreLive` gives what it expects, `pass` (425,226 states, 7 min); README.md lists the three mistakes.
+- To confirm (`CONFIRM.md`, line 137): all three taken for modelling mistakes, fixed without a remedy of the maintainer's.
+
 ## Flaw 78 fixed with "the source too", and the maintainer's answers of 2026-12-12, about 01:39 UTC (`internal/watch/verdict.go`, `internal/watch/scan.go`, `internal/jobs/viewops.go`, `internal/jobs/pass.go`, §21.2, `ViewNames.tla`)
 
 The maintainer's remedy of 2026-12-12, about 01:28 UTC (TODO.md, item 7 of the section of 2026-12-11, 23:25), the recommended one.

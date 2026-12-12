@@ -939,8 +939,8 @@ ViewMovedFrom(d, pl) ==
                        \/ \E w \in OpenOps : /\ w < v /\ ViewRen(w, d) /\ vops[w].p = pl /\ vops[w].q = vops[v].p
                                             /\ vops[w].key = vops[v].key}
 
-(* A copy's verdict on the walk of d; a change, decided once the walk before found it too (pass.isDue). *)
-Verdict(f, d) ==
+(* A copy's verdict on the walk of d, but for an overwriting move (Verdict below). *)
+Verdict0(f, d) ==
     LET pl == Place(f, d)
         o == cc[f][d].obj
         cand == {q \in Paths : At(d, q) = o} \ {pl}
@@ -955,15 +955,31 @@ Verdict(f, d) ==
        ELSE IF At(d, pl) # 0 /\ ~RowObj(d, At(d, pl)) THEN [v |-> "replaced", to |-> None, by |-> At(d, pl)]
        ELSE [v |-> "gone", to |-> None, by |-> 0]
 
+(* A copy's verdict on the walk of d; a change, decided once the walk before found it too (pass.isDue). A copy whose
+   name holds what another file's copy moved to, its own object nowhere, lost it to an overwriting move: it is gone,
+   whatever object the other file's row holds, as the code's walk counts every row's move to a file, one through the
+   view's rename of an object no row holds among them (watch.compared.resolve: claims, overwritten; specs.md §15.12). Before,
+   a copy that moved there through the view's rename, flaw 78's remedy, left the copy at that name replaced, a new
+   version: the passes took the object the view renamed for an edit of the file it replaced, made the file that
+   moved again at its old name under deletes.direct at restore, and the view's operation was never taken in (TLC,
+   FlawViewSavedRestoreLive, 2026-12-12, a modelling mistake: README.md). *)
+Verdict(f, d) ==
+    LET v0 == Verdict0(f, d)
+    IN IF v0.v = "replaced" /\ \E g \in FileIds \ {f} : /\ cc[g][d].st # "none"
+                                                     /\ Verdict0(g, d).v = "moved"
+                                                     /\ Verdict0(g, d).to = Place(f, d)
+       THEN [v |-> "gone", to |-> None, by |-> 0]
+       ELSE v0
+
 (* Flaw 76's remedies, the maintainer's of 2026-12-12 (README.md; solver.replacedByMove, solver.handovers): an
    overwriting move on d, the copy of f there gone, its name holding the copy of another file, which moved there
    (Movers); here only the view's replacement makes one, as a user's rename asks its target free. *)
 Over(f, d) == cc[f][d].st \in {"ok", "stale"} /\ Verdict(f, d).v = "gone" /\ At(d, Place(f, d)) # 0
-Movers(f, d) == {g \in FileIds \ {f} : cc[g][d].st = "ok" /\ Verdict(g, d).v = "moved" /\ Verdict(g, d).to = Place(f, d)}
+Movers(f, d) == {g \in FileIds \ {f} : cc[g][d].st \in {"ok", "stale"} /\ Verdict(g, d).v = "moved" /\ Verdict(g, d).to = Place(f, d)}
 (* A copy of f on another disk than d that changed since its row, a version no move saw; and none of f's copies moved,
    which makes f a rename's, decided as before. *)
 EditedElse(f, d) == \E e \in Disks \ {d} : cc[f][e].st = "ok" /\ Verdict(f, e).v = "replaced"
-NoneMoved(f) == ~\E e \in Disks : cc[f][e].st = "ok" /\ Verdict(f, e).v = "moved"
+NoneMoved(f) == ~\E e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
 (* "followed by the pass" (§15.12): f replaced, none of its other copies changed since its row, nor moved, nor f in
    conflict, as each holds the version the move replaced or an older one: a deletion whatever deletes.direct says, its
    other copies, the one the view presents included, to the trash, the rename followed there once its row is gone.
@@ -971,7 +987,13 @@ NoneMoved(f) == ~\E e \in Disks : cc[f][e].st = "ok" /\ Verdict(f, e).v = "moved
    file waited for good (TLC, FlawViewSavedRestoreLive, 2026-12-11). *)
 ReplacedBy(f, d) == Over(f, d) /\ Movers(f, d) # {} /\ ~EditedElse(f, d) /\ NoneMoved(f) /\ cf[f].st # "conflict"
 
-Changed(f, d) == /\ cf[f].on /\ (cc[f][d].st = "ok" \/ (cc[f][d].st = "stale" /\ Over(f, d)))
+(* A stale copy's move counts as any copy's: the code's solver takes a file to where any copy moved, whatever its
+   state (solver.wanted, decideRename). Before, a stale copy the view moved stayed at its new name, its file made again
+   at the old one, and the object at the new name was taken for an edit of the file it replaced: the view's operation
+   was never taken in (TLC, FlawViewSavedRestoreLive, 2026-12-12, a modelling mistake: README.md). *)
+Changed(f, d) == /\ cf[f].on
+                 /\ \/ cc[f][d].st = "ok"
+                    \/ cc[f][d].st = "stale" /\ (Over(f, d) \/ Verdict(f, d).v = "moved")
                  /\ Verdict(f, d).v \in {"moved", "replaced", "gone"}
 SeenKey(f, d) == <<f, Verdict(f, d).v, Verdict(f, d).to, Verdict(f, d).by>>
 Due(f, d) == SeenKey(f, d) \in vseen[d]
@@ -985,6 +1007,15 @@ OtherWaits(f, d) == \E e \in Disks \ {d} :
     /\ cc[f][e].st # "none"
     /\ IF e < d THEN Place(f, e) \in pc.w[e] \/ cf[f].path \in pc.w[e] \/ \E k \in vseen[e] : k[1] = f
        ELSE Place(f, e) \in WalkWaits(e) \/ cf[f].path \in WalkWaits(e) \/ (Changed(f, e) /\ ~Due(f, e))
+
+(* A copy of f at a name of an operation planned on its disk, whatever that disk's state, up or away: a modification
+   of f waits for its reprise, which alone can tell what is there (§15.4; jobs.modInput, p.planned, which holds the
+   names of every disk's planned operations, the view's among them, when the pass began). Before, a modification
+   found on one disk was decided while the other disk, away, held a replacement of the view planned at the file's
+   name: its reprise, once that disk was back, finished the rename of the old version, which the passes then took for
+   an edit of the other file, and the view's operation was never taken in (TLC, FlawViewSavedRestoreLive,
+   2026-12-12, a modelling mistake: README.md). *)
+ModPlanned(f) == \E e \in Disks : cc[f][e].st # "none" /\ WWaited(e, Place(f, e))
 
 (* Flaw 43's remedy, the maintainer's of 2026-12-05, "journaled-since" (README.md): an operation of the view journaled
    since the pass began at, below or above one of a file's names, its path, where its copy here sits or where it is
@@ -1220,7 +1251,7 @@ WalkFile(f, d) ==
        ELSE IF ~cf[f].on \/ OtherWaits(f, d) \/ SinceAt({cf[f].path, Place(f, d), vd.to}) THEN same
        \* flaw 76's remedy "followed by the pass": a stale copy an overwriting move took the name of
        ELSE IF r.st = "stale" /\ ReplacedBy(f, d) /\ Due(f, d) THEN deletion
-       ELSE IF r.st # "ok"
+       ELSE IF r.st # "ok" /\ ~(r.st = "stale" /\ vd.v = "moved")
        THEN \* no copy here: a folder renamed here that it is below takes it with it
             IF mv # {} /\ ~WWaited(d, cf[f].path) /\ ~takenBy(<<(CHOOSE m \in mv : TRUE)[2], cf[f].path[2]>>)
                /\ HeldFile(f, MayFollow(cf[f].path[1], (CHOOSE m \in mv : TRUE)[2]))
@@ -1260,6 +1291,7 @@ WalkFile(f, d) ==
                    IF takenBy(vd.to) THEN same
                    ELSE [same EXCEPT !.path = vd.to, !.k = "user",
                                      !.rows = [Behind(f, d, vd.to) EXCEPT ![d] = [r EXCEPT !.old = None]]]
+              [] vd.v = "replaced" /\ ModPlanned(f) -> same
               [] vd.v = "replaced" ->
                    [same EXCEPT !.rows = [e \in Disks |->
                        IF e = d THEN [r EXCEPT !.obj = vd.by]
@@ -1665,7 +1697,11 @@ FollowFile(f, d) ==
               /\ cf' = [cf EXCEPT ![f].on = \E e \in Disks \ {d} : cc[f][e].st # "none"]
               /\ UNCHANGED root
          [] OTHER ->     \* pending or stale
-              IF src = {} \/ Waited(d, path)
+              \* a stale copy is refreshed by sending it to the trash first, which is undone when it is no longer at
+              \* its name: one that moved is not made again there, its move followed by a later walk (jobs: the trash
+              \* job "overwritten", then the copy; before, the model made it again at its old name, TLC,
+              \* FlawViewSavedRestoreLive, 2026-12-12, a modelling mistake: README.md)
+              IF src = {} \/ Waited(d, path) \/ (r.st = "stale" /\ Verdict(f, d).v = "moved")
               THEN UNCHANGED <<objs, root, trash, cf, cc>>
               ELSE LET e == Min(src)
                        v == objs[cc[f][e].obj].ver

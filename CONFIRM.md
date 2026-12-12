@@ -45,5 +45,6 @@ From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
 From "Flaw 78 fixed with \"the source too\"" (DONE.md):
 
 127. Flaw 78 in `ViewNames.tla`: `ViewMovedFrom` follows chains of two renames of the view, as no instance has more than two operations, and asks that no row hold the object found at the new name (`~RowObj`), where the code asks that the name hold no row or another file's row.
+137. What TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model is taken for three modelling mistakes, fixed in `ViewNames.tla` without a remedy of the maintainer's, not for a flaw: the code already waits at a planned operation on a copy's disk whatever its state (§15.4), counts a move through the view's rename as an overwriting move (§15.12), and follows a stale copy's move rather than making it again at its old name (`solver.wanted`; the trash job `overwritten`), and settles in all three traces, which three tests show on the code as it was.
 
 The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.
