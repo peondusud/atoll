@@ -25,6 +25,16 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## §30 brought up to date, 2026-12-12 (`specs.md`)
+
+TODO.md's documents item: a third of §30, the risks and open questions, was stale. What each point now says, from what the specs and the research decided since:
+
+- **mergerfs with a failing branch**: still open, and a test of it written today (`TestMergerfsWithADyingBranch`), whose log answers it once it has run in qemu.
+- **The NTFS driver**: decided on 2026-11-19 (`docs/research/ntfs-driver.md`, decision C: each driver supported, `errors=remount-ro` required of the type `ntfs`); what Windows itself writes to a hibernated volume stays open, as written.
+- **Single-copy windows**: `immediate` through mergerfs or straight to a disk, and residency; through Atoll's own view a new file is written in parallel to each target (§12.3, §21.2), which the point did not say.
+- **Names**: both questions decided, each with its section: a rename through the view a disk refuses fails with `EINVAL` (§21.2); a listed name whose `lstat` fails is reported `unreadable` (§15.10), and `ads` is refused at `disk add`.
+- Left as they were, still open: Jellyfin's and Emby's scans of missing files (§21.5 points to it), the tools that count hard links, Plex's metadata when libraries move, cost, USB DAS, the Rust rewrite and Windows.
+
 ## Two contradictions of §14, 2026-12-12 (`specs.md`)
 
 TODO.md's documents item named lines of §14 that said other things than one another; each now says what the code does.
