@@ -2,16 +2,15 @@
 
 Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md).
 
-## Where things stand (2026-12-13, about 02:20 UTC)
+## Where things stand (2026-12-13, about 07:20 UTC)
 
-- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `94a7e94`, pushed on 2026-12-13 at 01:58 UTC, every check passed locally; pull request #40 from it to `main`, ready, its CI running on that head: the maintainer's to merge.
-- **The release** `v0.1.1`: tagged on `f0a8740` once the CI of `main` passed there, `release.yml` passed and drafted it with seven files; its contracts frozen in `conformance/frozen/v0.1.1.json` (`8053a96`). The maintainer publishes it.
-- **Built since the last status**: flaw 84, found by reading while starting the guard's links in a model, shown by a scenario, fixed with the maintainer's remedy "journaled links" (`1edb60d`, specs.md §17); `LinkIds.tla`, the guard's ids across a rebuild, two instances passing and the remedy told apart by a probe (`e12aaa3`); the named equivalent mutants of the guard's files moved to their lines (`94a7e94`).
-- **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy, and so is flaw 84, found on 2026-12-13 by reading the code ("journaled links"); no model expects a failure.
-- **Checks.** `1edb60d`: the race detector passed (52 min), the tests of solver, catalog, trash and conformance, and the 28 scenarios of the guard and the rebuild. `94a7e94`: lint and the scenarios passed. `LinkIdsRebuild` and `LinkIdsLive` passed. No loop-device test ran again: the fix changes which links go to the trash, no disk I/O.
-- **Running**: the mutation scores of `view/writer` then `daemon` (since 01:15 UTC, to about 03:00), and of `catalog` (since 01:59, to about 04:00), for a gate. Measured: `fsx` 89.45 %, `disks` 81.57 %.
-- **Next**: `cmd/atoll`'s score, then a gate for each of the six packages to propose; then the models meta-item and `atoll mount` in the scenarios (Tests, models and CI).
-- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; pull request #40 to merge; lines 158 to 168 of the register (CONFIRM.md), four of them marked [data]; a gate for each package measured, his decision.
+- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12, the tag `v0.1.1` on it, its release drafted. `origin/beta` is `da955b3`, pushed on 2026-12-13 at 07:16 UTC, lint and the scenarios passed locally; pull request #40 from it to `main`, ready, its CI passed on `6f90b22` and runs again on `da955b3`: the maintainer's to merge.
+- **The release** `v0.1.1`: drafted with seven files, its contracts frozen in `conformance/frozen/v0.1.1.json`. The maintainer publishes it.
+- **Built since the last status**: six mutation gates, the maintainer's choice ("Seuils maintenant"): fsx, disks, catalog, daemon, view/writer and cmd/atoll each week in a job of its own, at their measures (`da955b3`); three instances of `Replication.tla`, a level of 3 and two files under liveness, each passing, a probe showing the level-3 property bites (`57d8d52`); flaw 55's cause probed, eight mechanisms each taken out alone, none bringing the trace back, its state after the third step still reached (`b0c4946`, `6f90b22`).
+- **Flaws**: none open; 84 in all, each fixed with the maintainer's remedy.
+- **Checks.** `da955b3`: lint and the scenarios passed. The race detector passed on `1edb60d` (flaw 84); nothing since touched Go code but the tests of nothing: the commits after are models, documents, the gates and a workflow.
+- **Next** (Tests, models and CI): the rest of the models' item (an instance that shows a `Flaw*` configuration finds its flaw with the remedy out; `ViewNames.tla` with no power cut or daemon crash; liveness in more instances; flaw 55's cause past the trace's third step); `atoll mount` in the scenarios.
+- **Waiting for the maintainer**: the release `v0.1.1` to publish; pull request #40 to merge; lines 158 to 168 of the register (CONFIRM.md), four of them marked [data].
 
 ## Decided by the maintainer on 2026-12-13, about 00:45 UTC
 
