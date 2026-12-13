@@ -3361,6 +3361,14 @@ One file at one path, at the user's current version on the pool's disks 1 to `Le
 | `LevelHonest` | an observation: while a copy of the pool's version is left, the copies the plan counts toward the level, once they reach it, hold that version |
 | `PoolVersionStays` | §15.4, the maintainer's decision of 2026-12-09: no user writes any content in the model, so that no modification takes another version than the pool's for the file's while a copy of the pool's has a row on a disk that is not failed |
 
+Since 2026-12-13, `FairSpec`: Atoll's steps fair (the walk, the pass, the modification, the reads that hash copies, the plan's copies, a stale copy's trip to the trash) and a disk lost for a while back; `disk add`, `atoll prune`, a disk's death and a user's `chmod` acts of their own, never forced.
+
+| Property | Checks |
+|---|---|
+| `EventuallyAtLevel` | §13.4, §14.2: in the end the file not in conflict is at its level, or the plan has no source or no disk to write to |
+| `EventuallyDecided` | §15.4: in the end each change of a copy is decided, but a copy's on a failed disk, which no walk looks at |
+| `EventuallyRecorded` | §15.10, §13.4: in the end the pass's record holds, the original and the marks no longer moving |
+
 Measured on 2026-12-08 with `test/tla/run.sh`, 2 workers.
 
 | Instance | Expects | What it explores | States | Time |
@@ -3376,8 +3384,11 @@ Measured on 2026-12-08 with `test/tla/run.sh`, 2 workers.
 | `ObsAdoptionLevel` | pass | observation 15, closed: two disks, the file at level 2, read; a disk added holding an older version of its size, born after the pool's copies; a pool disk dead once (`LevelHonest` at 22 states before the remedy) | 32 | 1 s |
 | `AdoptionChmod` | pass | the maintainer's decision of 2026-12-09: two disks, the file at level 2, read; a disk added holding an older version of its size, born before the pool's copies or after; a user's `chmod` of a copy, once; `PoolVersionStays` alone (at 62 states before the rule) | 72 | 1 s |
 | `AdoptionTouch` | pass | `AdoptionPool`'s with a user's `chmod` of a copy, twice, and the pass's modification; the four invariants, `PoolVersionStays` and `NoCopyGoesStale` | 24,696 | 3 s |
-| `AdoptionTouchOne` | pass | `AdoptionOne`'s with a user's `chmod` of a copy, twice, and the pass's modification | 2,153 | 2 s |
+| `AdoptionTouchOne` | pass | `AdoptionOne`'s with a user's `chmod` of a copy, twice, and the pass's modification | 2,177 | 2 s |
 | `AdoptionTouchSizes` | pass | `AdoptionTouch`'s, the older version of another size, a conflict from the walk | 21,828 | 3 s |
+| `AdoptionPoolLive` | pass | 2026-12-13: `AdoptionPool`'s, liveness: `EventuallyAtLevel`, `EventuallyDecided`, `EventuallyRecorded` | 2,606 | 2 s |
+| `AdoptionRoomLive` | pass | 2026-12-13: `AdoptionRoomSizes`'s, liveness, a third pool disk to write to | 5,406 | 3 s |
+| `FlawAdoptionFailedRef` | liveness | 2026-12-13: flaw 85, open: three disks, the file at level 2 on two, never read; one copy's disk failed, the other copy `chmod`ed | 240 | 2 s |
 
 Run again on 2026-12-10, once a user's change of a copy's metadata was in the model, `test/tla/run.sh`, 2 workers: the nine instances of 2026-12-08 pass with the very states above, `MaxTouch` 0 in each, and the four last were measured that day.
 
@@ -3442,6 +3453,28 @@ Found the same way (`AdoptionTouchOne`: 852 states with remedy (b) of observatio
 **Remedy (b), the maintainer's of 2026-12-10, built on 2026-12-11** (§7, §15.4; `solver.SetAsideOfAChange`). `Modify` asks `AsideOfAChange` of each changed copy and of the reference: a copy adopted while a copy that is not holds the file, ok or surplus here, whatever its disk's state. His two readings of 2026-12-11: "has a row" is a row that holds the file, and a disk `retired` counts as one `failed`; the model has no disk retired. `PoolVersionStays` now counts a copy of the pool's version on a failed disk too, and `AdoptionTouchOne` checks `NoCopyGoesStale` as `AdoptionTouch` does.
 
 Run on 2026-12-11 (`test/tla/run.sh`, 2 workers), the 13 instances of `Adoption.tla`: each gives what it expects, `AdoptionTouchOne` at 2,153 states where it had 2,189, the twelve others with the very states they had. The rule taken out of the changed copies' clause, in a copy not kept, `AdoptionTouchOne` breaks `PoolVersionStays` at 834 states, by the very steps of the observation: the pool's disk declared failed, a `chmod` of the added disk's copy, and the modification that leaves the failed disk's copy stale. Of the reference, `RefAside`, the wider notion tells nothing the narrower does not: where the two differ, each copy that is not adopted is on a failed disk, so that each changed copy is adopted, set aside for this decision too, and the conflict is the changed copies' own; with `RefAside` asking `Aside`, in a copy not kept, each of the 13 instances passes with the very states. The code leaves out of the changed copies' clause a copy its user chose or made there, which the model does not have: there the reference's clause alone decides, and the solver's vectors hold what `SetAsideOfAChange` says of each copy. `Replication.tla`, `Balance.tla` and `Rebuild.tla` have no disk failed or retired, so that both notions are one there, and are confirmed unchanged, as the other models that cite §7 or §15.4, which have no copy set aside.
+
+### A modelling mistake fixed on 2026-12-13: a change on a failed disk held the modification back
+
+Found by `AdoptionTouchLive`, the first instance of liveness of the module: `Modify` waited until each changed copy was on a disk that answers, so that a copy `chmod`ed on a disk then failed held the decision of another changed copy back for good. The code's pass looks at the copies of the disks it walks alone (`jobs.modInput`): a failed disk's copy has no verdict, is no changed copy, and stays among the others. `Modify` now decides on the changed copies of the disks that answer (`Seen`), a change elsewhere left as it is until its disk is back. Run on 2026-12-13, every instance gives what it expects, `AdoptionTouchOne` at 2,177 states where it had 2,153, the others with the very states they had.
+
+### Flaw 85: a change of a file never read, beside a copy on a failed disk, waits for good, and the file stays below its level
+
+Open, found on 2026-12-13 by `AdoptionTouchLive` once the mistake above was fixed (`FlawAdoptionFailedRef`, `EventuallyAtLevel` and `EventuallyDecided`, 240 states), and shown in the code (`TestFlaw85AChangeBesideAFailedDiskIsDecided`, `internal/jobs/flaws_test.go`):
+
+1. Three disks, level 2: `a` on t1 and t2, same content, never read (no hash yet: no read in `maintenance.window` so far).
+2. A user's `chmod` of t2's copy.
+3. t1 is declared `failed` before the pass decides the change; its copy, `ok`, still has its row.
+4. The pass reads t2's changed copy: with no hash, the file needs a reference, the first other copy there that can be read (§15.4, `solver.referenceOf`). The only other copy is t1's, on a disk no pass reads: the file waits (`ModWait`).
+5. The plan's copy from t2 to t3 waits on the change of its source: queued for good.
+
+Nothing is lost, t2 holding the file. But the change waits for good, and the file stays with one copy that counts: `atoll disk remove` of t1 keeps its rows, and neither `atoll scan --full` nor any pass ends the wait (the test runs both). Without the `chmod`, the plan copies `a` to t3 and the file is read.
+
+Candidate remedies, for the maintainer:
+
+- (a) **"failed out"**: a copy on a failed or retired disk is no copy for a modification, as it is none for the original, the sources and the level (§7, §13.4): never the reference, nothing to wait for. A file never read with no other copy then decides on its changed copies alone, their content the file's (a modification with no copy made stale), or a conflict where they differ. A copy set aside stays set aside beside a failed disk's copy, as the maintainer decided on 2026-12-10 (observation 19).
+- (b) **"conflict"**: the file becomes a conflict, which `atoll conflicts resolve` ends, and the plan's copy waits for that.
+- (c) A limit, written in §15.4, with no way out today.
 
 ### How sensitive it is
 

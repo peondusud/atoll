@@ -19,7 +19,9 @@
 1 AdoptionOne
 2 AdoptionOneSizes
 2 AdoptionPool
+2 AdoptionPoolLive
 2 AdoptionRoom
+3 AdoptionRoomLive
 2 AdoptionRoomSizes
 2 AdoptionSizes
 3 AdoptionTouch
@@ -70,6 +72,7 @@
 63 ExchangeTmpLive
 2 ExchangeTmpSaved
 1 FlawAdoptionAway
+2 FlawAdoptionFailedRef
 1 FlawAdoptionOlder
 3 FlawAtollViewFailedDeleted
 1 FlawAttrResaveTrashed

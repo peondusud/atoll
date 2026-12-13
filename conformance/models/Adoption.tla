@@ -304,8 +304,9 @@ Touch(d) ==
     /\ UNCHANGED <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, over>>
 
 (* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), a file in conflict changing
-   nothing. Each rowed copy of a file in no conflict has the file's size here, so that each changed copy is read, on a
-   disk that answers, and compared with the reference: the file's hash, or where it has none the first other copy by
+   nothing. Each rowed copy of a file in no conflict has the file's size here, so that each changed copy the pass looks
+   at, on a disk that answers (Seen), is read and compared with the reference, a change elsewhere left for when its disk
+   is back: the file's hash, or where it has none the first other copy by
    position that is there, ok or surplus, on a disk that answers; with neither, the file waits, unless every copy
    changed. A copy that is not set aside is the reference first (the maintainer, 2026-12-10, for observation 18 of
    README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
@@ -319,31 +320,34 @@ Touch(d) ==
    there, the one a restore to another disk makes or the file made again while its deletion waits, a write into which
    stays an edit. A conflict leaves every row as it is but the changed copies' verification. *)
 Changed == {d \in Disks : Rowed(d) /\ chg[d]}
-Others == {d \in Disks : Rowed(d) /\ ~chg[d]}
+(* What a pass looks at: the changed copies on a disk that answers. A change on a disk lost or failed is no change for
+   the pass, which walks no such disk (jobs.modInput: its copy's verdict unknown, not readable); it is decided once that
+   disk is back, or never for a failed one, whose copy only holds the file as its row says. *)
+Seen == {d \in Changed : st[d] = "online"}
+Others == {d \in Disks : Rowed(d) /\ d \notin Seen}
 RefCopies == {d \in Others : Holds(d) /\ st[d] = "online"}
 RefAside == hash = 0 /\ RefCopies # {} /\ AsideOfAChange(Min(RefCopies))
 ModRef == IF hash # 0 THEN hash ELSE IF RefCopies # {} THEN ver[Min(RefCopies)] ELSE 0
 Modify ==
     /\ ~conflict
-    /\ Changed # {}
-    /\ \A d \in Changed : st[d] = "online"
+    /\ Seen # {}
     /\ hash = 0 /\ Others # {} => RefCopies # {}
-    /\ LET contents == {ver[d] : d \in Changed}
+    /\ LET contents == {ver[d] : d \in Seen}
            v == CHOOSE x \in contents : TRUE
-           one == Cardinality(contents) = 1 /\ \A d \in Changed : row[d] # "stale"
+           one == Cardinality(contents) = 1 /\ \A d \in Seen : row[d] # "stale"
            outcome == IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
-                      ELSE IF RefAside \/ \A d \in Changed : AsideOfAChange(d) THEN "conflict"
+                      ELSE IF RefAside \/ \A d \in Seen : AsideOfAChange(d) THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
           /\ hash' = IF outcome = "conflict" THEN hash ELSE v
           /\ vfd' = [d \in Disks |->
-                 CASE outcome = "conflict" -> vfd[d] /\ d \notin Changed
-                   [] outcome = "metadata" -> vfd[d] \/ d \in Changed \cup read
-                   [] OTHER -> d \in Changed]
-          /\ chg' = [d \in Disks |-> chg[d] /\ outcome = "conflict"]
-          /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Changed THEN "user" ELSE kind[d]]
+                 CASE outcome = "conflict" -> vfd[d] /\ d \notin Seen
+                   [] outcome = "metadata" -> vfd[d] \/ d \in Seen \cup read
+                   [] OTHER -> d \in Seen]
+          /\ chg' = [d \in Disks |-> IF d \in Seen THEN chg[d] /\ outcome = "conflict" ELSE chg[d]]
+          /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
           /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Others THEN "stale" ELSE row[d]]
           /\ over' = (over \/ (outcome = "modified" /\ v # Cur /\ \E d \in Others : ver[d] = Cur))
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch>>
@@ -390,4 +394,30 @@ PoolVersionStays == ~over
    chmod or a chown, so that no modification is one, and no copy ever goes stale, where the pool's only
    disk is declared failed too (observation 19 of README.md). *)
 NoCopyGoesStale == \A d \in Disks : row[d] # "stale"
+
+(* Liveness. Atoll's steps are fair: the walk, the pass, the modification of a file a copy of which changed, the reads
+   that hash copies (the daemon's slices of §15.13 and the scrub of a copy never verified, §16), the plan's copies and
+   a stale copy's trip to the trash; and a disk lost for a while comes back. disk add, atoll prune, a disk's death and
+   a user's chmod are acts of their own, never forced, each bounded. *)
+FairSpec ==
+    /\ Spec
+    /\ WF_vars(Walk) /\ WF_vars(Settle) /\ WF_vars(Modify)
+    /\ WF_vars(\E R \in SUBSET Disks : HashRead(R))
+    /\ \A d \in Disks : WF_vars(Copy(d)) /\ WF_vars(Trash(d)) /\ WF_vars(Back(d))
+
+(* The disks the plan may write the file to: the pool's, the added one once it is, online, with no row and nothing at
+   the path (Copy). *)
+Targets == {t \in 1..NPool \cup (IF inPool THEN {Added} ELSE {}) : st[t] = "online" /\ row[t] = "none" /\ ver[t] = 0}
+
+(* §13.4, §14.2: in the end the file not in conflict is at its level, or the plan has no source or no disk to write
+   to. *)
+EventuallyAtLevel == <>[](conflict \/ Count >= Level \/ Sources = {} \/ Targets = {})
+
+(* §15.4: in the end each change of a copy is decided, a modification, metadata or a conflict, but a copy's on a
+   failed disk, which no walk looks at. *)
+EventuallyDecided == <>[](conflict \/ \A d \in Changed : st[d] = "failed")
+
+(* §15.10, §13.4: in the end the pass's record holds, the original and the marks no longer moving. *)
+EventuallyRecorded == <>[](orig = Settled /\ row = Marks)
+
 =============================================================================
