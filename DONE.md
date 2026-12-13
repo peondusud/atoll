@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-13, at about 07:35 UTC
+
+Four answers, each the recommended one, in dialogs:
+
+- **Line 165** [data], flaw 84: only an operation `kind = link` `done` makes a link its file's: "Confirmé".
+- **Line 166** [data], flaw 84's rule with the guard off too, a link this catalog never made kept and counted: "Confirmé".
+- **Line 168** [data], the limit of a backup of the catalog put back that the check of §9 does not tell, a link made after it left unnamed, kept and counted with its alert: "Limite confirmée".
+- **Lines 158 to 164 and 167**, none of data or a contract: "Confirmées en bloc". `CONFIRM.md` is empty; its next line is 169.
+
 ## Six mutation gates, 2026-12-13 (TODO.md, Tests, models and CI)
 
 In the commit "Gate fsx, disks, catalog, daemon, view/writer and cmd/atoll each week". The maintainer's choice of about 07:10 UTC, "Seuils maintenant", the recommended answer: each of the six packages that had no mutation gate in `test/ci/gates.txt` and in the matrix of `.github/workflows/mutation-weekly.yml`, a job of its own each week, at its measure rounded down, lowered while that leaves fewer than two mutants of margin, as the packages already gated, and raised as the mutants that live are killed or named. Measured with `test/ci/mutation.sh`, 6 workers: fsx 89.45 % and 88.76 %, gate 89 and 88; disks 81.57 % and 94.86 %, 81 and 94; catalog 92.07 % and 88.89 %, 91 and 88; daemon 77.14 % and 93.06 %, 76 and 92; view/writer 75.08 % and 89.64 %, 74 and 89 (75 would leave one mutant of margin); cmd/atoll 85.75 % and 92.64 %, 85 and 92. `test/ci/mutation-gate.sh` passes each on its own log. specs.md §27 says so. Locally a run took 3 minutes (disks) to 2 h 40 (catalog and cmd/atoll), under the 330 minutes a job has on GitHub's runner at 4 workers, by a margin its first weekly run measures.
