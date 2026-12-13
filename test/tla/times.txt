@@ -63,6 +63,7 @@
 4 ConflictsCorruptLive
 27 ConflictsCorruptWideLive
 122 Copy
+111 AsideRewrite
 3 DisksBackLive
 1 DisksClone
 1 DisksDrainLive

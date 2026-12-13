@@ -2,6 +2,11 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Two more gaps of the review of 2026-12-09 closed in the models, 2026-12-13
+
+- **`ViewMove.tla`'s move to the trash**: the look and the rename are two steps, as `ops.Disk.ToTrash` makes them, the rename followed by the look at what arrived by its inode, size and modification time (`MTrash`, `MTrashMove`). A file that is not the copy goes back to the path, the trash undone; a write that kept the size and the times is the limit §21.2 already states (observation 17). The six instances pass, with more states. Taken out, the look after the rename lets a user's write between the two be purged (`NoUserDataLost`, 21,620 states), and the limit's mark lets it count as lost (21,494): the window is reached.
+- **A copy set aside and a rewrite keeping the dates in `Replication.tla`**: a new instance, `AsideRewrite`, `Copy`'s pool with a user's copy made at the path on a disk that held none and an edit in place keeping the size and the dates, a kill and a disk lost (3,542,566 states, 1 min 51 s). With the rule for copies set aside taken out, every invariant still holds (3,682,208 states): both outcomes keep every version, and `Adoption.tla`'s `PoolVersionStays` is what judges the rule.
+
 ## A user's write in `Adoption.tla`, 2026-12-13
 
 The review of 2026-12-09 found no user's write in `Adoption.tla`. The model has one since: a new version written into a copy on a disk that answers (`MaxWrite`), and `LastWordKept`, a user's write the file's version once every change is decided, but in a conflict. `AdoptionWrite` and its liveness instance pass (83,529 states each); the seventeen instances before keep their states, `MaxWrite = 0` there.
