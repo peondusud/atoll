@@ -11,7 +11,8 @@
 # ViewFoldersNoReplace and its twin, of observation 20, and on 2026-12-11 for ScrubWholeRead, for ScrubBesideAway
 # and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect, and on 2026-12-12
 # for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*, and on 2026-12-13 for the three
-# of the view's rename in Rename.tla, RenameViewTmp*, and for the two of LinkIds.tla. An instance this file
+# of the view's rename in Rename.tla, RenameViewTmp*, for the two of LinkIds.tla, and for the three of
+# Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -243,6 +244,8 @@
 6 GuardsDel
 3 GuardsLive
 50 GuardsMod
+128 LevelThree
+407 LevelThreeLive
 125 Link
 13 LinkEdited
 147 LinkIdsLive
@@ -335,6 +338,7 @@
 17 TrashPurge
 6 TrashRestore
 88 TwoFiles
+165 TwoFilesLive
 3 ViewDelete
 4 ViewDeleteLink
 4 ViewDeleteLost

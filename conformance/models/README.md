@@ -108,6 +108,9 @@ Measured with `make model-check` on the maintainer's machine, 2 workers, on 2026
 | `FlawJobDroppedGone` | pass | flaw 2, fixed: its trace through a deletion, with the remedy | 7,947 | 4 s |
 | `FlawJobDroppedPlan` | pass | flaw 2, fixed: its trace through the plan, with the remedy | 89,390 | 8 s |
 | `LinkEdited` | pass | 2026-11-21: two disks without `RENAME_NOREPLACE`, three user actions, writes and deletions: a copy going to the trash written through its name in the library, then that name deleted, before the look at the source, is not taken for the copy (below, What it leaves out) | 270,513 | 12 s |
+| `LevelThree` | pass | 2026-12-13: a level of 3, on three disks each on a physical disk of its own, a file with one copy wanting two replicas; one user action, one kill, one disk lost: two replicas in one pass, which each meets | 3,306,681 | 2 min 08 s |
+| `LevelThreeLive` | pass | 2026-12-13: liveness of `LevelThree`'s pool, no decision waiting: the file reaches its three copies unless in conflict, every operation ended; a probe in a copy not kept, two of its disks on one physical disk, where no file holds three copies, violates `EventuallySettled` (460,068 states), so the property says something at that level | 3,011,826 | 6 min 47 s |
+| `TwoFilesLive` | pass | 2026-12-13: liveness of `TwoFiles`' pool, no decision waiting: each file reaches its level unless in conflict, a job, a decision or a kill of one never holding the other's | 1,149,081 | 2 min 45 s |
 
 Run again on 2026-11-22, with the view in the module, every instance above gave the very same states. Atoll's own view's instances, measured that day the same way, with five other agents' containers on the machine; each but the flaws' takes the remedies of flaws 3 and 4 (`Fixes`), so that it looks past them:
 
