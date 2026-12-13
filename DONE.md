@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The README without dates, 2026-12-13
+
+In the commit "Rewrite the README without dates", at the maintainer's word ("refactor/update le README ne mets pas de date dedans"): no date left in it, the commands of a release with `<version>` and `vX.Y.Z` in place of a number, the status in one sentence that points at ROADMAP.md, and its sections set in the order a reader takes them (how it works, the core first, the documents, installing, setting up a pool, upgrading, building, releasing). Brought up to date: the merged view's rule, the deletion through the view, a corrupt copy presented only when no healthy one exists, the Go version as `go.mod` gives it, `make test-integration` and `make model-by-hand`, what GitHub Actions runs each night and each week now that the workflows are on `main`, the release's three jobs, a draft deleted made again by a rerun, and the ruleset this repository has without the day it was set.
+
 ## `v0.1.1` published, 2026-12-13
 
 The maintainer published the release `v0.1.1` at 08:37 UTC, the latest, after merging pull request #40 at 08:27 UTC. Its draft, deleted by mistake while publishing, was made again by a rerun of `release.yml`'s run of the tag (49001288273, at his word "Oui, relance"): `ci`, `build` and `draft` passing, the seven files attested again. README.md and ROADMAP.md say it is published; the README's install already named it.
