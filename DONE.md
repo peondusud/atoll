@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The link guard's ids across a rebuild in `LinkIds.tla`, 2026-12-13 (TODO.md, Tests, models and CI)
+
+In the commit "Model the link guard's ids across a rebuild in LinkIds.tla". The task "No model has a link of the guard whose id the catalog never gave": a model of its own, as `Rebuild.tla` has one file and no file ids. Two paths on two disks, a user writing and deleting around Atoll, disks lost and back, the pass one step at a time with the catalog older check, the guard as `solver.PlanLinks` decides with flaw 84's remedy, and a rebuild that starts its files past the links of the disks mounted. `LinkIdsRebuild` passes (2,736,552 states, `TrashTrue`, `NoLinkDropped`), `LinkIdsLive` passes (807,526 states, `EventuallyGuarded`); without the remedy, in a copy not kept, `TrashTrue` fails in 10 states. An observation written: a backup of the catalog put back that the older check does not tell leaves a link made after it unnamed, where it went to the trash at its right path before; nothing lost. README, fingerprints.json (the module, which cites §9 and §17), times.txt. Choices made alone: CONFIRM.md, 167 and 168.
+
 ## Flaw 84, "journaled links", 2026-12-13 (specs.md §17)
 
 In the commits "Record flaw 84, found by reading and shown by a scenario" and "Fix flaw 84 with journaled links". Found by reading `rebuildInto`, `CatalogOlder` and `PlanLinks` while starting the task that puts the guard's links in `Rebuild.tla`, and shown by a scenario that failed: a disk missing at `atoll catalog rebuild` keeps a link of the guard that the catalog before made, under an id the new catalog gives another file, and once that disk is back the guard sent that link's data, a file deleted around Atoll before the rebuild, to the trash at the other file's path, `overwritten`. The maintainer chose (a), "journaled links", at about 00:45 UTC.
