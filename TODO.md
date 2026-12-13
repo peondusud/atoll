@@ -18,7 +18,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
   - no invariant of `Replication.tla` says that the view's deletion leaves at the path an edit made between its two looks (`ViewDeleteLinkEdit` reaches it; the edit goes to the trash, kept there), nor that a change of copies set aside alone is no modification (`AsideRewrite` reaches it; `Adoption.tla` judges it);
-  - `Scrub.tla` has no file without a hash, and the part made again is in no model;
+  - the part a copy made again keeps is in no model (`Scrub.tla` has a file without a hash since 2026-12-13);
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;
   - no model has a clock that can be set back, nor a backup of the catalog put back;

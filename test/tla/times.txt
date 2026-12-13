@@ -318,6 +318,10 @@
 2 ScrubCoarse
 1 ScrubEdit
 2 ScrubFile
+5 ScrubHashless
+5 ScrubHashlessCoarse
+11 ScrubHashlessLive
+2 ScrubHashlessThree
 2 ScrubHeldLive
 3 ScrubLive
 301 ScrubMixed
