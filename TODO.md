@@ -2,14 +2,16 @@
 
 Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md).
 
-## Where things stand (2026-12-12, about 20:45 UTC)
+## Where things stand (2026-12-13, about 00:35 UTC)
 
-- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `543c646`, the 51 commits since, every check passed locally; pull request #40 from it to `main`, ready since 20:44 UTC, its CI running: the maintainer's to merge.
+- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `1e97504`, pushed on 2026-12-13 at 00:32 UTC, every check passed locally; pull request #40 from it to `main`, ready, its CI running again on that head: the maintainer's to merge.
 - **The release** `v0.1.1`: tagged on `f0a8740` once the CI of `main` passed there, `release.yml` passed and drafted it with seven files; its contracts frozen in `conformance/frozen/v0.1.1.json` (`8053a96`). The maintainer publishes it.
-- **Built since**: an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), flaws 79 to 83 each fixed with the maintainer's remedy, test-first, and their models; TLC pinned to `v1.7.4`, his answer; and two modelling mistakes of `ViewNames.tla` fixed (`dc20b04`): crossed overwriting moves decided together, a swap, as the code does, and a copy gone in a rename read as the code reads it (conformance/models/README.md).
+- **Built since the last status**: the models of flaws 80 and 81 in `ViewNames.tla` (`afe98a3`, item 5), and the view's rename through `tmp/` in `Rename.tla` (`1e97504`, Tests, models and CI), each mechanism told apart by a probe; two modelling mistakes of `Rename.tla` fixed with it (conformance/models/README.md). No flaw found.
 - **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy; no model expects a failure.
-- **Checks.** `c49b3c0`, the head before the model's fixes: the race detector on every package, lint, the scenarios, the loop-device tests in qemu on Linux 6.12 and 7.3, and the 297 instances the CI runs with TLC 1.7.4, all passed. `dc20b04`: lint, the scenarios and the frozen contracts' tests passed; with the swap taken out, `ViewMvOverRestoreLive` fails again, as it should; the view's 77 CI instances and the 54 run by hand passed (20:41 UTC). `543c646`: lint and the scenarios passed.
-- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted. The register is empty, and `CLAUDE.md` names TLC 1.7.4 (his answers of about 18:55 UTC, DONE.md).
+- **Checks.** `afe98a3`: lint, the scenarios, the view's 79 CI instances and the 54 run by hand (00:26 UTC) passed. `1e97504`: lint and the scenarios passed, and the ten instances of `Rename.tla` (no Go code changed, so neither the race detector nor qemu ran again).
+- **Running**: the mutation scores of `fsx` and `disks`, measured for a gate (Tests, models and CI: six packages have none), on `1e97504`, to about 01:45 UTC.
+- **Next**: the links of the guard in `Rebuild.tla` (Tests, models and CI); then the other packages without a mutation gate.
+- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; pull request #40 to merge; lines 158 to 164 of the register (CONFIRM.md), choices made alone about the models, none touching data or a contract.
 
 ## Decided by the maintainer on 2026-12-12, about 10:45 UTC, to build after `v0.1.1`
 

@@ -94,12 +94,12 @@ Every item of phase 1b is done. What the beta still needs is the alpha's: the me
 - Done, the view's operations taken in by their names (§15.13, §21.2, DONE.md, 2026-11-19): 25 ms where they walked their disks whole in 0.9 s.
 - Phase 2b is done, a write that runs out of space moved to another disk as it goes included since 2026-11-21 (`view.move_on_enospc`, off by default). What follows it: the try with a real Plex (TODO.md); the soak of 24 hours passed on 2026-11-21, at 8.9 s a pass and under the 200 MB at every tenth; the openmediavault plugin's form is given since 2026-11-19 (`atoll mergerfs-config --omv`). A soak of 12 hours on it passed on 2026-11-18: about 7 s a pass for 105 s, and a peak under the 200 MB at every tenth.
 
-## Left, as of 2026-12-12
+## Left, as of 2026-12-13
 
-Every phase up to 2b is done in the code, and no flaw of the models is open: flaws 75 to 83 were fixed on 2026-12-12, each with the maintainer's remedy, test-first, and every model passes, two modelling mistakes of `ViewNames.tla` fixed that day. What is left before the core is done:
+Every phase up to 2b is done in the code, and no flaw of the models is open: flaws 75 to 83 were fixed on 2026-12-12, each with the maintainer's remedy, test-first, and every model passes. What is left before the core is done:
 
 - **The release `v0.1.1`**: tagged on `main`'s `f0a8740` on 2026-12-12 once its CI passed, drafted by `release.yml`, its contracts frozen (DONE.md). His to publish.
-- **The work past it**, 48 commits on `bin/wt-next`: flaws 79 to 83 fixed, an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), their models, the two modelling mistakes, and TLC pinned to `v1.7.4`. It goes to `beta` and a new pull request once its last instances of the models pass.
-- **The models of flaws 80 and 81** (TODO.md, item 5): what the view makes or writes, and a folder's rename or removal, on a disk then failed or taken out, are checked by the code's tests alone.
+- **The work past it**, on `beta` and in pull request #40, his to merge: flaws 79 to 83 fixed, an open through a lost disk's node, the view's operation done on a disk taken out, the passes held back after a catalog older, migration 0036 (the scrub's index), TLC pinned to `v1.7.4`, and the models of all of it, the view's rename through `tmp/` included (2026-12-13).
+- **What only the tests check yet** (TODO.md, Tests, models and CI): the links of the guard across a catalog rebuild, the view's rename given up at a disk's removal; and six packages with no mutation gate, `disks`, `catalog`, `fsx`, `view/writer`, `daemon` and `cmd/atoll`, whose scores are being measured.
 - **The tries on his own hardware** (TODO.md, item 16, and phase 1a's list): the notifications on his claimed Plex; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges, the standby readings of 2026-12-11 a first look (DONE.md); the SSD cache on a real SSD; the UPS through NUT on his own UPS; the remount of a USB disk that resets.
 - **Then phase 3**, the Rust rewrite, against the frozen contracts, the conformance suite and the models.
