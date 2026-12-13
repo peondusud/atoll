@@ -30,6 +30,11 @@ func (p *pass) giveXattrs(ctx context.Context) (map[int64]bool, error) {
 		if v.Kind != catalog.ViewXattr || v.State != catalog.OpDone || v.Folder {
 			continue
 		}
+		if p.takenOut(v.Disk) {
+			// Set on a disk never read again, what it set went with that disk: taken in as moot (mootViewOps; flaw 80
+			// of conformance/models/README.md, the maintainer's remedy of 2026-12-12, "gone with its disk").
+			continue
+		}
 		done, err := p.giveXattrsOf(ctx, v)
 		if err != nil {
 			return nil, err

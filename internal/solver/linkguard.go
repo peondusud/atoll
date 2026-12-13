@@ -25,8 +25,9 @@ type LinkCopy struct {
 }
 
 // LinksInput is what deciding a disk's links needs (specs.md §17): whether the guard is on, the links, the copies, the
-// inodes of what its trash holds, the path of each file the catalog still has, and for a file it no longer has, the
-// path its last copy-gone event on that disk gives it.
+// inodes of what its trash holds, the path of each file the catalog still has, for a file it no longer has, the path
+// its last copy-gone event on that disk gives it, and the files whose link the catalog made on that disk, by its
+// journal.
 type LinksInput struct {
 	On     bool
 	Links  []LinkEntry
@@ -34,6 +35,9 @@ type LinksInput struct {
 	Trash  map[string]bool
 	Files  map[int64]string
 	Gone   map[int64]string
+	// Journaled: the files whose link the catalog journaled the making of on the disk, an operation kind = link done.
+	// It needs to name only those whose link does not lead to their copy.
+	Journaled map[int64]bool
 }
 
 // LinkAct is what becomes of a link, or of a copy with none.
@@ -48,7 +52,8 @@ const (
 	LinkUnlink LinkAct = "unlink"
 	// LinkTrash: its data lost every name Atoll knows; it goes to the trash, at Path, for Reason.
 	LinkTrash LinkAct = "trash"
-	// LinkUnnamed: as LinkTrash, but nothing says the path it had, and a trash entry is a path: it stays.
+	// LinkUnnamed: as LinkTrash, but nothing says the path it had, and a trash entry is a path, or the catalog never
+	// made it, so that its name says nothing of its data (flaw 84): it stays, and no copy gets a link at its name.
 	LinkUnnamed LinkAct = "unnamed"
 	// LinkStray: not a name Atoll gives, or not a regular file. It stays, as nothing of Atoll's.
 	LinkStray LinkAct = "stray"
@@ -126,6 +131,11 @@ func PlanLinks(in *LinksInput) []LinkStep {
 			if c != nil {
 				step.Path = c.Place
 			}
+		case !in.Journaled[id]:
+			// A link this catalog never made: one an older catalog made, kept by a disk missing while the catalog was
+			// rebuilt, its id now another file's (flaw 84). Nothing names its data, so it stays, and holds its name.
+			step.Do = LinkUnnamed
+			taken[id] = true
 		default:
 			step.Do, step.Reason = LinkTrash, LinkDeleted
 			if c != nil {
@@ -137,6 +147,7 @@ func PlanLinks(in *LinksInput) []LinkStep {
 				step.Path = path
 			} else {
 				step.Do, step.Reason = LinkUnnamed, ""
+				taken[id] = true
 			}
 		}
 		out = append(out, step)

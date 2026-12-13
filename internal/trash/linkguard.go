@@ -155,6 +155,9 @@ func (s *Session) linksInput(ctx context.Context, id string, on bool, entries []
 	if in.Gone, err = catalog.GonePaths(ctx, s.db, id, unknown); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	if in.Journaled, err = catalog.JournaledLinks(ctx, s.db, id, ids); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	return in, nil
 }
 

@@ -79,6 +79,22 @@ mutation ./internal/watch 99 88
 # more named, each mutant they kill checked by hand: 2,132 killed, 27 unnamed lived, 42 named, 98.75 % and 93.78 %; the
 # efficacy stays at 98, leaving 16, as 99 would leave none.
 mutation ./internal/jobs 98 93
+# fsx, disks, catalog, daemon, view/writer and cmd/atoll, each week (.github/workflows/mutation-weekly.yml), each in
+# a job of its own, the maintainer's choice of 2026-12-13, "Seuils maintenant": each at its measure rounded down,
+# lowered while that leaves fewer than two mutants of margin, as the packages above, and raised as the mutants that
+# live are killed or named, never lowered. Measured with test/ci/mutation.sh, 6 workers, no named equivalent: fsx and
+# disks on 1e97504 (2026-12-13), fsx 89.45 % and 88.76 % (424 killed, 50 lived, 60 not covered), margins 2 and 4;
+# disks 81.57 % and 94.86 % (602, 136, 40), margins 5 and 7; catalog on 1edb60d, the same code, 92.07 % and 88.89 %
+# (2,217, 191, 301), margins 28 and 27; daemon, view/writer and cmd/atoll on 94a7e94: daemon 77.14 % and 93.06 %
+# (641, 190, 62), margins 12 and 10; view/writer 75.08 % and 89.64 % (669, 222, 103), its efficacy at 74, as 75
+# would leave one mutant of margin, 74 leaving 13, and the coverage 7; cmd/atoll 85.75 % and 92.64 % (1,468, 244,
+# 136), margins 15 and 12. A run took locally 3 min (disks) to 2 h 40 (catalog and cmd/atoll).
+mutation ./internal/fsx 89 88
+mutation ./internal/disks 81 94
+mutation ./internal/catalog 91 88
+mutation ./internal/daemon 76 92
+mutation ./internal/view/writer 74 89
+mutation ./cmd/atoll 85 92
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

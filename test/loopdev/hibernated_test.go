@@ -85,7 +85,7 @@ func TestAHibernatedVolumeOnEachDriver(t *testing.T) {
 			t.Run(driver.name+" "+content.name, func(t *testing.T) {
 				needDriver(t, driver.driver)
 				if _, err := exec.LookPath("ntfs-3g"); err != nil {
-					t.Skip("no ntfs-3g to make the volume")
+					lack(t, "no ntfs-3g to make the volume")
 				}
 				v := hibernatedVolume(t, content.bytes)
 				at := mountPoint(t)
@@ -197,11 +197,11 @@ func TestAHibernatedVolumeIsReadOncePerMount(t *testing.T) {
 func TestWhatClearsAHibernation(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("ntfs-3g"); err != nil {
-		t.Skip("no ntfs-3g")
+		lack(t, "no ntfs-3g")
 	}
 	t.Run("ntfsfix", func(t *testing.T) {
 		if _, err := exec.LookPath("ntfsfix"); err != nil {
-			t.Skip("no ntfsfix")
+			lack(t, "no ntfsfix")
 		}
 		v := hibernatedVolume(t, hiberfilMagic)
 		out, err := exec.CommandContext(t.Context(), "ntfsfix", v.device).CombinedOutput()

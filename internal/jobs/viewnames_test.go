@@ -15,7 +15,7 @@ func (b *bench) takeInByNames(t *testing.T) {
 	t.Helper()
 	scope := Scope{}
 	for range 6 {
-		out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, scope, nil)
+		out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, scope, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

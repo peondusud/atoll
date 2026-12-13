@@ -1092,6 +1092,11 @@ func (b *sandbox) runAtoll(s *step) (err error) {
 			return fmt.Errorf("stdout_lacks: %q is in the standard output %q", unwanted, stdout.String())
 		}
 	}
+	if outputSchemas != nil && s.CrashAt == "" {
+		if err := outputSchemas.checkOutput(args, stdout.Bytes()); err != nil {
+			return err
+		}
+	}
 	if s.StdoutJSON != nil {
 		return b.compareJSON(stdout.Bytes(), s.StdoutJSON)
 	}

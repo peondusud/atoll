@@ -237,6 +237,12 @@ func DisksWithGoneCopies(ctx context.Context, db *sql.DB) ([]string, error) {
 
 const disksWithGoneSQL = `SELECT DISTINCT disk_id FROM copies WHERE gone_ns IS NOT NULL ORDER BY disk_id`
 
+// StartClocks starts the clock of copies of a disk no walk reads, as a walk's record does for what a name no longer
+// holds, keeping one that runs: what the view did there, which the journal alone tells (specs.md §21.2). None to clear.
+func StartClocks(ctx context.Context, db *sql.DB, disk string, nowNS int64, clocks []CopyClock) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error { return writeClocks(ctx, tx, disk, nowNS, clocks) })
+}
+
 // writeClocks starts or keeps the clock of what a name no longer holds, and clears the others.
 func writeClocks(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, clocks []CopyClock) error {
 	if len(clocks) == 0 {

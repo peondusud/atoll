@@ -40,7 +40,7 @@ type mounter func(img, dir string) error
 // the type ntfs, ntfs-3g, lowntfs-3g), with and without windows_names.
 func TestNameCorpus(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root: sudo make test-loopdev")
+		lack(t, "needs root: sudo make test-loopdev")
 	}
 	cases := vectors.LoadCorpus[corpusName](t, "names/names.json")
 	loop := func(img, dir string) error { return try("mount", "-o", "loop", img, dir) }
@@ -179,7 +179,7 @@ func found(dir, name string) error {
 func mountImage(t *testing.T, mb int64, mkfs []string, mount mounter) string {
 	t.Helper()
 	if _, err := exec.LookPath(mkfs[0]); err != nil {
-		t.Skipf("%s not found", mkfs[0])
+		lack(t, "%s not found", mkfs[0])
 	}
 	work := t.TempDir()
 	img, dir := filepath.Join(work, "fs.img"), filepath.Join(work, "mnt")
@@ -198,7 +198,7 @@ func mountImage(t *testing.T, mb int64, mkfs []string, mount mounter) string {
 	}
 	run(t, append(mkfs, img)...)
 	if err := mount(img, dir); err != nil {
-		t.Skipf("cannot mount: %v", err)
+		skipped(t, "cannot mount: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := syscall.Unmount(dir, 0); err != nil {

@@ -41,7 +41,7 @@
    it over, as mergerfs's action policies leave RO branches out. Its branch is there while it answers and its copy,
    as its row says and not pending, has no other to read: none ok, its clock not running, on a disk whose branch the
    pass keeps, none whose clock runs, a deletion through mergerfs that may wait for deletes.debounce, and no deletion
-   decided, whose trash job never runs on a failed disk (failed-branch-alone, the maintainer's remedy of 2026-12-08
+   decided, which drops that copy from the catalog (flaw 82) (failed-branch-alone, the maintainer's remedy of 2026-12-08
    for flaw 63, README.md; daemon.loop.keepNeededFailed, catalog.FailedNeeded).
    Atoll's own view (§21.2), which a media server reads beside mergerfs in phase 2a, presents by the catalog: of the
    copies that hold the file at its path, ok as their rows say with no clock running, on a disk that presents, one
@@ -52,8 +52,8 @@
    of 2026-12-08 for flaw 67, README.md). The model checks that, the user and the world done, it presents the newest
    version the disks that answer hold, or nothing once the user deleted it, but for a conflict, and, while the user
    deleted nothing, the file as long as a disk that answers holds it (EventuallyAtollCurrent). Flaw 67, fixed
-   (README.md): a failed disk's copy of a file whose deletion is decided waits for a trash job that never runs, and
-   Atoll's own view presented it for good. *)
+   (README.md): a failed disk's copy of a file whose deletion is decided waited for a trash job that never ran, and
+   Atoll's own view presented it for good; since flaw 82's remedy, that copy leaves the catalog at the decision. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -261,10 +261,14 @@ Pass ==
         moved == {d \in w : holds(d) /\ (t1[d] = "deleted" \/ (t1[d] = "overwritten" /\ r1[d].st = "stale" /\ okSrc # {}))}
         dropped == {d \in w : t1[d] # "none"} \ moved
         a2 == [d \in Disks |-> IF d \in moved THEN 0 ELSE at[d]]
-        r2 == [d \in Disks |-> IF d \in moved /\ t1[d] = "deleted" THEN NoRow
+        \* a failed disk's copy a deletion sends to the trash, which no job reaches, leaves the catalog at once ("gone
+        \* with its disk, deletions too", the maintainer's remedy of 2026-12-12 for flaw 82, README.md; jobs.changeOf,
+        \* dropDeletedTakenOut): before, it waited for good for a trash job that never ran
+        lost(d) == failed[d] /\ t1[d] = "deleted"
+        r2 == [d \in Disks |-> IF (d \in moved /\ t1[d] = "deleted") \/ lost(d) THEN NoRow
                                ELSE IF d \in moved THEN Pending
                                ELSE r1[d]]
-        t2 == [d \in Disks |-> IF d \in moved \cup dropped THEN "none" ELSE t1[d]]
+        t2 == [d \in Disks |-> IF d \in moved \cup dropped \/ lost(d) THEN "none" ELSE t1[d]]
         \* the plan and its copies (§13.4, §14): a copy where the file has none, on a disk that answers
         live == (\E e \in Disks : r2[e].st = "ok") /\ ~(\E e \in Disks : t2[e] = "deleted") /\ ~(conflict \/ conf)
         r3 == [d \in Disks |-> IF d \in w /\ r2[d].st = "none" /\ live THEN Pending ELSE r2[d]]
@@ -284,7 +288,7 @@ Pass ==
         wb == {d \in w : d \in br \/ ~waits(d)}
         \* failed-branch-alone: a failed disk's branch, while its copy, as its row says and not pending, has no other to
         \* read, ok and its clock not running, on a disk of wb, none whose clock runs, and no deletion
-        \* decided, whose trash job never runs on a failed disk (daemon.loop.keepNeededFailed, catalog.FailedNeeded)
+        \* decided, which drops that copy (daemon.loop.keepNeededFailed, catalog.FailedNeeded)
         needed(d) == /\ r4[d].st \in {"ok", "stale"} /\ g1[d] = "none" /\ t2[d] # "deleted"
                      /\ ~(\E e \in wb : r4[e].st = "ok" /\ g1[e] = "none")
                      /\ \A e \in Disks : g1[e] = "none"

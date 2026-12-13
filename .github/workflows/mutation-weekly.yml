@@ -1,5 +1,5 @@
-# Mutation testing of the packages that act on the disks (specs.md §27), ops, trash, watch and jobs, each week and on
-# demand, never on a push: gremlins changes each package's code one mutant at a time and runs the package's tests
+# Mutation testing of the packages that act on the disks (specs.md §27), ops, trash, watch and jobs, and of fsx,
+# disks, catalog, daemon, view/writer and cmd/atoll, each week and on demand, never on a push: gremlins changes each package's code one mutant at a time and runs the package's tests
 # against each (test/ci/mutation.sh, make mutation PKG=./internal/ops), each package in a job of its own, as each takes
 # an hour or more. The score and the mutants that lived go to the job's summary, gremlins' log and JSON to an artifact.
 # A package under its gate (test/ci/gates.txt), the mutants test/ci/mutation-equivalents.txt names left out, fails its
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # The image of ci.yml and test/ci/run.sh.
-      image: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
       # 12 GB of the runner's 16, and no swap, as in mutation.yml: a mutant that grows a slice in an endless loop ends
       # in the container, its test binary killed, never the runner (watch's, on 2026-11-24, in parseInotify's loop).
       options: --memory=12g --memory-swap=12g
@@ -49,6 +49,19 @@ jobs:
             name: trash
           - package: ./internal/watch
             name: watch
+          # The six gated on 2026-12-13 (test/ci/gates.txt): catalog and cmd/atoll took 2 h 40 at 6 workers locally.
+          - package: ./internal/fsx
+            name: fsx
+          - package: ./internal/disks
+            name: disks
+          - package: ./internal/catalog
+            name: catalog
+          - package: ./internal/daemon
+            name: daemon
+          - package: ./internal/view/writer
+            name: view-writer
+          - package: ./cmd/atoll
+            name: cmd-atoll
     steps:
       # A dispatch mutates the branch it was started on.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +102,7 @@ jobs:
     name: mutation (jobs, ${{ matrix.part }})
     runs-on: ubuntu-latest
     container:
-      image: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
       # As for mutation above.
       options: --memory=12g --memory-swap=12g
     timeout-minutes: 330
@@ -152,7 +165,7 @@ jobs:
     needs: jobs-parts
     if: always()
     runs-on: ubuntu-latest
-    container: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+    container: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

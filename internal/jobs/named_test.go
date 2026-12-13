@@ -16,7 +16,7 @@ func (b *bench) passNames(id string, names ...watch.Named) *Outcome {
 	if names == nil {
 		names = []watch.Named{}
 	}
-	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, Scope{id: {Names: names}}, nil)
+	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, Scope{id: {Names: names}}, nil, nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}

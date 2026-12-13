@@ -43,7 +43,7 @@ const anotherEnv = "ATOLL_AS_ANOTHER"
 func TestViewAsAnotherAccount(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("setpriv"); err != nil {
-		t.Skip("no setpriv")
+		lack(t, "no setpriv")
 	}
 	v := newVolume(t, names.Ext4)
 	at := mountPoint(t)
@@ -209,7 +209,7 @@ func asAnother(t *testing.T, asks ...string) syscall.Errno {
 func TestViewAsAnotherChild(t *testing.T) {
 	asked := os.Getenv(anotherEnv)
 	if asked == "" {
-		t.Skip("run by asAnother")
+		skipped(t, "run by asAnother")
 	}
 	args := strings.Split(asked, "\n")
 	var err error

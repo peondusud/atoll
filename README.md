@@ -24,6 +24,7 @@ Atoll adds file-level redundancy to heterogeneous disks (SATA, USB DAS) that hol
 - **Break glass.** Stopping or uninstalling Atoll breaks nothing. Existing paths stay as they were, no disk holds a hidden file, and plain mergerfs, mounted from the line `atoll mergerfs-config` prints, gives the same view.
 - **No data lost.** Atoll never deletes or overwrites the last verified copy of a file. What it replaces goes to a trash on the same disk first. When in doubt, it keeps both versions and reports a conflict.
 - **Guards.** A deletion or a modification made on one disk reaches the other copies only through their trash. The mass-deletion and mass-modification guards pause it when too much changes at once, within minutes or over a day, until `atoll guard` answers.
+- **A deletion through mergerfs is final.** mergerfs, the default engine, sends a deletion to every copy at once (`category.action=epall`, specs.md §15.2): every copy goes, none to a trash, and no guard holds it back, as nothing is left to propagate. A deletion made directly on one disk reaches the other copies only through their trash, and Atoll's own view (experimental) sends the copy it deletes to the trash too.
 - **Checked.** Every copy is verified by a BLAKE3 hash before it takes its place, and the scrub reads the copies again within their time windows. A corrupt copy is repaired from a healthy one or moved to the trash, never presented.
 - **Disks.** A disk is known by its filesystem's identifier. Atoll writes to it only once it has confirmed, in the current session, that the disk is mounted as expected. A disk that is away counts as missing, never as empty. An NTFS volume that Windows left hibernated is only read. After a USB reset, the disk is mounted again through systemd.
 - **The catalog.** The SQLite catalog is a cache that can be rebuilt: the truth is on the disks.
@@ -91,10 +92,10 @@ GitHub Actions runs the same checks on each push to `main` and on each pull requ
 The maintainer alone pushes a tag `vX.Y.Z` on a commit the CI passed, `v0.Y.Z` while the core is proven and `v1.0.0` once it is declared solid: `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`. A tag is Semantic Versioning, as Go reads it; the `.deb` takes the same version with a Debian revision, `0.1.0-1`. `.github/workflows/release.yml` first checks that the CI (`ci.yml`) passed on the tag's commit, on a push to `beta` or `main` or a dispatch, waiting up to three hours for a run still going, and stops there otherwise; then builds it with GoReleaser (`.goreleaser.yaml`) in a job that may only read; then, in a job that checks nothing out, attests each archive, package and SBOM, and `SHA256SUMS`, and drafts the release, marked a prerelease for `-alpha`, `-beta` and `-rc`. Once that run has passed, publish the draft. When the CI did not pass on that commit, run it there (Actions, CI, Run workflow, the tag as its ref), then run the release again (Actions, the release's run, Re-run all jobs). `make release-snapshot` tries the build on this machine, from a clone, and checks that GitHub would serve each file under the name `SHA256SUMS` gives it (`test/ci/release-names.sh`), as the release's build does; on Windows, from PowerShell at the root of one:
 
 ```powershell
-docker run --rm -v "${PWD}:/src" -w /src -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src -e GOTOOLCHAIN=auto --entrypoint sh goreleaser/goreleaser@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80 -c 'goreleaser release --snapshot --clean && sh test/ci/release-names.sh dist'
+docker run --rm -v "${PWD}:/src" -w /src -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src -e GOTOOLCHAIN=auto --entrypoint sh goreleaser/goreleaser@sha256:c936fa7223dad39e2f0dfee643bfc14d14a55acc96ae8a7bc68f02633e24a223 -c 'goreleaser release --snapshot --clean && sh test/ci/release-names.sh dist'
 ```
 
-That digest is `goreleaser/goreleaser:v2.20.5`'s, the GoReleaser of `release.yml`.
+That digest is `goreleaser/goreleaser:v2.20.6`'s, the GoReleaser of `release.yml`.
 
 ### Protecting the tags `v*`, on GitHub
 

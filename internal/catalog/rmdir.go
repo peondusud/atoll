@@ -74,6 +74,19 @@ func BeginRmdir(ctx context.Context, db *sql.DB, disk, folder, fileKey string, n
 	return op, nil
 }
 
+// dropEntrySQL takes away a disk's row of a folder, where it records the folder of that inode, or none.
+const dropEntrySQL = "DELETE FROM entries WHERE disk_id = ? AND lpath = ? AND (COALESCE(file_key, '') = '' OR ? = '' OR file_key = ?)"
+
+// DropFolderEntry says that a disk never read again, failed, no longer holds a folder the view removed there: its row
+// goes, where it records that folder, as the disk's walk would have found it gone (the maintainer's remedy of
+// 2026-12-12, "carried out, folders too").
+func DropFolderEntry(ctx context.Context, db *sql.DB, disk, path, fileKey string) error {
+	if _, err := db.ExecContext(ctx, dropEntrySQL, disk, []byte(path), fileKey, fileKey); err != nil {
+		return fmt.Errorf("entry %q: %w", path, err)
+	}
+	return nil
+}
+
 // FinishRmdir says that a folder is gone, and its row with it, where its row records that folder: a row that records
 // another, as the folder a rename of the view took away from that name while the disk's walk waited there, stays for
 // the walk to look for (the maintainer's remedy of 2026-12-08, "keyed-left").
@@ -82,8 +95,7 @@ func FinishRmdir(ctx context.Context, db *sql.DB, op *Op) error {
 		if err := markOp(ctx, tx, op.ID, "done"); err != nil {
 			return err
 		}
-		const deleteSQL = "DELETE FROM entries WHERE disk_id = ? AND lpath = ? AND (COALESCE(file_key, '') = '' OR ? = '' OR file_key = ?)"
-		if _, err := tx.ExecContext(ctx, deleteSQL, op.Disk, []byte(op.Path), op.FileKey, op.FileKey); err != nil {
+		if _, err := tx.ExecContext(ctx, dropEntrySQL, op.Disk, []byte(op.Path), op.FileKey, op.FileKey); err != nil {
 			return fmt.Errorf("entry %q: %w", op.Path, err)
 		}
 		return nil

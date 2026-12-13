@@ -1,5 +1,7 @@
 package fsx
 
+import "errors"
+
 // Fault wraps a folder so that a test can make any call fail (CLAUDE.md, "Testing rules"). fail
 // gets the name of the call and the name it is about, and gives the error to return, or nil. A call on
 // a folder itself is about the name it was opened by, which the top does not have. A call that fails
@@ -252,8 +254,15 @@ func (f *faultFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.File.ReadAt(p, off)
 }
 
+// ErrNoDataClaimed, given by fail for a call nextdata, makes NextData answer that no data lies at or past its offset,
+// whatever the file holds: a filesystem that calls its data a hole, as OpenZFS did for data not yet written out (2023).
+var ErrNoDataClaimed = errors.New("fsx: no data claimed")
+
 func (f *faultFile) NextData(off int64) (int64, error) {
 	if err := f.fail("nextdata", f.name); err != nil {
+		if errors.Is(err, ErrNoDataClaimed) {
+			return NoData, nil
+		}
 		return 0, err
 	}
 	return f.File.NextData(off)

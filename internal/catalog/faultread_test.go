@@ -119,11 +119,14 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 			return got, nil
 		}},
 		{"TrashKeys", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(TrashKeys(ctx, db, "u1")) }},
-		// FilePaths, GonePaths, CopyOf and TrashEntries give what they read before the failure with it: each caller
+		// FilePaths, GonePaths, JournaledLinks, CopyOf and TrashEntries give what they read before the failure with it: each caller
 		// (internal/trash, internal/ops) drops it with the error.
 		{"FilePaths", keeps, func(ctx context.Context, db *sql.DB) (any, error) { return one(FilePaths(ctx, db, []int64{1, 2, 9})) }},
 		{"GonePaths", keeps, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(GonePaths(ctx, db, "u2", []int64{1, 2, 5}))
+		}},
+		{"JournaledLinks", keeps, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(JournaledLinks(ctx, db, "u1", []int64{1, 2, 9}))
 		}},
 		{"CountForMetrics", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(CountForMetrics(ctx, db, 100)) }},
 		{"ReadModifyGuard", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {

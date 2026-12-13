@@ -74,13 +74,22 @@
    it could not be read, the copy corrupt in the root for good. torn-foreign and unread-found, the maintainer's remedies of
    2026-11-26, are what every instance does; torn-index, checked and holding not, is gone from the model.
 
+   Two corrupt copies of the file, under the act "two" alone (2026-12-12), so that the instances without it keep their
+   states and one copy at most is corrupt there (OneCorrupt): the scrub of a copy ok of a file already corrupt, as the
+   code's scrub reads one (catalog.scrubCounts: a file in no conflict and holding none); the conflict a corrupt file
+   holds (files.conflict_held, §4), which is its state once no copy of it is corrupt; a corrupt copy that changed since
+   it was found, read whole as it is now and settled, ok and verified when it holds the file's content, a conflict
+   otherwise, held while another copy is corrupt (jobs.repairRun.changedCopy, SettleCorrupt); and, with no healthy
+   copy, the corrupt copy that waits for another, corrupt, that changed, settled first, and the one that joins the
+   conflict its file holds (§16.1; the maintainer, 2026-12-11). A user may then also put a chunk right ("fix"), as
+   from a backup, so that a corrupt copy that changed can be the healthy one.
+
    What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it, a pass that
-   compares a changed copy with it among them (§15.4: the tests' of internal/jobs); a conflict
-   held under a corrupt file, so that every reader here takes a copy of a file that is ok only and one copy at most is
-   corrupt (OneCorrupt): the corrupt copy that waits for another, corrupt, that changed, and the one that joins the
-   conflict its file holds (§16.1) are the tests' of internal/jobs; the part of a copy that
-   cannot be read back, made again (§14.2); a corrupt copy that changed, settled into a conflict (Conflicts.tla's: here
-   it waits), the
+   compares a changed copy with it among them (§15.4: the tests' of internal/jobs); without the act "two", a corrupt
+   copy that changed, settled into a conflict (Conflicts.tla's: there it waits), and a copy whose times cannot tell an
+   edit, found corrupt, which its repair leaves corrupt under its file's conflict, where the code settles it ok and never
+   verified; another read than the scrub's of a file corrupt; the part of a copy that
+   cannot be read back, made again (§14.2); the
    pipeline of a copy (Replication.tla's: one step here), the trash's purge (Trash.tla's), renames and inodes (an
    atomic save is a new inode, which every look sees), the scrub's time windows, scrub_every and the order of disks,
    files of another size: see README.md. *)
@@ -92,13 +101,14 @@ CONSTANTS
     Old,         \* the disks whose copy's row is from before migration 0030: it does not say when its last read began
     Unverified,  \* the disks whose copy was never verified at the start
     Mode,        \* "chunk", "file" (integrity.repair_mode), or "off" (auto_repair false: quarantine)
-    UserActs,    \* some of "edit" (the modification time moves, as through the view), "keep" (touch -r: it does not)
+    UserActs,    \* some of "edit" (the modification time moves, as through the view), "keep" (touch -r: it does not),
+                 \* "fix" (a chunk given the file's content back, as from a backup, its modification time moving)
     UserDisks,   \* the disks a user writes to
     MaxUser,
     WorldActs,   \* some of "rot", "sector", "flip", "lose"
     WorldDisks,  \* the disks the world acts on
     MaxWorld,
-    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read"
+    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read", "two"
     MaxKill,
     Fixes        \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
 
@@ -110,9 +120,9 @@ FixNames == {}
 
 ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Old \subseteq Disks /\ Unverified \subseteq Disks
        /\ Mode \in {"chunk", "file", "off"}
-       /\ UserActs \subseteq {"edit", "keep"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
+       /\ UserActs \subseteq {"edit", "keep", "fix"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"rot", "sector", "flip", "lose"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
-       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read"} /\ MaxKill \in Nat
+       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read", "two"} /\ MaxKill \in Nat
        /\ Fixes \subseteq FixNames
 
 VARIABLES
@@ -120,7 +130,8 @@ VARIABLES
             \*   flip |-> a read through the cache wrong once, mt, ct |-> its times as held, fresh |-> whether the clock
             \*   ticked since its last change, tr |-> what each trash holds: <<chunk, value>>, and <<0, value>> of each
             \*   chunk of a whole copy, users, acts, kills]
-    cat,    \* the catalog: [want |-> the file's chunks, fst, cs |-> each copy's state, rmt, rct |-> each row's times,
+    cat,    \* the catalog: [want |-> the file's chunks, fst, held |-> the conflict a corrupt file holds (conflict_held),
+            \*   cs |-> each copy's state, rmt, rct |-> each row's times,
             \*   ver |-> verified once, racy |-> what the start of the read that last verified it says of its times
             \*   (verify_began_ns): "old", a row from before migration 0030, which does not say; "racy", it began within
             \*   the tick of the copy's last change, or before it; "sound", once that tick had passed; op |-> the repair
@@ -143,7 +154,7 @@ Init ==
             bad |-> [d \in Disks |-> {}], flip |-> [d \in Disks |-> {}],
             mt |-> [d \in Disks |-> 1], ct |-> [d \in Disks |-> 1], fresh |-> [d \in Disks |-> FALSE],
             tr |-> [d \in Disks |-> {}], users |-> 0, acts |-> 0, kills |-> 0]
-    /\ cat = [want |-> [i \in Chunks |-> 0], fst |-> "ok", cs |-> [d \in Disks |-> "ok"],
+    /\ cat = [want |-> [i \in Chunks |-> 0], fst |-> "ok", held |-> FALSE, cs |-> [d \in Disks |-> "ok"],
               rmt |-> [d \in Disks |-> 1], rct |-> [d \in Disks |-> 1], ver |-> [d \in Disks |-> d \notin Unverified],
               \* verified in the tick of the copy's last change, for all anyone knows
               racy |-> [d \in Disks |-> IF d \in Old THEN "old" ELSE IF d \in Coarse THEN "racy" ELSE "sound"],
@@ -175,11 +186,23 @@ HealthyOf(d) == {e \in Disks \ {d} : Healthy(e)}
    while another copy is corrupt, which the corrupt copy joins, are left out. *)
 Beside(d) == {e \in Disks \ {d} : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e] /\ Times(e) # Row(e)}
 AtHand(d) == \A e \in Disks \ {d} : cat.cs[e] = "none" \/ w.up[e]
-Another(d) == HealthyOf(d) = {} /\ AtHand(d) /\ Beside(d) # {}
+(* With the act "two" (§16.1; the maintainer, 2026-12-11): another copy corrupt that changed since it was found is
+   settled first, in its own turn (SettleCorrupt), and is the healthy copy when someone put it right; and a file that
+   already holds a conflict has another version, the copies of that conflict. *)
+ChangedCorrupt(d) == \E e \in Disks \ {d} : cat.cs[e] = "corrupt" /\ w.up[e] /\ w.at[e] /\ Times(e) # Row(e)
+Another(d) == HealthyOf(d) = {} /\ AtHand(d) /\ ~ChangedCorrupt(d) /\ (Beside(d) # {} \/ cat.held)
+(* a healthy copy beside d, or a corrupt one that changed since it was found and holds the file's content again *)
+SoundBeside(d) == \E e \in Disks \ {d} : (cat.cs[e] = "ok" /\ Holds(e) /\ Times(e) = Row(e))
+                                         \/ (cat.cs[e] = "corrupt" /\ Holds(e) /\ Times(e) # Row(e))
+(* another copy of the file that is corrupt *)
+OtherCorrupt(d) == \E x \in Disks \ {d} : cat.cs[x] = "corrupt"
 First(S) == CHOOSE x \in S : \A y \in S : x <= y
 Flag(f) == ghost' = [ghost EXCEPT !.flags = @ \cup f]
-(* the file's state once a copy's state is cs: corrupt while a copy is, then ok, but a conflict *)
-Settle(cs) == IF \E x \in Disks : cs[x] = "corrupt" THEN "corrupt" ELSE IF cat.fst = "corrupt" THEN "ok" ELSE cat.fst
+(* the file's state once a copy's state is cs: corrupt while a copy is, then the conflict it held, or ok, but a
+   conflict (§4); and whether it still holds one *)
+Settle(cs) == IF \E x \in Disks : cs[x] = "corrupt" THEN "corrupt" ELSE IF cat.held THEN "conflict"
+              ELSE IF cat.fst = "corrupt" THEN "ok" ELSE cat.fst
+HeldAfter(cs) == cat.held /\ \E x \in Disks : cs[x] = "corrupt"
 
 (* racy-conflict, the maintainer's choice of 2026-12-05, which replaced coarse-conflict, his remedy of flaw 31 of
    2026-11-26: an edit in the tick of the copy's last change moves no time a look compares, so a mismatch is rot only
@@ -209,7 +232,8 @@ Written(d, i, v) == [w EXCEPT !.ch[d][i] = v, !.bad[d] = @ \ {i}, !.mt[d] = @ + 
    is read by nothing, and a copy changed waits for the next pass. *)
 ScrubStart(d) ==
     /\ "scrub" \in AtollActs /\ pc.ph = "idle"
-    /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
+    \* with the act "two", a copy ok of a file corrupt that holds no conflict, as the code's scrub reads one
+    /\ cat.cs[d] = "ok" /\ (cat.fst = "ok" \/ ("two" \in AtollActs /\ cat.fst = "corrupt" /\ ~cat.held)) /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
     /\ LET resumed == cat.cursor.d = d /\ cat.cursor.t = Row(d) IN
        \* racy-conflict: a read resumed at the cursor began when its first slice did (scrub_cursor.began_ns)
@@ -237,8 +261,9 @@ ScrubRead ==
                THEN /\ pc' = NextChunk /\ UNCHANGED <<cat, ghost>>   \* a bad read: the read goes on
                ELSE IF ~cat.ver[d] \/ Unvouched(d)
                THEN \* never verified: another version of the file, a conflict, nothing moved (§16); and the same of a
-                    \* copy whose times cannot tell an edit from rot since the read that verified it began (racy-conflict)
-                    /\ cat' = [cat EXCEPT !.fst = "conflict"]
+                    \* copy whose times cannot tell an edit from rot since the read that verified it began (racy-conflict);
+                    \* a file corrupt stays so, and holds the conflict (catalog.setConflictSQL)
+                    /\ cat' = [cat EXCEPT !.fst = IF cat.fst = "corrupt" THEN "corrupt" ELSE "conflict", !.held = cat.fst = "corrupt"]
                     /\ pc' = Idle
                     /\ UNCHANGED ghost
                ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
@@ -287,10 +312,12 @@ Heal ==
        THEN pc' = Idle /\ UNCHANGED <<cat, ghost>>
        ELSE IF H # {}
        THEN pc' = [pc EXCEPT !.ph = IF Mode = "chunk" THEN "bad" ELSE "move", !.e = First(H)] /\ UNCHANGED <<cat, ghost>>
-       ELSE /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.fst = "conflict",
+       ELSE \* catalog.ConflictBeside: held while another copy is still corrupt (holdConflictSQL)
+            /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.fst = IF OtherCorrupt(d) THEN "corrupt" ELSE "conflict",
+                                  !.held = OtherCorrupt(d),
                                   !.ver = [x \in Disks |-> IF x = d \/ x \in Beside(d) THEN FALSE ELSE cat.ver[x]]]
-            /\ Flag(IF \E e \in Disks \ {d} : cat.cs[e] = "ok" /\ Holds(e) /\ Times(e) = Row(e)
-                    THEN {"conflict-beside-healthy"} ELSE {})
+            \* a healthy copy, or a corrupt one that changed since and holds the file's content again, beside it
+            /\ Flag(IF SoundBeside(d) THEN {"conflict-beside-healthy"} ELSE {})
             /\ pc' = Idle
     /\ UNCHANGED w
 
@@ -301,7 +328,8 @@ Move ==
     /\ LET d == pc.d IN
        IF w.up[d] /\ w.at[d] /\ Times(d) = Row(d) /\ cat.cs[d] = "corrupt"
        THEN /\ w' = [w EXCEPT !.at[d] = FALSE, !.tr[d] = @ \cup {<<0, w.ch[d][i]>> : i \in Chunks}]
-            /\ cat' = [cat EXCEPT !.cs[d] = "none", !.fst = Settle([cat.cs EXCEPT ![d] = "none"])]
+            /\ cat' = [cat EXCEPT !.cs[d] = "none", !.fst = Settle([cat.cs EXCEPT ![d] = "none"]),
+                                  !.held = HeldAfter([cat.cs EXCEPT ![d] = "none"])]
             /\ Flag((IF Edited(d) THEN {"edit-repaired"} ELSE {})
                     \cup (IF \A x \in Disks \ {d} : ~w.at[x] THEN {"last-moved"} ELSE {}))
        ELSE UNCHANGED <<w, cat, ghost>>
@@ -315,13 +343,19 @@ RBad ==
        THEN /\ pc' = Idle /\ UNCHANGED <<w, cat, ghost>>   \* lost, or changed: it stays, for a later run
        ELSE IF B = {}
        THEN \* verified by this read (ClearCorrupt)
-            /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.racy[d] = ReadNow(d), !.fst = Settle([cat.cs EXCEPT ![d] = "ok"])]
+            /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.racy[d] = ReadNow(d), !.fst = Settle([cat.cs EXCEPT ![d] = "ok"]),
+                                  !.held = HeldAfter([cat.cs EXCEPT ![d] = "ok"])]
             /\ pc' = Idle /\ UNCHANGED <<w, ghost>>
        ELSE IF Unvouched(d)
        THEN \* racy-conflict: a corrupt copy whose times cannot tell an edit since the read that last verified it began,
             \* as one found before Atoll knew so, is read as it is (jobs.changedCopy): its bad chunks may be an edit, a
-            \* conflict, nothing written
-            /\ cat' = [cat EXCEPT !.fst = "conflict"]
+            \* conflict, nothing written. With the act "two", as the code settles it (catalog.SettleChanged): the copy ok
+            \* and never verified, its file a conflict, held while another copy is corrupt; without it, the copy is left
+            \* corrupt under its file's conflict, which one corrupt copy at most makes the same
+            /\ cat' = IF "two" \in AtollActs
+                      THEN [cat EXCEPT !.cs[d] = "ok", !.ver[d] = FALSE, !.fst = IF OtherCorrupt(d) THEN "corrupt" ELSE "conflict",
+                                       !.held = OtherCorrupt(d)]
+                      ELSE [cat EXCEPT !.fst = "conflict"]
             /\ pc' = Idle /\ UNCHANGED <<w, ghost>>
        ELSE /\ pc' = [pc EXCEPT !.ph = "journal", !.bad = B, !.st = Times(d), !.seen = w.ch[d], !.sec = w.bad[d]]
             /\ UNCHANGED <<w, cat, ghost>>
@@ -433,7 +467,7 @@ RCommit ==
        \* that verified it began no later than that change (FinishRepair), and vouches for nothing until a scrub reads
        \* the copy again
        /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rct[d] = w.ct[d], !.op[d] = NoOp, !.fst = Settle(cs),
-                             !.racy[d] = "racy"]
+                             !.held = HeldAfter(cs), !.racy[d] = "racy"]
        /\ Flag(IF Hidden(d, "racy") THEN {"verified-wrong"} ELSE {})
        /\ pc' = Idle
        /\ UNCHANGED w
@@ -479,7 +513,8 @@ Reprise(d) ==
           THEN \* every write done: steps 6 and 7
                /\ w' = [w EXCEPT !.mt[d] = cat.rmt[d], !.ct[d] = Bump(d), !.fresh[d] = FALSE]
                /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rct[d] = Bump(d), !.op[d] = NoOp,
-                                     !.fst = Settle([cat.cs EXCEPT ![d] = "ok"]), !.racy[d] = "racy"]
+                                     !.fst = Settle([cat.cs EXCEPT ![d] = "ok"]), !.held = HeldAfter([cat.cs EXCEPT ![d] = "ok"]),
+                                     !.racy[d] = "racy"]
                /\ Flag(IF Hidden(d, "racy") THEN {"verified-wrong"} ELSE {})
           ELSE IF ~foreign /\ ~untouched
           THEN \* a write began: the modification time set back, the row takes the change time, the repair stops; a chunk
@@ -601,11 +636,30 @@ PassUnread(d) ==
     /\ UNCHANGED <<w, pc, ghost>>
 PassMake(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle"
-    /\ cat.cs[d] = "none" /\ w.up[d] /\ ~w.at[d] /\ HealthyOf(d) # {}
+    \* a file corrupt and holding a conflict is never queued (§14.1)
+    /\ cat.cs[d] = "none" /\ w.up[d] /\ ~w.at[d] /\ HealthyOf(d) # {} /\ ~cat.held
     /\ w' = [w EXCEPT !.at[d] = TRUE, !.ch[d] = cat.want, !.bad[d] = {}, !.mt[d] = @ + 1, !.ct[d] = @ + 1, !.fresh[d] = FALSE]
     \* racy-conflict: its read began before the rename that gave it its change time (FinishCreate)
     /\ cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.rmt[d] = w.mt[d] + 1, !.rct[d] = w.ct[d] + 1, !.racy[d] = "racy"]
     /\ UNCHANGED <<pc, ghost>>
+
+(* With the act "two" (§16.1, jobs.repairRun.changedCopy): a copy corrupt whose name holds a file that is no longer what
+   its row says is read whole as it is now, before any healthy copy is looked for, and settled, nothing written to a
+   disk: holding its file's content, it is ok and verified by that read; otherwise nothing tells rot that someone
+   touched from another version, and it is ok, never verified, its file a conflict, held while another copy is corrupt
+   (catalog.SettleChanged). Its row takes what the look found. A change younger than settle waits, which is this step
+   not taken yet; a disk lost is read by nothing. *)
+SettleCorrupt(d) ==
+    /\ "two" \in AtollActs /\ pc.ph = "idle"
+    /\ cat.cs[d] = "corrupt" /\ ~cat.op[d].on /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d)
+    /\ LET cs == [cat.cs EXCEPT ![d] = "ok"] IN
+       IF Holds(d)
+       THEN cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = TRUE, !.racy[d] = ReadNow(d), !.rmt[d] = w.mt[d], !.rct[d] = w.ct[d],
+                               !.fst = Settle(cs), !.held = HeldAfter(cs)]
+       ELSE cat' = [cat EXCEPT !.cs[d] = "ok", !.ver[d] = FALSE, !.racy[d] = AfterChange(@), !.rmt[d] = w.mt[d],
+                               !.rct[d] = w.ct[d], !.fst = IF OtherCorrupt(d) THEN "corrupt" ELSE "conflict",
+                               !.held = OtherCorrupt(d)]
+    /\ UNCHANGED <<w, pc, ghost>>
 
 Kill ==
     /\ "kill" \in AtollActs /\ pc.ph # "idle" /\ w.kills < MaxKill
@@ -621,6 +675,12 @@ Edit(d, i, keep) ==
     /\ (IF keep THEN "keep" ELSE "edit") \in UserActs
     /\ w' = [w EXCEPT !.ch[d][i] = w.users + 1, !.bad[d] = @ \ {i}, !.users = @ + 1,
                       !.mt[d] = IF keep THEN @ ELSE @ + 1, !.ct[d] = Bump(d), !.fresh[d] = FALSE]
+    /\ UNCHANGED <<cat, pc, ghost>>
+(* A user puts a chunk of the copy right, writing the file's content there, as from a backup. *)
+Fix(d, i) ==
+    /\ "fix" \in UserActs /\ w.users < MaxUser /\ d \in UserDisks /\ w.up[d] /\ w.at[d]
+    /\ (w.ch[d][i] # cat.want[i] \/ i \in w.bad[d])
+    /\ w' = [Written(d, i, cat.want[i]) EXCEPT !.users = @ + 1]
     /\ UNCHANGED <<cat, pc, ghost>>
 
 Away(a) == a \in WorldActs /\ w.acts < MaxWorld
@@ -654,10 +714,11 @@ Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJourna
          \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd
 Atoll == \/ Steps
          \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassMake(d)
-                           \/ WholeStart(d)
+                           \/ WholeStart(d) \/ SettleCorrupt(d)
          \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
 World == \/ Kill \/ RTear \/ Tick
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
+         \/ \E d \in Disks, i \in Chunks : Fix(d, i)
          \/ \E d \in Disks, i \in Chunks : Rot(d, i) \/ Sector(d, i) \/ Flip(d, i)
          \/ \E d \in Disks : Lose(d) \/ Back(d)
 
@@ -668,6 +729,7 @@ Spec == Init /\ [][Next]_vars
    disk comes back. *)
 LiveSpec == /\ Spec /\ WF_vars(Steps)
             /\ \A d \in Disks : SF_vars(TakeAgain(d)) /\ SF_vars(Reprise(d)) /\ SF_vars(PassMake(d)) /\ WF_vars(Back(d))
+                               /\ SF_vars(SettleCorrupt(d))
 (* And a pass decides of a copy changed against its row once the lock lets it (§15.4). *)
 LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d))
 
@@ -675,7 +737,7 @@ LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(P
 TypeOK ==
     /\ \A d \in Disks : /\ cat.cs[d] \in {"ok", "corrupt", "none"}
                         /\ w.bad[d] \subseteq Chunks /\ w.flip[d] \subseteq Chunks
-    /\ cat.fst \in {"ok", "corrupt", "conflict"}
+    /\ cat.fst \in {"ok", "corrupt", "conflict"} /\ cat.held \in BOOLEAN
     /\ \A d \in Disks : cat.racy[d] \in {"old", "racy", "sound"}
     /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit",
                  "whole", "wend"}
@@ -705,8 +767,12 @@ LastKept == "last-moved" \notin ghost.flags
 (* §16.1 (the maintainer, 2026-12-11): no conflict is said of a corrupt copy while another copy of its file, healthy,
    is only away: at its return the corrupt copy is mended from it. *)
 NoConflictBesideHealthy == "conflict-beside-healthy" \notin ghost.flags
-(* What this model leaves out of §16.1 rests on it: one copy at most is corrupt in the catalog. *)
+(* What this model leaves out of §16.1 without the act "two" rests on it: one copy at most is corrupt in the catalog. *)
 OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt" => d = e
+(* §4: a file is corrupt while, and only while, a copy of it is, but a copy found corrupt whose times cannot tell an
+   edit without the act "two", left so under its file's conflict; and it holds a conflict only while it is corrupt. *)
+StateFollowsCopies == /\ cat.fst = "corrupt" => \E x \in Disks : cat.cs[x] = "corrupt"
+                      /\ cat.held => cat.fst = "corrupt"
 
 (* Liveness: once the world is done, a corrupt copy with a healthy copy elsewhere is no longer corrupt; one without
    stays at its path, reported, unless its file has another version and every other copy is at hand, which makes
@@ -717,9 +783,17 @@ OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt"
 Healed == \A d \in Disks : cat.cs[d] = "corrupt" =>
               ((HealthyOf(d) = {} /\ ~Another(d)) \/ ~w.up[d] \/ Times(d) # Row(d) \/ (Unvouched(d) /\ cat.fst = "conflict"))
 EventuallyHealed == <>[]Healed
+(* The conflict a corrupt file holds ends (§16.1; the maintainer, 2026-12-11): each corrupt copy of it is repaired from
+   a healthy copy, or joins that conflict with none, and the file is a conflict once no copy is corrupt. Stated apart
+   from Another, which the repair reads and Healed too, so that an instance holds the joining itself. *)
+EventuallyJoined == <>[]~cat.held
 (* Liveness (§15.4; the maintainer, 2026-12-10): once the world is done, no copy changed against its row stays
    undecided under a file that is ok, a sector of it unreadable or not: a pass took it in, or called its file a
    conflict. Taken for its disk's, the read that failed left it so at each pass. *)
 Decided == \A d \in Disks : cat.fst = "ok" /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] => Times(d) = Row(d)
 EventuallyDecided == <>[]Decided
+(* Liveness, with the act "two" (§16.1): once the world is done, no copy corrupt that changed since it was found stays
+   so: it is settled, ok and verified, or ok in its file's conflict. *)
+Settled == \A d \in Disks : cat.cs[d] = "corrupt" /\ w.up[d] /\ w.at[d] /\ ~cat.op[d].on => Times(d) = Row(d)
+EventuallySettled == <>[]Settled
 =============================================================================

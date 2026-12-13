@@ -353,7 +353,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 			t.Run(driver+"/"+reset, func(t *testing.T) {
 				// Where mount(8) looks for the helper of an fstab entry's type.
 				if _, err := os.Stat("/sbin/mount." + driver); err != nil {
-					t.Skipf("no mount.%s: %v", driver, err)
+					lack(t, "no mount.%s: %v", driver, err)
 				}
 				m := newMapped(t, names.NTFS)
 				at := mountPoint(t)
@@ -514,7 +514,7 @@ func asTheUnit(t *testing.T, name string, args ...string) (string, error) {
 func TestRemountAsTheDedicatedUser(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("setpriv"); err != nil {
-		t.Skip("no setpriv")
+		lack(t, "no setpriv")
 	}
 	original, err := os.ReadFile("/etc/fstab")
 	if err != nil && !os.IsNotExist(err) {
@@ -579,7 +579,7 @@ func TestRemountAsTheDedicatedUser(t *testing.T) {
 func TestAnNTFSDiskMountedAgainByAnotherAccount(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("setpriv"); err != nil {
-		t.Skip("no setpriv")
+		lack(t, "no setpriv")
 	}
 	passwd, err := os.ReadFile("/etc/passwd")
 	mustDo(t, err)

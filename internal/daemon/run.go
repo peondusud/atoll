@@ -282,6 +282,12 @@ type loop struct {
 	// older holds the disks that told a catalog older than them at a pass that failed, until a pass walks them: each
 	// pass looks at them, so that it fails as that one did, and the alert of it stands (specs.md §9, §15.13, §23).
 	older map[string]bool
+	// olderFails counts the passes that failed in a row as the catalog is older than what a disk holds, and passHeld is
+	// when the next may start for events, due or the rescan: 5 min after the first, twice as long after each, up to
+	// 1 h, as an alert that did not go is tried again (specs.md §9; the maintainer, 2026-12-12). nil when the last pass
+	// did not fail so.
+	olderFails int
+	passHeld   *int64
 	// lines holds, by disk, what the last pass that walked it said of it, for the alerts after a pass that spared it.
 	lines   map[string]jobs.DiskLine
 	lastEnd *int64
@@ -476,7 +482,7 @@ func (l *loop) step(ctx, turn context.Context) (bool, error) {
 	// One catalog backup a stretch of maintenance.window.
 	window := l.set.window.Opened(nowLocal)
 	backedUp := !window.IsZero() && l.backupOpened == window.UnixNano()
-	in := WakeInput{NowNS: now, CheckDueNS: l.checkDue, First: l.first, Reloaded: l.reloaded, Gone: l.gone, Back: l.back, AfterPass: l.afterPass, PassDueNS: l.passDue,
+	in := WakeInput{NowNS: now, CheckDueNS: l.checkDue, First: l.first, Reloaded: l.reloaded, Gone: l.gone, Back: l.back, AfterPass: l.afterPass, PassDueNS: l.passDue, PassHeldNS: l.passHeld,
 		RipeOrigins: l.origins, LastPassEndNS: l.lastFullEnd, RescanEveryNS: l.set.rescanEvery.Nanoseconds(), Window: l.set.window, Location: l.set.location,
 		HashPending: l.hashPending && l.opt.Apply, HashKept: l.hashKeeper.Kept(), ChangedPending: len(l.toRead) > 0, PurgePending: l.purgePending, AlertRetryDueNS: l.alertDue,
 		// A daemon in shadow mode scrubs nothing, as it would read the same copies again and again.
@@ -969,7 +975,7 @@ func (l *loop) pass(ctx context.Context, because []string) {
 	var count *passCount
 	outcome, err := l.locked(ctx, func(db *sql.DB) (*jobs.Outcome, error) {
 		// A pass reads no file whole: what must be read to be decided is read after it, by slices (specs.md §15.13).
-		outcome, err := jobs.RunLaterOn(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Apply, sink, l.closed, scope, l.power.onBattery)
+		outcome, err := jobs.RunLaterOn(ctx, db, l.opt.Config, l.opt.Machine, l.opt.Apply, sink, l.closed, scope, l.power.onBattery, slices.Sorted(maps.Keys(l.older)))
 		if err != nil {
 			return nil, err
 		}
@@ -1001,21 +1007,12 @@ func (l *loop) pass(ctx context.Context, because []string) {
 	end := l.opt.Machine.Now()
 	l.lastEnd = &end
 	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		l.opt.Metrics.Update(func(s *metrics.Snapshot) { s.PassFailures++ })
-		retry := end + retryAfter.Nanoseconds()
-		l.passDue = &retry
-		l.log.Error("the pass failed", "error", err)
-		// A pass that fails as the catalog is older than what a disk holds fails so until a rebuild: a daemon that
-		// records nothing more must reach its user (specs.md §9, §23; the maintainer, 2026-12-10).
-		var older *watch.OlderError
-		if errors.As(err, &older) {
-			l.alertOlder(ctx, older)
+		if ctx.Err() == nil {
+			l.passFailed(ctx, end, err)
 		}
 		return
 	}
+	l.olderFails, l.passHeld = 0, nil
 	// What the ripe groups told of, the pass looked at; what its looks left, the next one looks at again.
 	clear(l.heard)
 	l.again = outcome.Again
@@ -1050,6 +1047,25 @@ func (l *loop) pass(ctx context.Context, because []string) {
 	l.remindAt(due)
 	if l.opt.OnPass != nil {
 		l.opt.OnPass(because, outcome)
+	}
+}
+
+// passFailed takes in a pass that failed as it ended: the next is tried again a minute later. One that failed as the
+// catalog is older than what a disk holds fails so until a rebuild: a daemon that records nothing more must reach its
+// user (specs.md §9, §23; the maintainer, 2026-12-10), and the next waits longer each time, 5 min after the first,
+// twice as long after each, up to 1 h, as each would read the disks again to fail the same way: events, due and the
+// rescan start none before then (the maintainer, 2026-12-12).
+func (l *loop) passFailed(ctx context.Context, end int64, err error) {
+	l.opt.Metrics.Update(func(s *metrics.Snapshot) { s.PassFailures++ })
+	retry := end + retryAfter.Nanoseconds()
+	l.passDue, l.passHeld = &retry, nil
+	l.log.Error("the pass failed", "error", err)
+	var older *watch.OlderError
+	if errors.As(err, &older) {
+		l.olderFails++
+		held := end + alerts.RetryAfter(l.olderFails).Nanoseconds()
+		l.passDue, l.passHeld = &held, &held
+		l.alertOlder(ctx, older)
 	}
 }
 

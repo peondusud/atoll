@@ -243,7 +243,7 @@ func TestScanStaysOnItsDisk(t *testing.T) {
 func TestScanOfAFailingDisk(t *testing.T) {
 	needRoot(t)
 	if _, err := exec.LookPath("dmsetup"); err != nil {
-		t.Skip("no dmsetup")
+		lack(t, "no dmsetup")
 	}
 	for _, tc := range []struct {
 		name   string

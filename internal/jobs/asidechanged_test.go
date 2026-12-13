@@ -218,7 +218,7 @@ func TestAPassStopsWhenTheJournalCannotTellOfACopySetAside(t *testing.T) {
 	b.now = max(b.now, b.ctimeOf("t2", "a")+settleNS)
 	const rows = "SELECT f.state || ':' || f.original_disk || ' ' || group_concat(c.disk_id || ':' || c.state || ':' || (c.verified_ns IS NOT NULL), ' ') FROM files f JOIN copies c ON c.file_id = f.id"
 	before := b.text(rows)
-	out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, nil, nil)
+	out, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, nil, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "journal") {
 		t.Fatalf("the pass went on: %+v, %v", out, err)
 	}

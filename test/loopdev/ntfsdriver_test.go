@@ -140,7 +140,7 @@ func ntfsImageHolding(t *testing.T, name string) (string, string) {
 	mustDo(t, f.Close())
 	run(t, append(mkntfs, img)...)
 	if err := ntfsKernelNames("")(img, dir); err != nil {
-		t.Skipf("cannot mount: %v", err)
+		skipped(t, "cannot mount: %v", err)
 	}
 	g, err := os.Create(filepath.Join(dir, name))
 	mustDo(t, err)

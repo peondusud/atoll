@@ -266,6 +266,7 @@ type pass struct {
 	pulled          map[int64]bool // the files decided on an earlier page, with what wanted their name
 	stayed          map[int64]bool // what was decided and did not leave its path
 	undecided       map[int64]bool // of a dry run: what it saw and has not decided yet
+	carried         map[int64]bool // the files whose copy on a disk never read again the view's operations moved or sent away
 	// the files with a job running, its operation left planned once the reprises are over: each waits for its
 	// decisions, as for its modifications (specs.md §14.1, §15.12)
 	running map[int64]bool
@@ -337,9 +338,11 @@ type pass struct {
 	// (specs.md §15.13). takenUnder is, in a slice of those reads, the answer the file now decided was taken under.
 	later      bool
 	takenUnder int64
-	out        *Outcome
-	sink       Sink
-	sinkErr    error
+	// older holds the disks that told a catalog older than them at a pass that failed: looked at first (olderFirst).
+	older   []string
+	out     *Outcome
+	sink    Sink
+	sinkErr error
 }
 
 type folderKey struct {
@@ -380,18 +383,21 @@ func RunClosed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 // §15.13): a file whose changed copies must be read to be decided is left in the outcome's ToRead, for ReadChanged. A
 // dry run records nothing, so it reads in its pass what it must to say what it would decide.
 func RunLater(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed) (*Outcome, error) {
-	return RunLaterOn(ctx, db, c, m, apply, sink, closed, nil, nil)
+	return RunLaterOn(ctx, db, c, m, apply, sink, closed, nil, nil, nil)
 }
 
 // RunLaterOn is RunLater for a pass that walks only some disks (specs.md §15.13): those of the scope, and those whose
 // rows or operations call for a look. It spares the others: no walk, no confirmation, and their copies read as their
 // rows say, as a walk of a disk where nothing changed since its last walk would find them. A nil scope walks every disk.
-// With onBattery, it starts no copy and no transfer while the UPS runs on battery: each waits (specs.md §20).
-func RunLaterOn(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed, scope Scope, onBattery OnBattery) (*Outcome, error) {
+// With onBattery, it starts no copy and no transfer while the UPS runs on battery: each waits (specs.md §20). The disks
+// of older, which told a catalog older than them at a pass that failed, it looks at first, their names alone, before it
+// walks any disk (specs.md §9).
+func RunLaterOn(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed, scope Scope, onBattery OnBattery, older []string) (*Outcome, error) {
 	p := newPass(db, c, m, apply, sink, closed)
 	p.later = apply
 	p.scope = scope
 	p.onBattery = onBattery
+	p.older = older
 	return p.run(ctx)
 }
 
@@ -415,7 +421,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	defer session.Close()
 	p.session = session
 	p.readClock()
-	for _, step := range []func(context.Context) error{p.look, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
+	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
@@ -509,6 +515,9 @@ func (p *pass) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := p.olderFirst(ctx); err != nil {
+		return err
+	}
 	if p.start && p.apply {
 		RecordDevices(ctx, p.db, p.config, p.machine, func(i int) bool {
 			return p.session.VerdictOf(i).State != disks.Missing && p.session.Readable(p.config.Disks[i].ID)
@@ -590,6 +599,29 @@ func (p *pass) look(ctx context.Context) error {
 	}
 	if p.sink != nil {
 		p.sinkErr = p.sink.Disks(p.out.Disks)
+	}
+	return nil
+}
+
+// olderFirst looks first at the disks that told a catalog older than them at a pass that failed, at the names of their
+// trash and links alone, before any disk is walked: while the catalog is older, the pass fails there, having walked no
+// disk and woken no other (specs.md §9; the maintainer, 2026-12-12). A dry run reads none of those names, as its walks
+// do not; nor is a disk read that is failed, missing, or no longer in the pool. Names it cannot read say nothing: its
+// walk, in its turn, takes the disk for one that could not be read through.
+func (p *pass) olderFirst(ctx context.Context) error {
+	if !p.apply {
+		return nil
+	}
+	for _, id := range p.older {
+		for i := range p.config.Disks {
+			d := &p.config.Disks[i]
+			if d.ID != id || d.State == config.DiskFailed || p.session.VerdictOf(i).State == disks.Missing || !p.session.Readable(id) {
+				continue
+			}
+			if err := watch.CatalogOlder(ctx, p.db, p.machine, d, p.session.Began()); err != nil && !errors.Is(err, watch.ErrNamesUnread) {
+				return fmt.Errorf("%w", err)
+			}
+		}
 	}
 	return nil
 }
@@ -1002,6 +1034,9 @@ func (p *pass) heldBy(disk string, goneNS int64) bool {
 // holds its copies as their rows say.
 func (p *pass) verdictOf(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen {
 	if !p.looked(c.Disk) {
+		if s := p.carriedOut(f, c); s != nil {
+			return s
+		}
 		return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictUnknown}
 	}
 	if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil {
@@ -1146,7 +1181,10 @@ func (p *pass) decide(ctx context.Context) error {
 // decideUnwritten goes over the files a dry run saw: no clock says so in the catalog, so it reads every
 // file, a page at a time, and keeps none it does not need.
 func (p *pass) decideUnwritten(ctx context.Context, positions map[string]int) error {
-	p.undecided = map[int64]bool{}
+	p.undecided = maps.Clone(p.carried)
+	if p.undecided == nil {
+		p.undecided = map[int64]bool{}
+	}
 	for _, list := range p.seen {
 		for i := range list {
 			if v := list[i].Verdict; v == solver.VerdictMoved || isGoneLike(v) {
@@ -1462,6 +1500,13 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 		case solver.ActKeepGone:
 			row.KeepGone = c.Place(f)
 		case solver.ActTrash:
+			// A copy on a disk failed or taken out of the pool, which no job reaches: dropped at once, its file going
+			// once no copy is left (flaw 82, "gone with its disk, deletions too"; dropDeletedTakenOut).
+			if p.takenOut(a.Disk) {
+				row.Drop = true
+				change.DropFile = true
+				break
+			}
 			row.Trash = true
 		case solver.ActDrop:
 			row.Drop = true
@@ -1756,6 +1801,9 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	others = p.heldOnly(move, slices.DeleteFunc(others, func(id string) bool {
 		return slices.ContainsFunc(p.cleared[id], func(place string) bool { return strings.HasPrefix(place, move.From+"/") })
 	}))
+	// Nor a disk failed whose own move this pass carries from the view's journal (carryFolders): it follows by itself,
+	// where a job would end disk-unavailable for good (flaw 81, "carried out, folders too").
+	others = slices.DeleteFunc(others, func(id string) bool { return p.failed(id) && slices.Contains(p.moves[id], move) })
 	// A disk whose job the move makes nothing of, a holder the view took the folder from, gets the rename back
 	// (carriedBack).
 	for _, id := range p.carriedBack(disk, move) {

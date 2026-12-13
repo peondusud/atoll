@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # The image of ci.yml and test/ci/run.sh.
-      image: golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
       # 12 GB of the runner's 16, and no swap: a mutant that stops a loop's index and grows a slice in it takes
       # gigabytes a second (glob's tokenize with i += w made i = w: 2 GB in 2.5 s), and its time is up only at 20
       # times the tests' own (test/ci/mutation.sh). With no cap the runner's memory went first, and the runner with it,

@@ -16,7 +16,7 @@ func (b *bench) passOn(ids ...string) *Outcome {
 	for _, id := range ids {
 		scope[id] = Whole
 	}
-	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, scope, nil)
+	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, scope, nil, nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}

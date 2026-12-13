@@ -17,7 +17,7 @@ export MSYS_NO_PATHCONV=1
 
 # The images of .github/workflows/ci.yml, each by its digest, its tag after it: a tag can be moved, a digest cannot.
 # Its GOTOOLCHAIN is auto: its go fetches go.mod's version of Go, when newer than its own, into the module cache.
-image=golangci/golangci-lint@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 # v2.15.0
+image=golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
 # test/tla/run.sh's image, with Java, for the TLA+ model.
 tla_image=eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
 # The Makefile's image for test/qemu/run.sh.

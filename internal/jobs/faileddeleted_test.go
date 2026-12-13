@@ -7,8 +7,9 @@ import (
 )
 
 // failedDiskDeletion gives a pool of t1 and t2, t2 failed (specs.md §18), and a file a whose copies were on both, that
-// the user deleted on t1: the pass decided the deletion, and t2's copy waits for a trash job that never runs on a
-// failed disk.
+// the user deleted on t1: the pass decided the deletion, and t2's copy, which no trash job reaches on a failed disk, left
+// the catalog with its file (§15.5; the maintainer's remedy of 2026-12-12, "gone with its disk, deletions too", flaw
+// 82; before, it kept its row ok, waiting for a trash job that never ran). The copy stays on t2 as it was.
 func failedDiskDeletion(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t, "t1", "t2")
@@ -23,14 +24,17 @@ func failedDiskDeletion(t *testing.T) *bench {
 	b.remove("t1", "a")
 	b.settle()
 	b.settle()
-	if got := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash' AND dst_disk = 't2' AND reason = 'deleted' AND state = 'queued'"); got != 1 {
-		t.Fatalf("%d trash jobs queued for t2's copy, want the deletion's", got)
+	if got := b.count("SELECT count(*) FROM jobs") + b.count("SELECT count(*) FROM files"); got != 0 {
+		t.Fatalf("%d jobs and files left, want a gone with t2's copy: copies %s", got, copiesOf(b))
+	}
+	if got := b.readMedia("t2", "a"); got != "x" {
+		t.Fatalf("t2 holds at a %q", got)
 	}
 	return b
 }
 
-// A file the user deleted while a copy of it is on a failed disk: that copy, whose deletion is decided, keeps its row
-// ok, as its trash job never runs on a failed disk. Atoll's own view presents a failed disk's copy, when none is
+// A file the user deleted while a copy of it is on a failed disk: that copy, whose deletion is decided, left the catalog
+// with its file (flaw 82). Atoll's own view presents a failed disk's copy, when none is
 // eligible, only where failed-branch-alone would keep that disk's mergerfs branch for it, never once the file's
 // deletion is decided there (failed-deleted-hidden, the maintainer's remedy of 2026-12-08 for flaw 67 of
 // conformance/models/README.md; specs.md §21.2). Before, it presented the file the user deleted for good, until disk
@@ -86,8 +90,8 @@ func TestAFailedDisksCopyOfAFileDeletedIsHiddenWhateverTheOtherFilesThere(t *tes
 }
 
 // Through Atoll's own view: the user deletes a there; the view sends the copy it presents, t1's, to the trash, and the
-// pass the deletion to t2's copy, whose trash job never runs on a failed disk. The view presents nothing at a, nor does
-// the catalog, so the view's operation is taken in (failed-deleted-hidden). Before, the catalog presented t2's copy
+// pass drops t2's copy, which no trash job reaches on a failed disk, with its file (flaw 82). The view presents nothing
+// at a, nor does the catalog, so the view's operation is taken in (failed-deleted-hidden). Before, the catalog presented t2's copy
 // there: the view's operation was never taken in, and held the view's later operations at that path.
 func TestAViewsDeletionWithACopyOnAFailedDiskIsTakenIn(t *testing.T) {
 	b := newBench(t, "t1", "t2")
@@ -102,8 +106,8 @@ func TestAViewsDeletionWithACopyOnAFailedDiskIsTakenIn(t *testing.T) {
 	}
 	b.settle()
 	b.settle()
-	if got := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash' AND dst_disk = 't2' AND reason = 'deleted' AND state = 'queued'"); got != 1 {
-		t.Fatalf("%d trash jobs queued for t2's copy, want the deletion's", got)
+	if got := b.count("SELECT count(*) FROM jobs") + b.count("SELECT count(*) FROM files"); got != 0 {
+		t.Fatalf("%d jobs and files left, want a gone with t2's copy: copies %s", got, copiesOf(b))
 	}
 	if got := b.presented("a"); got != "" {
 		t.Errorf("Atoll's own view presents a, which the user deleted through it, from %s's copy", got)

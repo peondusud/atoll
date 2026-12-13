@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 )
 
 // EventCorrupt is the event of a copy the scrub found corrupt (specs.md §9, §16).
@@ -45,17 +46,56 @@ const scrubColumns = `c.file_id, COALESCE(c.old_lpath, f.lpath), c.size, c.mtime
 const scrubDue = `c.disk_id = ?1 AND ` + scrubDueCopy
 
 // scrubDueCopy is that condition on whichever disk: what the metrics count by disk (specs.md §23.1).
-const scrubDueCopy = `c.state IN ('ok', 'surplus') AND f.blake3 IS NOT NULL AND f.state <> 'conflict' AND NOT f.conflict_held
-	AND (c.verified_ns IS NULL OR c.verified_ns <= ?2) AND c.size IS NOT NULL AND c.mtime_ns IS NOT NULL AND c.ctime_ns IS NOT NULL`
+const scrubDueCopy = scrubCounts + ` AND (c.verified_ns IS NULL OR c.verified_ns <= ?2)`
 
-// ScrubDue gives up to limit copies of a disk that are due, after the key: those never verified first, then by the
-// time they were, then by file id. A non-empty under keeps the files at that path and below it, by whole components.
+// scrubCounts is the condition of a copy the scrub has to read but for when it was verified.
+const scrubCounts = `c.state IN ('ok', 'surplus') AND f.blake3 IS NOT NULL AND f.state <> 'conflict' AND NOT f.conflict_held
+	AND c.size IS NOT NULL AND c.mtime_ns IS NOT NULL AND c.ctime_ns IS NOT NULL`
+
+// The scrub's pages of a disk ?1, each a seek of copies_scrub, by disk, then by verified_ns, then by file, and never a
+// sort (migration 0036; specs.md §9): the copies never verified, by file, from past file ?4; then those verified at or
+// before ?2, by that time, then by file, from past the key (?3, ?4). A non-empty ?6 keeps the files at that path and
+// below it, ?7 the path and a slash, by whole components. Before, one query whose order took the copies never verified
+// for -1 read every copy of the disk and sorted those due, for each page.
+const (
+	scrubFrom     = `FROM copies c INDEXED BY copies_scrub JOIN files f ON f.id = c.file_id LEFT JOIN file_chunks fc ON fc.file_id = f.id`
+	scrubUnder    = `(?6 = x'' OR f.lpath = ?6 OR substr(f.lpath, 1, length(?7)) = ?7)`
+	scrubNeverSQL = `SELECT ` + scrubColumns + ` ` + scrubFrom + `
+		WHERE c.disk_id = ?1 AND c.verified_ns IS NULL AND c.file_id > ?4 AND ` + scrubCounts + ` AND ` + scrubUnder + `
+		ORDER BY c.file_id LIMIT ?5`
+	scrubVerifiedSQL = `SELECT ` + scrubColumns + ` ` + scrubFrom + `
+		WHERE c.disk_id = ?1 AND (c.verified_ns, c.file_id) > (?3, ?4) AND c.verified_ns <= ?2 AND ` + scrubCounts + ` AND ` + scrubUnder + `
+		ORDER BY c.verified_ns, c.file_id LIMIT ?5`
+)
+
+// ScrubDue gives up to limit copies of a disk that are due, after the key: those never verified first, by file id,
+// then the others by the time they were, then by file id. A non-empty under keeps the files at that path and below
+// it, by whole components.
 func ScrubDue(ctx context.Context, db *sql.DB, disk string, dueNS int64, after ScrubKey, limit int, under string) ([]ScrubCopy, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+scrubColumns+`
-		FROM copies c JOIN files f ON f.id = c.file_id LEFT JOIN file_chunks fc ON fc.file_id = f.id
-		WHERE `+scrubDue+` AND (COALESCE(c.verified_ns, -1), c.file_id) > (?3, ?4)
-			AND (?6 = x'' OR f.lpath = ?6 OR substr(f.lpath, 1, length(?7)) = ?7)
-		ORDER BY COALESCE(c.verified_ns, -1), c.file_id LIMIT ?5`, disk, dueNS, after.VerifiedNS, after.FileID, limit, []byte(under), []byte(under+"/"))
+	var list []ScrubCopy
+	if after.VerifiedNS < 0 {
+		from := after.FileID
+		if after.VerifiedNS < -1 {
+			// Before the copies never verified: from the first.
+			from = math.MinInt64
+		}
+		page, err := scrubPage(ctx, db, scrubNeverSQL, disk, dueNS, ScrubKey{VerifiedNS: -1, FileID: from}, limit, under)
+		if err != nil || len(page) >= limit {
+			return page, err
+		}
+		// Past every copy never verified: each verified one is past (-1, any file).
+		list, after = page, ScrubKey{VerifiedNS: -1, FileID: math.MaxInt64}
+	}
+	page, err := scrubPage(ctx, db, scrubVerifiedSQL, disk, dueNS, after, limit-len(list), under)
+	if err != nil {
+		return nil, err
+	}
+	return append(list, page...), nil
+}
+
+// scrubPage reads one of the scrub's pages of a disk.
+func scrubPage(ctx context.Context, db *sql.DB, query, disk string, dueNS int64, after ScrubKey, limit int, under string) ([]ScrubCopy, error) {
+	rows, err := db.QueryContext(ctx, query, disk, dueNS, after.VerifiedNS, after.FileID, limit, []byte(under), []byte(under+"/"))
 	if err != nil {
 		return nil, fmt.Errorf("copies of %q: %w", disk, err)
 	}

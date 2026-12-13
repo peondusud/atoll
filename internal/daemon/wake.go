@@ -36,6 +36,9 @@ type WakeInput struct {
 	AfterPass bool
 	// PassDueNS is the last pass's next_due, GroupDueNS when a waiting group ripens: nil when none.
 	PassDueNS, GroupDueNS *int64
+	// PassHeldNS says that the last pass failed as the catalog is older than what a disk holds (specs.md §9): until it
+	// has come, events, due and rescan start no pass, as each would fail the same way; nil when none failed so.
+	PassHeldNS *int64
 	// RipeOrigins holds who made the groups ripe now.
 	RipeOrigins []string
 	// LastPassEndNS is when the last pass that walked every disk ended: nil before the first.
@@ -126,6 +129,13 @@ func Wake(in *WakeInput) (WakeOutput, error) {
 	earliest := func(at int64) {
 		wake = min(wake, at)
 	}
+	// A pass that failed as the catalog is older than a disk holds back those that would fail so too: the start, a
+	// reload, a disk gone or back may end it, and do not wait (specs.md §9; the maintainer, 2026-12-12).
+	held := in.PassHeldNS != nil && *in.PassHeldNS > now
+	if held {
+		events = false
+		earliest(*in.PassHeldNS)
+	}
 	for _, r := range []struct {
 		holds bool
 		why   string
@@ -135,7 +145,7 @@ func Wake(in *WakeInput) (WakeOutput, error) {
 		}
 	}
 	if in.PassDueNS != nil {
-		if *in.PassDueNS <= now {
+		if *in.PassDueNS <= now && !held {
 			out.Because = append(out.Because, BecauseDue)
 		}
 		earliest(*in.PassDueNS)
@@ -145,10 +155,14 @@ func Wake(in *WakeInput) (WakeOutput, error) {
 	}
 	if in.LastPassEndNS != nil && !in.OnBattery {
 		at := *in.LastPassEndNS + in.RescanEveryNS
-		if at <= now && in.Window.Contains(time.Unix(0, now).In(in.Location)) {
+		if at <= now && !held && in.Window.Contains(time.Unix(0, now).In(in.Location)) {
 			out.Because = append(out.Because, BecauseRescan)
 		}
-		earliest(in.Window.Next(time.Unix(0, max(at, now)).In(in.Location)).UnixNano())
+		from := max(at, now)
+		if held {
+			from = max(from, *in.PassHeldNS)
+		}
+		earliest(in.Window.Next(time.Unix(0, from).In(in.Location)).UnixNano())
 	}
 	out.Read, out.Purge = in.ChangedPending && !in.OnBattery, in.PurgePending
 	if in.AlertRetryDueNS != nil {

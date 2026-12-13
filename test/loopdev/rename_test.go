@@ -506,7 +506,7 @@ func bringBack(t *testing.T, m *mappedVolume, driver, at string, options []strin
 	m.heal(t)
 	options = mountableAgain(t, m.device, driver, options)
 	if err := remount(t, m.volume, driver, at, options); err != nil {
-		t.Skipf("the volume did not mount again: %v", err)
+		skipped(t, "the volume did not mount again: %v", err)
 	}
 }
 
@@ -518,7 +518,7 @@ func skipWhereNamesDisagree(t *testing.T, paths ...string) {
 	for _, path := range paths {
 		file, err := os.Open(path)
 		if err != nil && !os.IsNotExist(err) {
-			t.Skipf("a name and its record disagree: %v", err)
+			skipped(t, "a name and its record disagree: %v", err)
 		}
 		if err == nil {
 			_ = file.Close()

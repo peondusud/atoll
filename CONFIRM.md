@@ -18,6 +18,8 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 - on 2026-12-10, from about 20:00 to 20:10 UTC, every line this register then held: the 14 questions of Part 1, and the 135 choices of Part 2, made alone since the evening of 2026-12-09, 90 of them in a block and 45, marked, by entry. `DONE.md` gives each answer ("The maintainer's answers of 2026-12-10").
 - on 2026-12-11, from about 19:10 to 19:40 UTC, every line this register then held: the 105 choices of Part 2, made alone since his answers of 2026-12-10, 55 of them in a block and 50, marked, by entry, and two readings of his words for item 23, then being built. `DONE.md` gives each answer ("The maintainer's answers of 2026-12-11"). Part 1 held observation 21 alone, which he had answered that day at about 12:20 UTC.
 - on 2026-12-11, at about 23:25 UTC, every line this register then held: the 13 choices of Part 2, lines 106 to 118, made alone since his answers of that evening, one of them marked, in a block. `DONE.md` gives the answer ("The maintainer's answers of 2026-12-11, at about 23:25 UTC").
+- on 2026-12-12, at about 10:45 UTC, every line this register then held: the 25 choices of Part 2, lines 119 to 143, made alone since his answers of 2026-12-11, 10 of them marked, by entry, and 15 in a block; with four answers of Part 1's kind, put to him the same morning: the remedies of flaws 79, 80 and 81, and the TLC jar. `DONE.md` gives each answer ("The maintainer's answers of 2026-12-12").
+- on 2026-12-12, at about 18:55 UTC, every line this register then held: lines 145 to 149, 154, 156 and 157, made alone since his answers of about 14:00 UTC, none of data or a contract, 145 and 146 by their entry and the rest in a block. `DONE.md`, "The maintainer's answers of 2026-12-12, at about 18:55 UTC".
 
 ## Part 1: questions and limits that are his
 
@@ -25,26 +27,19 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-From "Flaw 75 fixed with \"the name too\", and flaw 76 recorded, 2026-12-12" (DONE.md):
+From "The models of flaws 80 and 81, 2026-12-12" (DONE.md):
 
-119. A copy gone from a name is read as the view's own by that name only once the operation of the view that sent a copy to the trash from it is `done`; while it is `planned`, a walk waits at that name already (`TrashAt`), and the reprise resolves it by the inode it journaled. The other reading: any operation not taken in, planned too.
+158. A disk taken out presents no folder in `ViewNames.tla` (`DirPath`, `DirPathK`), as `view.presentOrder` gives it no rank; a disk missing still presents its folders there, as before, though the code presents nothing from it: left so, the model presenting more and never less, rather than changed across every instance.
+159. A disk failed or taken out holds no folder's rename of the view by its last walk's found moves nor by being away (`TFound`, `TAway`), as no walk reads it again; read from the code's remedy of flaw 81 (`jobs.carryFolders`) and from §25, not from a test of its own.
+160. `ViewFailedMkdirLive` kept in the form whose disk is taken out, which does not tell flaw 80's remedy apart, rather than a property of its own for the form kept failed, where a make left planned ends only at the removal; the code's tests hold that remedy.
 
-From "Flaw 76's restore form fixed with \"as at propagate\", 2026-12-12" (DONE.md):
+161. The pass's reading of the view's operations modelled as the code's two rules, the names of those planned when the pass began (`Look.ViewPlanned`) and a file at the names of one journaled since waiting (`touchedSince`), with two flags of the operation (`ps`, `late`), rather than as a snapshot of the walk's own; a file's names, for the wait, its path, where a copy sits and where a walk found one, read from `touchedSince`.
+162. The view's rename modelled on the copy at its file's path alone (no old name), to a free name whose folder is there; a replacement by the view, the folders it makes and its gate left out (`ViewNames.tla`'s), as the model's header says.
+163. A copy on a disk away whose old name its file came back to has it cleared in the model, as `solver` does (`atTarget`, `ActClear`): a modelling mistake fixed, read from the code, not from a test of its own; the instances before keep their states.
+164. `RenameViewTmpLive` with 6 operation ids (4 ran out, a bound of the model); `RenameViewTmpFailLive` with neither Atoll nor the view killed and no power cut, as its 6 ids ran out with them and `RenameViewTmpLive` has them, and with a user's deletion, not a creation: a file a user makes at the name the rename takes, on the other disk, keeps the copy there behind for good, the name taken (§15.12), which `EventuallyFollowed` cannot allow.
+165. **[data]** Flaw 84: only an operation `kind = link` `done` makes a link its file's; one `planned` or `undone` does not (an `undone` one is the new catalog's attempt to link its own file at a name an older catalog's link holds). Alternative: any operation of that link on that disk (DONE.md, "Flaw 84").
+166. **[data]** Flaw 84's rule holds with the guard off too: a link this catalog never made stays, counted, and the links folder with it, where before, off, it went to the trash first. Alternative: off, such a link goes to the trash as before, at the path of the file whose id it bears.
+167. `LinkIds.tla`, a model of its own for the guard's ids across a rebuild, rather than the guard's links put in `Rebuild.tla`, which has one file and no file ids; what it leaves out as its header says (modifications, renames, the trash's ids and listing, Atoll killed). Alternative: file ids and links in `Rebuild.tla` (DONE.md, "The link guard's ids across a rebuild").
+168. **[data]** A limit of flaw 84's remedy, written as an observation (README, The link guard's ids across a rebuild): a backup of the catalog put back that the older check of §9 does not tell leaves unnamed, kept and counted with its alert, a link the catalog made after that backup, where before it went to the trash at its file's path, the right one. Nothing lost, no wrong path. Alternative: a check of its own that tells such a backup.
 
-120. [data] The trash job of a deletion an overwriting move decided under `restore` stands only while a look of its pass finds the other file's copy moved to that name; a pass that no longer finds it (the other file renamed again, or its copy gone) cancels the job, and the old version stays where it is. The other reading: the job stands for good once decided.
-
-From "Flaw 76 fixed with \"a conflict\" and \"followed by the pass\"" (DONE.md):
-
-121. [data] The two steps of a handover are reported as the code decides them: the file that moved there `deleted` in the first pass, its copies at its own path to the trash as `deleted`, the holder waiting; then that file `gone`, or `kept` with a copy at its own path that changed, and the holder `modified` or `conflict`.
-122. [data] A file that moved onto a file handed over and moved elsewhere too, on another disk, is renamed there first, as a rename candidate, its copy at the name left behind until it leaves; the holder waits meanwhile.
-123. A walk gives a copy whose name another file's copy took the change time of what holds that name, so that the debounce of the modification the handover decides runs from the move, as a replaced copy's runs from its change.
-124. [data] Flaw 77: only the disk's own answer that the rename cannot be made gives the replacement up at once (the source gone or holding another file, the new name taken); an I/O error, a disk that cannot be relied on, or a look that fails leaves it `planned` for the view's reprise, as before (invariant 4: an error is never an answer about a file).
-125. [data] Flaw 77: a source gone entirely, removed directly between the trash and the rename, also gives the replacement up, and the copy replaced goes back from the trash, as for a source saved over; the view's reprise at its start still ends such an operation `done`, the copy staying in the trash, as §17.2's table has it.
-126. Flaw 77 in `ViewNames.tla`: the put-back is a step before a pass begins on the copy's disk, which the pass waits for, where the code's reprise runs at the pass's start; a walk meanwhile waits at the copy's name.
-
-From "Flaw 78 fixed with \"the source too\"" (DONE.md):
-
-127. Flaw 78 in `ViewNames.tla`: `ViewMovedFrom` follows chains of two renames of the view, as no instance has more than two operations, and asks that no row hold the object found at the new name (`~RowObj`), where the code asks that the name hold no row or another file's row.
-137. What TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model is taken for three modelling mistakes, fixed in `ViewNames.tla` without a remedy of the maintainer's, not for a flaw: the code already waits at a planned operation on a copy's disk whatever its state (§15.4), counts a move through the view's rename as an overwriting move (§15.12), and follows a stale copy's move rather than making it again at its old name (`solver.wanted`; the trash job `overwritten`), and settles in all three traces, which three tests show on the code as it was.
-
-The lines go on from 119: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives.
+The lines go on from 169: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; and 145 to 157, which `git show 661733e:CONFIRM.md` gives.

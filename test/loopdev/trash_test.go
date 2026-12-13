@@ -177,7 +177,7 @@ func mountableAgain(t *testing.T, device, driver string, options []string) []str
 		return append(slices.Clone(options), "force")
 	case "ntfs":
 		if _, err := exec.LookPath("ntfsfix"); err != nil {
-			t.Skip("no ntfsfix")
+			lack(t, "no ntfsfix")
 		}
 		must(t, "ntfsfix", "-d", device)
 	}
@@ -591,6 +591,8 @@ func (f *failingAt) Checkpoint(point string) {
 	}
 }
 
+// failingDrivers are the drivers the tests of a device that fails run on: every kernel filesystem, btrfs among them
+// since 2026-12-12 (TODO.md: no operation of Atoll ran on a failing btrfs device), and each NTFS driver.
 var failingDrivers = []struct {
 	name   string
 	fs     names.Filesystem
@@ -598,6 +600,7 @@ var failingDrivers = []struct {
 }{
 	{"ext4", names.Ext4, ""},
 	{"xfs", names.XFS, ""},
+	{"btrfs", names.Btrfs, ""},
 	{"ntfs3", names.NTFS, "ntfs3"},
 	{"ntfs", names.NTFS, "ntfs"},
 	{"ntfs-3g", names.NTFS, "ntfs-3g"},
@@ -728,7 +731,7 @@ func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op i
 	m.heal(t)
 	options = mountableAgain(t, m.device, driver, options)
 	if err := remount(t, m.volume, driver, at, options); err != nil {
-		t.Skipf("the volume did not mount again: %v", err)
+		skipped(t, "the volume did not mount again: %v", err)
 	}
 	b.machine = real
 	after := run(b)
@@ -743,7 +746,7 @@ func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op i
 		for _, path := range []string{source, inTrash} {
 			file, err := os.Open(path)
 			if err != nil && !os.IsNotExist(err) {
-				t.Skipf("a name and its record disagree (%v), and the operation is %s", err, b.text("SELECT state FROM ops WHERE id = ?", op))
+				skipped(t, "a name and its record disagree (%v), and the operation is %s", err, b.text("SELECT state FROM ops WHERE id = ?", op))
 			}
 			if err == nil {
 				_ = file.Close()

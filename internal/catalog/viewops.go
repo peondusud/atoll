@@ -1017,6 +1017,18 @@ func FolderDisks(ctx context.Context, db *sql.DB, path string) ([]string, error)
 	return out, nil
 }
 
+// CopyPlacedOn says whether a copy on a disk sits at a path by the catalog: its old path while it has not followed its
+// file's rename, its file's path otherwise.
+func CopyPlacedOn(ctx context.Context, db *sql.DB, disk, path string) (bool, error) {
+	var there bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM copies AS c JOIN files AS f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND (c.old_lpath = ?2 OR (c.old_lpath IS NULL AND f.lpath = ?2)))`, disk, []byte(path)).Scan(&there)
+	if err != nil {
+		return false, fmt.Errorf("copies: %w", err)
+	}
+	return there, nil
+}
+
 // viewDeletionOf says that an operation of ops sent a copy to the trash for a deletion or a replacement through the
 // view, which a user made: ?1 the operation's id.
 const viewDeletionOf = "SELECT 1 FROM view_ops v WHERE v.op_id = ?1 AND v.kind IN ('unlink', 'replace')"

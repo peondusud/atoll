@@ -18,9 +18,15 @@ func main() {
 	bin := flag.String("bin", "bin/atoll", "atoll binary under test")
 	scenarios := flag.String("scenarios", "conformance/scenarios", "scenario folder")
 	coverDir := flag.String("cover-dir", "", "folder for the coverage counters of a Go binary built with -cover: the GOCOVERDIR of each of its runs")
+	schemas := flag.String("schemas", "api/schemas", "folder of the schemas each output of an atoll step run with --json is held to")
 	flag.Parse()
 
-	env, err := coverEnv(*coverDir)
+	set, err := loadSchemas(*schemas)
+	outputSchemas = set
+	var env []string
+	if err == nil {
+		env, err = coverEnv(*coverDir)
+	}
 	if err == nil {
 		err = run(*bin, *scenarios, env)
 	}

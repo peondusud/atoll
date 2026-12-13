@@ -10,7 +10,7 @@ import (
 // passScoped runs a pass of the daemon with a scope, on battery or not, so that a copy it plans stays to make.
 func (b *bench) passScoped(scope Scope, onBattery bool) *Outcome {
 	b.t.Helper()
-	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, scope, always(onBattery))
+	out, err := RunLaterOn(b.t.Context(), b.db, b.config, b, true, nil, nil, scope, always(onBattery), nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}

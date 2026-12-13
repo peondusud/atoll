@@ -1,6 +1,9 @@
 package jobs
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // madeAgainAway gives a pool whose file a the user deleted on t1 while t2 was away, the deletion decided and waiting
 // for t2's trash job, then made again on t1 with text: the pass that finds it, then one once its change is due.
@@ -107,9 +110,10 @@ func TestAFileMadeAgainOfItsSizeIsPresentedFromItsNewVersion(t *testing.T) {
 	}
 }
 
-// With t2 failed, its copy's deletion decided waits for good: the file made again is modified as well, t2's copy
-// stale, and Atoll's own view presents t1's.
-func TestAFileMadeAgainWhileItsDeletionWaitsForAFailedDiskIsModified(t *testing.T) {
+// With t2 failed, its copy's deletion decided drops that copy with its file (flaw 82, "gone with its disk, deletions
+// too"; before, it waited for good, and the file made again was modified, t2's copy stale): the file made again is a
+// new file, with its copy on t1 alone, and Atoll's own view presents t1's.
+func TestAFileMadeAgainAfterItsDeletionDroppedAFailedDisksCopyIsNew(t *testing.T) {
 	b := failedDiskDeletion(t)
 	b.write("t1", "a", "a new version")
 	b.pass()
@@ -118,8 +122,8 @@ func TestAFileMadeAgainWhileItsDeletionWaitsForAFailedDiskIsModified(t *testing.
 	if got := b.text("SELECT state FROM files"); got == "conflict" {
 		t.Fatalf("a made again is in conflict with t2's copy, deleted: copies %s", copiesOf(b))
 	}
-	if got := copiesOf(b); got != "t1:ok:1 t2:stale:1" {
-		t.Fatalf("copies %s, want t1's ok with its look, t2's stale", got)
+	if got := copiesOf(b); !strings.HasPrefix(got, "t1:ok") || strings.Contains(got, "t2") {
+		t.Fatalf("copies %s, want t1's ok alone", got)
 	}
 	if got := b.presented("a"); got != "t1" {
 		t.Errorf("Atoll's own view presents a from %q, want t1", got)

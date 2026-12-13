@@ -2,6 +2,51 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Six mutation gates, 2026-12-13 (TODO.md, Tests, models and CI)
+
+In the commit "Gate fsx, disks, catalog, daemon, view/writer and cmd/atoll each week". The maintainer's choice of about 07:10 UTC, "Seuils maintenant", the recommended answer: each of the six packages that had no mutation gate in `test/ci/gates.txt` and in the matrix of `.github/workflows/mutation-weekly.yml`, a job of its own each week, at its measure rounded down, lowered while that leaves fewer than two mutants of margin, as the packages already gated, and raised as the mutants that live are killed or named. Measured with `test/ci/mutation.sh`, 6 workers: fsx 89.45 % and 88.76 %, gate 89 and 88; disks 81.57 % and 94.86 %, 81 and 94; catalog 92.07 % and 88.89 %, 91 and 88; daemon 77.14 % and 93.06 %, 76 and 92; view/writer 75.08 % and 89.64 %, 74 and 89 (75 would leave one mutant of margin); cmd/atoll 85.75 % and 92.64 %, 85 and 92. `test/ci/mutation-gate.sh` passes each on its own log. specs.md §27 says so. Locally a run took 3 minutes (disks) to 2 h 40 (catalog and cmd/atoll), under the 330 minutes a job has on GitHub's runner at 4 workers, by a margin its first weekly run measures.
+
+## A level of 3 and two files under liveness in `Replication.tla`, 2026-12-13 (TODO.md, Tests, models and CI, the models)
+
+In the commit "Check a level of 3 and two files under liveness in Replication.tla". The models' item said that `Level` is never 3 and that 34 of 35 instances of `Replication.tla` hold one file: of its 37 instances, 8 had a level of 1, 29 a level of 2, and one, `TwoFiles`, two files, with no liveness. Three instances, the module unchanged but for `PhysThree` in `MC.tla`, three disks each on a physical disk of its own: `LevelThree`, a file with one copy wanting two replicas, a user once, Atoll killed once, a disk lost once, every invariant of `TwoFiles` (3,306,681 states, 2 min 08 s); `LevelThreeLive`, its liveness, no decision waiting, `EventuallySettled` (3,011,826 states, 6 min 47 s); `TwoFilesLive`, the liveness of `TwoFiles`' pool (1,149,081 states, 2 min 45 s). Each passes. A probe in a copy not kept, `LevelThreeLive` with two of its disks on one physical disk, where no file holds three copies, violates `EventuallySettled` (460,068 states), so the instance's property says something at that level. Their times in `test/tla/times.txt`, the README's table with them.
+
+## The link guard's ids across a rebuild in `LinkIds.tla`, 2026-12-13 (TODO.md, Tests, models and CI)
+
+In the commit "Model the link guard's ids across a rebuild in LinkIds.tla". The task "No model has a link of the guard whose id the catalog never gave": a model of its own, as `Rebuild.tla` has one file and no file ids. Two paths on two disks, a user writing and deleting around Atoll, disks lost and back, the pass one step at a time with the catalog older check, the guard as `solver.PlanLinks` decides with flaw 84's remedy, and a rebuild that starts its files past the links of the disks mounted. `LinkIdsRebuild` passes (2,736,552 states, `TrashTrue`, `NoLinkDropped`), `LinkIdsLive` passes (807,526 states, `EventuallyGuarded`); without the remedy, in a copy not kept, `TrashTrue` fails in 10 states. An observation written: a backup of the catalog put back that the older check does not tell leaves a link made after it unnamed, where it went to the trash at its right path before; nothing lost. README, fingerprints.json (the module, which cites §9 and §17), times.txt. Choices made alone: CONFIRM.md, 167 and 168.
+
+## Flaw 84, "journaled links", 2026-12-13 (specs.md §17)
+
+In the commits "Record flaw 84, found by reading and shown by a scenario" and "Fix flaw 84 with journaled links". Found by reading `rebuildInto`, `CatalogOlder` and `PlanLinks` while starting the task that puts the guard's links in `Rebuild.tla`, and shown by a scenario that failed: a disk missing at `atoll catalog rebuild` keeps a link of the guard that the catalog before made, under an id the new catalog gives another file, and once that disk is back the guard sent that link's data, a file deleted around Atoll before the rebuild, to the trash at the other file's path, `overwritten`. The maintainer chose (a), "journaled links", at about 00:45 UTC.
+
+Built: `solver.PlanLinks` sends a link to the trash only when its file is among those whose link this catalog journaled on that disk (`LinksInput.Journaled`, read by `catalog.JournaledLinks` for the links that do not lead to their copy); any other is one nothing names, which stays, counted in `disks.links_unnamed`, and holds its name. Five new vectors in `link_guard.json` with the input `journaled`; the scenario moved to `conformance/scenarios/link-guard-rebuild-disk-missing.json` with the fix's expectations, and `conformance/models/flaws/` gone with it; `TestJournaledLinksNamesOnlyTheLinksThisCatalogMadeOnThatDisk`, and the reader in `TestEveryReaderFailsWhole`. specs.md §17 says it, its fingerprint updated; `Replication.tla`, which cites §17, confirmed unchanged (one catalog, every link journaled). No contract changes. Choices made alone: CONFIRM.md, 165 and 166.
+
+## The view's rename through `tmp/` in `Rename.tla`, 2026-12-13 (TODO.md, Tests, models and CI)
+
+In the commit "Model the view's rename through tmp/ in Rename.tla". The task "No model holds the view's rename under its operation of `ops`": `Rename.tla`'s user act "vrename", a process of its own beside Atoll's (`vw`), renames through `tmp/` on a disk without `RENAME_NOREPLACE` the copy at its file's path, its operation journaled as the view's, knowing its file by the inode alone and writing no row; a failure on a disk still there resolved at once, a file taken from the old name waiting in `tmp/`, the view's reprise at its start and on a disk back on a mount of its own (`VJournal` to `VReprise`, `VCrash`). New instances, each passing: `RenameViewTmp` (8,826,452 states), `RenameViewTmpLive` (224,635), `RenameViewTmpFailLive` (153,562); the seven before pass, `RenameLink` and `RenameUsers` with fewer states, by the second fix below. Five probes, each with one mechanism taken out, each fail: Atoll's reprise taking the view's operations (`NoUserDataLost`, `OneRowAnObject`), no recheck (liveness), a failure left planned (liveness of `RenameViewTmpFailLive`), no journaled-since wait and no names planned at the pass's start (`RenamesAreUsers`).
+
+Two modelling mistakes found by TLC and fixed (README, Rename.tla, Modelling mistakes): the walk read the planned names at its end, where the pass reads them at its start, the view's included, and holds a file at the names of one the view journaled since; and a copy on a disk away whose old name its file came back to kept it, where the code clears it (`atTarget`). No flaw: the code does what the model now does. Choices made alone: CONFIRM.md, 161 to 164.
+
+## The models of flaws 80 and 81, 2026-12-12 (TODO.md, item 5)
+
+- `ViewNames.tla`: on a disk failed, the folder entries follow the view's renames and removals of folders done there, where the entry records the folder the operation keyed on that disk or it keyed none there (`FoldOn`, `FoldsCarried`), and the copies below a folder the view renamed are read as moved along (`CarriedOn`), as `jobs.carryFolders` and `jobs.carriedOut` do (flaw 81, "carried out, folders too"); a folder's make done on a disk failed or taken out is taken in as moot (`CarriedMoot`, flaw 80, "gone with its disk").
+- Built test-first: `ViewFailedFoldersLive` and `ViewFailedMkdirLive`, run on the model before the remedies, failed (`EventuallySettled`), the model reaching the two flaws. With them, both pass, and `ViewFailedFoldersRemovedLive` too; a probe with flaw 81's remedy taken out fails again. `ViewFailedMkdirLive` does not tell flaw 80's remedy apart (README.md).
+- Two modelling mistakes fixed on the way (README.md): a disk taken out presented its folders (`DirPath`, `DirPathK`), and a disk never read again held a folder's rename by its last walk or by being away (`TFound`, `TAway`).
+- The choices made alone: `CONFIRM.md`, lines 158 to 160.
+
+## The maintainer's answers of 2026-12-12, at about 18:55 UTC
+
+Three answers, each the recommended one, in dialogs:
+
+- **The register's lines 145 and 146** (flaw 81's remedy, "carried out, folders too", as built): "Confirmés". A failed disk's entry follows a folder's operation of the view only where the operation keyed that folder on that disk, or keyed none there; the copies below it have their clocks started and are decided as copies found moved once due, no row moved at once.
+- **The register's lines 147, 148, 149, 154, 156 and 157**, none of data or a contract: "Confirmées en bloc". `CONFIRM.md` is empty; its next line is 158.
+- **The line of `CLAUDE.md` that names TLC**: "Claude l'écrit". Written: `tla2tools.jar` 1.7.4, as `test/tla/run.sh` pins it since his answer of about 10:45 UTC; nothing else of `CLAUDE.md` changed.
+
+## The release `v0.1.1`, 2026-12-12 (specs.md §26, §27)
+
+- The maintainer merged pull request #39 at 16:12 UTC: `main` is `f0a8740`, the tree of `beta`'s `111b50c`. The CI of `main` passed on that commit whole (run 48996109153, 22 jobs, 17:02 UTC).
+- Claude pushed the tag `v0.1.1` on `f0a8740` at 17:02 UTC, annotated as `v0.1.0` was (his approval of that once, 2026-12-12). `release.yml` passed (run 49001288273: `ci`, `build`, `draft`) and drafted the release with seven files: the two `.deb`, the two archives, their SBOMs and `SHA256SUMS`. The maintainer publishes it.
+- `conformance/frozen/v0.1.1.json`, what `v0.1.1` shipped of the contracts, written by `test/ci/freeze-release.sh v0.1.1` from the tag's tree (`TestContractsKeepWhatEachReleaseShipped` holds every later change to it), committed on `beta`.
+
 ## The soak of 8 hours of the release `v0.1.1`, 2026-12-12 (specs.md §26)
 
 `TestDaemonSoak` on `035b8fa`, the candidate's code (flaws 75 to 78 fixed, `golang.org/x/sys` v0.51.0), in qemu without KVM on Debian 13's Linux 6.12.121, `SOAK=8h SOAK_FILES=200000`, from 2026-12-12 at 02:24 to 10:43 UTC. It passed. Its log is `bin/soak-v011/soak.log`.
@@ -25,7 +70,204 @@ A gap of TODO.md's: `gh attestation verify --repo peondusud/atoll` takes an atte
 - The job `draft` attests the SBOMs and `SHA256SUMS` too, beside the archives and packages.
 - The command the README and the release's notes give pins the workflow that signed the attestation, `--signer-workflow peondusud/atoll/.github/workflows/release.yml`, and the tag it built, `--source-ref refs/tags/vX.Y.Z` (gh 2.103.3's flags, read from `gh attestation verify --help`). v0.1.0's attestations were made the same way, so its command holds for it too.
 - Not tried on a release here: that would download its files. The next release's run tries the attestation, and its command can be run on what it drafts.
+## Flaws 82 and 83 fixed, and the models of flaws 79 to 83, 2026-12-12
 
+- **Flaws 82 and 83, found by TLC** in instances of `ViewNames.tla`'s work in progress written as passing ones of "carried out on the other disks", then shown in the code (`99df19e`, `8c7c0db`, `8de349a`), put to the maintainer at once; his remedies of about 12:30 UTC, each the recommended one.
+- **Flaw 82, "gone with its disk, deletions too"** (`e3f8bbe`): a copy that a deletion sends to the trash, on a disk failed or taken out, is dropped from the catalog, at the decision (`changeOf`) or at the next pass for a job queued before (`dropDeletedTakenOut`, `catalog.DropDeletedCopy`); its file goes once no copy is left. `TestAFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles` (six cases) and `TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes`; the branch at the decision shown needed by taking it out. §15.5.
+- **Flaw 83, "there and back"** (`049521f`): `carriedOut` reads a copy that a chain of the view's renames brings back to its place there, and `carriedOutAll` takes in a rename whose copy comes back (`cameBack`). `TestAViewRenameThereAndBackOnADiskThenTakenOutSettles`, with a third rename. §21.2.
+- **The models**: `ViewNames.tla` takes the remedies of flaws 79 (`CarriedOn`, the trash's disk), 82 (the deletion's rows, and `PassStart` dropping a copy left to the trash on a disk never read again) and 83 (`CarriedSeen`, `CameBack` in `CarriedMoot`); `FlawViewTrashDiskFailedLive` is `ViewFailedReplaceTrashLive`, expected to pass. TLC 1.8.0: `ViewFailedLive`, `ViewFailedReplaceLive`, `ViewFailedReplaceRestoreLive`, `ViewFailedReplaceTrashLive` and `ViewMvOverLive` pass; each remedy taken out of a copy, its instance fails (probes). `EventuallyStill` asked a pool idle for good, which the passes' fairness forbids: a modelling mistake, fixed (README.md). `ViewMvOverRestoreLive` still fails: two overwriting moves crossed on the two disks, which the code decides together as a swap (`TestCrossedOverwritingMovesSettleAsASwap`), the model one by one, a gap of the model left open (README.md, TODO.md).
+- To confirm (`CONFIRM.md`, lines 150 to 155).
+
+## Flaws 79, 80 and 81 fixed, 2026-12-12
+
+With the maintainer's remedies of about 10:45 UTC, each the recommended one, test-first, on `bin/wt-next`.
+
+- **Flaw 79, "the trash's disk too"** (`bb0cc48`): `jobs.carriedOut` reads, on a disk failed or taken out, a replacement through the view across two disks, done, whose trash is that disk, the copy there at its new name gone through the view, an overwriting move; `startTakenOut` starts the clocks of that disk's places too. Prepared ahead in `bin/wt-flaw79` (`36cdafc`); its test, `TestAViewReplacementAcrossDisksWhoseTrashDiskIsThenTakenOutSettles`, passes, the disk failed and taken out.
+- **Flaw 80, "gone with its disk"** (`c81d312`): `jobs.mootViewOps` takes in as moot what the view made or wrote on a disk then failed or taken out (`goneWithDisk`), and the make of a file a later move of the view took to such a disk (`movedToTakenOut`); `giveXattrs` gives nothing set there. Prepared ahead (`4624a24`); its two tests pass in every case.
+- **Flaw 81, "carried out, folders too"** (`fc6dfb9`): `jobs.carryFolders` reads, on a disk failed that held the folder, where its entry records the folder the operation keyed there, a folder's rename of the view done as its walk would have found it, the move handed to the pass as the view's and the copies below moved along (`carriedOut`, their clocks started), and drops its entry for a removal (`catalog.DropFolderEntry`); `decideFolder` queues no job for a failed disk that carries the move itself. `TestAViewFolderOperationWhoseDiskIsThenTakenOutSettles` passes in six cases, renamed and removed, a folder below the one renamed, the disk failed or taken out; extended to a disk taken out of the pool, it showed that reading its copies moved along without their clocks would hold them for good: the reading is a failed disk's alone, a disk taken out settling as it did.
+- §21.2 and its fingerprint in each commit; `conformance/models/README.md` marks each fixed. The committed models hold no disk failed or taken out yet: `ViewNames.tla`'s work in progress models the file's operations under it, and flaw 79's remedy in `CarriedOn` runs on a copy; the kinds of flaws 80 and 81 under a disk failed are to model (TODO.md).
+- Checks: `go vet` and `golangci-lint`, with the tag `flaws` too, the tests of the view's operations and of the models, the mutation equivalents shifted and checked. The race detector, lint and the scenarios on `fc6dfb9`, queued.
+- To confirm (`CONFIRM.md`, lines 144 to 147).
+
+## The break-glass test through the binary, in qemu, 2026-12-12
+
+`TestBreakGlassThroughTheBinary` (`test/loopdev/breakglassbinary_test.go`) failed in qemu on `9c8f7ac`, the only failure of that run: a library of four files trips the default mass-deletion guard at one deletion (25 %, past 5 %), and `atoll daemon --until-idle` exits 3. It takes the benches' guards, `benchGuards`, and waits their debounce between its passes (`d3c0929`, the same tree as `69004cd`); replayed alone in qemu on Linux 6.12, it passed, both mounts made. The failing devices on btrfs of that run passed. To confirm (`CONFIRM.md`, line 148).
+
+## The models of the night, by TLC, 2026-12-12
+
+TLC 1.8.0 on the tree of `bin/wt-next`, from 10:44 UTC, once the soak was over: `Conflicts.tla`'s four instances, `ConflictsCorruptLive` among them; the 63 instances of `Scrub.tla` and `Replication.tla`, `ScrubTwo`, `ScrubTwoLive` and `ScrubHeldLive` among them; `Rebuild.tla`'s nine, `RebuildViewOlder` among them; each passed. The probes, each a mechanism taken out of a copy of the models: no wait for a changed corrupt copy (`ScrubTwo`, `NoConflictBesideHealthy` violated), no settle of it (`ScrubTwoLive`, `EventuallySettled`), two corrupt copies reached (`OneCorrupt`), the repair without its conflict (`ConflictsCorruptLive`, `EventuallyDecided`), the view's refusal beside an older catalog (`RebuildViewOlder`, `ViewIdFree`), each violated as it should. The joining of the held conflict taken out left `ScrubHeldLive` passing: its `EventuallyHealed` reads `Another`, which the probe changed too. `EventuallyJoined`, `<>[]~cat.held`, now holds it: the instance passes, and the probe fails on it. To confirm (`CONFIRM.md`, line 149).
+
+## The maintainer's answers of 2026-12-12, at about 14:00 UTC (`CONFIRM.md` lines 144 and 150 to 153)
+
+- Each the recommended answer, put to him in dialogs the turn the choices were made: **confirmed** lines 144 (flaw 81's remedy for a disk `failed` alone, a disk taken out settling as it did), 150 (flaw 82's copy dropped at the decision, or at the next pass for a job queued before, not at `atoll disk fail`), 151 (no event for the row dropped), 152 (a failed disk's rename job waits `disk-unavailable`) and 153 (flaw 83's chain ends short at a replacement onto the copy or its deletion). Removed from the register; lines 145 to 149, 154 and 155, none of data or a contract, wait there.
+
+## The maintainer's answers of 2026-12-12, at about 10:45 UTC (flaws 79 to 81, the TLC jar, and `CONFIRM.md`)
+
+Put to him in dialogs from about 05:20 UTC, while he was away, and answered on his return; each answer the recommended one. Every entry below this one is confirmed by these answers and by those before them (`CONFIRM.md`, "What was confirmed before").
+
+- **Flaw 79**, a replacement through the view across two disks, its trash's disk then failed or taken out before any pass: **"the trash's disk too"**, the copy replaced there read as gone through the view, an overwriting move, as that disk's walk would have read it. To build (TODO.md).
+- **Flaw 80**, what the view made or wrote on a disk then failed or taken out before any pass: **"gone with its disk"**, taken in as moot. To build (TODO.md).
+- **Flaw 81**, a folder's rename or removal through the view, a disk of it then failed before any pass: **"carried out, folders too"**, the failed disk read as its walk would have found it after the view's folder operations, nothing queued for it. To build (TODO.md).
+- **The TLC jar**: pin `v1.7.4`, the last release that is not a pre-release, and run every model with it; a model that does not pass with it is put to him before anything changes. `CLAUDE.md`, which names 1.8.0, is his to change.
+- **The register, by entry**, its ten lines marked [data], each confirmed: 120 (a trash job of an overwriting move under `restore` stands only while a look finds the other file's copy at that name), 121 (the two steps of a handover reported as the code decides them), 122 (a file moved onto one handed over is renamed on the other disk first), 124 and 125 (flaw 77: only the disk's own answer gives a replacement up at once; a source gone entirely does too, its copy back from the trash), 128 (the copy the path presents now tried first, under `prefer-spinning` too), 129 to 131 (a replacement and a deletion carried out too, the copy found by the file at that path, a copy read `moved` keeping its change time, links and `verified_ns`), 133 (the start, a reload and a disk gone or back still start a pass held back).
+- **The register, in a block**: its 15 other lines, 119, 123, 126, 127, 132 and 134 to 143 (`git show e724f4a:CONFIRM.md`). Nothing is to build from them. `CONFIRM.md` holds nothing; its lines go on from 144.
+
+## btrfs among the failing devices, 2026-12-12 (`test/loopdev/trash_test.go`, `failingDrivers`)
+
+TODO.md: dm-flakey was used by no test, and no operation of Atoll ran on a failing btrfs device. The first test of a device that drops its writes (above) ran a copy on btrfs; the tests of a device that fails with `dm-error`, under way or before, ran on ext4, XFS and the three NTFS drivers since 2026-11-06, btrfs never among them.
+
+- **btrfs among `failingDrivers`**: the eight tests that range over it now run on btrfs too: `TestConfirmationOfAFailingDevice`, `TestADeviceThatFailsDuringAnOperation` and `TestADeviceThatFailsDuringARestore` (`trash_test.go`), `TestADeviceThatFailsDuringARename` and `TestADeviceThatFailsDuringAFolderRename` (`rename_test.go`), `TestADeviceThatFailsDuringACopy` (`replicate_test.go`), `TestTheViewsRecheckOnADiskStillFailing` (`remedies_test.go`) and `TestViewBrowsesNoDisk` (`view_test.go`).
+- **Checked**: gofmt and vet with the tag `loopdev`. Their first run is a qemu run filtered to them, then the next whole one; a test btrfs answers otherwise is read before anything is changed.
+
+## Break glass through the binary alone, 2026-12-12 (`test/loopdev/breakglassbinary_test.go`)
+
+TODO.md, for the Rust version: the break-glass test drove Atoll through `internal/` (a pass bench, `jobs.Replicate`, `view.NewMergerfs`), so that it could judge no other build than this one.
+
+- **`TestBreakGlassThroughTheBinary`**, a file of `test/loopdev` that imports nothing from `internal/`: two ext4 disks on loop devices, the library on them before Atoll, a configuration written by hand, then `atoll init`, `scan` and `daemon --until-idle` until both disks hold the whole library; mergerfs mounted from the line `atoll mergerfs-config` prints, a rename, a deletion, an atomic save and a new folder through it, taken in by `daemon --until-idle`; then the catalog and the configuration removed and plain mergerfs mounted again from that line: the same listing and content, no hidden name. The binary is the guest's (`/usr/local/bin/atoll`), or `-atoll.bin`, a Rust build among them. `TestBreakGlass` and its two others stay, which reach states a CLI does not (a disk away, three disks).
+- **Checked**: gofmt, vet and the linter with the tag `loopdev`. Its first run is the next qemu run.
+
+## A gate for §26's 200 MB, 2026-12-12 (`test/loopdev/soak_test.go`)
+
+TODO.md's documents item: §26's "under 200 MB of memory for 200,000 files" had no gate; each soak's peak was read by hand.
+
+- **`TestDaemonSoak`** now fails when the most its process held (VmHWM, sampled at the first pass and at each tenth), the first pass included, reaches 200,000,000 bytes, once it runs on 200,000 files a disk (`SOAK_FILES=200000`); fewer files say nothing of that figure. The last peaks: 189.6 MiB on 2026-12-08, 1.1 MiB under it, so a regression of a MiB fails the soak.
+- Chosen alone, to confirm (CONFIRM.md, line 143): the MB read as 10^6 bytes, as §26 writes MB beside MiB elsewhere, and the first pass counted.
+- **Checked**: vet and the linter with the tag `loopdev`. It runs with the next soak; the 8 h soak of the v0.1.1 candidate running now is of a commit before it, and its peak is read by hand.
+
+## §30 brought up to date, 2026-12-12 (`specs.md`)
+
+TODO.md's documents item: a third of §30, the risks and open questions, was stale. What each point now says, from what the specs and the research decided since:
+
+- **mergerfs with a failing branch**: still open, and a test of it written today (`TestMergerfsWithADyingBranch`), whose log answers it once it has run in qemu.
+- **The NTFS driver**: decided on 2026-11-19 (`docs/research/ntfs-driver.md`, decision C: each driver supported, `errors=remount-ro` required of the type `ntfs`); what Windows itself writes to a hibernated volume stays open, as written.
+- **Single-copy windows**: `immediate` through mergerfs or straight to a disk, and residency; through Atoll's own view a new file is written in parallel to each target (§12.3, §21.2), which the point did not say.
+- **Names**: both questions decided, each with its section: a rename through the view a disk refuses fails with `EINVAL` (§21.2); a listed name whose `lstat` fails is reported `unreadable` (§15.10), and `ads` is refused at `disk add`.
+- Left as they were, still open: Jellyfin's and Emby's scans of missing files (§21.5 points to it), the tools that count hard links, Plex's metadata when libraries move, cost, USB DAS, the Rust rewrite and Windows.
+
+## Two contradictions of §14, 2026-12-12 (`specs.md`)
+
+TODO.md's documents item named lines of §14 that said other things than one another; each now says what the code does.
+
+- **What `tmp/` keeps**: §14 said that at startup `tmp/` keeps the parts a pending job owns and deletes the others, and §14.1 that what a canceled copy left there goes at the next start, where §14.2 says, as `ops.Disk.CleanTmp` does, that when a command that writes opens a disk its `tmp/` keeps the parts a job owns and loses only the others an operation `done` or `undone` names, nothing else touched. Both now say §14.2's rule and point to it.
+- **The order copies run in**: §14 said the rule's priority, then files that lost a replica before new ones, and §14.1 the priority, then the order the plan queued them. Both are right, as the plan queues in the order of §13.4's files (`solver.compareFiles`: priority, a lost copy, the smallest, the path) and the queue runs by priority, then job id (`catalog/replicate.go`); §14 now says so, and that a copy an earlier pass queued runs before one a later pass queues.
+- Nothing a model formalizes changed in meaning; the fingerprints of §14, §14.1 renewed.
+
+## mergerfs with a dying branch, 2026-12-12 (`test/loopdev/dyingbranch_test.go`, §27)
+
+A gap of TODO.md's: the test §27 promises, "mergerfs with a dying branch: files stay readable through their replicas once the branch is removed; behavior before removal recorded", did not exist.
+
+- **`TestMergerfsWithADyingBranch`**, on ext4, XFS and btrfs (the last answering the TODO's other gap, no operation of Atoll on a failing btrfs device): two disks under the mergerfs view Atoll configures, a file made on each, one below a folder, all replicated, and one under a rule of no replica on the disk that will die. The device becomes dm-error, a live mount whose every read and write fails, as a USB drop leaves one. Before the daemon runs, a listing and a read of each file through the view are logged, and any read that succeeds must give the file's bytes. Then the daemon starts: the disk must be `missing` (invariant 4), its branch out of mergerfs, the three files with a replica read through the view, the file with no other copy gone from it (ENOENT), the listing those three; and the rows of every copy and the count of operations as they were, nothing deleted, moved or journaled.
+- **Checked**: vet and the linter with the tag `loopdev`. Not yet run: it needs loop devices, the device mapper and mergerfs, so qemu, with the next run of `test/loopdev` there.
+
+## `CopyVerify` asserts what no instance reached, 2026-12-12 (`conformance/models/Replication.tla`)
+
+A gap of TODO.md's: the drop of `CopyVerify`, a part that is not its file's hash dropped as changed, was taken by none of the 37 instances of `Replication.tla`, an assertion of FALSE in it stopping none (2026-12-11). The model has no rot and no read gone wrong, so a part holds what its source held, and a source that moved is told before that step (`CopyRecheck`).
+
+- The drop is gone, and `CopyVerify` asserts, at each state an instance reaches it, that the part holds its file's hash (`Assert`, its text naming the step): a change that made the step reachable would fail every instance that reaches it, where the drop passed in silence. Its comment and the README's "What it leaves out" say why, and where the case is held: `Scrub.tla`'s whole read (`WholeStart`, `WholeRead`, `WholeEnd`), and `Copies.tla`'s own drop, which `ParallelRefresh` reaches.
+- Chosen alone, of the TODO's two ways (an instance that reaches it, or the step taken out with the reason written): reaching it needs rot or a read gone wrong in `Replication.tla`, which `Scrub.tla` models already; to confirm (CONFIRM.md).
+- **To run**: the 37 instances of `Replication.tla`, in a heavy slot once one is free.
+
+## A device that drops its writes, 2026-12-12 (`test/loopdev/flakey_test.go`, §27)
+
+A gap of TODO.md's: dm-flakey, which CLAUDE.md and §27 name, was used by no test, and no operation of Atoll ran on a failing btrfs device.
+
+- **`TestACopyOntoADeviceThatDropsItsWrites`**, on ext4, XFS and btrfs: once the part of a copy holds every chunk in the page cache (the checkpoint `copied`), the device becomes dm-flakey down for an hour with `drop_writes`, which answers each write as done, keeps none, and reads as before. The copy's syncs then reach nothing, and its read back past the page cache is what is left to see it (invariant 7, §14.2): the copy must end `io-error`, with nothing at the file's path and no row saying the disk holds it. Then the cut (`bringBack`: lazy unmount, the linear table again, mounted again), which loses what the device dropped as a power cut would, and the next run must make the copy, its bytes and times the source's, no operation left planned, no job, `tmp/` empty. On btrfs, whose checksums may answer the read back with EIO rather than other bytes, the outcome is still `io-error`, which the test says.
+- `lack` fails it in the qemu guest when `modprobe dm_flakey` fails (the guest's init loads the module already).
+- **Checked**: vet and the linter with the tag `loopdev`. Not yet run: it needs loop devices and the device mapper, so qemu, with the next run of `test/loopdev` there.
+
+## A skip in the qemu guest, 2026-12-12 (`test/loopdev/skips_test.go`, `test/qemu/README.md`)
+
+A gap of TODO.md's: in test/qemu's guest, the only home of the USB drops, the NTFS drivers, the names corpus and break glass, 51 of the 53 skips of `test/loopdev` were silent `t.Skip`s, and `go test` without `-v` prints none, so a tool `run.sh` failed to install read as a pass. Two (mergerfs, systemd-escape) failed in the guest already.
+
+- **`lack`**, 27 skips: root, mergerfs, setpriv, dmsetup, scsi_debug, systemd-escape, ntfs-3g, ntfsfix, each `mkfs`, the module ntfs3, `mount` itself, the helper `mount.<driver>` of an fstab entry, and the binary `make qemu-build` makes. On a machine, the skip it was; in the guest (`ATOLL_QEMU`), a failure that says `run.sh` installs it.
+- **`lackBefore`**, 1: no driver of the type `ntfs` in the kernel, a skip on 6.12 and a failure on a kernel 7.1 or later in the guest (`/proc/sys/kernel/osrelease`; `TestParseRelease`).
+- **`skipped`**, 25: by design (`-atoll.scale`, `-atoll.soak`, a child a test runs, the second run's units, the link guard on the type `ntfs`, a link then an unlink where nothing is put back), or for what a kernel or a volume did (a character set or `ads` a kernel lacks, XFS `ascii-ci`, a volume that does not mount again after a crash, a name and its record that disagree). Each writes `ATOLL-SKIP <test>: <why>` to the standard error as it skips, so that the guest's log lists every skip.
+- **Checked**: vet and the linter with the tag `loopdev`; in a container as root without the tools, `TestDiskIdentity` skips each driver with a line `ATOLL-SKIP`, and fails each under `ATOLL_QEMU=1`. Not yet run in qemu: the next run on both kernels says which skips are left there, and whether one of `lack` was a skip in the guest all along.
+
+## Every `--json` output held to its schema, 2026-12-12 (`conformance/runner/schema.go`, §29.4)
+
+A gap of TODO.md's, for the Rust version: two unit tests of `cmd/atoll` checked an output against its schema (`disk-mark`, and the API's), so the 33 schemas of `api/schemas/` were a promise the scenarios read only through the values they name.
+
+- **The runner** reads `api/schemas/` when it starts (`--schemas`, that folder by default), and holds what each `atoll` step run with `--json` prints to its command's schema, beside its `stdout_json`, whether the step has one or not. `commandSchemas` names the schema of each command and subcommand: `disk remove` and `disk fail` print `disk-change`, `guard confirm` and `guard reject` `guard-answer`. A step that prints nothing (a usage error) or that a `crash_at` stops has nothing to check; one that prints anything but a single JSON value fails, and one whose command has no schema.
+- **Its checker** is the runner's own, no new dependency: the keywords of draft 2020-12 the 33 schemas use (`type`, `enum`, `const`, `required`, `properties`, `additionalProperties`, `propertyNames`, `maxProperties`, `dependentRequired`, `dependentSchemas`, `items`, `minItems`, `maxItems`, `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength` in code points, `pattern`, `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`), boolean schemas, `$ref` in a schema and to another of the folder by a JSON pointer; numbers kept as written, compared by value, so that a time in nanoseconds past 2^53 is not rounded. A keyword it does not hold a value to, an annotation aside (`$schema`, `$id`, `$comment`, `title`, `description`, `contentEncoding`), is refused when the schemas load: `format` or `minContains` added to a schema would otherwise let any output through.
+- **Tests** (`conformance/runner/schema_test.go`): every schema loads; each schema is a command's and each command's schema is in the folder; the command and subcommand read past `--config`, never after a flag; 39 cases of what each keyword lets through and refuses; a schema the checker cannot hold refused; and a fake binary's output held to a schema, refused for a key too many, a value of another type, two values and a command with no schema.
+- **Run**: 81 scenarios, two of each command run with `--json`, against a conformance build: all pass. A status schema made to require a key no output has fails `daemon-status-old-path.json`, so the check holds. The whole suite runs with the next `make conformance`.
+
+## Two documents put right, 2026-12-12 (`README.md`, `specs.md` §29.3)
+
+- README.md promised that a deletion reaches the other copies only through their trash. Through mergerfs, the default engine, a deletion reaches every copy at once (`category.action=epall`, §15.2), none to a trash and no guard holding it, as nothing is left to propagate: the README says so now, beside what a deletion made directly on a disk and one through Atoll's own view do.
+- §29.3's exception of `replication.max_parallel_per_disk` said four copies at once on an SSD by default; §14 and the schema say one, the maintainer's choice of 2026-11-19, copies at once on flash experimental. It now names the two keys and their default of 1. No model cites §29, whose fingerprint does not exist.
+
+## The holes of a copy: three tests more, 2026-12-12 (`internal/jobs/holesmore_test.go`, `internal/fsx/fault.go`)
+
+A gap of TODO.md's tests, no code of a copy changed.
+
+- `TestAFileThatIsOneHoleIsCopiedAsOne`: a source of two chunks and a thousand bytes that holds no data is copied with none either, and reads as the same zeros.
+- `TestAHoleThatReadsAsDataIsCopiedAsData`: a source whose filesystem calls its data a hole, as OpenZFS did in 2023, has its data copied, never zeros in its place. The fault layer gives a test that lie: `fsx.ErrNoDataClaimed`, given by a test's hook for `nextdata`, makes `NextData` answer that no data lies past its offset. Checked by hand that it kills the mutant that drops the check of zeros (the copy then ends `io-error`).
+- `TestASourceWrittenIntoAHoleWhileItIsCopiedEndsChanged`: data written into a hole of the source past the look that found it ends the copy as `changed`, with no copy made and its job waiting.
+
+## golangci-lint v2.16.0 and GoReleaser v2.20.6, 2026-12-12 (`.github/workflows/`, `test/`, `Makefile`, `README.md`, `LESSONS.md`)
+
+The two pins TODO.md had seen behind, each in a commit of its own, by the digest of its image's index as Docker Hub gives it (`docker buildx imagetools inspect`, which gives v2.15.0's pinned digest for v2.15.0).
+
+- `golangci/golangci-lint` v2.15.0 to v2.16.0 (`sha256:8e228091…`), everywhere the image is pinned: the CI's, fuzzing's and mutation's workflows, `test/ci/run.sh`, `test/ci/freeze-release.sh`, the collectors' and the media servers' runs, and `test/qemu/README.md`. Its Go is 1.27.5, go.mod's. Checked: `golangci-lint run ./...` with it, 0 issues. `docs/threat-model.md`'s G21 names the images of its day, and stays as it was written.
+- `goreleaser/goreleaser` v2.20.5 to v2.20.6 (`sha256:c936fa72…`): `make release-snapshot`'s image in the Makefile and the README, and `release.yml`'s `version`. Still to run: `make release-snapshot` with it, once a heavy slot is free.
+
+## The view's operations take the attribute reads out by seeks, 2026-12-12 (`internal/catalog/xattrreads.go`)
+
+A cost of TODO.md: each operation the view journals took the reads of its paths out of `xattr_reads` by a condition on the path alone, which the table's key, disk then path, cannot serve: SQLite read every read of the pool at each operation of the view. It now names every disk the catalog holds, as each read's disk is one of them by its foreign key, and takes the reads at the path, then below it, in two statements, each a seek of the key for each disk. The same rows go; no schema changes.
+
+- Test first, which failed (`SCAN xattr_reads`): `TestAnOperationOfTheViewTakesTheReadsOutBySeeks` (`internal/catalog/xattrdrop_test.go`); `TestAnOperationOfTheViewTakesTheReadsOfItsPathsOut` keeps what goes and what stays.
+- The two other costs of the item: the plan's parents measured and left (`CONFIRM.md`, line 141), the catalog's write lock at every open gone since 2026-12-10. TODO.md holds none of these costs now.
+- To confirm (`CONFIRM.md`, line 141).
+
+## A resumed part's re-read stops once canceled, 2026-12-12 (`internal/jobs/replicate.go`)
+
+A cost of TODO.md: a copy that resumes its part read it again whole against the hashes recorded before it looked at its context, minutes for a part of tens of GiB, so that a daemon stopped then waited for it. The re-read now stops at the next chunk once canceled, as every long loop can be (CLAUDE.md), the chunks recorded kept for the next run to resume from. No behaviour of a copy that runs to its end changes; no contract.
+
+- Test first, which failed (the part read whole, 3 chunks, once canceled at its first): `TestAResumedPartsReReadStopsOnceCanceled` (`internal/jobs/keptcancel_test.go`), the copy then resumed by the next run and ended.
+- The named mutation equivalents of `replicate.go` moved with their lines.
+
+## The scrub's pages each a seek of an index, migration 0036, 2026-12-12 (`schema/migrations/0036_copies_scrub.sql`, `internal/catalog/scrub.go`, `conformance/vectors/catalog.json`, §9)
+
+The maintainer's answer of 2026-12-12, about 01:39 UTC, "migration v1", the recommended one (TODO.md, "Cost, `ScrubDue`").
+
+- Migration `0036`: `copies_scrub`, an index of the copies on `(disk_id, verified_ns)`, partial, of the copies `ok` or `surplus` alone: the table is WITHOUT ROWID, so each entry ends with its file, as the pages read. Whole first, it was taken by SQLite, which has no statistics, for the lookup of a disk's old names in `KeysTaken`, whose test (`TestKeysTaken`) failed: partial, no query of another kind takes it.
+- `ScrubDue` reads a page in two seeks of it: the copies never verified, by file, from past the last file; then the others verified at or before the time due, by that time, then by file, from past the last key (`scrubNeverSQL`, `scrubVerifiedSQL`, each naming the index). Before, one query whose order took the copies never verified for `-1` read every copy of the disk and sorted those due, for each page.
+- Measured: a whole scrub's pages of a disk of 20,000 copies due, 0.10 s, where the read before took 5.1 s (`BenchmarkTheScrubsPages`).
+- §9 says it, its fingerprint renewed. The models that cite §9, `Conflicts.tla`, `Rebuild.tla`, `Rename.tla`, `Replication.tla` and `Trash.tla`, hold no index and no page: confirmed unchanged; so is `Scrub.tla`, as the copies come in the same order.
+- Tests: the vectors of `catalog.json` (the indexes of §9, the key of `copies_scrub` and that it is partial), which failed without the migration; `TestTheScrubsPagesSeekTheirIndex`, each page a seek of the index, no sort, no scan, where the read before sorted; `TestTheScrubsPagesGiveWhatTheReadBeforeGave`, page by page, on twelve drawn catalogs, every page size, time due and folder.
+- To confirm (`CONFIRM.md`, lines 138 to 140): the index partial; the plan and the benchmark in place of a count of rows; the queries naming the index.
+
+## A pass that fails for a catalog older than a disk holds the next back, and looks at that disk first, 2026-12-12 (`internal/daemon/wake.go`, `internal/daemon/run.go`, `internal/jobs/pass.go`, `conformance/vectors/daemon_wake.json`, §9, §15.13)
+
+The maintainer's answer of 2026-12-12, about 01:39 UTC, "both", the recommended one (TODO.md, "Cost, a pass that fails as the catalog is older than a disk").
+
+- (a) A pass that failed as the catalog is older than what a disk holds was tried again every minute for as long as no rebuild was run, and events started one at once. Now the daemon holds the next back: 5 min after the first that failed so, twice as long after each, up to 1 h, as an alert that did not go is tried again (`alerts.RetryAfter`, `loop.passFailed`). The daemon's wake takes it as `pass_held_ns`: until it has come, `events`, `due` and `rescan` are no reason for a pass, and it is one more time to wake at, a rescan's own next time taken from it; `start`, `reload`, `gone` and `back` still are, as what changed may end it (six cases of `daemon_wake.json`). A pass that fails otherwise is tried again a minute later, as before, and holds nothing back; one that ends lets the count go.
+- (b) Each pass looks first at the disks that told a catalog older than them, at the names of their trash and links alone (`jobs.olderFirst`, `watch.CatalogOlder`), before it walks any disk: while the catalog is older, the pass fails there, having walked no disk and woken no other. `jobs.RunLaterOn` takes those disks; the daemon gives the ones it holds (`loop.older`). A dry run reads none of those names, as its walks do not; a disk failed, missing, unreadable, or no longer in the pool is not looked at first.
+- §9 and §15.13 say it, their fingerprints renewed. No model has a pass's order of disks or its waits: `Rebuild.tla`, which has the check, lets a look take any disk in turn, of which the code's order is one; the models citing §9 and §15.13 are confirmed unchanged.
+- Tests: the six wake cases, four of which fail with the hold switched off; `TestAPassFailingForAnOlderCatalogHoldsTheNextBackLongerEachTime` (`internal/daemon/older_test.go`), which fails with the old one-minute retry; `TestAPassLooksFirstAtTheDiskThatToldACatalogOlder` and `TestAPassLooksFirstAtNoDiskFailedOrGone` (`internal/jobs/olderfirst_test.go`), the first failing with the look first switched off.
+- To confirm (`CONFIRM.md`, lines 133 to 136).
+
+## An operation of the view done on a disk then failed or taken out is carried out on the other disks, 2026-12-12 (`internal/jobs/viewops.go`, `internal/jobs/pass.go`, `internal/catalog/scan.go`, `internal/catalog/viewops.go`, §21.2, §25)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC (TODO.md, item 3 of the section of 2026-12-11, 23:25), the recommended one.
+
+- A file's rename through the view, `done` on the disk of the copy presented, which no pass took in before that disk was failed or taken out of the pool, stayed open for good: no walk of that disk would ever show it, the file stayed at its old name on the other disk, and a folder's rename through the view at those names was refused for good. Now a pass reads a copy on a disk never read again as its walk would have found it, from the view's operations of files done there and not taken in, in the order of their ids (`jobs.carriedOut`): `moved` along the renames and replacements from its place to the last new name, with its row's change time and links, or gone, sent to the trash by a deletion, or by a replacement onto its place (an overwriting move). The pass starts that copy's clock right after its looks (`jobs.startTakenOut`, `catalog.StartClocks`), so that the file is decided once due, as one with a copy moved or gone: the rename followed on the other disks, or the deletion, its copies to the trash. Each such operation is taken in as moot once the catalog holds no copy on that disk at the name it emptied (`jobs.carriedOutAll`, `catalog.CopyPlacedOn`).
+- A replacement and a deletion through the view take the same way: the remedy named a file's rename, and they are the same case (to confirm).
+- A disk only `missing` may come back with what the view did there: its operations wait for its walk, as they always did (`TestAViewRenameDoneOnADiskMissingWaitsForIt`).
+- §21.2 says it, its fingerprint renewed; §25, of `disk remove`, says that a done operation is not given up. No model has it: `ViewNames.tla` has no disk failed or taken out, `Disks.tla` no view, both confirmed unchanged; a model of it is TODO.md's item 8.
+- Tests: `TestAViewRenameDoneOnADiskThenTakenOutIsCarriedOutOnTheOthers` and `TestAViewReplacementOrDeletionDoneOnADiskThenTakenOutIsCarriedOutOnTheOthers` (`internal/jobs/viewtakenout_test.go`), failed and taken out each, which all failed on the code as it was and fail with the change switched off.
+- To confirm (`CONFIRM.md`, lines 129 to 132).
+
+## An open through a lost disk's node opens the copy the path presents now, 2026-12-12 (`internal/view/fallover.go`, §21.2)
+
+The maintainer's remedy of 2026-12-11, about 23:25 UTC (TODO.md, item 2 of the section of 2026-12-11, 23:25), the recommended one.
+
+- `openFallover` gave up when the path presented another disk's copy than the node's: an open through the node the kernel still holds of t1's copy, for a second (`EntryTimeout`), t1 found lost or failed meanwhile and the path presenting t2's copy, answered `EIO`, where with t1 in `standby` it fell over. Now a path that presents another disk's copy of the node's file, the one whose row on the node's disk holds the node's file key (`holdsNode`), falls over as any open does, the copy the path presents now first; a path that presents another file, or a copy of another version, fails as it did.
+- §21.2 says it; its fingerprint renewed. No model has the fall-over at the open: the models that cite §21.2 are confirmed unchanged.
+- Test: `TestAnOpenThroughTheNodeOfALostDiskOpensTheCopyThePathPresentsNow` (`internal/view/fallover_test.go`), t1 `missing` and `failed`, which failed on the code as it was, with the two cases that must still answer `EIO`.
+- To confirm (`CONFIRM.md`, line 128): the copy presented first, under `read.policy = "prefer-spinning"` too.
 ## Three modelling mistakes of `ViewNames.tla`, which TLC found in `FlawViewSavedRestoreLive` once flaw 78's remedy was in the model, 2026-12-12 (`conformance/models/ViewNames.tla`, `README.md`, `internal/jobs/viewplannedsave_test.go`)
 
 TLC found the instance's liveness violated once flaw 78's remedy was in the model, first taken for a new flaw, then twice more as each was fixed. Shown on the code first: it settles in all three traces, and the model did not do what the code and the specs do. No specs.md section changes.
