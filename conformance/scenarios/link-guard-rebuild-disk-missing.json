@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a79, \u00a717",
-  "description": "Flaw 84, open (conformance/models/README.md): a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file. a on t1 and t2, b on t2 alone, the guard on: links/1 (a) on both disks, links/2 (b) on t2. b is deleted on t2 around Atoll, its data left in links/2 alone; t2 is unmounted and the catalog rebuilt, a given the id 2 as t1's links name 1 alone; t2 is mounted again, and the next pass sends links/2 to t2's trash at a's path, reason overwritten. Wanted: b's data is never recorded as a version of a.",
+  "description": "Flaw 84, fixed with the maintainer's remedy \"journaled links\" (conformance/models/README.md): a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file. a on t1 and t2, b on t2 alone, the guard on: links/1 (a) on both disks, links/2 (b) on t2. b is deleted on t2 around Atoll, its data left in links/2 alone; t2 is unmounted and the catalog rebuilt, a given the id 2 as t1's links name 1 alone; t2 is mounted again. links/2 is no link this catalog made: it stays, counted as one nothing names, and a's copy there gets no link while it holds the name; nothing goes to the trash. Once the user removes it, the next pass links a's copy there.",
   "disks": [
     {
       "id": "t1",
@@ -140,7 +140,105 @@
     },
     {
       "do": "expect_catalog",
-      "query": "SELECT count(*) FROM trash WHERE CAST(lpath AS TEXT) = 'a'",
+      "query": "SELECT count(*) FROM trash",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, links_unnamed FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          0
+        ],
+        [
+          "t2",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/2",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/2",
+          "size": 512,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "delete",
+      "disk": "t2",
+      "path": "Atoll/links/2"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, links_unnamed FROM disks ORDER BY id",
+      "rows": [
+        [
+          "t1",
+          0
+        ],
+        [
+          "t2",
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/links/2",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM trash",
       "rows": [
         [
           0

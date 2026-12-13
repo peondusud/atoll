@@ -116,6 +116,37 @@ func FilePaths(ctx context.Context, db *sql.DB, ids []int64) (map[int64]string, 
 	return out, err
 }
 
+// JournaledLinks gives which of those files had their link made on a disk by this catalog: an operation kind = link
+// of that disk, done. A link of the guard is its file's only then, when it does not lead to that file's copy: one an
+// older catalog made, which a disk missing while the catalog was rebuilt keeps, is named by an id this catalog may
+// give another file (specs.md §17, flaw 84). The journal's rows are never removed, so a link made here stays known.
+func JournaledLinks(ctx context.Context, db *sql.DB, disk string, ids []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	err := eachIDs(ids, func(marks string, args []any) error {
+		// link IS NOT NULL lets the partial index ops_by_link serve it.
+		rows, err := db.QueryContext(ctx, `
+			SELECT DISTINCT link FROM ops
+			WHERE disk_id = ? AND link IS NOT NULL AND kind = 'link' AND state = 'done' AND link IN (`+marks+`)`, //nolint:gosec // marks are only placeholders
+			append([]any{disk}, args...)...)
+		if err != nil {
+			return fmt.Errorf("ops: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("ops: %w", err)
+			}
+			out[id] = true
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("ops: %w", err)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // GonePaths gives, for each of those files, the path the last copy-gone event of a disk gives it: where its copy there
 // was when a look found it gone. It names a link whose file's row went with its last copy (specs.md §17).
 func GonePaths(ctx context.Context, db *sql.DB, disk string, ids []int64) (map[int64]string, error) {

@@ -24,7 +24,9 @@ type linksVector struct {
 	Trash []string    `json:"trash"`
 	Files []linksPath `json:"files"`
 	Gone  []linksPath `json:"copy_gone"`
-	Steps *[]linksOut `json:"steps"`
+	// Journaled: the files whose link the catalog journaled the making of on the disk; absent, none.
+	Journaled []int64     `json:"journaled"`
+	Steps     *[]linksOut `json:"steps"`
 }
 
 type linksPath struct {
@@ -60,7 +62,7 @@ func TestLinkGuardVectors(t *testing.T) {
 			t.Errorf("vector %d: want on and steps", i)
 			continue
 		}
-		in := &LinksInput{On: *v.On, Trash: map[string]bool{}, Files: map[int64]string{}, Gone: map[int64]string{}}
+		in := &LinksInput{On: *v.On, Trash: map[string]bool{}, Files: map[int64]string{}, Gone: map[int64]string{}, Journaled: map[int64]bool{}}
 		for _, l := range v.Links {
 			in.Links = append(in.Links, LinkEntry{Name: l.Name, File: l.File, Inode: l.Inode})
 		}
@@ -75,6 +77,9 @@ func TestLinkGuardVectors(t *testing.T) {
 		}
 		for _, f := range v.Gone {
 			in.Gone[f.File] = f.Path
+		}
+		for _, id := range v.Journaled {
+			in.Journaled[id] = true
 		}
 		got := []linksOut{}
 		for _, s := range PlanLinks(in) {

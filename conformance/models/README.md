@@ -3028,7 +3028,7 @@ The tests: `cmd/atoll/rebuildview_test.go`: `TestARebuildKeepsWhatTheViewHoldsOp
 
 ### Flaw 84: a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file, sends that data to the trash as that file's
 
-Found on 2026-12-13 by reading the code, while starting the task of TODO.md that puts the guard's links in this model, not by TLC: `Rebuild.tla` has one file and no links. `atoll catalog rebuild` starts its new catalog's files past the highest id the links folders of the disks it could read name (`rebuildInto`, `highestOpID`); `watch.CatalogOlder` compares a disk's highest link with the highest file id the catalog gave; and the guard reads a link by its name alone (`solver.PlanLinks`). Shown by the black-box scenario `conformance/models/flaws/link-guard-rebuild-disk-missing.json`, which fails.
+Fixed on 2026-12-13 with the remedy the maintainer chose that day, (a) "journaled links" (below, The remedy of flaw 84). Found that day by reading the code, while starting the task of TODO.md that puts the guard's links in this model, not by TLC: `Rebuild.tla` has one file and no links. `atoll catalog rebuild` starts its new catalog's files past the highest id the links folders of the disks it could read name (`rebuildInto`, `highestOpID`); `watch.CatalogOlder` compares a disk's highest link with the highest file id the catalog gave; and the guard reads a link by its name alone (`solver.PlanLinks`). Shown by the black-box scenario `conformance/models/flaws/link-guard-rebuild-disk-missing.json`, which failed, now `conformance/scenarios/link-guard-rebuild-disk-missing.json`.
 
 1. The guard on (`trash.link_guard = true`), no replica: `a` on t1 and t2, `b` on t2 alone. A pass gives `a` the id 1 and `b` the id 2, and the guard links them: `links/1` on both disks, `links/2` on t2.
 2. `b` is deleted on t2 around Atoll, directly on the disk or through mergerfs, and no pass runs: its data is in `links/2` alone, which the next pass would send to the trash at `b`'s path, reason `deleted`.
@@ -3037,12 +3037,25 @@ Found on 2026-12-13 by reading the code, while starting the task of TODO.md that
 
 Nothing is lost: `b`'s data is in the trash. But it is recorded as an earlier version of `a`: `atoll trash list` shows it under `a`, a restore of that entry puts `b`'s bytes where `a`'s were asked for, and its hash is none of `a`'s. Had the catalog's files started past t2's links too, `links/2` would name no file, and would stay, counted, with the alert `link-unnamed`, as a link of the catalog before does on the disks the rebuild read (DONE.md, 2026-12-11, item 9).
 
-Candidate remedies, the maintainer's to choose:
+Candidate remedies, which the maintainer chose from on 2026-12-13, (a):
 
 - (a) **"journaled links"**: a link of the guard is its file's only when it leads to that file's copy, or when the catalog journaled the making of that link on that disk (`ops` of kind `link`, rows never removed, which the index `ops_by_link` reaches); any other link is one no file names, which stays, counted, with its alert, and keeps its name from the file whose id it bears until the user removes it. Recommended: nothing goes under a wrong path, and there is no new state and no change of a contract; it costs one read of the disk's journaled links at each look of the guard.
 - (b) **"rebuild with every disk"**: `atoll catalog rebuild` refuses while a disk that is not `failed` is missing (exit 1, nothing made), so that its files start past every disk's links. Simple, but a rebuild then waits for a disk that may never come back, or needs `atoll disk fail` first.
 - (c) **"a disk unread is older"**: the rebuild records the disks whose names it could not read, and once one is back the catalog is older than it (§9): nothing is written there until a rebuild reads it. Each disk missing at a rebuild costs a second rebuild.
 - (d) A limit, written in §9 and §17.
+
+### The remedy of flaw 84
+
+"journaled links" (the maintainer, 2026-12-13). In the code:
+
+- **The plan** (`solver.PlanLinks`): a link that leads neither to its file's copy, nor to another copy found there, nor to an entry of the trash, goes to the trash only when its file is among those whose link the catalog made on that disk (`LinksInput.Journaled`); any other is one nothing names (`LinkUnnamed`): it stays, counted in `disks.links_unnamed` with the alert `link-unnamed:<id>`, and no copy gets a link at its name while it is there, so that the guard does not try, and fail, to make that link at each pass. A link nothing named before, with neither a row nor a `copy-gone` event, holds its name the same way.
+- **The journal** (`catalog.JournaledLinks`): the operations `kind = link` of that disk, `done`, for the ids of the links that do not lead to their copy alone, as nearly every link at a pass does; the partial index `ops_by_link` serves it, and the journal's rows are never removed. A link operation `planned` made nothing yet that the reprise has told, and one `undone` made nothing: the new catalog's attempt to link its own file at a name an older catalog's link holds ends so (`ops.ErrPathTaken`).
+
+No contract changes: no column, no state, no key; `links_unnamed` and its alert counted such links already. The vectors: five cases of `conformance/vectors/link_guard.json` with the new input `journaled`, which every case whose link goes to the trash names. The scenario: `conformance/scenarios/link-guard-rebuild-disk-missing.json`, the flaw's own, seen failing before the fix: nothing goes to the trash, `links/2` stays on t2, counted, and once the user removes it the next pass links `a`'s copy there. The test of the journal's reading: `TestJournaledLinksNamesOnlyTheLinksThisCatalogMadeOnThatDisk`.
+
+What it costs: one read of the journal at each look of the guard, for the links that do not lead to their copy; and a link of an older catalog stays on a disk missing at a rebuild until the user removes it, as `atoll status` says.
+
+`Replication.tla`, which formalizes the guard, is confirmed unchanged: it has one catalog, every link it holds journaled, so the new rule changes none of its steps. `Rebuild.tla` has no links: putting them in it is the next task of TODO.md.
 
 ### Observations
 
