@@ -8,13 +8,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
 - **The register** (CONFIRM.md): empty, its next line 169.
 - **Flaws**: none open; flaw 85 fixed on 2026-12-13 with the maintainer's remedy "failed out".
-- **Waiting for the maintainer**: the three questions under "Decisions" below.
-
-## Decisions
-
-- **decision** A disk added, or back after a catalog rebuild that missed it, whose `trash/` or `links/` name ids past the catalog's: it is refused as a catalog older than its disks is, and the daemon's passes fail until a second rebuild (`Rebuild.tla`, `EventuallySettled`). (a) As built; (b) the catalog's counters moved past its names, as for `tmp/`, which needs another sign to tell such a disk from a backup put back, a row of `meta` a rebuild writes: a contract change.
-- **decision** An index of the files by their hash, a migration of format version 1, would spare the purge its read of the files table for an entry whose file is not at its path (`catalog.FilesHolding`): one read of the table each time a purge reaches such an entry, a `renamed` one always.
-- **The maintainer's to edit**: CLAUDE.md's invariants 2, 11, 12 and 14 are behind the wording of `specs.md`.
+- **Waiting for the maintainer**: nothing; his four answers of about 12:25 UTC are built (DONE.md).
 
 ## Models (TLA+)
 

@@ -146,7 +146,7 @@ Measurable goals:
 
 ### 6.1 Writes under `media/`
 
-Atoll performs only these writes under a disk's `media/`, each journaled in `ops` before it runs:
+Atoll performs only these writes under a disk's `media/`, each journaled before it runs, in `ops`, or in `view_ops` for Atoll's own view (§21.2):
 
 1. Create a replica and its missing parent folders (§14).
 2. Refresh a stale copy: the stale copy goes to the trash, then a new copy is created (§15.4).

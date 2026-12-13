@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-13, about 12:25 UTC
+
+Four answers, each the recommended one, to the questions TODO.md held since 2026-12-10 and one found answering them:
+
+- **A disk added, or back after a catalog rebuild that missed it**, whose `trash/` or `links/` name ids past the catalog's: as built. It is refused as a catalog older than its disks is, the daemon's passes failing until a second `atoll catalog rebuild`, which the alert `catalog-older` tells; no contract changes.
+- **An index of the files by their hash** for the purge's entries not at their file's path: none. One read of the files table for each such entry, which are rare, and no change of the schema for a cost not measured.
+- **CLAUDE.md's invariants 2, 11, 12 and 14**, behind the wording of `specs.md` since the review of 2026-12-09 (its report on §16 to §21, finding 10): aligned by Claude with nothing added, in a commit of their own (`804978a3`): the view's writes journaled in `view_ops` (2, 12); the view's operations, mergerfs's and `atoll mount`'s, made on a user's behalf and taken to the other copies (11); a corrupt copy repaired or sent to the trash as a healthy copy allows, and the cases that leave one in the root, where mergerfs may present it (14).
+- **specs.md §6.1's first sentence** said each write under `media/` is journaled in `ops`: it reads now "in `ops`, or in `view_ops` for Atoll's own view (§21.2)", the sentence alone, as he approved. Its fingerprint given again; the four models that cite §6.1 confirmed unchanged, `Replication.tla` holding `view_ops` as the view's journal already.
+
 ## ROADMAP.md and TODO.md made over, 2026-12-13
 
 The maintainer asked on 2026-12-13 that ROADMAP.md hold the work ahead alone, as an overview, and TODO.md the open tasks alone, with no finished work in either. What they held of finished work, past decisions and accepted limits is kept below word for word, as it stood at `f0e79a76` before the change: ROADMAP.md's account of each phase, then TODO.md from its first section of decisions to its end. The items of it still open are TODO.md's tasks now, and what lies ahead is in ROADMAP.md.
