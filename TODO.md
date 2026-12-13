@@ -12,7 +12,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **`Flaw*` instances of `ViewNames.tla` shown to find their flaw again with their remedy out**: 43 of its 48 are not yet; every other module's are (`conformance/models/README.md`, each module's How sensitive it is).
+- **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: eleven (`FlawViewFolderMadeAgainOnMaker`, `FlawViewWaitedOldName`, `FlawViewFileBackInFolderLive`, the four of flaws 36 and 37, `FlawViewFolderChainMoot`, `FlawViewFolderBornAfterLive`, `FlawViewFolderPlannedLive`, `FlawViewFolderMadeAgainMissed`): name the part of the module that holds each, or take its flaw back within reach; `FlawViewFolderOntoTakenLive` and `FlawViewFolderBackThenOnLive` are still to probe (`conformance/models/README.md`, ViewNames' How sensitive it is).
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
