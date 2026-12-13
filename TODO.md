@@ -12,7 +12,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **A `Flaw*` configuration shown to find its flaw again with its remedy out**: every one sets `Fixes = {}` and expects a pass, so none shows it still tells its flaw.
+- **`Flaw*` instances of `ViewNames.tla` shown to find their flaw again with their remedy out**: 43 of its 48 are not yet; every other module's are (`conformance/models/README.md`, each module's How sensitive it is).
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.

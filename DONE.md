@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Each flaw's instance shown to find its flaw again, 2026-12-13
+
+Every `Flaw*` instance expects a pass, its remedy built in, so a pass alone did not show the instance still tells its flaw. Each remedy was taken out of a copy of its module not kept, and the instance run by TLC: 40 more instances, of fourteen modules, find their flaw again, beside the 23 the README named already. Each module's How sensitive it is says which invariant or property breaks and in how many states (`conformance/models/README.md`).
+
+- Adoption (flaws 65 and 85), Attribution (59, 60 and 61), Modes (64), Replication (1 and its limit, 2, 3, 4, 8, 9, 10, 11, 68 and 71), Collisions (24 and 25), Conflicts (26), Guards (27), Copies (12), Rename (6 and 7), ViewMove (15, 17 and 72), Folders (52) and Mergerfs (62 and 63).
+- Two flaws have two defences: flaw 59 (`FlawAttrResaveTrashed`) comes back only with both `metadata-drops` and `deletion-looks` out, and flaw 12 (`FlawParallelRoom`) only with both `view-room` and `copy-room` out; either alone keeps it away.
+- Every module but `ViewNames.tla` is done; 43 of its 48 `Flaw*` instances are left (TODO.md).
+
 ## Liveness twins for five modules, 2026-12-13
 
 Every module of `conformance/models/` now has at least two instances that check liveness. Each new one is a module's larger safety instance under its fair specification, with the property its first live instance checks (`conformance/models/README.md`):
