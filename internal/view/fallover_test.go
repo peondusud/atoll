@@ -241,6 +241,66 @@ func TestReadsAtOnceFallOverOnce(t *testing.T) {
 	}
 }
 
+// A copy written in place directly on its disk after the program opened it through the view, whose first bytes the
+// program then read, the edit's, and whose disk is lost before the rest is read: its descriptor gives no look any
+// more, and the one it gave after the last read that gave bytes, the edit's, is not its row's. No copy stands for it,
+// and the read fails, EIO, where the look of the open had it fall over to the old version, the program given the
+// edit's first bytes and the old version's rest (flaw 86, conformance/models/README.md; the maintainer's remedy of
+// 2026-12-13, "look at each read"). An edit made once the last bytes were given is in none of them: the read falls over.
+func TestAReadFallsOverFromNoCopyEditedSinceItsLastBytesOnADiskLost(t *testing.T) {
+	edit := func(b *falloverBench) {
+		g, err := os.OpenFile(filepath.Join(b.top, "t1", "Films", "a.mkv"), os.O_WRONLY, 0)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if _, err := g.WriteAt([]byte("ED"), 0); err != nil {
+			b.t.Fatal(err)
+		}
+		if err := g.Close(); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	t.Run("edited before bytes given", func(t *testing.T) {
+		b := newFalloverBench(t)
+		f := b.open()
+		edit(b)
+		two := make([]byte, 2)
+		if n, err := f.ReadAt(two, 0); err != nil || string(two[:n]) != "ED" {
+			t.Fatalf("the read after the edit: %q, %v; want the edit's bytes", two[:n], err)
+		}
+		b.roots.Drop("t1")
+		rest := make([]byte, 5)
+		if n, err := f.ReadAt(rest, 2); !errors.Is(err, syscall.EIO) || f.Disk() != "t1" {
+			t.Errorf("t1 lost after the edit's bytes were given: read %q, %v from %s; want EIO, no bytes of another version", rest[:n], err, f.Disk())
+		}
+	})
+	t.Run("edited after bytes given, taken in, its disk up", func(t *testing.T) {
+		b := newFalloverBench(t)
+		f := b.open()
+		edit(b)
+		if err := os.WriteFile(filepath.Join(b.top, "t2", "Films", "a.mkv"), []byte("EDom t2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		b.rowAsDisk("t1")
+		b.rowAsDisk("t2")
+		b.fails["t1"].Store(true)
+		rest := make([]byte, 5)
+		if n, err := f.ReadAt(rest, 2); !errors.Is(err, syscall.EIO) || f.Disk() != "t1" {
+			t.Errorf("t1 fails after an edit since the bytes given was taken in: read %q, %v from %s; want EIO, no bytes of another version", rest[:n], err, f.Disk())
+		}
+	})
+	t.Run("edited after the last bytes given", func(t *testing.T) {
+		b := newFalloverBench(t)
+		f := b.open()
+		edit(b)
+		b.roots.Drop("t1")
+		rest := make([]byte, 5)
+		if n, err := f.ReadAt(rest, 2); err != nil || string(rest[:n]) != "om t2" || f.Disk() != "t2" {
+			t.Errorf("t1 lost, edited after the last bytes given: read %q, %v from %s; want the copy in sync on t2", rest[:n], err, f.Disk())
+		}
+	})
+}
+
 // No copy stands for the copy read where nothing says that it holds the same bytes: the read fails as it did, EIO,
 // and the file keeps its copy. Each case is a state the catalog or a disk is in when t1's read fails.
 func TestAReadThatFailsFallsOverToNoOtherVersion(t *testing.T) {

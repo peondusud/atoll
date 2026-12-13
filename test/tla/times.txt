@@ -179,6 +179,8 @@
 79 FlawViewFolderUndoneRedone
 22 FlawViewLinkSaved
 686 FlawViewMakeSkippedLive
+1 FlawViewReadEdited
+1 FlawViewReadTakenIn
 2 FlawViewRenameUndone
 2 FlawViewReplaceRestore
 2 FlawViewRepriseLinked
@@ -336,6 +338,7 @@
 2 ScrubTwo
 3 ScrubTwoLive
 1 ScrubUnverified
+8 ScrubView
 11 ScrubWholeRead
 14 SwapDirs
 11 SwapDirsTmp

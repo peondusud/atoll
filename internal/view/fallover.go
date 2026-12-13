@@ -138,8 +138,9 @@ type ReadFile struct {
 	path string
 
 	mu sync.Mutex
-	// cur is the copy the file reads now, on disk, and was what its descriptor said when it was opened, nil when it
-	// said nothing; turn counts the copies it fell over to, and failed are the disks of those a read failed on.
+	// cur is the copy the file reads now, on disk, and was what its descriptor said last: after the last read that
+	// gave bytes, or when it was opened, nil when it said nothing; turn counts the copies it fell over to, and failed
+	// are the disks of those a read failed on.
 	cur    fsx.File
 	disk   string
 	was    *CopyLook
@@ -175,7 +176,10 @@ func (f *ReadFile) Disk() string {
 	return f.disk
 }
 
-// ReadAt reads from the copy the file holds, and from the next one a read that fails falls over to.
+// ReadAt reads from the copy the file holds, and from the next one a read that fails falls over to. A read that gave
+// bytes takes its descriptor's look again: on a disk lost, which gives none, it is what a fallover asks of the copy
+// read, and an edit the bytes given hold shows there (the maintainer's remedy of 2026-12-13 for flaw 86, "look at
+// each read"; specs.md §21.2).
 func (f *ReadFile) ReadAt(p []byte, off int64) (int, error) {
 	f.mu.Lock()
 	cur, turn := f.cur, f.turn
@@ -189,7 +193,24 @@ func (f *ReadFile) ReadAt(p []byte, off int64) (int, error) {
 		cur, turn = next, nextTurn
 		n, err = cur.ReadAt(p, off)
 	}
+	if n > 0 {
+		f.looked(turn, lookAt(cur))
+	}
 	return n, err //nolint:wrapcheck // fsx says what failed, io.EOF as it is
+}
+
+// looked keeps the look a read of the copy at a turn took once it gave bytes, while the file still reads that copy:
+// the latest by change time, as reads at once may take theirs in any order, and a look that says nothing changes
+// nothing. A change time never goes back, so a look of an edit is never replaced by one taken before it.
+func (f *ReadFile) looked(turn int, l *CopyLook) {
+	if l == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.turn == turn && (f.was == nil || l.CtimeNS >= f.was.CtimeNS) {
+		f.was = l
+	}
 }
 
 // Read reads on from where the last Read ended.
@@ -229,9 +250,19 @@ func (f *ReadFile) fallOver(turn int, cause error) (fsx.File, int) {
 	case f.turn != turn:
 		return f.cur, f.turn
 	}
-	// What the copy's descriptor says now, where it still says something: a copy written since it was opened is no
-	// longer what its row says. A disk lost says nothing, and what it said at the open stands.
-	look := cmp.Or(lookAt(f.cur), f.was)
+	// What the copy's descriptor said after the last read that gave bytes, or at the open, which its row must hold,
+	// and what it says now, where it still says something, which must be the same: a copy written since the bytes
+	// given, the change taken in by a pass or not, stands for nothing, as one written before them. A disk lost says
+	// nothing now, and the last look stands (the maintainer's remedies of 2026-12-13 for flaw 86, "look at each read"
+	// and "both looks"; specs.md §21.2).
+	look := f.was
+	if now := lookAt(f.cur); now != nil {
+		if look != nil && *now != *look {
+			look = nil
+		} else if look == nil {
+			look = now
+		}
+	}
 	failed := append(slices.Clone(f.failed), f.disk)
 	next, disk, was, err := f.tree.fallover(f.ctx, f.path, f.disk, look, failed)
 	switch {

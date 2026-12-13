@@ -22,7 +22,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;
   - no model has a clock that can be set back, nor a backup of the catalog put back;
-  - the view's reads with a disk that fails, and a file's last copy, corrupt, before a view (`Scrub.tla` with what each view presents), are in no model.
+  - the view's fallover at the open (`view.OpenFallover`), its copies `surplus` and `read.policy` are in no model (`Scrub.tla` has its reads, since flaw 86).
 
 ## Tests
 
