@@ -2,6 +2,7 @@
   "format_version": 1,
   "spec": "specs.md §7, §13.4, §15.4",
   "description": "A copy on a failed disk is no copy for a modification: never the reference, nothing to wait for (flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13, \"failed out\"). A file never read, so with no hash, on t1 and t2; a chmod of t2's copy, and t1 declared failed before a pass decides that change. The file needs a reference, and the only other copy is on a disk no pass reads: the change waited for good, and the plan's copy to t3 waited on it, the file below its level, neither atoll disk remove nor a full scan ending the wait. Now the change is decided on t2's copy alone, its content the file's, and the plan copies the file to t3; t1's row stays as it was.",
+  "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
       "id": "t1",
@@ -164,6 +165,10 @@
           "path": "media/a",
           "text": "version 2",
           "mode": "0600"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
         }
       ]
     }
