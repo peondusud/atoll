@@ -1,0 +1,171 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §7, §13.4, §15.4",
+  "description": "A copy on a failed disk is no copy for a modification: never the reference, nothing to wait for (flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13, \"failed out\"). A file never read, so with no hash, on t1 and t2; a chmod of t2's copy, and t1 declared failed before a pass decides that change. The file needs a reference, and the only other copy is on a disk no pass reads: the change waited for good, and the plan's copy to t3 waited on it, the file below its level, neither atoll disk remove nor a full scan ending the wait. Now the change is decided on t2's copy alone, its content the file's, and the plan copies the file to t3; t1's row stays as it was.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "version 2",
+      "mtime_ns": 1700000000000000000
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/a",
+      "text": "version 2",
+      "mtime_ns": 1700000000000000000
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT state, blake3 IS NULL FROM files",
+      "rows": [
+        [
+          "ok",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "chmod",
+      "disk": "t2",
+      "path": "media/a",
+      "mode": "0600"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t1",
+        "--yes"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT state, blake3 IS NOT NULL FROM files",
+      "rows": [
+        [
+          "ok",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT c.disk_id, c.state FROM copies c ORDER BY c.disk_id",
+      "rows": [
+        [
+          "t1",
+          "ok"
+        ],
+        [
+          "t2",
+          "ok"
+        ],
+        [
+          "t3",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM trash",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "version 2",
+          "mode": "0600"
+        }
+      ]
+    }
+  ]
+}

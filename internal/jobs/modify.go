@@ -115,8 +115,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	aside := watch.AsideDisksOfAChange(f, states)
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		// A pending copy is nothing on its disk yet (specs.md §14.1).
-		if c.State == string(solver.CopyPending) {
+		// A pending copy is nothing on its disk yet (specs.md §14.1). A copy on a failed or retired disk is no copy for
+		// a modification, as it is none for the original, the sources and the level: never the reference, nothing to
+		// wait for (specs.md §15.4; flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13,
+		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19).
+		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
 			continue
 		}
 		s := p.verdictOf(f, c)

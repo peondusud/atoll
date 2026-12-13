@@ -25,6 +25,7 @@
 2 AdoptionRoomSizes
 2 AdoptionSizes
 3 AdoptionTouch
+6 AdoptionTouchLive
 1 AdoptionTouchOne
 3 AdoptionTouchSizes
 7 AttributionInotify

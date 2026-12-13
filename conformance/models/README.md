@@ -2582,8 +2582,8 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers, once flaws 29 and 30's
 | `DisksReplace` | pass | disk replace and disk add: the spare brought in for disk 1, or beside it, then disk 1 taken out; a user editing the file on disk 1 once; disk 1 unplugged once | 2,819 | 2 s |
 | `DisksClone` | pass | disk add and disk replace of a spare whose filesystem is a clone of disk 1: refused | 9 | 1 s |
 | `DisksShared` | pass | disk add and disk replace of a spare on disk 1's physical disk: refused | 9 | 1 s |
-| `DisksFail` | pass | disk fail and disk remove: a file replicated from disk 1, disk 2 unplugged or dead, its mount gone or staying, a user editing the file on disk 1 or 2, Atoll killed, three times in all; disk 1 or 2 failed, drained or taken out | 133,331 | 4 s |
-| `DisksMixed` | pass | the commands while the world acts: the spare; a file on disks 1 and 2; disk 1 or 2 drained, failed, replaced or taken out; unplugged, unmounted by systemd or by hand, dead, dead behind a mount that stays, or mounted read-only, and mounted again by the daemon, once; a user editing the file on disk 1 or 3, there or away; Atoll killed once | 1,055,596 | 20 s |
+| `DisksFail` | pass | disk fail and disk remove: a file replicated from disk 1, disk 2 unplugged or dead, its mount gone or staying, a user editing the file on disk 1 or 2, Atoll killed, three times in all; disk 1 or 2 failed, drained or taken out | 138,492 | 4 s |
+| `DisksMixed` | pass | the commands while the world acts: the spare; a file on disks 1 and 2; disk 1 or 2 drained, failed, replaced or taken out; unplugged, unmounted by systemd or by hand, dead, dead behind a mount that stays, or mounted read-only, and mounted again by the daemon, once; a user editing the file on disk 1 or 3, there or away; Atoll killed once | 1,134,030 | 20 s |
 | `DisksFailLive` | pass | liveness: a file replicated from disk 1, disk 2 unplugged once, then failed and taken out; Atoll killed once | 3,561 | 3 s |
 | `DisksDrainLive` | pass | liveness: disk 1 replaced by the spare, drained, then taken out; a user editing the file on disk 1 once | 151 | 1 s |
 | `DisksBackLive` | pass | liveness: disk 1 unplugged, unmounted by systemd, or failing, held by the view, mounted again by the daemon: ntfs-3g's dead superblock, or dead for good, its mount gone or staying; the disk comes back, or its copy is made again past the grace | 1,703 | 3 s |
@@ -3384,11 +3384,12 @@ Measured on 2026-12-08 with `test/tla/run.sh`, 2 workers.
 | `ObsAdoptionLevel` | pass | observation 15, closed: two disks, the file at level 2, read; a disk added holding an older version of its size, born after the pool's copies; a pool disk dead once (`LevelHonest` at 22 states before the remedy) | 32 | 1 s |
 | `AdoptionChmod` | pass | the maintainer's decision of 2026-12-09: two disks, the file at level 2, read; a disk added holding an older version of its size, born before the pool's copies or after; a user's `chmod` of a copy, once; `PoolVersionStays` alone (at 62 states before the rule) | 72 | 1 s |
 | `AdoptionTouch` | pass | `AdoptionPool`'s with a user's `chmod` of a copy, twice, and the pass's modification; the four invariants, `PoolVersionStays` and `NoCopyGoesStale` | 24,696 | 3 s |
-| `AdoptionTouchOne` | pass | `AdoptionOne`'s with a user's `chmod` of a copy, twice, and the pass's modification | 2,177 | 2 s |
+| `AdoptionTouchOne` | pass | `AdoptionOne`'s with a user's `chmod` of a copy, twice, and the pass's modification | 2,201 | 2 s |
 | `AdoptionTouchSizes` | pass | `AdoptionTouch`'s, the older version of another size, a conflict from the walk | 21,828 | 3 s |
 | `AdoptionPoolLive` | pass | 2026-12-13: `AdoptionPool`'s, liveness: `EventuallyAtLevel`, `EventuallyDecided`, `EventuallyRecorded` | 2,606 | 2 s |
 | `AdoptionRoomLive` | pass | 2026-12-13: `AdoptionRoomSizes`'s, liveness, a third pool disk to write to | 5,406 | 3 s |
-| `FlawAdoptionFailedRef` | liveness | 2026-12-13: flaw 85, open: three disks, the file at level 2 on two, never read; one copy's disk failed, the other copy `chmod`ed | 240 | 2 s |
+| `AdoptionTouchLive` | pass | 2026-12-13: `AdoptionTouch`'s, liveness, with `PoolVersionStays` and `NoCopyGoesStale`; it found the modelling mistake and flaw 85 below | 24,696 | 6 s |
+| `FlawAdoptionFailedRef` | pass | flaw 85, fixed on 2026-12-13: three disks, the file at level 2 on two, never read; one copy's disk failed, the other copy `chmod`ed (`EventuallyAtLevel` and `EventuallyDecided` at 240 states before the remedy) | 240 | 1 s |
 
 Run again on 2026-12-10, once a user's change of a copy's metadata was in the model, `test/tla/run.sh`, 2 workers: the nine instances of 2026-12-08 pass with the very states above, `MaxTouch` 0 in each, and the four last were measured that day.
 
@@ -3460,7 +3461,7 @@ Found by `AdoptionTouchLive`, the first instance of liveness of the module: `Mod
 
 ### Flaw 85: a change of a file never read, beside a copy on a failed disk, waits for good, and the file stays below its level
 
-Open, found on 2026-12-13 by `AdoptionTouchLive` once the mistake above was fixed (`FlawAdoptionFailedRef`, `EventuallyAtLevel` and `EventuallyDecided`, 240 states), and shown in the code (`TestFlaw85AChangeBesideAFailedDiskIsDecided`, `internal/jobs/flaws_test.go`):
+Fixed on 2026-12-13 with the remedy the maintainer chose that day, (a) "failed out" (below, The remedy of flaw 85). Found that day by `AdoptionTouchLive` once the mistake above was fixed (`FlawAdoptionFailedRef`, `EventuallyAtLevel` and `EventuallyDecided`, 240 states), and shown in the code (the test `TestAChangeBesideAFailedDiskIsDecided`, `internal/jobs/failedout_test.go`, failing before the fix):
 
 1. Three disks, level 2: `a` on t1 and t2, same content, never read (no hash yet: no read in `maintenance.window` so far).
 2. A user's `chmod` of t2's copy.
@@ -3470,11 +3471,17 @@ Open, found on 2026-12-13 by `AdoptionTouchLive` once the mistake above was fixe
 
 Nothing is lost, t2 holding the file. But the change waits for good, and the file stays with one copy that counts: `atoll disk remove` of t1 keeps its rows, and neither `atoll scan --full` nor any pass ends the wait (the test runs both). Without the `chmod`, the plan copies `a` to t3 and the file is read.
 
-Candidate remedies, for the maintainer:
+Candidate remedies, which the maintainer chose from on 2026-12-13, (a):
 
 - (a) **"failed out"**: a copy on a failed or retired disk is no copy for a modification, as it is none for the original, the sources and the level (§7, §13.4): never the reference, nothing to wait for. A file never read with no other copy then decides on its changed copies alone, their content the file's (a modification with no copy made stale), or a conflict where they differ. A copy set aside stays set aside beside a failed disk's copy, as the maintainer decided on 2026-12-10 (observation 19).
 - (b) **"conflict"**: the file becomes a conflict, which `atoll conflicts resolve` ends, and the plan's copy waits for that.
 - (c) A limit, written in §15.4, with no way out today.
+
+### The remedy of flaw 85
+
+"failed out" (the maintainer, 2026-12-13). In §15.4: a copy on a `failed` or `retired` disk is no copy for a modification, as it is none for the original, the sources and the level: never the reference, nothing to wait for, never made stale; it still keeps a copy set aside so (§7, observation 19). In the code, `jobs.modInput` leaves such a copy out of the modification's input, as a pending one; `watch.AsideDisksOfAChange`, which keeps a copy a disk added brought set aside, still reads it. The scenario `daemon-never-read-chmod-beside-failed-disk.json`, the flaw's own, failed before the fix (the file `pending`, with no hash); the test `TestAChangeBesideAFailedDiskIsDecided`, failed and retired, holds that the change is decided, the file read and copied to t3, t1's row as it was.
+
+The models: `Adoption.tla`'s `Modify` takes its reference among the copies not on a failed disk (`Counted`) and makes those alone stale; every instance gives what it expects, `FlawAdoptionFailedRef` passing, `AdoptionTouchOne` at 2,201 states. `Disks.tla`'s modification no longer makes a copy on a failed disk, or one taken out, stale: its 16 instances pass, `DisksFail` at 138,492 states and `DisksMixed` at 1,134,030 where they had 133,331 and 1,055,596. The other models that cite §15.4 are confirmed unchanged: none has a file never read whose reference waits, nor makes a copy on a failed disk stale (`Replication.tla`'s failed is a part's state, not a disk's).
 
 ### How sensitive it is
 

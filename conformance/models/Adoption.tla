@@ -308,7 +308,7 @@ Touch(d) ==
    at, on a disk that answers (Seen), is read and compared with the reference, a change elsewhere left for when its disk
    is back: the file's hash, or where it has none the first other copy by
    position that is there, ok or surplus, on a disk that answers; with neither, the file waits, unless every copy
-   changed. A copy that is not set aside is the reference first (the maintainer, 2026-12-10, for observation 18 of
+   changed; a copy on a failed disk is none of those (Counted, flaw 85). A copy that is not set aside is the reference first (the maintainer, 2026-12-10, for observation 18 of
    README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
    apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict. The
    reference's content: metadata, the changed copies verified, and the reference copy, the file given that hash.
@@ -325,13 +325,17 @@ Changed == {d \in Disks : Rowed(d) /\ chg[d]}
    disk is back, or never for a failed one, whose copy only holds the file as its row says. *)
 Seen == {d \in Changed : st[d] = "online"}
 Others == {d \in Disks : Rowed(d) /\ d \notin Seen}
-RefCopies == {d \in Others : Holds(d) /\ st[d] = "online"}
+(* A copy on a failed disk is no copy for a modification, as it is none for the original, the sources and the level:
+   never the reference, nothing to wait for, never made stale (flaw 85, the maintainer's remedy of 2026-12-13, "failed
+   out", README.md; jobs.modInput). It still keeps a copy adopted set aside (AsideOfAChange, observation 19). *)
+Counted == {d \in Others : st[d] # "failed"}
+RefCopies == {d \in Counted : Holds(d) /\ st[d] = "online"}
 RefAside == hash = 0 /\ RefCopies # {} /\ AsideOfAChange(Min(RefCopies))
 ModRef == IF hash # 0 THEN hash ELSE IF RefCopies # {} THEN ver[Min(RefCopies)] ELSE 0
 Modify ==
     /\ ~conflict
     /\ Seen # {}
-    /\ hash = 0 /\ Others # {} => RefCopies # {}
+    /\ hash = 0 /\ Counted # {} => RefCopies # {}
     /\ LET contents == {ver[d] : d \in Seen}
            v == CHOOSE x \in contents : TRUE
            one == Cardinality(contents) = 1 /\ \A d \in Seen : row[d] # "stale"
@@ -348,7 +352,7 @@ Modify ==
                    [] OTHER -> d \in Seen]
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN chg[d] /\ outcome = "conflict" ELSE chg[d]]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
-          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Others THEN "stale" ELSE row[d]]
+          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted THEN "stale" ELSE row[d]]
           /\ over' = (over \/ (outcome = "modified" /\ v # Cur /\ \E d \in Others : ver[d] = Cur))
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch>>
 
