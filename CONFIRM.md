@@ -28,8 +28,6 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-From "The models of flaws 80 and 81, 2026-12-12" (DONE.md):
-
 Nothing waits here.
 
 The lines go on from 169: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; and 158 to 168, which `git show 147ca7d:CONFIRM.md` gives.
