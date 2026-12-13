@@ -22,7 +22,26 @@
    What it leaves out: the file's content beyond a version (edits, conflicts and the copy pipeline are Replication.tla's),
    deletions propagated to the trash (a copy gone has its row go, Kept), folder renames and their jobs, cycles and
    exchanges, NTFS and refused names, collisions, the guards and the debounce, more than two disks, a user's file
-   replacing another by a rename onto it, and the time of folders. *)
+   replacing another by a rename onto it, and the time of folders.
+
+   A file's rename through Atoll's own view on a disk without RENAME_NOREPLACE, under the user's act "vrename" alone,
+   so that the instances without it keep their states (specs.md §17.1, §17.2, §17.5, §21.2; migration 0035; TODO.md,
+   2026-12-12): a process of its own beside Atoll's (vw), that renames the copy the view presents, at its file's path,
+   on its disk, to the other path, whose folder is there: the operation rename journaled with its row of view_ops (a
+   flag of the operation here, view), knowing its file by the inode alone and writing no row of a copy; then the
+   calls of the rename through tmp/ above, each a step, and the commit; a failure on a disk that is still there
+   resolved at once as the reprise resolves it (ops.ResolveViewRename: what tmp/ holds first, then the table of
+   §17.2), but a file taken from the old name that waits in tmp/ for it, the operation planned; a step on a disk that
+   cannot be relied on leaves it planned. Only the view's reprise resolves it (catalog.PlannedOps): at the view's
+   start, after it was killed or the power cut, and while it runs, once the disk is back on a mount of its own
+   (Writer.Recheck); a pass takes the rename in by its walk, which finds the copy moved, and follows it on the other
+   disk. The operation is a name a walk concludes nothing at only if it was planned when the pass began, as the pass
+   reads the view's then (pass.readViewOps, Look.ViewPlanned); a file at the names of one journaled since waits for
+   the next pass (journaled-since, flaw 43: pass.readViewLater, touchedSince). It is none of the folders a move left
+   nor the first move planned (catalog.LeftSince, FirstPlannedMove). Left out: the folders a view's rename makes on
+   its way, its gate (§21.2: no operation under way at its names stands for it), the rename in one call on the other
+   drivers (a user's rename, URename), and the rename the view gives up at a disk's removal (no disk is taken out
+   here: ViewNames.tla's). *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS
@@ -36,7 +55,8 @@ CONSTANTS
     MaxCut,     \* how many power cuts
     MaxDrop,    \* how many times a disk is lost
     MaxOps,     \* how many operations Atoll may journal
-    UserActs,   \* some of "rename", "create", "delete", "replace", "edit", "mkdir", "chmod", "rmdir"
+    UserActs,   \* some of "rename", "create", "delete", "replace", "edit", "mkdir", "chmod", "rmdir", and "vrename",
+                \* a file's rename through Atoll's own view on a disk of LinkDisks
     Fixes       \* the remedies proposed for the flaws it found and still open, by name (README.md)
 
 Disks == 1..NDisks
@@ -53,7 +73,7 @@ Modes == {"private", "open"}
 ASSUME /\ NDisks \in {2} /\ Start \subseteq Disks /\ Start # {}
        /\ StartB \in [Disks -> {"none", "private", "open"}]
        /\ LinkDisks \subseteq Disks
-       /\ UserActs \subseteq {"rename", "create", "delete", "replace", "edit", "mkdir", "chmod", "rmdir"}
+       /\ UserActs \subseteq {"rename", "create", "delete", "replace", "edit", "mkdir", "chmod", "rmdir", "vrename"}
        /\ Fixes = {}    \* no flaw open: each remedy is specs.md's and the code's, and the model's whatever Fixes says
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -61,10 +81,16 @@ Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 (* A copy's row: st none or ok, obj its file_key, old its old_lpath (0 for none), and the verdict of this pass's walk
    with the name it was found moved to. *)
 NoCopy == [st |-> "none", obj |-> 0, old |-> 0, v |-> "none", to |-> 0]
-NoOp == [k |-> "none", d |-> 0, p |-> 0, q |-> 0, key |-> 0, mode |-> "none", st |-> "none"]
+(* view: the view journaled it (a row of view_ops names it, catalog.viewOwns); mg, vg: the disk's mount and the view's
+   run when it did, for the view's recheck and its start. *)
+(* ps: the view's, planned when the pass under way began (the pass's viewPlannedOn); late: the view's, journaled
+   since that pass began (its viewLater). *)
+NoOp == [k |-> "none", d |-> 0, p |-> 0, q |-> 0, key |-> 0, mode |-> "none", st |-> "none", view |-> FALSE, mg |-> 0, vg |-> 0,
+         ps |-> FALSE, late |-> FALSE]
 NoEntry == [obj |-> 0, by |-> "none"]
 Idle == [ph |-> "idle"]
 NoSess == [d \in Disks |-> 0]
+VIdle(g) == [ph |-> "idle", d |-> 0, o |-> 0, s |-> "none", mg |-> 0, moved |-> 0, out |-> "none", gen |-> g]
 
 VARIABLES
     objs,    \* files and folders: [kind, d, ver, dver (files: content now, after a power cut), mode, dmode (folders), by]
@@ -87,10 +113,12 @@ VARIABLES
     ghost,   \* for the invariants: versions written and destroyed by users, flags, and the folders a rename left
     tidied,  \* meta.folders_tidied_op: the last operation through which a run looked at the folders the journal
              \* names (specs.md §9, §17.5)
-    emp      \* the folders this session holds to look at, a disk and a folder each: those its own renames left, and
+    emp,     \* the folders this session holds to look at, a disk and a folder each: those its own renames left, and
              \* those the journal names since tidied, read once its reprise is over (trash.Session.emptied)
+    vw       \* Atoll's own view, a process of its own: [ph, d, o, s |-> its step, mg |-> the disk's mount it renames
+             \*   on, moved, out |-> what its resolve found, gen |-> its run, one more each time it starts again]
 
-vars == <<objs, fv, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, ops, nextOp, pc, sess, cnt, nver, ghost, tidied, emp>>
+vars == <<objs, fv, fd, dv, dd, dstat, mgen, cf, cc, ce, cdisk, ops, nextOp, pc, sess, cnt, nver, ghost, tidied, emp, vw>>
 disk == <<objs, fv, fd, dv, dd, dstat, mgen>>
 cat == <<cf, cc, ce, cdisk, ops, nextOp>>
 tidy == <<tidied, emp>>
@@ -111,6 +139,12 @@ Place(f, d) == IF cc[f][d].old # 0 THEN cc[f][d].old ELSE cf[f].path
 PlannedOn(d) == {p \in OpIds : ops[p].st = "planned" /\ ops[p].d = d}
 (* What the journal says is under way at a path or a folder on a disk, which a walk takes as unknown (§15.12). *)
 PlannedAt(d, p) == \E o \in PlannedOn(d) : p \in {ops[o].p, ops[o].q}
+(* What a pass's walks take as unknown (specs.md §15.12, §21.2): the names of Atoll's own operations planned, which only
+   Atoll's process changes, and of the view's planned when the pass began, as it read them then (Look.ViewPlanned): one
+   the view journaled since says nothing to the walk, which may meet its rename half made (journaled-since, below). *)
+WalkPlanned(d, p) ==
+    \/ \E o \in PlannedOn(d) : ~ops[o].view /\ p \in {ops[o].p, ops[o].q}
+    \/ \E o \in OpIds : ops[o].view /\ ops[o].ps /\ ops[o].d = d /\ p \in {ops[o].p, ops[o].q}
 (* A version is held by a name that leads to it, durably: a path, or the name in tmp/ of a rename still planned, where
    a file its move took from its old name, by its plain rename (ghost.taken), waits for that name to be free (specs.md
    §17.2): the operation, planned, is what brings it back. Once the operation is done or undone, nothing would: a file
@@ -149,7 +183,8 @@ UnparkedOf(v0, src, tgt, park, key) ==
        ELSE v0
 RenWaits(d, o) ==
     ops[o].k = "rename" /\ UnparkedOf(fv[d], ops[o].p, ops[o].q, Park(o), ops[o].key)[Park(o)] # 0
-ToResolve(d) == {o \in PlannedOn(d) : ~RenWaits(d, o)}
+\* the view's operations are its own reprise's (catalog.PlannedOps)
+ToResolve(d) == {o \in PlannedOn(d) : ~RenWaits(d, o) /\ ~ops[o].view}
 (* A rename's names are durable as Atoll left them, for as long as nobody changed them since: the target still holding
    the file holds it durably, and the old name that no longer holds it does not durably either (invariant 7). *)
 NamesDurable(d, p, q, key) == (fv[d][q] = key => fd[d][q] = key) /\ (fv[d][p] # key => fd[d][p] # key)
@@ -194,6 +229,7 @@ Init ==
     /\ ghost = [written |-> {1}, udest |-> {}, flags |-> {}, umoved |-> {}, taken |-> {}, left |-> {}, owed |-> {}]
     /\ tidied = 0
     /\ emp = {}
+    /\ vw = VIdle(0)
 
 -----------------------------------------------------------------------------
 (* The world. A user acts on one disk, durably, with what came before on that disk, as in Replication.tla. A folder
@@ -293,14 +329,16 @@ PowerCut ==
     /\ fv' = fd /\ dv' = dd
     /\ objs' = [o \in DOMAIN objs |-> [objs[o] EXCEPT !.ver = objs[o].dver, !.mode = objs[o].dmode]]
     /\ pc' = Idle /\ sess' = NoSess /\ emp' = {}
+    /\ vw' = VIdle(vw.gen + 1)
     /\ cnt' = [cnt EXCEPT !.cut = @ + 1]
     /\ UNCHANGED <<fd, dd, dstat, mgen, cat, nver, tidied, ghost>>
 
-World ==
+\* what leaves the view as it is
+WorldBeside ==
     \/ \E d \in Disks, p \in Paths, m \in Modes : URename(d, p, m) \/ UCreate(d, p, m) \/ UMkdir(d, p, m)
     \/ \E d \in Disks, p \in Paths : UDelete(d, p) \/ UReplace(d, p) \/ UEdit(d, p) \/ UChmod(d, p) \/ URmdir(d, p)
     \/ \E d \in Disks : Drop(d) \/ Return(d)
-    \/ Crash \/ PowerCut
+    \/ Crash
 
 -----------------------------------------------------------------------------
 (* §15.12 steps 1 and 2: the mount check, recorded, the session's disks, and the reprise of each. *)
@@ -310,7 +348,9 @@ PassStart ==
     /\ cdisk' = [d \in Disks |-> IF Up(d) THEN "online" ELSE "missing"]
     /\ sess' = [d \in Disks |-> IF Up(d) THEN mgen[d] + 1 ELSE 0]
     /\ pc' = [ph |-> "reprise", d |-> NextIn(0, {d \in Disks : Up(d)})]
-    /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
+    \* the view's operations as the pass reads them when it begins (pass.readViewOps)
+    /\ ops' = [o \in OpIds |-> [ops[o] EXCEPT !.ps = ops[o].view /\ ops[o].st = "planned", !.late = FALSE]]
+    /\ UNCHANGED <<disk, cf, cc, ce, nextOp, cnt, nver, tidy, ghost>>
 
 (* §17.2: a rename, by the identity of §15.1 (the object); a folder made, by the inode its operation journaled right
    after the mkdir: that folder finishes, and takes the mode its operation journaled while it holds nothing, recorded
@@ -384,7 +424,8 @@ RepNext ==
 RepEnd ==
     /\ pc.ph = "reprise" /\ pc.d > NDisks
     /\ pc' = [ph |-> "walk", d |-> NextIn(0, {e \in Disks : InSess(e)})]
-    /\ emp' = {<<ops[o].d, ops[o].p>> : o \in {o \in OpIds : o > tidied /\ ops[o].k = "rename" /\ ops[o].st = "done"}}
+    \* not the view's: the folder a user's rename left is one its user emptied, which stays (catalog.LeftSince)
+    /\ emp' = {<<ops[o].d, ops[o].p>> : o \in {o \in OpIds : o > tidied /\ ops[o].k = "rename" /\ ops[o].st = "done" /\ ~ops[o].view}}
     /\ UNCHANGED <<disk, cat, sess, cnt, nver, tidied, ghost>>
 
 -----------------------------------------------------------------------------
@@ -406,14 +447,14 @@ WalkCommit(d, fs, ds) ==
     LET verdict(f) ==
             LET r == cc[f][d]
                 pl == Place(f, d)
-            IN IF PlannedAt(d, pl) \/ PlannedAt(d, Other(pl)) THEN "unknown"
+            IN IF WalkPlanned(d, pl) \/ WalkPlanned(d, Other(pl)) THEN "unknown"
                ELSE IF fs[pl] = r.obj THEN "there"
                ELSE IF fs[Other(pl)] = r.obj THEN "moved"
                ELSE IF fs[pl] # 0 THEN "replaced"
                ELSE "gone"
         known(o) == \E f \in FileIds : cc[f][d].st = "ok" /\ cc[f][d].obj = o
         atPath(p) == {f \in FileIds : cf[f].on /\ cf[f].path = p}
-        newAt(p) == fs[p] # 0 /\ ~known(fs[p]) /\ ~PlannedAt(d, p)
+        newAt(p) == fs[p] # 0 /\ ~known(fs[p]) /\ ~WalkPlanned(d, p)
         cc1 == [f \in FileIds |-> [e \in Disks |->
                   IF e # d \/ cc[f][e].st # "ok" THEN cc[f][e]
                   ELSE [cc[f][e] EXCEPT !.v = verdict(f), !.to = IF verdict(f) = "moved" THEN Other(Place(f, d)) ELSE 0]]]
@@ -432,7 +473,7 @@ WalkCommit(d, fs, ds) ==
                                                          ELSE NoCopy]]
        /\ cf' = IF pnew = 0 THEN cf ELSE [cf EXCEPT ![g] = [on |-> TRUE, path |-> pnew]]
        /\ ce' = [ce EXCEPT ![d] = [q \in Paths |->
-                   IF PlannedAt(d, q) THEN ce[d][q]
+                   IF WalkPlanned(d, q) THEN ce[d][q]
                    ELSE IF ds[q] = 0 THEN NoEntry
                    ELSE IF ds[q] = ce[d][q].obj THEN ce[d][q]
                    ELSE [obj |-> ds[q], by |-> "user"]]]
@@ -460,6 +501,15 @@ WalkDone ==
    caught up gets it where it sits, the others there, unknown or replaced at the path it leaves get it; a copy gone
    has its row go (Kept: nothing goes to the trash in this model), and a file with no copy left goes. *)
 
+(* journaled-since (flaw 43, the maintainer's remedy of 2026-12-05; pass.touchedSince): a file at a name of an
+   operation of the view journaled since the pass began, its path, where a copy sits or where a walk found it, waits
+   for the next pass, which reads that operation: decided now, a copy the view moved since would read as a user's
+   move. *)
+TouchedSince(f) ==
+    LET names == {cf[f].path} \cup {Place(f, d) : d \in {e \in Disks : cc[f][e].st = "ok"}}
+                 \cup {cc[f][d].to : d \in {e \in Disks : cc[f][e].st = "ok" /\ cc[f][e].v = "moved"}}
+    IN \E o \in OpIds : ops[o].view /\ ops[o].late /\ {ops[o].p, ops[o].q} \cap names # {}
+
 Decide ==
     /\ pc.ph = "decide"
     /\ LET moved(f) == {d \in Disks : InSess(d) /\ cc[f][d].st = "ok" /\ cc[f][d].v = "moved"}
@@ -468,12 +518,16 @@ Decide ==
            \* where it is (solver.wanted, caughtUp); before, the first moved copy by position gave the target
            movers(f) == {d \in moved(f) : cc[f][d].to # cf[f].path}
            target(f) == IF movers(f) = {} THEN cf[f].path ELSE cc[f][Min(movers(f))].to
-           renames(f) == cf[f].on /\ moved(f) # {} /\ ~\E g \in FileIds : g # f /\ cf[g].on /\ cf[g].path = target(f)
-           \* a disk away has its copies unknown: they get old_lpath, as it keeps it until it is back (§15.12)
+           renames(f) == ~TouchedSince(f) /\ cf[f].on /\ moved(f) # {}
+                         /\ ~\E g \in FileIds : g # f /\ cf[g].on /\ cf[g].path = target(f)
+           \* a disk away has its copies unknown: they get old_lpath, as it keeps it until it is back (§15.12); one whose
+           \* old name is where the file goes has it cleared, as a row is never behind itself (solver: atTarget, clear)
            row(f, d) ==
                LET r == cc[f][d] IN
                IF r.st # "ok" THEN r
-               ELSE IF ~InSess(d) THEN IF renames(f) /\ Place(f, d) # target(f) THEN [r EXCEPT !.old = Place(f, d)] ELSE r
+               ELSE IF TouchedSince(f) THEN [r EXCEPT !.v = "none"]
+               ELSE IF ~InSess(d) THEN IF renames(f) THEN [r EXCEPT !.old = IF Place(f, d) = target(f) THEN 0 ELSE Place(f, d)]
+                                       ELSE r
                ELSE IF renames(f)
                THEN CASE r.v = "moved" /\ r.to = target(f) -> [r EXCEPT !.old = 0, !.v = "none"]
                       [] r.v = "moved" /\ r.to = cf[f].path -> [r EXCEPT !.old = r.to, !.v = "none"]
@@ -761,7 +815,8 @@ RenLost ==
    README.md, flaw 74, fixed on 2026-12-10: the record once passed such an operation, and the folder it left was
    never looked at). The second read of the journal that the code makes there, for what another process finished
    beside the run, brings nothing here, where Atoll is one process. *)
-PlannedMoves == {o \in OpIds : ops[o].k = "rename" /\ ops[o].st = "planned"}
+\* not the rename the view's runs under, whose folder the journal never names as left (catalog.FirstPlannedMove)
+PlannedMoves == {o \in OpIds : ops[o].k = "rename" /\ ops[o].st = "planned" /\ ~ops[o].view}
 LookedThrough == IF PlannedMoves = {} THEN nextOp - 1 ELSE Min(PlannedMoves) - 1
 
 RenEnd ==
@@ -833,8 +888,191 @@ RmLost ==
     /\ UNCHANGED <<disk, cf, cc, ce, ops, nextOp, cnt, nver, tidy, ghost>>
 
 -----------------------------------------------------------------------------
+(* A file's rename through Atoll's own view on a disk without RENAME_NOREPLACE (specs.md §17.1, §21.2; migration
+   0035): the operation rename journaled with its row of view_ops, the file known by its inode as the view's look
+   found it, then the calls of a rename through tmp/ as RenMove to RenSync make them, on the mount it was journaled on
+   (ops.Disk.RenameUserThrough). The view presents a copy at its file's path; the folder of the other path is there;
+   no operation is under way at either name (its gate, here). A user's act, counted as one. *)
+VJournal(d) ==
+    /\ Allowed("vrename") /\ vw.ph = "idle" /\ d \in LinkDisks /\ Up(d) /\ nextOp <= MaxOps
+    /\ \E f \in FileIds :
+         LET p == cf[f].path
+             q == Other(p)
+         IN /\ cf[f].on /\ cc[f][d].st = "ok" /\ cc[f][d].old = 0 /\ fv[d][p] = cc[f][d].obj
+            /\ fv[d][q] = 0 /\ dv[d][q] # 0 /\ ~PlannedAt(d, p) /\ ~PlannedAt(d, q)
+            /\ ops' = [ops EXCEPT ![nextOp] = [NoOp EXCEPT !.k = "rename", !.d = d, !.p = p, !.q = q, !.key = fv[d][p],
+                                                !.st = "planned", !.view = TRUE, !.mg = mgen[d], !.vg = vw.gen,
+                                                !.late = pc # Idle]]
+            /\ ghost' = [ghost EXCEPT !.umoved = @ \cup {<<fv[d][p], q>>}]
+    /\ nextOp' = nextOp + 1
+    /\ vw' = [vw EXCEPT !.ph = "vstep", !.d = d, !.o = nextOp, !.s = "journaled", !.mg = mgen[d], !.moved = 0, !.out = "none"]
+    /\ cnt' = [cnt EXCEPT !.user = @ + 1]
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, pc, sess, nver, tidy>>
 
-Atoll ==
+VOk == Up(vw.d) /\ mgen[vw.d] = vw.mg
+VAt(s) == vw.ph = "vstep" /\ vw.s = s /\ VOk
+VTo(s) == vw' = [vw EXCEPT !.s = s]
+\* a failure on a disk that is still there: resolved at once, as its reprise resolves it (Writer.finishRename)
+VFail == VTo("resolve")
+
+VLook ==
+    /\ VAt("journaled")
+    /\ LET op == ops[vw.o] IN
+       IF fv[vw.d][op.p] = op.key /\ fv[vw.d][op.q] = 0 THEN VTo("looked") ELSE VFail
+    /\ UNCHANGED <<disk, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VMove ==
+    /\ VAt("looked")
+    /\ LET d == vw.d
+           op == ops[vw.o]
+           src == fv[d][op.p]
+       IN IF src = 0 \/ fv[d][op.q] # 0
+          THEN VFail /\ UNCHANGED fv
+          ELSE /\ fv' = [fv EXCEPT ![d][Park(vw.o)] = src]
+               /\ vw' = [vw EXCEPT !.s = "tlinked", !.moved = src]
+    /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VTmpLook ==
+    /\ VAt("tlinked")
+    /\ LET d == vw.d
+           op == ops[vw.o]
+       IN IF fv[d][Park(vw.o)] = op.key /\ fv[d][op.q] = 0
+          THEN /\ fv' = [fv EXCEPT ![d][op.q] = op.key]
+               /\ vw' = [vw EXCEPT !.s = "linked", !.moved = op.key]
+          ELSE VFail /\ UNCHANGED fv
+    /\ UNCHANGED <<objs, fd, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VLinkSync ==
+    /\ VAt("linked")
+    /\ fd' = [fd EXCEPT ![vw.d][ops[vw.o].q] = fv[vw.d][ops[vw.o].q]]
+    /\ objs' = SyncObjs(objs, {fv[vw.d][ops[vw.o].q]} \ {0})
+    /\ VTo("lsynced")
+    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VLetGo ==
+    /\ VAt("lsynced")
+    /\ LET d == vw.d
+           op == ops[vw.o]
+       IN /\ fv' = [fv EXCEPT ![d][Park(vw.o)] = 0]
+          /\ fd' = IF fv[d][op.p] = op.key THEN fd ELSE [fd EXCEPT ![d][Park(vw.o)] = 0]
+          /\ VTo(IF fv[d][op.p] = op.key THEN "srclooked" ELSE "after")
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VTake ==
+    /\ VAt("srclooked")
+    /\ LET d == vw.d
+           op == ops[vw.o]
+       IN IF fv[d][op.p] = 0
+          THEN /\ fd' = [fd EXCEPT ![d][Park(vw.o)] = 0]
+               /\ VTo("after") /\ UNCHANGED fv
+          ELSE /\ fv' = [fv EXCEPT ![d][Park(vw.o)] = fv[d][op.p], ![d][op.p] = 0]
+               /\ VTo("taken") /\ UNCHANGED fd
+    /\ ghost' = [ghost EXCEPT !.taken = @ \cup ({fv[vw.d][ops[vw.o].p]} \ {0, ops[vw.o].key})]
+    /\ UNCHANGED <<objs, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, tidy>>
+
+(* Another file, which a program saved at the old name since the look: back to that name when it is free; while that
+   name holds yet another it waits in tmp/, made durable there, both rows planned (ErrWaitsInTmp, which the resolve at
+   once answers too), the caller answered by what the new name holds. *)
+VGive ==
+    /\ VAt("taken")
+    /\ LET d == vw.d
+           op == ops[vw.o]
+           x == fv[d][Park(vw.o)]
+       IN IF x = op.key
+          THEN /\ fv' = [fv EXCEPT ![d][Park(vw.o)] = 0]
+               /\ fd' = [fd EXCEPT ![d][Park(vw.o)] = 0]
+               /\ VTo("after") /\ UNCHANGED objs
+          ELSE IF fv[d][op.p] = 0
+          THEN /\ fv' = [fv EXCEPT ![d][op.p] = x, ![d][Park(vw.o)] = 0]
+               /\ fd' = [fd EXCEPT ![d][op.p] = x, ![d][Park(vw.o)] = 0]
+               /\ objs' = SyncObjs(objs, {x})
+               /\ VTo("after")
+          ELSE /\ fd' = [fd EXCEPT ![d][Park(vw.o)] = x]
+               /\ objs' = SyncObjs(objs, {x})
+               /\ vw' = VIdle(vw.gen)
+               /\ UNCHANGED fv
+    /\ UNCHANGED <<dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VAfter ==
+    /\ VAt("after")
+    /\ IF fv[vw.d][ops[vw.o].q] = ops[vw.o].key THEN VTo("moved") ELSE VFail
+    /\ UNCHANGED <<disk, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+VSync ==
+    /\ vw.ph = "vstep" /\ vw.s \in {"moved", "tsynced"} /\ VOk
+    /\ LET op == ops[vw.o]
+           n == IF vw.s = "moved" THEN op.q ELSE op.p
+       IN /\ fd' = [fd EXCEPT ![vw.d][n] = fv[vw.d][n]]
+          /\ objs' = SyncObjs(objs, {fv[vw.d][n]} \ {0})
+    /\ VTo(IF vw.s = "moved" THEN "tsynced" ELSE "ssynced")
+    /\ UNCHANGED <<fv, dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+(* The commit of the view's row and of the operation (catalog.FinishViewOp): no row of a copy, which a pass gives. *)
+VCommit ==
+    /\ vw.ph = "vstep" /\ vw.s \in {"ssynced", "rcommit"}
+    /\ LET op == ops[vw.o]
+           out == IF vw.s = "ssynced" THEN "done" ELSE vw.out
+       IN /\ ops' = [ops EXCEPT ![vw.o].st = out]
+          /\ ghost' = Flag(ghost, "inv7", out = "done" /\ ~NamesDurable(vw.d, op.p, op.q, op.key))
+    /\ vw' = VIdle(vw.gen)
+    /\ UNCHANGED <<disk, cf, cc, ce, cdisk, nextOp, pc, sess, cnt, nver, tidy>>
+
+(* ops.ResolveViewRename, at once or by a reprise of the view: what tmp/ holds first (UnparkedOf); a file that still
+   waits there leaves both rows planned; otherwise the table of §17.2, by the inode alone: at its new name, done, its old
+   name let go of when it leads to the file still; undone otherwise, whatever the new name holds staying. Each name is
+   made durable; the commit is a step of its own. *)
+VResolve ==
+    /\ VAt("resolve")
+    /\ LET d == vw.d
+           o == vw.o
+           op == ops[o]
+           v0 == UnparkedOf(fv[d], op.p, op.q, Park(o), op.key)
+           sr == Seen(v0[op.p], op.key)
+           tg == Seen(v0[op.q], op.key)
+           v1 == IF tg = "same" /\ sr = "same" THEN [v0 EXCEPT ![op.p] = 0] ELSE v0
+       IN IF v0[Park(o)] # 0
+          THEN /\ fd' = [fd EXCEPT ![d][Park(o)] = v0[Park(o)]]
+               /\ objs' = SyncObjs(objs, {v0[Park(o)]})
+               /\ vw' = VIdle(vw.gen)
+               /\ UNCHANGED fv
+          ELSE /\ fv' = [fv EXCEPT ![d] = v1]
+               /\ fd' = [fd EXCEPT ![d][op.p] = v1[op.p], ![d][op.q] = v1[op.q], ![d][Park(o)] = v1[Park(o)]]
+               /\ objs' = SyncObjs(objs, {v1[op.q]} \ {0})
+               /\ vw' = [vw EXCEPT !.s = "rcommit", !.out = IF tg = "same" THEN "done" ELSE "undone"]
+    /\ UNCHANGED <<dv, dd, dstat, mgen, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+(* A step on a disk that cannot be relied on: both rows planned, for the view's reprise (ops.ErrDiskLost). *)
+VLost ==
+    /\ vw.ph = "vstep" /\ vw.s \notin {"ssynced", "rcommit"} /\ ~VOk
+    /\ vw' = VIdle(vw.gen)
+    /\ UNCHANGED <<disk, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+(* The view's reprise (Writer.reprise): of an operation of its own left planned, at its start, a run after the one
+   that journaled it, or while it runs, once its disk is back on a mount of its own (Writer.Recheck), and not while a
+   file waits in tmp/ for a name another holds. *)
+VReprise ==
+    /\ vw.ph = "idle"
+    /\ LET R == {o \in OpIds : /\ ops[o].view /\ ops[o].st = "planned" /\ Up(ops[o].d)
+                               /\ (vw.gen # ops[o].vg \/ mgen[ops[o].d] # ops[o].mg) /\ ~RenWaits(ops[o].d, o)}
+       IN /\ R # {}
+          /\ vw' = [vw EXCEPT !.ph = "vstep", !.d = ops[Min(R)].d, !.o = Min(R), !.s = "resolve",
+                              !.mg = mgen[ops[Min(R)].d], !.moved = 0, !.out = "none"]
+    /\ UNCHANGED <<disk, cat, pc, sess, cnt, nver, ghost, tidy>>
+
+(* The view killed, its next start a run of its own. *)
+VCrash ==
+    /\ cnt.crash < MaxCrash /\ vw.ph = "vstep"
+    /\ vw' = VIdle(vw.gen + 1)
+    /\ cnt' = [cnt EXCEPT !.crash = @ + 1]
+    /\ UNCHANGED <<disk, cat, pc, sess, nver, ghost, tidy>>
+
+View ==
+    \/ VLook \/ VMove \/ VTmpLook \/ VLinkSync \/ VLetGo \/ VTake \/ VGive \/ VAfter \/ VSync \/ VCommit \/ VResolve
+    \/ VLost \/ VReprise
+
+-----------------------------------------------------------------------------
+
+AtollSteps ==
     \/ PassStart \/ RepOp \/ RepCommit \/ RepNext \/ RepEnd
     \/ WalkStart \/ WalkEnd \/ WalkDone \/ Decide
     \/ RenPick \/ RenParent \/ MkMake \/ MkSync \/ MkCommit \/ RenJournal \/ RenLook \/ RenMove \/ RenTmpLook \/ RenLinkSync \/ RenLetGo
@@ -842,11 +1080,20 @@ Atoll ==
     \/ RenAfter \/ RenSync \/ RenCommit \/ RenLost \/ RenEnd
     \/ Tidy \/ RmRemove \/ RmSync \/ RmCommit \/ RmLost
 
-Next == Atoll \/ World
+\* Atoll's process, which leaves the view's as it is
+Atoll == AtollSteps /\ UNCHANGED vw
+
+World ==
+    \/ WorldBeside /\ UNCHANGED vw
+    \/ PowerCut
+    \/ \E d \in Disks : VJournal(d)
+    \/ VCrash
+
+Next == Atoll \/ World \/ View
 
 Spec == Init /\ [][Next]_vars
 
-FairSpec == Spec /\ WF_vars(Atoll) /\ \A d \in Disks : WF_vars(Return(d))
+FairSpec == Spec /\ WF_vars(Atoll) /\ WF_vars(View) /\ \A d \in Disks : WF_vars(Return(d) /\ UNCHANGED vw)
 
 -----------------------------------------------------------------------------
 (* Invariants. *)

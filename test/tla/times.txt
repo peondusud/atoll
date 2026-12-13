@@ -10,7 +10,8 @@
 # onto a name of another disk, ViewReplace*, and GatedViewFolders, whose states grew with it, and for
 # ViewFoldersNoReplace and its twin, of observation 20, and on 2026-12-11 for ScrubWholeRead, for ScrubBesideAway
 # and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect, and on 2026-12-12
-# for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*. An instance this file
+# for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*, and on 2026-12-13 for the three
+# of the view's rename in Rename.tla, RenameViewTmp*. An instance this file
 # does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
 # a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -289,6 +290,9 @@
 8 RenameLinkBack
 5 RenameLive
 159 RenameUsers
+244 RenameViewTmp
+16 RenameViewTmpFailLive
+25 RenameViewTmpLive
 2 ScrubBesideAway
 1 ScrubBesideLive
 2 ScrubCoarse

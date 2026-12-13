@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The view's rename through `tmp/` in `Rename.tla`, 2026-12-13 (TODO.md, Tests, models and CI)
+
+In the commit "Model the view's rename through tmp/ in Rename.tla". The task "No model holds the view's rename under its operation of `ops`": `Rename.tla`'s user act "vrename", a process of its own beside Atoll's (`vw`), renames through `tmp/` on a disk without `RENAME_NOREPLACE` the copy at its file's path, its operation journaled as the view's, knowing its file by the inode alone and writing no row; a failure on a disk still there resolved at once, a file taken from the old name waiting in `tmp/`, the view's reprise at its start and on a disk back on a mount of its own (`VJournal` to `VReprise`, `VCrash`). New instances, each passing: `RenameViewTmp` (8,826,452 states), `RenameViewTmpLive` (224,635), `RenameViewTmpFailLive` (153,562); the seven before pass, `RenameLink` and `RenameUsers` with fewer states, by the second fix below. Five probes, each with one mechanism taken out, each fail: Atoll's reprise taking the view's operations (`NoUserDataLost`, `OneRowAnObject`), no recheck (liveness), a failure left planned (liveness of `RenameViewTmpFailLive`), no journaled-since wait and no names planned at the pass's start (`RenamesAreUsers`).
+
+Two modelling mistakes found by TLC and fixed (README, Rename.tla, Modelling mistakes): the walk read the planned names at its end, where the pass reads them at its start, the view's included, and holds a file at the names of one the view journaled since; and a copy on a disk away whose old name its file came back to kept it, where the code clears it (`atTarget`). No flaw: the code does what the model now does. Choices made alone: CONFIRM.md, 161 to 164.
+
 ## The models of flaws 80 and 81, 2026-12-12 (TODO.md, item 5)
 
 - `ViewNames.tla`: on a disk failed, the folder entries follow the view's renames and removals of folders done there, where the entry records the folder the operation keyed on that disk or it keyed none there (`FoldOn`, `FoldsCarried`), and the copies below a folder the view renamed are read as moved along (`CarriedOn`), as `jobs.carryFolders` and `jobs.carriedOut` do (flaw 81, "carried out, folders too"); a folder's make done on a disk failed or taken out is taken in as moot (`CarriedMoot`, flaw 80, "gone with its disk").
