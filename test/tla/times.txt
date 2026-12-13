@@ -52,6 +52,8 @@
 108 Chain
 6 Collisions
 8 CollisionsFold
+21 CollisionsLive
+17 CollisionsFoldLive
 23 Conflicts
 11 ConflictsCorrupt
 4 ConflictsCorruptLive

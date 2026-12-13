@@ -12,7 +12,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **Liveness**: `Collisions.tla` has none (6 instances, all safety); `MCBalance`, `Conflicts`, `Guards`, `Trash` and `ViewMove` have one instance each that checks it.
+- **Liveness**: `MCBalance`, `Conflicts`, `Guards`, `Trash` and `ViewMove` have one instance each that checks it.
 - **A `Flaw*` configuration shown to find its flaw again with its remedy out**: every one sets `Fixes = {}` and expects a pass, so none shows it still tells its flaw.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.

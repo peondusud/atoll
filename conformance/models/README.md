@@ -2212,6 +2212,16 @@ A model of its own, `Collisions.tla` with `MCCollisions.tla` (2026-11-25), of §
 | `WritesNoCollision` | §15.7, §12.4: Atoll never writes a name that collides with one N holds, whoever made it, one no walk found yet included (until flaws 24 and 25 were fixed, only Atoll's or one the catalog recorded, §15.7's stated limit then) |
 | `CopiesAtTheirNames` | 6: a copy Atoll wrote on N is at its name, to the byte, where the catalog says it sits |
 
+Liveness since 2026-12-13, which the module had none of: `FairSpec` gives weak fairness to the pass's walk and its plan, to each replica job and each rename of a copy behind, and to each folder's job; a user's acts are not fair, and come `MaxActs` times at most, so that a behaviour ends with the passes and the jobs alone.
+
+| Property | Checks |
+|---|---|
+| `CatalogFollows` | each file S holds ends at its path in the catalog, what the view made and a folder renamed on S taken in by a walk |
+| `EventuallyQuiet` | the jobs end, and nothing is left that a pass or a job would change: no plan that places, no copy behind whose rename runs, no job queued |
+| `EventuallyAtNames` | a file free of every collision, no other file of the catalog, no copy on N and no folder on N, whoever made it, having its path or a name that collides with it (`Free`), ends with its copy on N at its name (§15.7) |
+
+Both instances pass (below). A probe with the fairness of the rename of a copy behind taken out, `CollisionsLive` on a copy of the module, gives a liveness violation at 33,135 states, so that the properties are not met by the model's shape alone.
+
 §15.7 also says that nothing is changed automatically: no action of Atoll, in the model as in the code, renames or removes a name to end a collision. A folder a user made directly on N is renamed only by a folder's job, which takes there a rename the user made of that very name on S (§15.12), as TLC showed once a check of it flagged that (Modelling mistakes, below).
 
 Measured on 2026-11-25 with `test/tla/run.sh`, 2 workers, in the run of the whole set once flaws 24 to 26 were fixed (above):
@@ -2220,6 +2230,8 @@ Measured on 2026-11-25 with `test/tla/run.sh`, 2 workers, in the run of the whol
 |---|---|---|---|---|
 | `Collisions` | pass | Films/a on S, Other/a on S and N, a third file the view may make, file names a and b: a user renaming a file or a folder on S, writing a new file through the view or making a folder on N, four times; N finds names by their bytes | 282,868 | 7 s |
 | `CollisionsFold` | pass | `Collisions`' pool, a and A sharing a key, N finding names by their key | 202,911 | 5 s |
+| `CollisionsLive` | pass | 2026-12-13: `Collisions`' pool under `FairSpec`, with `CatalogFollows`, `EventuallyQuiet` and `EventuallyAtNames` | 282,868 | 21 s |
+| `CollisionsFoldLive` | pass | 2026-12-13: `CollisionsFold`'s pool under `FairSpec`, with the same three properties | 202,911 | 17 s |
 | `FlawCollisionRename` | pass | flaw 24, fixed: a rename on S taken to N before the copy of a file of the folder of the other case | 69 | 1 s |
 | `FlawCollisionView` | pass | flaw 24, fixed: a new file through the view, not taken in, before the plan | 11 | 1 s |
 | `FlawCollisionMoved` | pass | flaw 24, fixed: a file renamed on S while its copy waits, a and A sharing a key | 63 | 1 s |

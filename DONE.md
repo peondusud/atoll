@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Liveness for `Collisions.tla`, 2026-12-13
+
+`Collisions.tla`, whose six instances checked safety alone, has `FairSpec` (the walk, the plan, each replica job, each rename of a copy behind and each folder's job weakly fair, a user's acts not) and three properties: `CatalogFollows`, `EventuallyQuiet` (`~ENABLED` of the passes' and jobs' steps, as `Balance.tla`'s `EventuallySettled`) and `EventuallyAtNames`, a file free of every collision ending with its copy on N at its name (`conformance/models/README.md`, Name collisions on NTFS). `CollisionsLive` (282,868 states) and `CollisionsFoldLive` (202,911) pass; a probe with the rename's fairness taken out gives a liveness violation at 33,135 states. No flaw found.
+
 ## The maintainer's answers of 2026-12-13, about 12:25 UTC
 
 Four answers, each the recommended one, to the questions TODO.md held since 2026-12-10 and one found answering them:
