@@ -12,12 +12,12 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: eleven (`FlawViewFolderMadeAgainOnMaker`, `FlawViewWaitedOldName`, `FlawViewFileBackInFolderLive`, the four of flaws 36 and 37, `FlawViewFolderChainMoot`, `FlawViewFolderBornAfterLive`, `FlawViewFolderPlannedLive`, `FlawViewFolderMadeAgainMissed`): name the part of the module that holds each, or take its flaw back within reach; `FlawViewFolderOntoTakenLive` and `FlawViewFolderBackThenOnLive` are still to probe (`conformance/models/README.md`, ViewNames' How sensitive it is).
+- **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: eleven (`FlawViewFolderMadeAgainOnMaker`, `FlawViewWaitedOldName`, `FlawViewFileBackInFolderLive`, the four of flaws 36 and 37, `FlawViewFolderChainMoot`, `FlawViewFolderBornAfterLive`, `FlawViewFolderPlannedLive`, `FlawViewFolderMadeAgainMissed`): name the part of the module that holds each, or take its flaw back within reach (`conformance/models/README.md`, ViewNames' How sensitive it is). `GatedFlawViewFolderBackThenOnLive`, the CI's form of flaw 44's instance, does not find the flaw with the chain's following out, which the instance without the gate does, by hand only.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
-  - no instance has a user's edit in place with a deletion through the view on a `fuseblk` disk, and no invariant counts a second name of a trashed copy left durable in `tmp/`;
+  - no invariant of `Replication.tla` says that the view's deletion leaves at the path an edit made between its two looks (`ViewDeleteLinkEdit` reaches it; the edit goes to the trash, kept there), nor that a change of copies set aside alone is no modification (`AsideRewrite` reaches it; `Adoption.tla` judges it);
   - `Scrub.tla` has no file without a hash, and the part made again is in no model;
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;

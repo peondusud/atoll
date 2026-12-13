@@ -355,6 +355,7 @@
 165 TwoFilesLive
 3 ViewDelete
 4 ViewDeleteLink
+16 ViewDeleteLinkEdit
 4 ViewDeleteLost
 17 ViewFailedFoldersLive
 19 ViewFailedFoldersRemovedLive

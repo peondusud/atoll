@@ -2564,6 +2564,12 @@ Inv12_JournalFirst ==
     /\ \A d \in Disks, f \in Files : Guard # "none" =>
         ((vol[d][Ln(f)] # 0 \/ dur[d][Ln(f)] # 0) => \E p \in OpIds : ops[p].k = "link" /\ ops[p].d = d /\ ops[p].f = f)
 
+(* §17.1, Without RENAME_NOREPLACE (2026-12-13: the review of 2026-12-09 found no invariant on it): a move to the trash
+   through tmp/ resolved, done or undone, leaves no name of its own in tmp/, visible or durable, so that no second name
+   of a copy, the trash's or the path's, outlives the operation there, where no reprise would look for it. *)
+TmpLetGo == \A d \in Disks, p \in OpIds :
+    ops[p].k = "trash" /\ ops[p].d = d /\ ops[p].st \in {"done", "undone"} => vol[d][T(p)] = 0 /\ dur[d][T(p)] = 0
+
 (* 13. Never two copies of a file on one physical disk: no plan queues one where a disk on the same physical disk
    holds a copy of it. *)
 Inv13_OnePhysicalDisk == "inv13" \notin ghost.flags
