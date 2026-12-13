@@ -7,11 +7,15 @@ Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons
 - **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `1e97504`, pushed on 2026-12-13 at 00:32 UTC, every check passed locally; pull request #40 from it to `main`, ready, its CI running again on that head: the maintainer's to merge.
 - **The release** `v0.1.1`: tagged on `f0a8740` once the CI of `main` passed there, `release.yml` passed and drafted it with seven files; its contracts frozen in `conformance/frozen/v0.1.1.json` (`8053a96`). The maintainer publishes it.
 - **Built since the last status**: the models of flaws 80 and 81 in `ViewNames.tla` (`afe98a3`, item 5), and the view's rename through `tmp/` in `Rename.tla` (`1e97504`, Tests, models and CI), each mechanism told apart by a probe; two modelling mistakes of `Rename.tla` fixed with it (conformance/models/README.md). No flaw found.
-- **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy; no model expects a failure.
+- **Flaws**: one open, flaw 84, found on 2026-12-13 by reading the code and shown by a scenario, waiting for the maintainer's remedy (below). Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy; no model expects a failure.
 - **Checks.** `afe98a3`: lint, the scenarios, the view's 79 CI instances and the 54 run by hand (00:26 UTC) passed. `1e97504`: lint and the scenarios passed, and the ten instances of `Rename.tla` (no Go code changed, so neither the race detector nor qemu ran again).
 - **Running**: the mutation scores of `fsx` and `disks`, measured for a gate (Tests, models and CI: six packages have none), on `1e97504`, to about 01:45 UTC.
 - **Next**: the links of the guard in `Rebuild.tla` (Tests, models and CI); then the other packages without a mutation gate.
 - **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; pull request #40 to merge; lines 158 to 164 of the register (CONFIRM.md), choices made alone about the models, none touching data or a contract.
+
+## Waiting for the maintainer's remedy (2026-12-13)
+
+- **Flaw 84: a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file, sends that data to the trash as that file's** (`conformance/models/README.md`, Rebuild.tla, with its steps and four candidate remedies; `conformance/models/flaws/link-guard-rebuild-disk-missing.json`, which fails). Nothing is lost, but a file deleted around Atoll before the rebuild is recorded in the trash as an earlier version of another file. Recommended: (a) "journaled links". The model of the guard's links in `Rebuild.tla` (Tests, models and CI) waits for the remedy, which it is to check.
 
 ## Decided by the maintainer on 2026-12-12, about 10:45 UTC, to build after `v0.1.1`
 
