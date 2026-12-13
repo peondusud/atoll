@@ -2,6 +2,11 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A part that cannot be read back in `Copies.tla`, 2026-12-13
+
+- **Two gaps read and closed without a model change**: the view's deletion moving an edit made between its two looks to the trash is what §17.1's steps say (only an edit before the look in `tmp/` stays at the path), and `NoUserDataLost` keeps it; a change of copies set aside alone is judged by `Adoption.tla`'s `PoolVersionStays`, `NoCopyGoesStale` and `LastWordKept`, an invariant of `Replication.tla` restating `ModifyFile`'s own condition. The rows of `ViewDeleteLinkEdit` and `AsideRewrite` say so.
+- **The part made again** (`MaxBad`, `PartBad`), for a gap the review of 2026-12-09 named: a part not yet read back gets a chunk its disk cannot read; the copy's read back fails on a disk that confirms, and the part is removed, its operation undone, its job queued again to make it from nothing (§14.2; the maintainer's decision 3 of 2026-12-09 and his answer of 2026-12-10). New invariant `NoUnreadPartPlaced`; three instances, `ParallelBadPart`, `ParallelBadPartLive` (`EventuallySettled`) and `ParallelRefreshBad`; every earlier instance keeps its states (`MaxBad = 0`). The read back's check and the part's removal each shown held, taken out in a copy of the module. TLC found no flaw.
+
 ## A file with no hash in `Scrub.tla`, 2026-12-13
 
 - **The read for the hashes of a file with none** (`NoHash`, the act "hash"), for a gap the review of 2026-12-09 named: its copies read in turn, a part that cannot be read making a copy `corrupt`, the first copy read the file's hash, a copy that differs a conflict, held when the file is corrupt; no healthy copy without a hash, so that a corrupt copy is repaired once the file has one (decision 3 of 2026-12-09). Four instances, `ScrubHashless`, `ScrubHashlessThree`, `ScrubHashlessCoarse` and `ScrubHashlessLive` (`EventuallyHashed`, `EventuallyHealed`); the looks before and after a copy's read each shown held, taken out in a copy of the module.

@@ -287,10 +287,13 @@
 19 NestedSubLive
 1 ObsAdoptionLevel
 124 Parallel
+38 ParallelBadPart
+121 ParallelBadPartLive
 39 ParallelFill
 42 ParallelLive
 67 ParallelLiveLost
 88 ParallelRefresh
+2 ParallelRefreshBad
 2 ParallelRefreshLive
 33 ParallelSpread
 1 ParallelTight

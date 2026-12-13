@@ -17,8 +17,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
-  - no invariant of `Replication.tla` says that the view's deletion leaves at the path an edit made between its two looks (`ViewDeleteLinkEdit` reaches it; the edit goes to the trash, kept there), nor that a change of copies set aside alone is no modification (`AsideRewrite` reaches it; `Adoption.tla` judges it);
-  - the part a copy made again keeps is in no model (`Scrub.tla` has a file without a hash since 2026-12-13);
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;
   - no model has a clock that can be set back, nor a backup of the catalog put back;
@@ -26,7 +24,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Tests
 
-- **For the Rust version**: 60 of 63 loop-device files import `internal/`, as break glass did before `TestBreakGlassThroughTheBinary`; none of the scenarios runs `atoll mount`.
+- **For the Rust version**: 63 of 69 loop-device files import `internal/`, as break glass did before `TestBreakGlassThroughTheBinary`; none of the scenarios runs `atoll mount`.
 - **Break glass** runs on two disks: a pool of more disks is left.
 - A pass with the copy a view's move left still at its path, on a full disk with no `tmp/` and no room for it among the ways: a test in `internal/jobs`, then the loop-device case's end.
 - A loop-device test that maps one extent of a file to `error` under a mount that stays live, for the scrub, the copy and the reads for the hashes: only the fault layer of `internal/fsx` makes a read fail on a disk that confirms today.
