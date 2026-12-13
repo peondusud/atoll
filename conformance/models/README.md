@@ -803,11 +803,13 @@ A model of its own, `ViewMove.tla` with `MCViewMove.tla` (2026-11-23): `view.mov
 | `ViewPresentsLatest` | 14, §21.2: while the view runs and both disks are there, the path presents what the program last wrote, as long as no user wrote to a disk directly since: never nothing between the two disks |
 | `Inv12_JournalFirst` | 12: every part and every entry of the trash is named by an operation of that disk, and a name in `tmp/` of a removal from its path only while that removal is planned |
 | `EventuallyResolved` | liveness, with fairness: no move stays planned |
+| `EventuallyResolvedOrWaits` | liveness, with fairness (2026-12-13): every move is resolved but a removal through `tmp/` whose path a save took meanwhile, which waits, planned, while that file holds the name, as the maintainer decided on 2026-12-10 (flaw 72, §21.2) |
 
 | Instance | Expects | What it explores | States | Time |
 |---|---|---|---|---|
 | `ViewMove` | pass | the move, the trash with room or without; a user once, on either disk, a save among what they do; `atoll mount` stopped once, the power cut once, a disk lost once | 46,102 | 3 s |
 | `ViewMoveLive` | pass | liveness: the move, a user once, `atoll mount` stopped once, a disk lost once and mounted again in time | 7,138 | 2 s |
+| `ViewMoveCutLive` | pass | 2026-12-13, `ViewMove`'s pool under `FairSpec`: the trash with room or without, a user's save among what they do, the power cut once; `EventuallyResolvedOrWaits` | 46,102 | 4 s |
 | `FlawMoveRecheckOpen` | pass | flaw 15, fixed: the move, the target lost once, no user, with the remedy | 612 | 1 s |
 | `FlawMoveTargetGone` | pass | flaw 17, fixed: the move, a user's deletion once, on either disk, with the remedy | 83 | 1 s |
 | `FlawLeftSaved` | pass | flaw 72, fixed: the same as `ViewMove` with a user twice, so that a file saved as the removal runs may find its path taken again | 408,753 | 8 s |
@@ -2305,7 +2307,11 @@ Measured on 2026-11-25 with `test/tla/run.sh`, 2 workers, in the run of the whol
 |---|---|---|---|---|
 | `Conflicts` | pass | a file in conflict, version 1 on disk 1, presented, version 2 on disk 2: a user writing, saving or deleting on either disk three times, a program writing through the view, a disk lost once, and `atoll conflicts resolve --keep` either disk | 2,677,679 | 23 s |
 | `ConflictsCorrupt` | pass | disk 1's copy rotted, disk 2's healthy, presented: a user writing or saving three times, a program writing through the view, a disk lost once, the repair by chunk, then `atoll conflicts resolve` | 1,042,037 | 11 s |
+| `ConflictsCorruptLive` | pass | liveness, `EventuallyDecided` under `LiveSpec` (2026-12-12): disk 1's copy rotted, disk 2's healthy; a user writing, saving or deleting twice, a program writing through the view, a disk lost once | 123,991 | 4 s |
+| `ConflictsCorruptWideLive` | pass | 2026-12-13, the same with a user three times, as many as `ConflictsCorrupt`'s | 1,354,347 | 27 s |
 | `FlawConflictViewWrite` | pass | flaw 26, fixed: a program writing through the view during `atoll conflicts resolve` | 141 | 1 s |
+
+`EventuallyDecided`, liveness of §16.1: once the repair can run and each disk lost comes back, a corrupt file is decided, repaired, or a conflict where a copy holds another version, or left corrupt only where nothing is healthy and nothing is another version. `LiveSpec` makes the repair's look and write weakly fair and a disk coming back. Taken out, the write's fairness breaks it in `ConflictsCorruptWideLive` (167,349 states, 2026-12-13): it is not vacuous. A file in conflict from the start never becomes corrupt, so `Conflicts`' own pool has no liveness instance: the property would hold there by default.
 
 ### Flaw 26: a write opened through the view on a copy a resolve sends to the trash goes there
 
@@ -2365,6 +2371,7 @@ Measured on 2026-11-25 with `test/tla/run.sh`, 2 workers, once flaw 27's remedy 
 | `GuardsMod` | pass | two files, the mass-modification guard tripping past one within a pass, its day past one within three; a user rewriting on D, editing on E, unmounting D, or the daemon stopping, four times in all; confirm and reject | 3,658,469 | 35 s |
 | `GuardsBoth` | pass | both guards at once: a user deleting, putting back, rewriting on D, editing on E, or the daemon stopping, three times in all; every answer | 162,930 | 4 s |
 | `GuardsLive` | pass | `EventuallySettled`: both guards, a user deleting, putting back, rewriting, unmounting D, or the daemon stopping, three times in all, every guard answered | 54,155 | 3 s |
+| `GuardsModLive` | pass | 2026-12-13, `GuardsMod`'s pool under `LiveSpec`: `EventuallySettled`, the mass-modification guard tripping within a pass and within its day, a user rewriting, editing, unmounting D or the daemon stopping four times in all | 3,658,469 | 3 min 38 s |
 | `FlawGuardRejectLapsed` | pass | flaw 27, fixed: a reject that lapses before the pass that decides what it covered | 41,517 | 2 s |
 | `FlawGuardRejectSuperseded` | pass | flaw 27, fixed: a later hold confirmed before the pass that decides what a reject covered | 352,449 | 5 s |
 
@@ -2450,6 +2457,7 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers, once flaw 28's remedy 
 | `TrashAtOnce` | pass | the purge at once of the transfer and the view's move, with the link guard; a user deleting or editing a copy, unmounting a disk, or Atoll killed, three times in all; the purge for room | 2,370,075 | 37 s |
 | `TrashInPlace` | pass | the removal at its path after its look, the guard off; a user deleting or editing a copy, unmounting a disk, or Atoll killed, three times in all; the purge by expiry | 286,352 | 7 s |
 | `TrashLive` | pass | `PurgeSettles`: the link guard, restores, the purge for room; a user deleting or replacing a copy, unmounting a disk, or Atoll killed, twice in all | 277,659 | 16 s |
+| `TrashGuardLive` | pass | 2026-12-13, `TrashGuard`'s pool under `LiveSpec`: `PurgeSettles`, the link guard, a user deleting or replacing a copy around Atoll, or Atoll killed, three times in all, the purge for room | 817,450 | 49 s |
 | `TrashLooks` | pass | the purge looks first, whatever for (2026-12-10), the guard off: disk 1's copy surplus, prune, then the purge by expiry, for room and with `--older-than`; a user deleting or replacing the copy that stays, a disk lost or mounted read-only, or Atoll killed, three times in all | 2,657,669 | 40 s |
 | `FlawTrashSurplusPruned` | pass | flaw 28, fixed: prune, the guard off | 35,468 | 2 s |
 | `FlawTrashSurplusAtOnce` | pass | flaw 28, fixed: the purge at once of the transfer, the guard off | 590,431 | 12 s |
@@ -2930,14 +2938,15 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers. Disk 1 holds the mispl
 | `BalanceEdits` | pass | the same, a user editing the file twice, on disks 1 or 2, or editing and deleting it | 1,608 | 1 s |
 | `BalanceCreate` | pass | the same, a user's own file written at the file's name on disk 3, the target, while the balance copies there, or an edit, twice in all | 1,986 | 2 s |
 | `BalanceRename` | pass | the same, a user renaming the file on disk 1 or 2, or editing it, twice in all | 4,984 | 1 s |
-| `BalanceWorld` | pass | the same, disk 1, 2 or 3 lost, mounted read-only, drained or filled past its room, twice in all | 13,436 | 2 s |
+| `BalanceWorld` | pass | the same, disk 1, 2 or 3 lost, mounted read-only, drained or filled past its room, twice in all | 12,724 | 2 s |
 | `BalanceShared` | pass | four disks, 3 and 4 filesystems of one physical disk, the user copy on 3: the copy on disk 1 can go to disk 2 alone; disk 2 or 3 filled or lost, and a user editing the file, once each | 4,239 | 2 s |
 | `BalanceFull` | pass | disk 3 with no room past `min_free`: no target, the copy on disk 1 stays; a user editing the file once | 7 | 1 s |
 | `BalanceEnospc` | pass | disk 3's room taken by other files, before or while the copy is made there, ENOSPC; disk 3 read-only once | 168 | 1 s |
 | `BalanceOriginals` | pass | `atoll balance --move-originals`: the file at level 1, its user copy on disk 1, unlisted, moved to disk 2 or 3, the copy made there the user copy; a user editing or deleting it once | 1,224 | 2 s |
 | `BalanceOriginalsBoth` | pass | `--move-originals` at level 2: the user copy on disk 1 and an Atoll copy on disk 2, unlisted with disk 1, the listed disks 3 and 4; disk 3 or 4 lost or filled once | 8,803 | 2 s |
-| `BalanceMixed` | pass | four disks: the user copy on 2, the Atoll copy on 1, unlisted, the listed disks 2, 3 and 4; a user editing, deleting or renaming the file, or writing a file of their own at its name, once; disk 1, 3 or 4 lost, read-only, drained or filled once | 109,436 | 6 s |
+| `BalanceMixed` | pass | four disks: the user copy on 2, the Atoll copy on 1, unlisted, the listed disks 2, 3 and 4; a user editing, deleting or renaming the file, or writing a file of their own at its name, once; disk 1, 3 or 4 lost, read-only, drained or filled once | 107,272 | 6 s |
 | `BalanceLive` | pass | liveness: the move, a user editing the file once, disk 1 or 3 lost or read-only once, Atoll killed once: the pool settles | 5,960 | 15 s |
+| `BalanceMixedLive` | pass | 2026-12-13, `BalanceMixed`'s pool under `LiveSpec`: `EventuallySettled` | 107,272 | 20 min 35 s |
 
 `BalanceLive` checks `EventuallySettled` under `LiveSpec`: each step of a run weakly fair; a run starting, each family of a pass's steps and the reprise strongly fair, as they wait for the catalog's lock; and a disk coming back weakly fair.
 
@@ -2958,6 +2967,7 @@ Each mechanism taken out, in a copy of the module not kept: the plan's look at t
 
 ### Modelling mistakes, found by TLC and fixed
 
+- A copy on a disk draining was misplaced in the model, never in the code: `solver.misplaced` passes over a copy that does not count (`solver.counts`), as one on a disk draining. `BalanceMixedLive`, the first liveness instance where a disk drains (2026-12-13), found a run that starts again and again for such a copy, its retire refused each time, as it should be, since the copy counts for nothing (109,436 states). `Misplaced` asks now that the copy count; `BalanceWorld` and `BalanceMixed` reach 12,724 and 107,272 states, every instance of the module passes.
 - `NoOnlyVersionMoved` asked that no version a balance sends to the trash be the only one: a user's edit of the new copy after the retire's look makes the old copy's version superseded, not lost; the invariant asks it of the version the user wrote last.
 - The marks canceled a pending copy beyond the level while its job's operation was planned: the reprise then undid a copy already at its name, and a pass recorded it as a user's file never verified, which no retire takes for a copy that stays. §13.4 never cancels such a copy (flaw 2's remedy).
 - The liveness's fairness, one condition for every step of a pass, let the marks stand in for the check: each family of steps has its own now.

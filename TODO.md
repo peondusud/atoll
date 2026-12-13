@@ -2,9 +2,9 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-13, about 12:20 UTC)
+## Where things stand (2026-12-13, about 13:20 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` goes on from it, pull request #41 a draft. Two commits on `beta` not pushed yet, `1e4d8acc` and `f0e79a76`, their race, lint and scenarios running.
+- **Branches.** `origin/main` holds pull request #40; `origin/beta` goes on from it, pull request #41 a draft.
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
 - **The register** (CONFIRM.md): empty, its next line 169.
 - **Flaws**: none open; flaw 85 fixed on 2026-12-13 with the maintainer's remedy "failed out".
@@ -12,7 +12,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **Liveness**: `MCBalance`, `Conflicts`, `Guards`, `Trash` and `ViewMove` have one instance each that checks it.
 - **A `Flaw*` configuration shown to find its flaw again with its remedy out**: every one sets `Fixes = {}` and expects a pass, so none shows it still tells its flaw.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.

@@ -12,9 +12,10 @@
 # and ScrubBesideLive, for ConflictsCorrupt, whose states grew, for ScrubPassUnread and for ViewReplaceDirect, and on 2026-12-12
 # for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*, and on 2026-12-13 for the three
 # of the view's rename in Rename.tla, RenameViewTmp*, for the two of LinkIds.tla, and for the three of
-# Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive. An instance this file
-# does not name weighs a minute. A time that is no longer right only makes the parts less even: take it again from
-# a run's log when one part grows past the others.
+# Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive, and for the five
+# liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive.
+# An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
+# even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
 1 AdoptionOne
 2 AdoptionOneSizes
@@ -38,6 +39,7 @@
 1 BalanceFull
 19 BalanceLive
 9 BalanceMixed
+1235 BalanceMixedLive
 1 BalanceMove
 1 BalanceOriginals
 2 BalanceOriginalsBoth
@@ -57,6 +59,7 @@
 23 Conflicts
 11 ConflictsCorrupt
 4 ConflictsCorruptLive
+27 ConflictsCorruptWideLive
 122 Copy
 3 DisksBackLive
 1 DisksClone
@@ -250,6 +253,7 @@
 6 GuardsDel
 3 GuardsLive
 50 GuardsMod
+218 GuardsModLive
 128 LevelThree
 407 LevelThreeLive
 125 Link
@@ -335,6 +339,7 @@
 36 TrashAtOnce
 70 TrashDisks
 23 TrashGuard
+49 TrashGuardLive
 141 TrashGuardRestore
 6 TrashInPlace
 12 TrashInodes
@@ -363,6 +368,7 @@
 80 ViewLive
 45 ViewLiveLost
 3 ViewMove
+4 ViewMoveCutLive
 2 ViewMoveLive
 46 ViewMvOverLive
 43 ViewMvOverRestoreLive

@@ -141,7 +141,10 @@ Candidate(t) == /\ t \in Listed /\ Writable(t) /\ cat.cs[t] = "none" /\ cat.free
                 /\ \A e \in Disks \ {t} : cat.cs[e] # "none" => Phys(e) # Phys(t)
 (* a source: ok or surplus, not set aside, on a disk the last check found, recording the file's version *)
 Source(s) == cat.cs[s] \in {"ok", "surplus"} /\ ~AsideIn(cat, s) /\ cat.seen[s] /\ cat.ver[s] = cat.want
-Misplaced(d, orig) == cat.cs[d] \in {"ok", "surplus"} /\ ~AsideIn(cat, d) /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
+(* a copy that counts (solver.misplaced passes over one that does not, as on a disk draining: solver.counts) on a disk
+   the lists do not allow; an Atoll copy, or with --move-originals a user's (modelling mistake fixed on 2026-12-13,
+   README.md: a copy on a disk draining was misplaced here, never in the code) *)
+Misplaced(d, orig) == CountsIn(cat, d) /\ d \notin Listed /\ (cat.by[d] = "atoll" \/ orig)
 
 (* what a look finds, by the world: the copy at the file's name, as its row says *)
 AtName(d) == w.at[d] # 0 /\ w.nm[d] = cat.nm

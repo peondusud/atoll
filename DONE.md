@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Liveness twins for five modules, 2026-12-13
+
+Every module of `conformance/models/` now has at least two instances that check liveness. Each new one is a module's larger safety instance under its fair specification, with the property its first live instance checks (`conformance/models/README.md`):
+
+- `ConflictsCorruptWideLive`: `ConflictsCorrupt`'s three acts of a user under `LiveSpec`, `EventuallyDecided`; 1,354,347 states, 27 s. Taken out, the fairness of the repair's write breaks it (167,349 states): the property is not vacuous. A twin of `Conflicts` was dropped: a file in conflict from the start never becomes corrupt, so the property holds there by default. `ConflictsCorruptLive`, missing from the README's table, is in it now.
+- `GuardsModLive`: `GuardsMod`'s pool, `EventuallySettled`; 3,658,469 states, 3 min 38 s.
+- `TrashGuardLive`: `TrashGuard`'s pool, `PurgeSettles`; 817,450 states, 49 s.
+- `ViewMoveCutLive`: `ViewMove`'s pool, with its power cut and a trash with no room, under `FairSpec`. `EventuallyResolved` fails there (46,102 states): a removal through `tmp/` whose path a save took waits, planned, while that file holds the name, as the maintainer decided on 2026-12-10 (flaw 72, §21.2). The new property `EventuallyResolvedOrWaits` admits that wait alone; it passes, 4 s.
+- `BalanceMixedLive`: `BalanceMixed`'s pool, `EventuallySettled`; 107,272 states, 20 min 35 s, kept in the CI (a part has 60 minutes; one instance of 32 minutes runs there already). It found a modelling mistake: a copy on a disk draining was misplaced in the model, never in the code (`solver.misplaced` passes over a copy that does not count), so a balance run started again and again for it. `Misplaced` in `Balance.tla` asks now that the copy count; the fourteen instances of the module pass, `BalanceWorld` and `BalanceMixed` at 12,724 and 107,272 states.
+
+`test/tla/times.txt` has the five instances' times, taken here.
+
 ## Liveness for `Collisions.tla`, 2026-12-13
 
 `Collisions.tla`, whose six instances checked safety alone, has `FairSpec` (the walk, the plan, each replica job, each rename of a copy behind and each folder's job weakly fair, a user's acts not) and three properties: `CatalogFollows`, `EventuallyQuiet` (`~ENABLED` of the passes' and jobs' steps, as `Balance.tla`'s `EventuallySettled`) and `EventuallyAtNames`, a file free of every collision ending with its copy on N at its name (`conformance/models/README.md`, Name collisions on NTFS). `CollisionsLive` (282,868 states) and `CollisionsFoldLive` (202,911) pass; a probe with the rename's fairness taken out gives a liveness violation at 33,135 states. No flaw found.

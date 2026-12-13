@@ -645,4 +645,12 @@ TypeOK ==
 (* Liveness: no move stays planned. *)
 EventuallyResolved == <>[](mv.st # "planned")
 
+(* A removal through tmp/ whose path another file took meanwhile, a save at that name, waits, planned, while that file
+   holds the name: no start and no check ends it, as the maintainer decided on 2026-12-10 ("it waits", README.md, flaw
+   72; §21.2's limit). Under a user's saves and a power cut (ViewMoveCutLive, 2026-12-13), every move is resolved but
+   one that waits so. *)
+WaitsTaken == /\ mv.st = "planned" /\ ops[mv.op].k = "remove"
+              /\ vol[Full]["t"] # 0 /\ vol[Full]["m"] # 0 /\ vol[Full]["m"] # vol[Full]["t"]
+EventuallyResolvedOrWaits == <>[](mv.st # "planned" \/ WaitsTaken)
+
 =============================================================================
