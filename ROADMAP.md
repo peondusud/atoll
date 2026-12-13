@@ -14,7 +14,7 @@ A milestone is reached when its phase and every phase before it are done.
 |---|---|---|---|
 | **alpha** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | about 100 %: the memory over days measured on 2026-11-21 |
 | **beta** | 1b — Complete Linux MVP | every replication mode, repair, SMART, notifications, `balance` and `capacity` | about 99 %: the tries on the maintainer's own hardware (TODO.md, item 16) |
-| **v0.1** | 2a — Own view | Atoll's FUSE view in place of mergerfs, and the contracts frozen at format version 1: the first stable version | released as `v0.1.0` on 2026-11-23, its fixes as `v0.1.1` after a soak of 8 hours on 2026-12-12; about 99 %: those tries |
+| **v0.1** | 2a — Own view | Atoll's FUSE view in place of mergerfs, and the contracts frozen at format version 1: the first stable version | released as `v0.1.0` on 2026-11-23, its fixes as `v0.1.1` after a soak of 8 hours on 2026-12-12, published on 2026-12-13; about 99 %: those tries |
 | — | 2b — Disk sleep | SSD cache, NUT, the `ordered` and `colocate` strategies, Prometheus | done in the code, experimental, off by default; its tries on the maintainer's hardware left (a real Plex, the SSD cache) |
 | — | 3 — Rust rewrite | the same contracts and conformance suite, switched to without migrating data | not started; what it must pass is ready: the contracts frozen at format version 1, 93 vector files, 736 scenarios and 20 TLA+ modules |
 | — | 4 — Windows | a Windows service and a WinFsp pool drive, in Rust | |

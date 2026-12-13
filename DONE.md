@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open work is in [TODO.md](TODO.md), lessons in [LESSONS.md](LESSONS.md).
 
+## `v0.1.1` published, 2026-12-13
+
+The maintainer published the release `v0.1.1` at 08:37 UTC, the latest, after merging pull request #40 at 08:27 UTC. Its draft, deleted by mistake while publishing, was made again by a rerun of `release.yml`'s run of the tag (49001288273, at his word "Oui, relance"): `ci`, `build` and `draft` passing, the seven files attested again. README.md and ROADMAP.md say it is published; the README's install already named it.
+
 ## The maintainer's answers of 2026-12-13, at about 07:35 UTC
 
 Four answers, each the recommended one, in dialogs:

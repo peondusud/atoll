@@ -2,15 +2,14 @@
 
 Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md).
 
-## Where things stand (2026-12-13, about 07:20 UTC)
+## Where things stand (2026-12-13, about 08:45 UTC)
 
-- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12, the tag `v0.1.1` on it, its release drafted. `origin/beta` is `da955b3`, pushed on 2026-12-13 at 07:16 UTC, lint and the scenarios passed locally; pull request #40 from it to `main`, ready, its CI passed on `6f90b22` and runs again on `da955b3`: the maintainer's to merge.
-- **The release** `v0.1.1`: drafted with seven files, its contracts frozen in `conformance/frozen/v0.1.1.json`. The maintainer publishes it.
-- **Built since the last status**: six mutation gates, the maintainer's choice ("Seuils maintenant"): fsx, disks, catalog, daemon, view/writer and cmd/atoll each week in a job of its own, at their measures (`da955b3`); three instances of `Replication.tla`, a level of 3 and two files under liveness, each passing, a probe showing the level-3 property bites (`57d8d52`); flaw 55's cause probed, eight mechanisms each taken out alone, none bringing the trace back, its state after the third step still reached (`b0c4946`, `6f90b22`).
+- **Branches.** `origin/main` holds pull request #40, merged by the maintainer on 2026-12-13 at 08:27 UTC. `origin/beta` goes on from it; a new pull request from it, a draft while the work goes on.
+- **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC, the latest, on `f0a8740`; its draft, deleted by mistake, made again by a rerun of `release.yml` (run 49001288273, every job passing, seven files).
+- **The register** (CONFIRM.md): empty, its lines 158 to 168 confirmed at about 07:35 UTC; its next line is 169.
 - **Flaws**: none open; 84 in all, each fixed with the maintainer's remedy.
-- **Checks.** `da955b3`: lint and the scenarios passed. The race detector passed on `1edb60d` (flaw 84); nothing since touched Go code but the tests of nothing: the commits after are models, documents, the gates and a workflow.
-- **Next** (Tests, models and CI): the rest of the models' item (an instance that shows a `Flaw*` configuration finds its flaw with the remedy out; `ViewNames.tla` with no power cut or daemon crash; liveness in more instances; flaw 55's cause past the trace's third step); `atoll mount` in the scenarios.
-- **Waiting for the maintainer**: the release `v0.1.1` to publish; pull request #40 to merge; lines 158 to 168 of the register (CONFIRM.md), four of them marked [data].
+- **Next** (Tests, models and CI): the rest of the models' item (a `Flaw*` configuration shown to find its flaw with the remedy out; `ViewNames.tla` with no power cut or daemon crash; liveness in more instances; flaw 55's cause past the trace's third step); `atoll mount` in the scenarios; the first weekly run of the six new mutation gates.
+- **Waiting for the maintainer**: nothing.
 
 ## Decided by the maintainer on 2026-12-13, about 00:45 UTC
 
@@ -199,7 +198,7 @@ Each was put to him with its remedies, and he took the one named first below (DO
 
 ### Documents
 
-- The release the README has a user install, v0.1.0, is 298 commits behind `main`: flaws 18 to 68 and scrutineer's findings 9 to 14 are fixed after it, and no document says so.
+- The release the README has a user install, v0.1.0, is 298 commits behind `main`: flaws 18 to 68 and scrutineer's findings 9 to 14 are fixed after it, and no document says so. **Done**: `v0.1.1`, published by the maintainer on 2026-12-13 at 08:37 UTC, the README's install and its check name it.
 - The 24 h soak ran 439 commits ago (a soak of 8 h of the v0.1.1 candidate runs on 2026-12-12); the last peak measured, 189.6 MiB, is 1.1 MiB under the 200 MB, while ROADMAP.md and `specs.md` said 185.7, **which they put right on 2026-12-12**, giving both; §26's 200 MB has no gate (**one since 2026-12-12**: `TestDaemonSoak` fails past it on 200,000 files a disk, DONE.md, "A gate for §26's 200 MB"), and its CPU and throughput figures no measure.
 - README.md does not say that a deletion through mergerfs, the default engine, removes every copy with no trash. `specs.md:2171` says four copies at once on an SSD by default, `specs.md:589` and the schema one. **Both fixed on 2026-12-12** (DONE.md, "Two documents put right").
 - `specs.md` as a text: §15.12 (lines 990–1031) and §21.2 (lines 1400–1416) hold each rule and its history in the same sentences, in paragraphs of up to 16,224 characters; §26 and §27 are logs of measures; a third of §30 is stale (**put right on 2026-12-12**: four of its points answered since, each saying where, DONE.md, "§30 brought up to date"); lines 596 and 606 against 641 (what `tmp/` keeps), 597 against 611 (**both put right on 2026-12-12**, DONE.md, "Two contradictions of §14"). CLAUDE.md's invariants 2, 11, 12 and 14 are behind the wording of `specs.md` (his to edit).
