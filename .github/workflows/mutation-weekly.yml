@@ -1,5 +1,5 @@
-# Mutation testing of the packages that act on the disks (specs.md §27), ops, trash, watch and jobs, each week and on
-# demand, never on a push: gremlins changes each package's code one mutant at a time and runs the package's tests
+# Mutation testing of the packages that act on the disks (specs.md §27), ops, trash, watch and jobs, and of fsx,
+# disks, catalog, daemon, view/writer and cmd/atoll, each week and on demand, never on a push: gremlins changes each package's code one mutant at a time and runs the package's tests
 # against each (test/ci/mutation.sh, make mutation PKG=./internal/ops), each package in a job of its own, as each takes
 # an hour or more. The score and the mutants that lived go to the job's summary, gremlins' log and JSON to an artifact.
 # A package under its gate (test/ci/gates.txt), the mutants test/ci/mutation-equivalents.txt names left out, fails its
@@ -49,6 +49,19 @@ jobs:
             name: trash
           - package: ./internal/watch
             name: watch
+          # The six gated on 2026-12-13 (test/ci/gates.txt): catalog and cmd/atoll took 2 h 40 at 6 workers locally.
+          - package: ./internal/fsx
+            name: fsx
+          - package: ./internal/disks
+            name: disks
+          - package: ./internal/catalog
+            name: catalog
+          - package: ./internal/daemon
+            name: daemon
+          - package: ./internal/view/writer
+            name: view-writer
+          - package: ./cmd/atoll
+            name: cmd-atoll
     steps:
       # A dispatch mutates the branch it was started on.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
