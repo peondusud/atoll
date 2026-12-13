@@ -21,7 +21,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   - no instance has a user's edit in place with a deletion through the view on a `fuseblk` disk, and no invariant counts a second name of a trashed copy left durable in `tmp/`;
   - `Scrub.tla` has no file without a hash, and the part made again is in no model;
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
-  - no instance of `Replication.tla` has both a copy set aside and a user who rewrites a copy keeping its dates, and `Adoption.tla` has no user's write;
+  - no instance of `Replication.tla` has both a copy set aside and a user who rewrites a copy keeping its dates;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;
   - no model has a clock that can be set back, nor a backup of the catalog put back;
   - the view's reads with a disk that fails, and a file's last copy, corrupt, before a view (`Scrub.tla` with what each view presents), are in no model.

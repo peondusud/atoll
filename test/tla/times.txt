@@ -29,6 +29,8 @@
 6 AdoptionTouchLive
 1 AdoptionTouchOne
 3 AdoptionTouchSizes
+3 AdoptionWrite
+14 AdoptionWriteLive
 7 AttributionInotify
 20 AttributionKept
 30 AttributionLive

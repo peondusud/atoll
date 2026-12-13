@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A user's write in `Adoption.tla`, 2026-12-13
+
+The review of 2026-12-09 found no user's write in `Adoption.tla`. The model has one since: a new version written into a copy on a disk that answers (`MaxWrite`), and `LastWordKept`, a user's write the file's version once every change is decided, but in a conflict. `AdoptionWrite` and its liveness instance pass (83,529 states each); the seventeen instances before keep their states, `MaxWrite = 0` there.
+
+- TLC found a modelling mistake on the way: the model's `atoll prune` counted a copy that stays changed toward the level, which §17.3 and the code (`solver.staying`) never do; fixed in the model.
+- `LastWordKept` breaks with the modification keeping the file's hash (290 states). An invariant that the version written is on a disk or in a trash was dropped: with one write it held with the trash forgetting what it took, so it checked nothing.
+
 ## Each flaw's instance shown to find its flaw again, 2026-12-13
 
 Every `Flaw*` instance expects a pass, its remedy built in, so a pass alone did not show the instance still tells its flaw. Each remedy was taken out of a copy of its module not kept, and the instance run by TLC: 62 more instances, of fifteen modules, find their flaw again, beside those the README named already. Each module's How sensitive it is says which invariant or property breaks and in how many states (`conformance/models/README.md`).

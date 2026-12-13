@@ -12,8 +12,9 @@
    version, or an older one, Old (HeldAt), of the current one's size or not (SameSize), born before the pool's copies or
    after them (EarlyAt). The world: a disk lost for a while and back (MaxAway), a pool disk dead for good (MaxDead), and
    a user's change of a copy's metadata alone, a chmod or a chown, which moves its change time and leaves its content
-   and its modification time (MaxTouch): no user writes any content here, nor sets a time (a touch reads as a write,
-   §15.4's limit).
+   and its modification time (MaxTouch), and a user's write of a new version, New, into a copy on a disk that answers,
+   which moves both (MaxWrite, 2026-12-13: the review of 2026-12-09 found no user's write here); no user sets a time
+   (a touch reads as a write, §15.4's limit).
    Atoll, one step at a time under the pool's lock: disk add; the walk of that disk, which records a copy new to the
    catalog of a file it holds, ok and unverified with the file's size, the file a conflict with another (§15.10); a
    read of the copies ok or surplus on some disks that answer, against the file's hash or, where it has none, the
@@ -35,10 +36,11 @@
    it held the file's version before, and what would be modified is a conflict (the maintainer's decision of
    2026-12-09, README.md).
    The model checks invariant 16, that a prune leaves its version at the level, that the view presents the version the
-   pool held while a copy of it can be presented (§7: "adding a disk with an older version of different content does not
+   pool held, or the user's newer one, while a copy of either can be presented (§7: "adding a disk with an older version of different content does not
    change what is presented"), that the copies counted toward the level hold that version, observation 15 before
-   adopted-pending, and that no modification puts an older version over the pool's while a copy of the pool's has a row
-   on a disk that is not dead (PoolVersionStays). *)
+   adopted-pending, that no modification puts an older version over the pool's while a copy of the pool's has a row
+   on a disk that is not dead (PoolVersionStays), and that a user's write is the file's version once decided, but in a
+   conflict (LastWordKept). *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -50,12 +52,14 @@ CONSTANTS
     EarlyAt,   \* whether its copy was born before the pool's: a subset of BOOLEAN
     MaxAway,   \* disks lost for a while, at most
     MaxDead,   \* pool disks dead for good, at most
-    MaxTouch   \* a user's changes of a copy's metadata alone, a chmod or a chown, at most
+    MaxTouch,  \* a user's changes of a copy's metadata alone, a chmod or a chown, at most
+    MaxWrite   \* a user's writes of the new version into a copy, at most
 
 Added == NPool + 1
 Disks == 1..Added
 Old == 1
 Cur == 2
+New == 3
 Size(v) == IF SameSize THEN 1 ELSE v
 Min(S) == CHOOSE d \in S : \A x \in S : d <= x
 
@@ -77,30 +81,33 @@ VARIABLES
     broke,     \* a prune left fewer than Level copies of the version it removed
     chg,       \* chg[d]: the copy's change time moved since its row, its content and modification time as they were
     ntouch,    \* a user's changes so far
-    over       \* a modification took an older version for the file's, a copy of the pool's made stale
+    over,      \* a modification took an older version for the file's, a copy of the pool's made stale
+    nwrite     \* a user's writes so far
 
-vars == <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, chg, ntouch, over>>
-more == <<chg, ntouch, over>>
+vars == <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, chg, ntouch, over,
+         nwrite>>
+more == <<chg, ntouch, over, nwrite>>
 
 TypeOK ==
-    /\ ver \in [Disks -> 0..Cur]
+    /\ ver \in [Disks -> 0..New]
     /\ born \in [Disks -> 0..Added + 1]
-    /\ seen \in [Disks -> 1..Added + MaxDead + 3 + MaxTouch * Added]
+    /\ seen \in [Disks -> 1..Added + MaxDead + 3 + (MaxTouch + MaxWrite) * Added]
     /\ kind \in [Disks -> {"user", "atoll"}]
     /\ st \in [Disks -> {"online", "missing", "failed"}]
     /\ inPool \in BOOLEAN
     /\ row \in [Disks -> {"none", "ok", "surplus", "stale"}]
     /\ vfd \in [Disks -> BOOLEAN]
-    /\ hash \in 0..Cur
+    /\ hash \in 0..New
     /\ conflict \in BOOLEAN
     /\ orig \in 0..Added
-    /\ clock \in 2..Added + MaxDead + 3 + MaxTouch * Added
+    /\ clock \in 2..Added + MaxDead + 3 + (MaxTouch + MaxWrite) * Added
     /\ naway \in 0..MaxAway
     /\ ndead \in 0..MaxDead
     /\ broke \in BOOLEAN
     /\ chg \in [Disks -> BOOLEAN]
     /\ ntouch \in 0..MaxTouch
     /\ over \in BOOLEAN
+    /\ nwrite \in 0..MaxWrite
 
 Init ==
     /\ \E hashed \in HashedAt, held \in HeldAt, early \in EarlyAt, replicas \in BOOLEAN :
@@ -123,6 +130,7 @@ Init ==
     /\ chg = [d \in Disks |-> FALSE]
     /\ ntouch = 0
     /\ over = FALSE
+    /\ nwrite = 0
 
 Rowed(d) == row[d] # "none"
 (* A copy that holds its file as its row says (solver.rowHolds): a stale one holds a version that came before. *)
@@ -257,11 +265,13 @@ Copy(t) ==
     /\ UNCHANGED more
 
 (* atoll prune of a surplus copy (§17.3): to-trash only when the file is in neither conflict nor corrupt, the copy on a
-   disk online, verified and the file hashed, the copies that stay ok on a disk that answers reach the level and are
-   verified, and a user copy goes only with another staying. *)
+   disk online, verified and the file hashed, the copies that stay ok, unchanged, on a disk that answers reach the level
+   and are verified, and a user copy goes only with another staying. Before, a copy that stays counted changed or not,
+   which the code's prune never does (solver.staying), and a prune took a surplus copy of the version a user had just
+   written over on a copy that stays (TLC, PruneKeepsLevel, AdoptionWrite, 2026-12-13, a modelling mistake, README.md). *)
 Prune(d) ==
     /\ row[d] = "surplus" /\ ~conflict /\ st[d] = "online" /\ vfd[d] /\ hash # 0 /\ ~chg[d]
-    /\ LET stay == {x \in Disks \ {d} : row[x] = "ok" /\ st[x] = "online"}
+    /\ LET stay == {x \in Disks \ {d} : row[x] = "ok" /\ st[x] = "online" /\ ~chg[x]}
        IN /\ Cardinality(stay) >= Level
           /\ Cardinality({x \in stay : vfd[x]}) >= Level
           /\ kind[d] = "user" => \E x \in stay : kind[x] = "user"
@@ -295,13 +305,25 @@ Die(d) ==
     /\ UNCHANGED more
 
 (* The world: a user changes the metadata alone of a copy on a disk that answers, a chmod or a chown (§15.4). Its
-   change time moves, its content and its modification time stay: no user writes any content in this model. *)
+   change time moves, its content and its modification time stay. *)
 Touch(d) ==
     /\ ntouch < MaxTouch
     /\ Rowed(d) /\ st[d] = "online" /\ ~chg[d]
     /\ chg' = [chg EXCEPT ![d] = TRUE]
     /\ ntouch' = ntouch + 1
     /\ UNCHANGED <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, over>>
+    /\ UNCHANGED nwrite
+
+(* The world: a user writes the new version into a copy on a disk that answers, its content, its change and its
+   modification times moved (§15.4), a copy changed already or not; the added disk's copy once its walk recorded it,
+   an older version or another content held there before it being what HeldAt gives. *)
+Write(d) ==
+    /\ nwrite < MaxWrite
+    /\ Rowed(d) /\ st[d] = "online"
+    /\ ver' = [ver EXCEPT ![d] = New]
+    /\ chg' = [chg EXCEPT ![d] = TRUE]
+    /\ nwrite' = nwrite + 1
+    /\ UNCHANGED <<born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over>>
 
 (* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), a file in conflict changing
    nothing. Each rowed copy of a file in no conflict has the file's size here, so that each changed copy the pass looks
@@ -353,8 +375,8 @@ Modify ==
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN chg[d] /\ outcome = "conflict" ELSE chg[d]]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
           /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted THEN "stale" ELSE row[d]]
-          /\ over' = (over \/ (outcome = "modified" /\ v # Cur /\ \E d \in Others : ver[d] = Cur))
-    /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch>>
+          /\ over' = (over \/ (outcome = "modified" /\ v = Old /\ \E d \in Others : ver[d] = Cur))
+    /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite>>
 
 (* A stale copy goes to the trash, on a disk that answers (§15.4); the plan makes it again (Copy). *)
 Trash(d) ==
@@ -363,6 +385,7 @@ Trash(d) ==
     /\ row' = [row EXCEPT ![d] = "none"]
     /\ chg' = [chg EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<born, seen, kind, st, inPool, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over>>
+    /\ UNCHANGED nwrite
 
 Next ==
     \/ DiskAdd
@@ -370,7 +393,7 @@ Next ==
     \/ Settle
     \/ Modify
     \/ \E R \in SUBSET Disks : HashRead(R)
-    \/ \E d \in Disks : Copy(d) \/ Prune(d) \/ Lose(d) \/ Back(d) \/ Die(d) \/ Touch(d) \/ Trash(d)
+    \/ \E d \in Disks : Copy(d) \/ Prune(d) \/ Lose(d) \/ Back(d) \/ Die(d) \/ Touch(d) \/ Write(d) \/ Trash(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -380,8 +403,9 @@ NoAdoption == ~inPool => row[Added] = "none"
 (* §17.3: a prune leaves the version it removed at the level, on copies ok on disks that answer. *)
 PruneKeepsLevel == ~broke
 
-(* §7: while a copy of the version the pool held can be presented, the view presents that version. *)
-ShowsCurrent == (\E d \in Disks : Eligible(d) /\ ver[d] = Cur) => Shown # 0 /\ ver[Shown] = Cur
+(* §7: while a copy of the version the pool held, or of a user's newer one, can be presented, the view presents one of
+   them, never the older version a disk added brought. *)
+ShowsCurrent == (\E d \in Disks : Eligible(d) /\ ver[d] > Old) => Shown # 0 /\ ver[Shown] > Old
 
 (* An observation: while a copy of the pool's version is left, the copies the plan counts toward the level, once they
    reach it, hold that version. *)
@@ -389,20 +413,29 @@ LevelHonest ==
     (\E d \in Disks : Rowed(d) /\ st[d] # "failed" /\ ver[d] = Cur) /\ Count >= Level
         => Cardinality({d \in Disks : Counts(d) /\ ver[d] = Cur}) >= Level
 
-(* §15.4, the maintainer's decision of 2026-12-09: no user writes any content here, so that a modification that takes
-   another version than the pool's for the file's, while a copy of the pool's has a row, on a failed disk too, puts
-   an older version over it: that copy stale, sent to the trash to be made again from the older one. *)
+(* §15.4, the maintainer's decision of 2026-12-09: a modification that takes the older version a disk added brought for
+   the file's, while a copy of the pool's has a row, on a failed disk too, puts it over the pool's: that copy stale,
+   sent to the trash to be made again from the older one. *)
 PoolVersionStays == ~over
 
-(* §15.4, the maintainer's decision of 2026-12-10 for observation 18: no user writes any content here, each change a
-   chmod or a chown, so that no modification is one, and no copy ever goes stale, where the pool's only
-   disk is declared failed too (observation 19 of README.md). *)
-NoCopyGoesStale == \A d \in Disks : row[d] # "stale"
+(* §15.4, the maintainer's decision of 2026-12-10 for observation 18: with no user's write, each change a chmod or a
+   chown, no modification is one, and no copy ever goes stale, where the pool's only disk is declared failed too
+   (observation 19 of README.md). *)
+NoCopyGoesStale == nwrite = 0 => \A d \in Disks : row[d] # "stale"
+
+(* §15.4: once every change on a disk that is not failed is decided, a user's write is the file's version, unless it
+   made a conflict, whose versions the user chooses among (§15.7): a write whose copy went with its disk decides
+   nothing, and the file keeps the version it had. *)
+LastWordKept ==
+    (/\ nwrite > 0 /\ ~conflict
+     /\ \A d \in Disks : chg[d] => st[d] = "failed"
+     /\ \E d \in Disks : ver[d] = New /\ Rowed(d) /\ st[d] # "failed")
+        => hash = New
 
 (* Liveness. Atoll's steps are fair: the walk, the pass, the modification of a file a copy of which changed, the reads
    that hash copies (the daemon's slices of §15.13 and the scrub of a copy never verified, §16), the plan's copies and
    a stale copy's trip to the trash; and a disk lost for a while comes back. disk add, atoll prune, a disk's death and
-   a user's chmod are acts of their own, never forced, each bounded. *)
+   a user's chmod or write are acts of their own, never forced, each bounded. *)
 FairSpec ==
     /\ Spec
     /\ WF_vars(Walk) /\ WF_vars(Settle) /\ WF_vars(Modify)
