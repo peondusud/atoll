@@ -2,15 +2,16 @@
 
 Open work, in a suggested order. Finished work is in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md).
 
-## Where things stand (2026-12-13, about 01:05 UTC)
+## Where things stand (2026-12-13, about 02:20 UTC)
 
-- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `1e97504`, pushed on 2026-12-13 at 00:32 UTC; pull request #40 from it to `main`, ready: the maintainer's to merge. Four commits wait locally to be pushed once their checks pass: this status, flaw 84 recorded (`a066704`) and fixed (`1edb60d`), and `LinkIds.tla` (`e12aaa3`).
+- **Branches.** `origin/main` is `f0a8740`, pull request #39 merged on 2026-12-12 at 16:12 UTC, and the tag `v0.1.1` is on it, its release drafted (DONE.md). `origin/beta` is `94a7e94`, pushed on 2026-12-13 at 01:58 UTC, every check passed locally; pull request #40 from it to `main`, ready, its CI running on that head: the maintainer's to merge.
 - **The release** `v0.1.1`: tagged on `f0a8740` once the CI of `main` passed there, `release.yml` passed and drafted it with seven files; its contracts frozen in `conformance/frozen/v0.1.1.json` (`8053a96`). The maintainer publishes it.
-- **Built since the last status**: flaw 84, found by reading while starting the guard's links in a model, shown by a scenario, fixed with the maintainer's remedy "journaled links" (`1edb60d`, specs.md §17); `LinkIds.tla`, the guard's ids across a rebuild, two instances passing and the remedy told apart by a probe (`e12aaa3`). The mutation scores of `fsx` (89.45 %) and `disks` (81.57 %), measured on `1e97504` for a gate.
+- **Built since the last status**: flaw 84, found by reading while starting the guard's links in a model, shown by a scenario, fixed with the maintainer's remedy "journaled links" (`1edb60d`, specs.md §17); `LinkIds.tla`, the guard's ids across a rebuild, two instances passing and the remedy told apart by a probe (`e12aaa3`); the named equivalent mutants of the guard's files moved to their lines (`94a7e94`).
 - **Flaws**: none open. Every flaw TLC found, 83 in all, is fixed with the maintainer's remedy, and so is flaw 84, found on 2026-12-13 by reading the code ("journaled links"); no model expects a failure.
-- **Checks.** `1edb60d`: the tests of solver, catalog, trash and conformance, and the 28 scenarios of the guard and the rebuild, passed; the race detector, then lint and the scenarios, running again since 01:02 UTC (the first run stopped with Atoll's session), to about 01:53. `e12aaa3`: lint and the scenarios running; `LinkIdsRebuild` and `LinkIdsLive` passed.
-- **Next**: push the four commits once their checks pass; then the mutation scores of `view/writer`, `daemon`, `catalog` and `cmd/atoll`, and a gate for each to propose.
-- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; pull request #40 to merge; lines 158 to 168 of the register (CONFIRM.md), four of them marked [data]; a gate for `fsx` and `disks`, his decision.
+- **Checks.** `1edb60d`: the race detector passed (52 min), the tests of solver, catalog, trash and conformance, and the 28 scenarios of the guard and the rebuild. `94a7e94`: lint and the scenarios passed. `LinkIdsRebuild` and `LinkIdsLive` passed. No loop-device test ran again: the fix changes which links go to the trash, no disk I/O.
+- **Running**: the mutation scores of `view/writer` then `daemon` (since 01:15 UTC, to about 03:00), and of `catalog` (since 01:59, to about 04:00), for a gate. Measured: `fsx` 89.45 %, `disks` 81.57 %.
+- **Next**: `cmd/atoll`'s score, then a gate for each of the six packages to propose; then the models meta-item and `atoll mount` in the scenarios (Tests, models and CI).
+- **Waiting for the maintainer**: the release `v0.1.1` to publish, drafted; pull request #40 to merge; lines 158 to 168 of the register (CONFIRM.md), four of them marked [data]; a gate for each package measured, his decision.
 
 ## Decided by the maintainer on 2026-12-13, about 00:45 UTC
 
