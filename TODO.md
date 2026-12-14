@@ -2,13 +2,15 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-13, about 13:20 UTC)
+## Where things stand (2026-12-14, about 21:10 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` goes on from it, pull request #41 a draft.
+- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `9fe861b5`, pull request #41 a draft.
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
 - **The register** (CONFIRM.md): empty, its next line 169.
-- **Flaws**: none open; flaw 85 fixed on 2026-12-13 with the maintainer's remedy "failed out".
-- **Waiting for the maintainer**: nothing; his four answers of about 12:25 UTC are built (DONE.md).
+- **Flaws**: none open. Observation 22 (a file with no hash, `Scrub.tla`) is a limit written, the maintainer's answer.
+- **In progress, not committed** (patch `bin/resume/wip-viewnames-makestep-clock.patch`): `ViewNames.tla`'s folder made on the way in a step of its own (`MakeStep`, three instances `ViewMakeOnTheWay*`), and a modelling mistake fixed on the way: the model presented a copy whose clock runs, which the code's view never presents (`InSync`, `ClockRuns`, `view.moveUndecided` in `Agrees`; `TestARenameThenReplacedFromAnotherDiskIsNotPresentedAtItsOldName`). With the fix, `ViewMakeOnTheWay` and its `Restore` twin still break `ViewReadable` (13,361,847 states), on a trace where the pass walks between the replacement's journal and its trash, and `ViewMakeOnTheWayLive` its liveness: to read, then a modelling mistake or a flaw for the maintainer. Then every instance of `MCViewNames.tla` again (about 1 hour 30).
+- **Lost time, 2026-12-13 to 12-14**: two stopped TLC runs left both heavy slots held for 6 hours, and a wait loop then waited about 21 hours for a line a run whose shell the app had stopped never wrote. Nothing ran from 23:40 UTC on 12-13 to 21:10 UTC on 12-14.
+- **Waiting for the maintainer**: nothing.
 
 ## Models (TLA+)
 
@@ -20,7 +22,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
   - `ViewNames.tla` has the looks of a rename onto a name of another disk as one step, with no folder to make on the way;
   - no model has a clock that can be set back, nor a backup of the catalog put back;
-  - the view's fallover at the open (`view.OpenFallover`), its copies `surplus` and `read.policy` are in no model (`Scrub.tla` has its reads, since flaw 86).
 
 ## Tests
 
