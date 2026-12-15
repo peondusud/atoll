@@ -7,7 +7,7 @@ import "testing"
 // 2026-12-09). The pass takes the first rename in as undone by a user, its new name on that disk no longer holding the
 // inode it moved, while the copy's absence from its row's place waits for the next walk (pass.isDue): meanwhile the
 // copy's clock runs, and the view presents nothing at the old name (view.inSync). The model presented it, which TLC
-// flagged (ViewMakeOnTheWay, ViewReadable, 2026-12-13, a modelling mistake: conformance/models/README.md); this pins
+// flagged (ViewMakeOnTheWay, ViewReadable, 2026-12-13, a mistake of the model: conformance/models/README.md); this pins
 // what the code does.
 func TestARenameThenReplacedFromAnotherDiskIsNotPresentedAtItsOldName(t *testing.T) {
 	b := newBench(t, "t1", "t2")
