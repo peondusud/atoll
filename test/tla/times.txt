@@ -60,7 +60,7 @@
 15 CacheRewrite
 7 CacheView
 74 Chain
-6 Clock
+20 Clock
 6 Collisions
 11 CollisionsFold
 22 CollisionsLive

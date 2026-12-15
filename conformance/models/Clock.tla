@@ -29,11 +29,18 @@
      then a new copy of the file's version written from the other, stamped with the clock, which its row records as
      a look finds it, which waits while the guard stands, as no job writes a copy whose row records its change time
      then (flaw 93, the maintainer's remedy "the copies wait", 2026-12-15).
+   - Atoll's other writes of a copy that move its change time and nothing else, at most MaxStamps of them: a rename
+     that follows its file's (§15.12), the metadata a decision gives the other copies (§15.4), a link of the link
+     guard (§17), a repair of a chunk (§16.1): each of a copy as its row says, its inode and version kept, stamped with
+     the clock, which its row records, its look's time kept; each waits while the guard stands, as flaw 93's remedy
+     holds a rename, an attribute and a repair as it holds a copy (§15.6). Any of them at any time, which is more than
+     the decisions that start them.
 
-   What it leaves out: `--clock-was-ahead`, the user's word that the newest time the old catalog saw came from a
+   What it leaves out: of Atoll's renames, attributes, links and repairs, all but the change time they move (the
+   other models have them); `--clock-was-ahead`, the user's word that the newest time the old catalog saw came from a
    clock that was ahead, with which a rebuild keeps nothing of it, as no model tells such a clock from one set back;
    a look's time taken as each disk's walk begins, which here is the pass's moment; settle and the mass-modification
-   guard (Guards.tla's), deletions, renames, the read and the
+   guard (Guards.tla's), deletions, a user's renames, the read and the
    hashes (a copy's version stands for its hash), metadata, more than one file and two disks, the purge (Trash.tla's,
    with the clock); and what a pass makes of a copy found where its row waits for one to be made, which here it leaves
    as it is, the copy waiting behind it. *)
@@ -43,9 +50,11 @@ CONSTANTS
     UserActs,   \* some of "edit", "image", "clock", "rebuild"
     MaxUser,
     MaxReal,
+    MaxStamps,  \* how many of Atoll's writes that move a copy's change time alone
     Out         \* parts taken out, {} for the code: "guard" (no changed copy judged while the clock guard stands),
                 \* "copies-wait" (no copy written while it stands: flaw 93's remedy), "look" (no change later than
-                \* its row's look: flaw 94's), "carry" (the rebuild keeps the newest time the old catalog saw: 95's)
+                \* its row's look: flaw 94's), "carry" (the rebuild keeps the newest time the old catalog saw: 95's),
+                \* "stamps-wait" (none of Atoll's writes that move a change time alone while it stands: flaw 93's too)
 
 Disks == {1, 2}
 Other(d) == 3 - d
@@ -60,10 +69,11 @@ VARIABLES
     real,     \* the real time
     back,     \* how far the machine's clock is behind it
     users,
+    stamps,   \* how many of Atoll's writes that move a copy's change time alone ran
     nid,
     ghost     \* [latest |-> the version a user wrote last, flags], for the invariants only
 
-vars == <<root, hist, row, file, trash, newest, real, back, users, nid, ghost>>
+vars == <<root, hist, row, file, trash, newest, real, back, users, stamps, nid, ghost>>
 
 Obj(i, v, ct) == [id |-> i, v |-> v, ct |-> ct]
 None == Obj(0, 0, 0)   \* no copy at the file's path
@@ -81,6 +91,7 @@ Init ==
     /\ real = 1
     /\ back = 0
     /\ users = 0
+    /\ stamps = 0
     /\ nid = 3
     /\ ghost = [latest |-> 1, flags |-> {}]
 
@@ -99,13 +110,13 @@ UEdit(d) ==
     /\ hist' = [hist EXCEPT ![d] = @ \cup {Obj(nid, nid, Wall)}]
     /\ nid' = nid + 1
     /\ ghost' = [ghost EXCEPT !.latest = nid]
-    /\ UNCHANGED <<row, file, trash, newest, real, back>>
+    /\ UNCHANGED <<row, file, trash, newest, real, back, stamps>>
 
 (* a disk put back from an image of it taken before: the copy it held then, as it was *)
 UImage(d, o) ==
     /\ UserStep("image") /\ o \in hist[d] /\ o # root[d]
     /\ root' = [root EXCEPT ![d] = o]
-    /\ UNCHANGED <<hist, row, file, trash, newest, real, back, nid, ghost>>
+    /\ UNCHANGED <<hist, row, file, trash, newest, real, back, stamps, nid, ghost>>
 
 (* the clock set back earlier than the newest time the catalog saw, or right; without a rebuild, a clock behind the
    real time is behind that newest time too *)
@@ -113,13 +124,13 @@ UClock ==
     /\ UserStep("clock")
     /\ \/ back = 0 /\ \E b \in 1..real : real - b < newest /\ back' = b
        \/ back > 0 /\ back' = 0
-    /\ UNCHANGED <<root, hist, row, file, trash, newest, real, nid, ghost>>
+    /\ UNCHANGED <<root, hist, row, file, trash, newest, real, stamps, nid, ghost>>
 
 (* time, the clock with it, never past the newest time while it is behind: that clock is not seen (§15.6) *)
 Tick ==
     /\ real < MaxReal /\ (~Behind \/ Wall + 1 < newest)
     /\ real' = real + 1
-    /\ UNCHANGED <<root, hist, row, file, trash, newest, back, users, nid, ghost>>
+    /\ UNCHANGED <<root, hist, row, file, trash, newest, back, users, stamps, nid, ghost>>
 
 (* `atoll catalog rebuild --yes` (§9): a catalog whose event `rebuild` keeps the newest time the old one saw when
    later than the clock (flaw 95); each copy a look finds its row, at the look's time, the later of the clock and that
@@ -135,7 +146,7 @@ URebuild ==
           /\ file' = IF Cardinality(vs) = 1 THEN [v |-> CHOOSE v \in vs : TRUE, st |-> "ok"]
                                             ELSE [file EXCEPT !.st = "conflict"]
     /\ newest' = IF "carry" \in Out THEN Wall ELSE Now
-    /\ UNCHANGED <<root, hist, trash, real, back, nid, ghost>>
+    /\ UNCHANGED <<root, hist, trash, real, back, stamps, nid, ghost>>
 
 World == \/ \E d \in Disks : UEdit(d) \/ \E o \in hist[d] : UImage(d, o)
          \/ UClock \/ Tick \/ URebuild
@@ -161,7 +172,7 @@ Pass ==
              ELSE /\ file' = [file EXCEPT !.st = "conflict"]
                   /\ UNCHANGED <<row, ghost>>
           /\ Event
-    /\ UNCHANGED <<root, hist, trash, real, back, users, nid>>
+    /\ UNCHANGED <<root, hist, trash, real, back, users, stamps, nid>>
 
 (* a refresh's first job: a stale copy, still as its row says, to the trash, overwritten, its row pending; while the
    guard stands too (invariant 14), dated the newest time the catalog saw *)
@@ -171,7 +182,7 @@ RefreshTrash(e) ==
     /\ row' = [row EXCEPT ![e] = [st |-> "pending", o |-> None, l |-> 0]]
     /\ trash' = trash \cup {root[e]}
     /\ Event
-    /\ UNCHANGED <<hist, file, real, back, users, nid, ghost>>
+    /\ UNCHANGED <<hist, file, real, back, users, stamps, nid, ghost>>
 
 (* its copy, from the other, which holds the file's version, where no copy is; never while the guard stands (flaw 93):
    the kernel would stamp it with a clock behind, which its row would keep. Its row records no look's time: Atoll
@@ -187,9 +198,24 @@ RefreshCopy(e) ==
           /\ row' = [row EXCEPT ![e] = [st |-> "ok", o |-> o, l |-> 0]]
     /\ nid' = nid + 1
     /\ Event
-    /\ UNCHANGED <<file, trash, real, back, users, ghost>>
+    /\ UNCHANGED <<file, trash, real, back, users, stamps, ghost>>
 
-Atoll == Pass \/ \E e \in Disks : RefreshTrash(e) \/ RefreshCopy(e)
+(* a rename that follows its file's, the metadata given to it, a link, a repair of a chunk: a copy as its row says, of
+   the file's version, its inode and version kept and its change time stamped with the clock, which its row records,
+   its look's time kept (the code keeps looked_ns through Atoll's writes); never while the guard stands (flaw 93) *)
+AStamp(d) ==
+    /\ stamps < MaxStamps
+    /\ ~Behind \/ "stamps-wait" \in Out
+    /\ file.st = "ok" /\ row[d].st = "ok" /\ ~Changed(d) /\ root[d].v = file.v /\ root[d].ct # Wall
+    /\ LET o == Obj(root[d].id, root[d].v, Wall)
+       IN /\ root' = [root EXCEPT ![d] = o]
+          /\ hist' = [hist EXCEPT ![d] = @ \cup {o}]
+          /\ row' = [row EXCEPT ![d].o = o]
+    /\ stamps' = stamps + 1
+    /\ Event
+    /\ UNCHANGED <<file, trash, real, back, users, nid, ghost>>
+
+Atoll == Pass \/ \E e \in Disks : RefreshTrash(e) \/ RefreshCopy(e) \/ AStamp(e)
 
 Next == World \/ Atoll
 Spec == Init /\ [][Next]_vars
