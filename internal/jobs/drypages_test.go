@@ -43,11 +43,12 @@ func TestARenameOntoAnotherFileIsDecidedTheSameAcrossPages(t *testing.T) {
 		}
 		// Three passes: the first starts the moved copy's clock, the second decides the file overwritten, a deletion or,
 		// its other copy edited, a modification, and the third the rename or the conflict, the handover given in the
-		// second; all they ran and decided kept.
+		// second; all they ran and decided kept, pass by pass, so that a decision a pass later is no other.
 		var r result
-		for range 3 {
+		for i := range 3 {
 			out := b.pass()
 			r.operations, r.decisions = append(r.operations, out.Operations...), append(r.decisions, out.Decisions...)
+			r.decisions = append(r.decisions, Decision{Path: fmt.Sprintf("the end of pass %d", i)})
 			b.now += settleNS + 60_000_000_000
 		}
 		r.files = b.text("SELECT group_concat(CAST(lpath AS TEXT) || ' ' || state, ', ') FROM (SELECT lpath, state FROM files " +

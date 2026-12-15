@@ -62,6 +62,11 @@ func TestAModificationWaitsForSettle(t *testing.T) {
 	if len(out.Decisions) != 0 || len(out.Operations) != 0 || out.Waiting != 1 || !out.NextDue.Valid || out.NextDue.Int64 != due {
 		t.Fatalf("a nanosecond early: %+v, want one waiting until %d", out, due)
 	}
+	// The disk whose copy is there as its row says, now behind the change, stays out of mergerfs's branches until the
+	// change is decided (branch-settled, specs.md §18, §21.1); the disk of the changed copy does not.
+	if !slices.Equal(out.Unsettled, []string{"t2"}) {
+		t.Errorf("unsettled %v, for t2", out.Unsettled)
+	}
 	if got := b.text("SELECT group_concat(state || created_by, ',') FROM (SELECT * FROM copies ORDER BY disk_id)"); got != "okuser,okuser" {
 		t.Fatalf("the rows changed: %s", got)
 	}
@@ -69,7 +74,7 @@ func TestAModificationWaitsForSettle(t *testing.T) {
 	out = b.pass()
 	if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "modified"}}) ||
 		!slices.Equal(out.Operations, []Operation{overwritten(trash.OutcomeTrashed), {Disk: "t2", Kind: KindReplicate, Path: "a", Source: "t1", Outcome: OutcomeReplicated}}) ||
-		out.Waiting != 0 || out.NextDue.Valid || out.Partial {
+		out.Waiting != 0 || out.NextDue.Valid || out.Partial || len(out.Unsettled) != 0 {
 		t.Fatalf("%+v", out)
 	}
 	if b.read("t2", "a") != "y" {
