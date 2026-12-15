@@ -2050,6 +2050,7 @@ func (p *pass) finish(ctx context.Context) error {
 	if err := p.session.RemoveEmptied(ctx); err != nil {
 		return fmt.Errorf("%w", err)
 	}
+	p.machine.Checkpoint("taking-in")
 	if err := p.takeInViewOps(ctx); err != nil {
 		return err
 	}

@@ -31,7 +31,8 @@ func NodeOfStat(disk string, st *fsx.Stat, target string) *Node {
 // OpOf is an operation of the view's journal as Resolve reads it: a move planned whose copy is not at its name yet
 // presents the disk it leaves (specs.md §21.2).
 func OpOf(r *catalog.ViewOp) Op {
-	return Op{Kind: r.Kind, Disk: r.Disk, Path: r.Path, Path2: r.Path2, Folder: r.Folder, Disk2: r.Disk2, Planned: r.AtSource()}
+	return Op{Kind: r.Kind, Disk: r.Disk, Path: r.Path, Path2: r.Path2, Folder: r.Folder, Disk2: r.Disk2, Planned: r.AtSource(),
+		Holders: slices.Clone(r.Holders)}
 }
 
 // Look is what a pass finds on a disk at a path: nil when nothing is there, and false when it did not look, as on a

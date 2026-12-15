@@ -229,7 +229,7 @@ func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []str
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	for _, p := range s.Paths {
-		file := fileOf(rows[p].File)
+		file := explained(fileOf(rows[p].File), &s, path, p)
 		if file == nil {
 			continue
 		}
@@ -276,7 +276,7 @@ func (t *Tree) readOrder(ctx context.Context, path string, n *Node) ([]string, e
 	}
 	for _, p := range s.Paths {
 		at := rows[p]
-		file := fileOf(at.File)
+		file := explained(fileOf(at.File), &s, path, p)
 		got, err := Present(disks, file, entriesOf(at.Entries), t.self)
 		switch {
 		case err != nil:

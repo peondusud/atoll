@@ -2136,8 +2136,87 @@ Candidate remedies, the maintainer's to choose:
 
 **Fixed on 2026-12-12 with "there and back"**, the maintainer's remedy of about 12:30 UTC, the recommended one: `carriedOut` reads a copy that the chain brings back to its place there, and `carriedOutAll` takes in a rename whose copy the later renames of the view on that disk bring back to its old name (`cameBack`). Its test passes, the disk failed and taken out, with a third rename that leaves the file at the new name. `ViewNames.tla`'s work in progress is to take the same remedy, `ViewFailedLive` to pass then.
 
+### The folder made on the way, 2026-12-13
+
+The review of 2026-12-09 named a gap: a rename or a replacement of the view onto a name whose folder its disk lacks was one step of the model, the folder made in it. The code makes that folder first, a system call of its own, then renames (`ops.userParent`, `makeUserFolder`), and a pass, a stop of `atoll mount` or a user may come between. `MakeStep` (TRUE) splits them: `VRenameDo` and `VReplaceOnto` make the missing folder in a step of their own (`MakeFirst`), the rename in the next; FALSE keeps every earlier instance as it was. Three instances, each with two folders, two names and two files, `D/x` on disk 2 alone in `D`, which disk 2 alone holds, and `E/y` on disk 1 alone in `E`, which disk 1 alone holds (`MakePath`, `MakeOn`, `MakeDirs` in `MCViewNames.tla`), the view renaming or replacing twice at most, `atoll mount` stopped once, a disk lost once:
+
+| Instance | Expects | What it explores |
+|---|---|---|
+| `ViewMakeOnTheWay` | pass | a user acting once directly on either disk, a folder removed among the acts |
+| `ViewMakeOnTheWayRestore` | pass | `ViewMakeOnTheWay` with `deletes.direct = "restore"` |
+| `ViewMakeOnTheWayLive` | pass | liveness: no user, every operation of the view resolved and taken in |
+
+They found a modelling mistake (below, the model's clock), then flaws 87 and 88, which the two folders reach, made on the way or not. They do not pass until those flaws are fixed.
+
+### Flaw 87: a rename of the view, its new name then replaced from another disk while a pass walks, is presented at its old name until the next walk
+
+Fixed on 2026-12-15 with the remedy the maintainer chose on 2026-12-14, (a) "the view's trash is no undoing": `jobs.fileUndone` and `TMoot` read no rename as undone by a user once a later replacement or deletion of the view, not undone, sent to the trash of that disk the copy at a place its new name took, the journal read as it stands at the take-in (`viewNow`); the rename waits, compared as any. The tests, now `TestARenameWhoseNewNameTheViewReplacedFromAnotherDiskDuringAWalkIsNotPresentedAtItsOldName` and `TestARenameWhoseNewNameTheViewDeletedDuringAWalkIsNotPresentedAtItsOldName` (`internal/jobs/viewrenameheld_test.go`), the deletion's form found by a test the same day. Found on 2026-12-13 by `ViewMakeOnTheWay` (`ViewReadable`, 13,361,847 states) and `ViewMakeOnTheWayRestore` (13,356,392), once the model's clock was fixed (below); shown in the code by a test that held the view at its trash's checkpoint while the pass walks, and lets it go on before the take-in (`taking-in`).
+
+1. `Films/x` on t2 alone, `Shows/y` on t1 alone. Through Atoll's own view, `Films/x` is renamed to `Films/y`, made on t2.
+2. Through the view, `Shows/y` is renamed onto `Films/y`, presented from t2: a replacement across two disks (the maintainer's decision 8 of 2026-12-09), journaled, its rename to be made on t1, the copy it replaces to go to t2's trash.
+3. A pass begins: it reads the replacement planned, and its walk of t2 waits at `Films/y`, a name of it there (`jobs.viewPlannedOn`); the copy of `Films/x`, at `Films/y`, keeps its row at `Films/x`, its clock not running.
+4. The replacement sends t2's copy at `Films/y` to its trash, and renames `Shows/y` onto `Films/y` on t1, `Films` made there on the way.
+5. The pass's take-in reads the first rename as undone by a user, `Films/y` on t2 no longer holding the inode it moved (`jobs.fileUndone`, flaws 20 and 21's remedy), and takes it in.
+
+Until the next walk of t2 finds the copy gone, the view presents `Films/x` from t2, which holds nothing there: a name the user renamed away, which fails to open. Nothing on the disks is lost, and the passes after settle it.
+
+The candidate remedies were:
+
+- (a) **"the view's trash is no undoing"**: a file's rename of the view is not undone by a user when a later replacement of the view, not taken in, sent to the trash of that disk the copy at a place its new name took, as flaw 79's "the trash's disk too" reads such a copy on a disk failed; the rename then waits, compared as any, until the walks and the decisions bring the catalog to it (`jobs.fileUndone`, `TMoot`).
+- (b) **"a clock at a waited name"**: a walk that finds a copy's place empty and its inode at a name it waits at starts the copy's clock (`uncertain`), which the view presents nothing of; broader: every copy moved to a name a walk waits at is hidden until the next walk.
+- (c) a limit written in §21.2: the view presents the old name, which fails to open, until the next walk of that disk.
+
+### Flaw 88: a rename of the view left planned, its old name then taken through the view by a file of another disk, and undone, leaves two files at one name for good
+
+Fixed on 2026-12-15 with the remedy the maintainer chose on 2026-12-14, (a) "hold the old name": `writer.heldName` answers `ErrHeld`, `EBUSY`, to a new file, a folder, a symbolic link, a hard link or a rename onto the old name of a file's rename or replacement of the view left `planned`, until its reprise resolves it; `NameHeld` in `VRename` and `VReplace`. The test, now `TestTheOldNameOfARenameOfTheViewLeftPlannedIsHeldUntilItsReprise` (`internal/jobs/viewrenameheld_test.go`). Found on 2026-12-13 by `ViewMakeOnTheWayLive` (`EventuallySettled`, 1,080,013 states), once the model's clock was fixed; shown in the code by a test.
+
+1. `Films/x` on t2 alone, `Shows/y` on t1 alone. Through the view, `Shows/y` is renamed to `Films/y`; its rename on t1 fails, the disk answering again after, and the operation stays planned, the caller answered an error. The view presents what a planned operation is to do: nothing at `Shows/y`.
+2. Through the view, `Films/x` is renamed onto `Shows/y`, free in the view: a plain rename, made on t2, `Shows` made there on the way.
+3. The view's reprise finds the first rename not made on t1, and resolves it `undone` (§17.2).
+
+`Shows/y` is held on t1 by the show and on t2 by the film, two files. Each pass decides the film's move `path-taken`, and the show's copy to t2 ends `conflict` at the name the film holds: the film is `unavailable`, the show `pending`, both below their level, and the view's second rename is never taken in, holding back any folder's rename of the view at those names, for good. Nothing on the disks is lost.
+
+The candidate remedies were:
+
+- (a) **"hold the old name"**: while a rename or a replacement of the view is left planned, its old name is held: the view refuses (`EBUSY`) to make, rename or link anything onto it until its reprise resolves the operation, done or undone; it presents nothing there meanwhile, as now.
+- (b) **"finish it at the reprise"**: a rename left planned whose old name a later operation of the view took is made at its reprise rather than undone, when its disk can make it: the user's first rename is carried out, though its caller was answered an error.
+- (c) a limit written in §21.2 and §15.12: two files at one name, each below its level, the alert `unavailable` telling of it; the user renames one of them through the view.
+
+### Flaw 89: a new file made through the view at the name of a deletion of the view left planned is hidden behind the old one
+
+Fixed on 2026-12-15 with the remedy the maintainer chose that day, (a) "hold the deleted name too": `writer.heldName` holds the name of a file's deletion of the view left `planned` too, a folder's removal none. No model has the view's deletion; the test, now `TestTheNameOfADeletionOfTheViewLeftPlannedIsHeldUntilItsReprise` (`internal/jobs/viewrenameheld_test.go`). Found on 2026-12-15 by a test, in looking at flaw 88's remedy beside the view's deletion, which `ViewNames.tla` does not model; shown in the code by a test.
+
+1. `Shows/y` on t1 alone. Through the view, `Shows/y` is deleted; its move to the trash fails, the disk answering again after, and the operation stays planned, the caller answered an error. The view presents what a planned operation is to do: nothing at `Shows/y`.
+2. Through the view, a new file is made at `Shows/y`, free in the view, and written; it lands on t2.
+3. The view's reprise finds the deletion not made on t1, and resolves it `undone` (§17.2): the old show is at `Shows/y` on t1.
+
+The new file on t2 is then taken for a copy of the old one. Of the old one's size, it is a copy `ok`, never verified: the view presents the old show from t1, the oldest, and the user does not read back what they wrote, until a scrub of t2 finds the two apart and makes a conflict, both kept. Of another size, the file is a conflict at once, and the view's creation is not taken in until it is resolved. Nothing on the disks is lost.
+
+The candidate remedies were:
+
+- (a) **"hold the deleted name too"**: flaw 88's remedy carried to the view's deletion: while a deletion of the view is left planned, its name is held, the view refusing (`EBUSY`) to make, rename or link anything onto it until its reprise resolves the operation. A folder's removal needs none: it removes an empty folder, and a folder made again at its name merges with it.
+- (b) a limit written in §21.2: the new file is hidden behind the old one until a scrub makes a conflict.
+
+### Flaw 90: the files of a folder renamed through the view vanish from it until their move is decided, and a removal of the folder meanwhile hides them for good
+
+Fixed on 2026-12-15 with the remedy the maintainer chose that day, (b), "the view's rename explains the clock" and "no removal over a known file": `view.Resolve` gives the disks of the folders' renames of the view that carried a path (`Source.Through`, the operations' holders, vectors in `view_resolve.json`), and `view.explained` reads a copy of one of them whose clock is `moved`, at a row's path but the path's own, in sync for the view's presentation, reads and fall-over, the take-in comparing as before; `writer.knownBelow` answers `ErrNotEmpty` to a folder's removal while the catalog holds a file whose row the view's operations place below it. In the model, `InSyncThrough`, `CatFilesThrough` and `Res`'s `th` for the first, `KnownBelow` in `VRmdir` for the second. The tests, now `TestTheFilesOfAFolderRenamedThroughTheViewStayPresentedUntilTheirMoveIsDecided`, `TestAFolderRenamedThroughTheViewIsNotRemovedOverItsFiles` and, for the guard alone, `TestAFolderIsNotRemovedThroughTheViewOverAFileTheCatalogHoldsBelowIt` (`internal/jobs/viewrenameheld_test.go`). Found on 2026-12-15 by `GateViewFoldersLive`, `ViewNamesRmdirLive`, `GatedViewNamesRmdirLive`, `FlawViewRmdirStoppedLive` and `GatedFlawViewRmdirStoppedLive` (`EventuallySettled`), once the model's view presented nothing of a copy whose clock runs, as the code's does (the modelling mistake below); shown in the code by two tests. It was in the code before: the model presented such copies, and could not see it.
+
+1. Folder `A` with `A/x` on t1 and t2. Through the view, `A` is renamed to `B`, on both disks.
+2. The next walk of each disk finds its copy at `B/x`, not at its row's name `A/x`, and starts its clock, `moved`, a user's move or the view's alike. The view presents what the catalog holds at `A/x` through the rename, and a copy whose clock runs is not in sync (`view.inSync`): it presents nothing at `B/x`, and `B` looks empty, until a pass decides the move, `settle` later (10 minutes by default). A media server that scans then drops the folder's items.
+3. While `B` looks empty, `B` is removed through the view: `Rmdir` removes a folder that presents nothing below it from every disk where it is empty, a pass removing it from the others once nothing is left there (§21.2). Both disks hold `B/x`: the removal goes on to them by a pass, which never finds `B` empty.
+
+The removal is never taken in, nor the rename before it; the view presents nothing below `B` for good, though the catalog and both disks hold `B/x` once the move is decided, and every pass tries to remove `B` on both disks. Nothing on the disks is lost.
+
+The candidate remedies were:
+
+- (a) **"the view's rename explains the clock"**: through a folder's rename of the view done on a disk and not taken in, a copy on that disk whose clock is `moved` stays in sync for the view, which presents it at the place the rename put it, as it presents a file's rename of the view from its disk; the take-in still waits for the decision (`view.moveUndecided`). `B` is never empty while it holds a file, and its removal is refused (`ENOTEMPTY`).
+- (b) (a), and **"no removal over a known file"**: the view refuses to remove a folder (`ENOTEMPTY`) while the catalog holds a file whose row the view's operations place at or below it, whatever it presents: what a program leaves there that the catalog does not know still goes by a pass, as now.
+- (c) a limit written in §21.2.
+
 ### Modelling mistakes, found by TLC and fixed
 
+- A walk that could not tell of a copy, its name one it waits at, cleared the copy's clock: the code leaves it as it was (`watch.compared.clock`, `VerdictUnknown` changes nothing), and so does the model now (`PassWalk` keeps the key of a copy whose verdict is `unknown`). TLC found it on 2026-12-14 in 14 of the earlier instances, once the view presented nothing of a copy whose clock runs (the next entry): a walk waiting at the names of a replacement of the view cleared the clock of the copy it had found gone, and the view presented that copy again, from a disk that held nothing there.
+- A copy whose clock runs, which the last walk of its disk found moved or gone and no decision took yet, was presented, counted in sync, and compared by the take-in: the code's view presents nothing of it and counts it in sync nowhere (`view.inSync`, `inSyncOn`, `copies.gone_kind`), and the take-in, where the view presents nothing, waits for a file whose copy a walk found moved (`view.moveUndecided`), and so does the model now (`ClockRuns`, `InSync`, `Agrees`). TLC found it on 2026-12-13 in `ViewMakeOnTheWay` (`ViewReadable`, 13,228,878 states): `Films/x` renamed through the view to `Films/y` on t2, `Shows/y` then renamed onto it from t1, its copy at `Films/y` sent to t2's trash; the pass's walk found that copy gone, and its take-in read the first rename as undone, after which the model presented `Films/x`, which the code never does: `TestARenameThenReplacedFromAnotherDiskIsNotPresentedAtItsOldName` (`internal/jobs/viewrenamethenreplaced_test.go`) passes on the code as it was. The same pool, the pass's walk before the trash, is flaw 87.
 - A disk taken out presented its folders: the model's catalog counted every disk's entry, where the code's view gives a disk retired no rank and presents nothing from it (`view.presentOrder`; §25), and a folder's operation of the view done there never agreed, for good (`DirPath`, `DirPathK`). And a disk failed or taken out held a folder's rename of the view by what its last walk found or by being away (`TFound`, `TAway`), where no walk reads it again: its found moves count nowhere, a failed one's entries following from the journal. TLC found both on 2026-12-12 in `ViewFailedFoldersRemovedLive` and `ViewFailedMkdirLive`, building flaw 81's model; a disk missing still presents its folders in the model, as before, which the code does not (a gap that makes the model no weaker: more is presented, never less).
 - Two overwriting moves crossed on the two disks, `a` onto `b` on one and `b` onto `a` on the other, each holding the other's target, were decided one by one: the code's pass decides them together, a swap, each file taking the other's name on both disks, both versions kept (§15.12, `jobs.decide`; `TestCrossedOverwritingMovesSettleAsASwap`, under both `deletes.direct`), and so does the model now (`Swap`, `SwapAt`, `SwapRows`). TLC found it on 2026-12-12 in `ViewMvOverRestoreLive`: under `restore`, the copy made again of the file that lost its name on one disk waited at a name the other held, and the passes never rested (`EventuallyStill`). The instance passes now; with `SwapAt` taken out, it fails again.
 - A copy gone in a rename was read as a deletion of its file: one behind its file, at a name the file had already left, or one gone on a disk while its file's copy on another disk was found `moved`. The code's pass decides the first as Kept and the second as a Rename, the row of the copy gone going and nothing going to the trash, and `restore` makes again only what a deletion would have taken (§15.12's table, its "no `gone` with `old_lpath`" and its Rename's "a copy `gone`, `uncertain` or `own`: the row goes"; §15.5), and so does the model now (`GoneInRename`, and a clause of `DirectKept`). Found on 2026-12-12 by reading the model against §15.12, not by TLC: no property told the two apart in the instances, which pass either way, `ViewMvOverLive` reaching the rule (41,882 states before, 43,066 after).

@@ -1629,7 +1629,19 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	if v.FileKey == "" {
 		return false, nil
 	}
-	for _, place := range p.viewTrail(v.Path2, v.Disk, v.ID) {
+	trail := p.viewTrail(v.Path2, v.Disk, v.ID)
+	// A later replacement or deletion of the view, not undone, that sent to the trash of that disk the copy at a place
+	// the new name took undid nothing a user did: the view's own trash is no undoing, and the rename waits, compared as
+	// any, until the walks and the decisions bring the catalog to it (conformance/models/README.md, flaw 87, the
+	// maintainer's remedy of 2026-12-14: before, it was taken in while its copy's row still held the old name, which the
+	// view presented until the next walk). The journal as it stands now, as the trash may follow the pass's start.
+	if slices.ContainsFunc(p.viewNow, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.State != catalog.OpUndone && (w.Kind == catalog.ViewReplace || w.Kind == catalog.ViewUnlink) &&
+			w.TrashDisk() == v.Disk && slices.Contains(trail, w.Path2OrPath())
+	}) {
+		return false, nil
+	}
+	for _, place := range trail {
 		st, found, looked, err := p.statLooked(ctx, v.Disk, place)
 		if err != nil || !looked {
 			return false, err

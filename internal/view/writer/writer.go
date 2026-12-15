@@ -53,6 +53,10 @@ var (
 	// view now: nothing changes, and as across two filesystems a program copies instead (specs.md §21.2, the gate).
 	ErrWaits      = errors.New("something waits at or below that folder's names")
 	ErrHolderAway = errors.New("a disk that holds that folder is not in service")
+	// ErrHeld says that a file's rename, replacement or deletion of the view left planned holds the name, its old one,
+	// which its reprise may give back to the file (heldName): EBUSY, for the program to try again once the reprise
+	// resolved it.
+	ErrHeld = errors.New("an operation of the view left planned holds that name")
 )
 
 // Owner is who asks: the owner of what is made.
@@ -551,7 +555,7 @@ func (w *Writer) elsewhere(ctx context.Context, v *catalog.ViewOp, err error, av
 	return true, nil
 }
 
-// free says that a path's folder presents a folder, and that nothing presents at the path.
+// free says that a path's folder presents a folder, and that nothing presents at the path, nor holds it (heldName).
 func (w *Writer) free(ctx context.Context, path string) error {
 	dir, _ := split(path)
 	if dir != "" {
@@ -565,6 +569,68 @@ func (w *Writer) free(ctx context.Context, path string) error {
 		return fmt.Errorf("%w", err)
 	case n != nil:
 		return ErrExists
+	}
+	return w.heldName(ctx, path)
+}
+
+// knownBelow says, ErrNotEmpty, that the catalog holds a file whose row the view's operations place below a folder,
+// whatever the view presents of it: a removal of the folder would leave it there on its disks, the pass never finding the
+// folder empty, and the view would present nothing below it for good. What a program leaves there that the catalog does
+// not know still goes by a pass, as before (specs.md §21.2; conformance/models/README.md, flaw 90, the maintainer's
+// remedy of 2026-12-15, "no removal over a known file").
+func (w *Writer) knownBelow(ctx context.Context, path string) error {
+	rows, err := catalog.OpenViewOps(ctx, w.db)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	open := make([]view.Op, 0, len(rows))
+	for i := range rows {
+		open = append(open, view.OpOf(&rows[i]))
+	}
+	var under []string
+	switch s := view.Resolve(open, path); s.Kind {
+	case view.FromCatalog:
+		under = s.Paths
+	case view.FromDisk:
+		under = []string{path}
+	case view.Absent:
+		return nil
+	}
+	for _, p := range under {
+		files, err := catalog.FilePathsBelow(ctx, w.db, p)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		for _, f := range files {
+			if f == p {
+				continue
+			}
+			if s := view.Resolve(open, path+f[len(p):]); s.Kind == view.FromCatalog && slices.Contains(s.Paths, f) {
+				return ErrNotEmpty
+			}
+		}
+	}
+	return nil
+}
+
+// heldName says, ErrHeld, that a rename, a replacement or a file's deletion of the view left planned holds a name, its
+// old one: the view presents nothing there, as the operation is to leave it, and its reprise may yet find it not made
+// and undo it, the file, or the folder and what it holds, back at that name. Nothing is made, linked or renamed onto it meanwhile (specs.md §21.2;
+// conformance/models/README.md, flaw 88, the maintainer's remedy of 2026-12-14, "hold the old name": before, a file of
+// another disk took it through the view, and the reprise's undoing then left two files at one name, for good; flaw 89,
+// his remedy of 2026-12-15, "hold the deleted name too": before, a new file made there was taken for a copy of the old
+// one, hidden behind it). A folder's removal holds nothing: it removes an empty folder, and one made again at its name
+// merges with it.
+func (w *Writer) heldName(ctx context.Context, path string) error {
+	open, err := catalog.OpenViewOps(ctx, w.db)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	if slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
+		return v.State == catalog.OpPlanned && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink) &&
+			v.Path == path
+	}) {
+		return ErrHeld
 	}
 	return nil
 }
@@ -1354,6 +1420,9 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 	if len(children) > 0 {
 		return ErrNotEmpty
 	}
+	if err := w.knownBelow(ctx, path); err != nil {
+		return err
+	}
 	holders, err := w.folderHolders(ctx, path)
 	if err != nil {
 		return err
@@ -1488,6 +1557,9 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		return ErrExists
 	case replace && t.Kind == view.NodeDir:
 		return ErrIsFolder
+	}
+	if err := w.heldName(ctx, to); err != nil {
+		return err
 	}
 	var holders []string
 	if n.Kind == view.NodeDir {

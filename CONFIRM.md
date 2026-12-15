@@ -28,6 +28,14 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+Made on 2026-12-15 while building the remedies of flaws 87 to 90 (`DONE.md`, "Flaws 87 to 90, 2026-12-15"):
 
-The lines go on from 169: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; and 158 to 168, which `git show 147ca7d:CONFIRM.md` gives.
+169. [data] Flaw 87: a later deletion of a file through the view, not undone, whose trash on that disk took the copy at a place the rename's new name took, undoes nothing a user did either, as the replacement the remedy names does; a test showed the same flaw with it. Else: the replacement alone, the deletion's form a limit written.
+170. [data] Flaw 88: a folder's rename of the view left `planned` holds its old name too, as a file's does: no folder is made, linked or renamed onto it until its reprise resolves it, so that a folder made there on another disk, the rename then undone, cannot bring a second file to one of its names. A guard nothing reaches today: the view leaves no folder's rename `planned` while it runs, a holder whose rename fails left to a pass, the operation `done` (a test showed it). Else: a file's rename alone.
+171. [data] Flaw 90: the clock a folder's rename of the view explains is `moved` alone, on a disk the rename renamed the folder on, its own or one its journal names as a holder, at a row's path but the presented path's own; a copy whose clock is `gone` or `uncertain` stays hidden. Else: every clock below the rename.
+172. [data] Flaw 90's guard counts every file row the view's operations place below the folder, whatever its copies' states, `pending` and `unavailable` ones included: a folder over a file on a disk away is not removed. Else: rows with a copy `ok` or `surplus` alone.
+173. The model: flaw 90's first part is `InSyncThrough` with `Res`'s new field `th`, the take-in's `CatFilesK` and `Agrees` left as they were, as `view.TakenIn` is; flaw 88's guard is `NameHeld` in `VRename` and `VReplace`, and `FolderHeld` in `VMkdir` and `VMvDir`. Else: one guard on every act of the view.
+174. The resolve vectors take two optional keys, `holders` on an operation and `through` on a source, compared only where a vector gives them. Else: a file of vectors of its own.
+175. A test point before a pass's take-in, `taking-in`, which the tests of flaws 87 and 90 act at, is a point a conformance build may stop at too, in the table of `conformance/scenarios/README.md`, as every point of the code is; no scenario uses it. Else: a test hook of its own, outside the crash points.
+
+The lines go on from 176: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; and 158 to 168, which `git show 147ca7d:CONFIRM.md` gives.

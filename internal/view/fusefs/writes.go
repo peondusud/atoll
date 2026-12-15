@@ -69,7 +69,7 @@ func errnoOf(what, p string, err error) syscall.Errno {
 		return syscall.EXDEV
 	case errors.Is(err, writer.ErrNoSpace):
 		return syscall.ENOSPC
-	case errors.Is(err, writer.ErrBusy):
+	case errors.Is(err, writer.ErrBusy), errors.Is(err, writer.ErrHeld):
 		return syscall.EBUSY
 	case errors.Is(err, writer.ErrNoHandle):
 		return syscall.EROFS
