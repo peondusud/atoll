@@ -24,6 +24,7 @@ var eventKinds = []string{
 	"modify-guard-reject",
 	"op-undone",
 	"purge",
+	"rebuild",
 	"rename",
 	"repair",
 	"repair-stopped",

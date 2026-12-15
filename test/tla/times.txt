@@ -19,7 +19,7 @@
 # 2026-12-15, every instance the CI's run 49535310227 (838f393b) ran from its log, 251 of them, whose runner was a
 # third slower than those before, and the CI's other instances at 1.33 times their time before, alike. And TrashRenamed,
 # new on 2026-12-15, at 1.84 times its time here, as ViewMakeOnTheWayLive took on that run against here; and Clock,
-# new the same day, likewise.
+# new the same day, likewise, and FlawClockLater and FlawClockRebuild, of flaws 94 and 95, the same day, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -60,7 +60,7 @@
 15 CacheRewrite
 7 CacheView
 74 Chain
-4 Clock
+6 Clock
 6 Collisions
 11 CollisionsFold
 22 CollisionsLive
@@ -96,6 +96,8 @@
 4 FlawAttrStaleLeftLive
 4 FlawChainBackSplit
 17 FlawChainMissedSplit
+764 FlawClockLater
+1111 FlawClockRebuild
 1 FlawCollisionFold
 1 FlawCollisionMoved
 1 FlawCollisionRename

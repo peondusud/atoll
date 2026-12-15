@@ -236,6 +236,8 @@ type eventRow struct {
 	ByUID  *int64 `json:"by_uid,omitempty"`
 	ByPID  *int64 `json:"by_pid,omitempty"`
 	ByAddr string `json:"by_addr,omitempty"`
+	// OldNewestNS is, of a rebuild event, the newest time the catalog it replaced saw, which it keeps (RecordRebuild).
+	OldNewestNS *int64 `json:"old_newest_ns,omitempty"`
 }
 
 // How an answer to a guard came (Answerer.Via).

@@ -28,6 +28,7 @@ func (b *bench) touch(id, path string, ns int64) {
 	b.t.Helper()
 	full := filepath.Join(b.dirs[id], "media", path)
 	before := b.ctimeOf(id, path)
+	b.afterLooks()
 	for range 2000 {
 		if err := os.Chtimes(full, time.Unix(0, ns), time.Unix(0, ns)); err != nil {
 			b.t.Fatal(err)

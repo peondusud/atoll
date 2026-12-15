@@ -3855,8 +3855,8 @@ What it leaves out: rot a scrub has not found yet (`Scrub.tla`'s), restore, the 
 
 A model of its own, `Clock.tla` with `MCClock.tla` (2026-12-15), of the machine's clock set back and what the passes make of a changed copy (§15.4, §15.6), for the gap the review of 2026-12-09 named: the clock that can go back was in `Trash.tla` alone, for the purge. One file, a copy on each of two disks; a copy's data is an object, its inode, the version it holds and its change time, which the kernel stamps from the machine's clock as anything writes it, a user or Atoll.
 
-- **The world** (`MaxUser`): a user writes a copy, a new version ("edit"); puts a disk back from an image of it taken before, the copy it held then with its inode and change time ("image", which §15.4 calls no user's change); sets the clock back earlier than the newest time the catalog saw, or right while the guard stands ("clock", as `Trash.tla`'s); time, never carrying a clock behind past that newest time, a clock behind by less than the time since the last event being the written limit of §15.6.
-- **A pass** reads the guard once as it begins: while it stands, a changed copy waits; otherwise one copy changed, its change time later than its row's: modified, the other stale; any other change, a conflict.
+- **The world** (`MaxUser`): a user writes a copy, a new version ("edit"); puts a disk back from an image of it taken before, the copy it held then with its inode and change time ("image", which §15.4 calls no user's change); sets the clock back earlier than the newest time the catalog saw, or right while the guard stands ("clock", as `Trash.tla`'s); runs `atoll catalog rebuild` ("rebuild", §9), a catalog that keeps the newest time the old one saw, each copy a look finds its row at the look's time, the version they hold the file's, two versions a conflict, a disk with none pending; time, never carrying a clock behind past that newest time, a clock behind by less than the time since the last event being the written limit of §15.6.
+- **A pass** reads the guard once as it begins: while it stands, a changed copy waits; otherwise one copy changed, its change time later than its row's and than the time of the look that recorded its row: modified, its row the look's, at the later of the clock and the newest time the catalog saw, the other stale; any other change, a conflict. A row records the look's time (`l`, `looked_ns`); one Atoll wrote, none.
 - **A refresh** of a stale copy, two jobs: the copy to the trash, overwritten, its row pending, which goes on while the guard stands, invariant 14 sending a stale copy there as soon as it is found; then a new copy of the file's version, stamped with the clock, which its row records as a look finds it, and which waits while the guard stands (flaw 93's remedy).
 
 | Invariant | Checks |
@@ -3866,7 +3866,9 @@ A model of its own, `Clock.tla` with `MCClock.tla` (2026-12-15), of the machine'
 
 | Instance | Expects | What it is |
 |---|---|---|
-| `Clock` | pass | one file on two disks, a user's edits, images put back and the clock set back or right, up to four in all, the time up to 4; 101,986 states, 3 seconds |
+| `Clock` | pass | one file on two disks, a user's edits, images put back and the clock set back or right, up to four in all, the time up to 4; 125,842 states, 3 seconds |
+| `FlawClockLater` | pass | flaw 94's: six acts of a user, the time up to 6; 69,535,706 states, 7 minutes |
+| `FlawClockRebuild` | pass | flaw 95's: six acts of a user, a rebuild among them, the time up to 6; 86,157,782 states, 10 minutes |
 
 ### Flaw 93: a copy Atoll writes while the clock is behind takes a change time that an older copy put back passes
 
@@ -3889,13 +3891,57 @@ The candidate remedies:
 
 **Built, (a), on 2026-12-15**, the maintainer's choice of about 15:15 UTC, "the copies wait": while the guard stands, no copy is made, a refresh's among them, no transfer from the SSD cache, no rename of a copy and no attribute given to a copy, each counted as waiting, due the newest time the catalog saw, the pass exiting with 3 (`clockHoldsJob`, `internal/jobs/modify.go`); the link guard leaves the links as they are; the scrub moves a corrupt copy to the trash rather than repair it; and the commands that would write a copy, `atoll replicate --now` and `--force`, `atoll balance --yes`, `atoll repair --yes` and `atoll trash restore`, do what their run without it does, and exit with 3 (specs.md §15.6). A stale copy still goes to the trash, which writes no copy, as invariant 14 wants: the model's refresh is two steps, and only its copy waits.
 
+### Flaw 94: a change written while the clock was behind, judged once it is right, takes a change time that an older copy put back passes
+
+Found by TLC on 2026-12-15 (six acts of a user where `Clock.cfg` has four, time up to 6; `NoOlderWins` in 7,202,197 states, 13 steps), as written in the code with flaw 93's remedy built: the guard holds the judgment of a changed copy while it stands, and nothing after it. A copy's row takes the change time a look finds, and §15.4 called a change a user's when its change time is later than its row's.
+
+1. A user writes the copy of `a` on t1 (version 3); a pass decides it `modified`, the copy on t2 stale (time 4).
+2. The user writes the copy on t1 again, directly, the clock right (version 4, stamped 4).
+3. The machine's clock goes back (a flat battery). The guard stands.
+4. The user writes the copy on t1 once more (version 5), its change time stamped by the clock behind (3).
+5. The clock is set right. The guard falls.
+6. The next pass finds the copy on t1 changed, its change time 3 later than its row's 2: `modified`, version 5 the file's, its row taking 3.
+7. The user puts t1 back from an image taken between steps 2 and 4: version 4, stamped 4.
+8. The next pass finds it changed, 4 later than its row's 3: `modified`, version 4, older than 5, the file's. Had the refresh of t2 run before step 7, as it does at the next pass, its copy of version 5 would go to the trash as overwritten, purged when its retention ends; the Go test shows that.
+
+§15.4 says such an image is a `conflict`, both versions kept. A change time stamped while the clock was behind breaks the order of change times, and the guard, which holds while the clock is behind, does not see a change judged once it is right.
+
+The candidate remedies, each probed by TLC in an instance not kept:
+
+- (a) **"the look's time"**: each copy's row keeps the time of the look that recorded it, the later of the clock and the newest time the catalog saw; a copy changes by a user's hand only when its change time is later than that look, as a write after a look is stamped after it while the clock is right; any other change is a conflict, both kept. A column of `copies`, a v1 migration. Probe: passes (69,535,706 states, 6 minutes 47) where the code fails.
+- (b) a limit written in §15.4 and §15.6.
+
+**Built, (a), on 2026-12-15**, the maintainer's choice of about 16:45 UTC, "the look's time", with migration `0037`: `copies.looked_ns`, when the look that gave a row its change time began, the kernel's coarse clock then (`fsx.StampTime`), or the newest time the catalog saw while the guard stands (`lookedTime`, `internal/catalog/clock.go`). A walk records it, from its start, on each copy new to its disk; a pass's look right before it reads a changed copy, on that copy, whatever the decision (`takeLook`, `takeLookUnread`); a repair's look of a corrupt copy that changed, on that copy (`SettleChanged`). A change whose change time is not later than it is no user's: a conflict (`CtimeNotLater`, `internal/jobs/modify.go`). Any other write of a row keeps it: a copy Atoll writes is stamped after it, the clock right, as none is written while the guard stands. Tests: `TestAChangeNotLaterThanItsRowsLookIsAConflict` (`internal/jobs/lookedtime_test.go`), an image's change time between the row's and its look's, which failed before; the catalog vector of the column. `FlawClockLater.cfg` passes, 69,535,706 states.
+
+### Flaw 95: a rebuild while the clock is behind leaves no guard, and takes change times stamped behind for references
+
+Found by TLC on 2026-12-15 (`FlawClockRebuild.cfg`, `NoOlderWins`, 732,691 states, 11 steps), as written in the code: `atoll catalog rebuild` made a catalog with no event of before (§9), and so no guard, the way out §15.6 gave a clock that had been ahead; nothing tells that clock from one set back.
+
+1. A user writes the copy of `a` on t1 (version 4, stamped 2); a pass decides it `modified`, the copy on t2 stale.
+2. The machine's clock goes back. The guard stands.
+3. The user writes the copy on t1 again (version 5), stamped by the clock behind (1).
+4. The stale copy on t2 goes to the trash, as invariant 14 wants; its new copy waits (flaw 93).
+5. `atoll catalog rebuild`: a catalog with no event of before, and no guard. Its look records the copy on t1, version 5 stamped 1, as the file's.
+6. The user puts t1 back from an image taken at step 1: version 4, stamped 2.
+7. The next pass, with no guard, finds it changed, 2 later than its row's 1: `modified`, version 4, older than 5, the file's.
+
+A Go test showed it too: without the rebuild, the guard holds a copy; after it, `atoll replicate --now` made it, with exit code 0.
+
+The candidate remedies, each probed by TLC in an instance not kept:
+
+- (a) **"keep the time"**: the rebuild reads the newest time the old catalog saw, read-only, as it reads its counters for flaw 91, and keeps it: the guard stands as before, and its look's time is that time when later than the clock. `--clock-was-ahead`, an option of the rebuild, keeps nothing of it, the way out of a clock that was ahead. Probe, with flaw 94's remedy: passes (83,009,282 states, 8 minutes 55); without flaw 94's, it fails (808,297 states); and refusing the rebuild while the clock is behind fails as well (1,922,650 states), a rebuild run once the clock is right still taking a change time stamped behind for a reference.
+- (b) the same, without the option: a clock that was ahead then has no way out but moving the old catalog away before the rebuild, flaw 91's ids lost with it.
+- (c) a limit written in §9 and §15.6.
+
+**Built, (a), on 2026-12-15**, the maintainer's choice of about 16:45 UTC, "keep the time", its keeping in a new kind of event, `rebuild`, his choice of about 18:45 UTC: the rebuild's first event, written before its walks, dated the later of the clock and the newest time the old catalog saw (`OldIDsGiven`, `RecordRebuild`), with that time as `old_newest_ns`; the guard stands after it as before, and its walks' looks take that time (`lookedTime`); a clock behind it is said on standard error. `--clock-was-ahead` keeps nothing of it, the event at the clock's time alone. Tests: `TestARebuildWhileTheClockIsBehindKeepsTheGuard` (`cmd/atoll/rebuildclock_test.go`) and the scenario `catalog-rebuild-clock-behind-keeps-guard.json`, which failed before; `TestARebuildEndsTheGuardOfAClockOnceAhead` now gives `--clock-was-ahead`. `FlawClockRebuild.cfg` passes, 86,157,782 states, 10 minutes.
+
 ### How sensitive it is
 
-Each part taken out, in an instance not kept: the copies' wait (`Out = {"copies-wait"}`), `NoOlderWins` fails in 44,010 states, flaw 93's trace; the guard of a changed copy (`Out = {"guard"}`), the instance passes, 112,216 states: what that guard keeps from is a conflict made of a user's change stamped behind, not later than its row, which loses nothing and no invariant here counts. With the copies' wait out, the model without the clock set back passes, 62,898 states, and without an image put back, 50,114: flaw 93 needs both.
+Each part taken out, in an instance not kept: the copies' wait (`Out = {"copies-wait"}`), `NoOlderWins` fails in 44,010 states, flaw 93's trace; the guard of a changed copy (`Out = {"guard"}`), the instance passes, 112,216 states: what that guard keeps from is a conflict made of a user's change stamped behind, not later than its row, which loses nothing and no invariant here counts. With the copies' wait out, the model without the clock set back passes, 62,898 states, and without an image put back, 50,114: flaw 93 needs both. The look's time taken out (`Out = {"look"}`, at `FlawClockLater`'s bounds), `NoOlderWins` fails in 7,543,403 states, flaw 94's trace; the rebuild's kept time (`Out = {"carry"}`, at `FlawClockRebuild`'s), in 738,564 states, flaw 95's.
 
 ### What it leaves out
 
-One file and two disks, so no copy made to a third disk, which the same remedy holds; renames, attributes, links and repairs, which the remedy holds as it holds a copy; the trash's retention under the guard (`Trash.tla`'s, flaw 92); a change time the filesystem keeps coarser than the clock, the racy rule of §15.4 (`Replication.tla`'s); what a pass makes of a copy found where its row waits for one to be made, left here as it is, the copy waiting behind it; and the mount check, a disk always there.
+One file and two disks, so no copy made to a third disk, which the same remedy holds; renames, attributes, links and repairs, which the remedy holds as it holds a copy; the look's time taken as each disk's walk begins, here the pass's moment, and a look in the same tick as a write after it, a conflict in the code; `--clock-was-ahead`, which no model tells from a clock set back; the trash's retention under the guard (`Trash.tla`'s, flaw 92); a change time the filesystem keeps coarser than the clock, the racy rule of §15.4 (`Replication.tla`'s); what a pass makes of a copy found where its row waits for one to be made, left here as it is, the copy waiting behind it; and the mount check, a disk always there.
 
 ## Keeping the model and specs.md in step
 

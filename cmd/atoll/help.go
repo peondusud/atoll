@@ -76,7 +76,7 @@ func commandHelps() []commandHelp {
 			"serve Atoll's own view until stopped: at view.mount, where it writes, and read only at view.readonly_mount or a point"},
 		{"notify", []string{"atoll notify test [--json]"},
 			"send a test alert through each channel that is set"},
-		{"catalog", []string{"atoll catalog backup [--json]", "atoll catalog verify [--json]", "atoll catalog rebuild [--dry-run] [--yes] [--json]"},
+		{"catalog", []string{"atoll catalog backup [--json]", "atoll catalog verify [--json]", "atoll catalog rebuild [--dry-run] [--yes] [--clock-was-ahead] [--json]"},
 			"back the catalog up, check it against itself and the disks, or make it again from the disks"},
 	}
 }

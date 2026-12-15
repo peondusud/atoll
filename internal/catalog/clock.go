@@ -35,6 +35,50 @@ func ClockBehind(ctx context.Context, db *sql.DB, nowNS int64) (newestNS int64, 
 	return newest.Int64, newest.Valid && nowNS < newest.Int64, nil
 }
 
+// EventRebuild is the first event of a catalog atoll catalog rebuild made (specs.md §9, §15.6).
+const EventRebuild = "rebuild"
+
+// RecordRebuild writes the first event of a catalog a rebuild made, before its walks: dated the later of the clock,
+// nowNS, and oldNewest, the newest time the catalog it replaces saw, with that time, so that the clock guard stands
+// after the rebuild as it did before, and the looks of its walks take that time (lookedTime); with oldNewest NULL, as
+// when the old catalog could not be read or with --clock-was-ahead, at the clock's time alone (specs.md §9, §15.6;
+// flaw 95 of conformance/models/README.md, the maintainer's remedy "keep the time", 2026-12-15). It says whether the
+// guard stands.
+func RecordRebuild(ctx context.Context, db *sql.DB, nowNS int64, oldNewest sql.NullInt64) (bool, error) {
+	at, data := nowNS, &eventRow{}
+	if oldNewest.Valid {
+		at = max(nowNS, oldNewest.Int64)
+		data.OldNewestNS = &oldNewest.Int64
+	}
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		return insertEvent(ctx, tx, at, "info", EventRebuild, data)
+	})
+	if err != nil {
+		return false, fmt.Errorf("rebuild: %w", err)
+	}
+	return nowNS < at, nil
+}
+
+// lookedTime is what a look that began at stampNS records as copies.looked_ns, stampNS the time the kernel stamped a
+// change with then (fsx.StampTime): that time; or, while the clock guard stands at nowNS, the newest time the catalog
+// saw when it is later, as the clock that stamps changes is behind it; NULL for no look, a stampNS of 0. A change
+// stamped after the look is later than it while the clock is right, and one that is not is no user's (specs.md §9,
+// §15.4, §15.6; flaws 94 and 95 of conformance/models/README.md, the maintainer's remedies "the look's time" and "keep
+// the time", 2026-12-15).
+func lookedTime(ctx context.Context, q rowQuerier, nowNS, stampNS int64) (sql.NullInt64, error) {
+	if stampNS == 0 {
+		return sql.NullInt64{}, nil
+	}
+	newest, err := newestSeen(ctx, q)
+	if err != nil {
+		return sql.NullInt64{}, err
+	}
+	if newest.Valid && nowNS < newest.Int64 {
+		stampNS = max(stampNS, newest.Int64)
+	}
+	return sql.NullInt64{Int64: stampNS, Valid: true}, nil
+}
+
 // dated gives the time an entry of the trash carries, and when its retention ends: the clock's, or, while the clock is
 // behind the newest time the catalog saw, that time, and the largest time the catalog holds, so that it goes for no
 // age until the first purge that finds the clock right gives it its retention from then (RestartHeld; specs.md §15.6,

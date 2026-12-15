@@ -37,6 +37,10 @@ type ChangedCopy struct {
 	Mode     int64
 	UID, GID uint32
 	Replaced bool
+	// StampNS is when the look that found it began, the kernel's time then (fsx.StampTime), which its row records, or
+	// the newest time the catalog saw while the clock is behind it, as looked_ns (lookedTime); 0 for no look's time,
+	// the row's kept (specs.md §9, §15.4).
+	StampNS int64
 }
 
 // Modification is what a pass decided about a file a copy of which changed. Hash is what the file's hash becomes,
@@ -231,7 +235,7 @@ func QueueOverwrite(ctx context.Context, db *sql.DB, fileID int64, src, disk str
 func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification) error {
 	for i := range m.Changed {
 		if m.Unread {
-			if err := takeLookUnread(ctx, tx, m.FileID, &m.Changed[i]); err != nil {
+			if err := takeLookUnread(ctx, tx, nowNS, m.FileID, &m.Changed[i]); err != nil {
 				return err
 			}
 			continue
@@ -296,14 +300,19 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 	if verified {
 		verifiedNS = sql.NullInt64{Int64: nowNS, Valid: true}
 	}
-	_, err := tx.ExecContext(ctx, `
+	looked, err := lookedTime(ctx, tx, nowNS, c.StampNS)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
 		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, verified_ns = ?9,
 			verify_began_ns = CASE WHEN ?9 IS NULL THEN verify_began_ns ELSE ?12 END,
 			created_by = CASE WHEN ?10 THEN 'user' ELSE created_by END,
 			first_seen_ns = CASE WHEN ?11 THEN ?12 ELSE first_seen_ns END,
-			mode = ?13, uid = ?14, gid = ?15
+			mode = ?13, uid = ?14, gid = ?15, looked_ns = coalesce(?16, looked_ns)
 		WHERE file_id = ?1 AND disk_id = ?2`,
-		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verifiedNS, makeUser, c.Replaced, nowNS, c.Mode, c.UID, c.GID)
+		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verifiedNS, makeUser, c.Replaced, nowNS, c.Mode, c.UID, c.GID,
+		looked)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
 	}
@@ -313,11 +322,16 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 // takeLookUnread gives a copy the view only touched what a look found of it, unread, its verification kept: what the
 // view did changed nothing of its content, and the read that verified it began before the change time it holds now,
 // so that a mismatch a later scrub finds in it is a conflict, never rot (racy-conflict, specs.md §15.4, §16).
-func takeLookUnread(ctx context.Context, tx *sql.Tx, fileID int64, c *ChangedCopy) error {
-	_, err := tx.ExecContext(ctx, `
-		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, mode = ?9, uid = ?10, gid = ?11
+func takeLookUnread(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCopy) error {
+	looked, err := lookedTime(ctx, tx, nowNS, c.StampNS)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, mode = ?9, uid = ?10, gid = ?11,
+			looked_ns = coalesce(?12, looked_ns)
 		WHERE file_id = ?1 AND disk_id = ?2`,
-		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, c.Mode, c.UID, c.GID)
+		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, c.Mode, c.UID, c.GID, looked)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
 	}

@@ -413,6 +413,9 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 			err = fmt.Errorf("%w: %w", ErrInterrupted, err)
 		}
 	}
+	// The look's time, before anything of the disk is looked at: what its copies hold now was stamped no later, and a
+	// change made after it is stamped at it or later (specs.md §9, §15.4).
+	stamp := fsx.StampTime()
 	if err == nil {
 		found, err = lookAt(ctx, db, c, m, d, r, now, look)
 	}
@@ -444,6 +447,7 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		}
 	}
 	if look.Write {
+		found.StampNS = stamp
 		again, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)

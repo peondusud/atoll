@@ -253,6 +253,8 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		return "", false, nil
 	}
 	place := c.Place(f)
+	// The look's time, before the look: a change after it is stamped at it or later (specs.md §9, §15.4).
+	stamp := fsx.StampTime()
 	st, there, err := handle.StatRoot(place)
 	switch {
 	case errors.Is(err, ops.ErrDiskLost):
@@ -310,6 +312,7 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		look := catalog.ChangedCopy{
 			Disk: c.Disk, FileKey: found.FileKey, Nlink: found.Nlink, Size: found.Size, MtimeNS: found.MtimeNS, CtimeNS: found.CtimeNS,
 			Mode: found.Mode, UID: found.UID, GID: found.GID, Replaced: !c.FileKey.Valid || c.FileKey.String != found.FileKey,
+			StampNS: stamp,
 		}
 		if found.BtimeNS != nil {
 			look.BtimeNS = sql.NullInt64{Int64: *found.BtimeNS, Valid: true}

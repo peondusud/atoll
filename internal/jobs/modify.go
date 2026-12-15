@@ -141,8 +141,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			mc.Other = !s.Regular
 		}
 		if isChanged(&mc) {
-			// Any change moves the change time forward, and no program sets it back (specs.md §15.4).
-			mc.CtimeNotLater = c.CtimeNS.Valid && s.CtimeNS <= c.CtimeNS.Int64
+			// Any change moves the change time forward, and no program sets it back; and a change after the look that
+			// gave the row its change time is stamped after that look while the clock is right: one that is not came
+			// before it, as a copy of before put back does, whatever change time the row holds, which a clock that was
+			// behind may have stamped (specs.md §15.4; flaw 94 of conformance/models/README.md).
+			mc.CtimeNotLater = c.CtimeNS.Valid && s.CtimeNS <= c.CtimeNS.Int64 || c.LookedNS.Valid && s.CtimeNS <= c.LookedNS.Int64
 			ctimes[c.Disk] = s.CtimeNS
 			due := s.CtimeNS + settle
 			mc.Due = !p.apply || due <= p.now
@@ -338,6 +341,8 @@ func (p *pass) lookAgain(ctx context.Context, f *catalog.FileRow, c *catalog.Cop
 		return nil, false, err
 	}
 	place := c.Place(f)
+	// The look's time, before the look: a change after it is stamped at it or later (specs.md §9, §15.4).
+	stamp := fsx.StampTime()
 	st, there, err := handle.StatRoot(place)
 	switch {
 	case errors.Is(err, ops.ErrDiskLost):
@@ -352,6 +357,7 @@ func (p *pass) lookAgain(ctx context.Context, f *catalog.FileRow, c *catalog.Cop
 	if err != nil || found.CtimeNS != ctime {
 		return nil, false, nil //nolint:nilerr // a time no row can hold is a look that says nothing yet
 	}
+	found.StampNS = stamp
 	return &found, true, nil
 }
 
@@ -687,7 +693,7 @@ func replacedIn(in *solver.ModInput, changed []string) bool {
 func changedCopy(disk string, look *watch.FoundFile, replaced bool) catalog.ChangedCopy {
 	changed := catalog.ChangedCopy{
 		Disk: disk, FileKey: look.FileKey, Nlink: look.Nlink, Size: look.Size, MtimeNS: look.MtimeNS, CtimeNS: look.CtimeNS,
-		Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: replaced,
+		Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: replaced, StampNS: look.StampNS,
 	}
 	if look.BtimeNS != nil {
 		changed.BtimeNS = sql.NullInt64{Int64: *look.BtimeNS, Valid: true}

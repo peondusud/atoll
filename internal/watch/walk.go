@@ -24,6 +24,9 @@ type FoundFile struct {
 	Mode    int64
 	// UID and GID are its owner, 32 bits each, as a walk holds one of these for every file of a disk.
 	UID, GID uint32
+	// StampNS is when the look that found it began, the kernel's time then (fsx.StampTime), which its row records as
+	// looked_ns; 0 when not taken (specs.md §9, §15.4).
+	StampNS int64
 	// What comparing a walk with the rows says of it: the next file with its inode, how many rows moved to
 	// it, and that one did. They are here, and not in maps, as a rename of a whole pool has one of each for
 	// every file.

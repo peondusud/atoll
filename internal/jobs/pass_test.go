@@ -53,6 +53,8 @@ type bench struct {
 	precision map[string]int64
 	// tops dresses the top of a disk, by mount, as a driver answers for it: shortNames, for one.
 	tops map[string]func(fsx.Dir) fsx.Dir
+	// roots dresses the root a walk opens, by mount, as tops does a handle's top.
+	roots map[string]func(fsx.Dir) fsx.Dir
 	// types gives, by mount, the type an NTFS disk is mounted with, when it is not ntfs3: the type ntfs, for one.
 	types  map[string]string
 	points []string
@@ -159,6 +161,9 @@ func (b *bench) OpenRoot(mount, root string) (fsx.Dir, error) {
 	if fail := b.walkFail[mount]; fail != nil {
 		dir = fsx.Fault(dir, fail)
 	}
+	if dress := b.roots[mount]; dress != nil {
+		dir = dress(dir)
+	}
 	return &benchBirths{Dir: dir, b: b}, nil
 }
 
@@ -235,7 +240,8 @@ func benchIn(t *testing.T, top, more string, create bool, ids ...string) *bench 
 	var text strings.Builder
 	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n", filepath.Join(top, "catalog.db"), filepath.Join(top, "pool"))
 	b := &bench{t: t, dirs: map[string]string{}, fail: map[string]func(string, string) error{}, walkFail: map[string]func(string, string) error{}, bare: map[string]string{}, pastCache: map[string]int{}, unread: map[string]bool{}, ro: map[string]bool{},
-		gone: map[string]bool{}, at: map[string]func(){}, precision: map[string]int64{}, tops: map[string]func(fsx.Dir) fsx.Dir{}, now: 1767225600000000000}
+		gone: map[string]bool{}, at: map[string]func(){}, precision: map[string]int64{}, tops: map[string]func(fsx.Dir) fsx.Dir{}, roots: map[string]func(fsx.Dir) fsx.Dir{},
+		now: 1767225600000000000}
 	for i, id := range ids {
 		dir := filepath.Join(top, id)
 		if err := os.MkdirAll(filepath.Join(dir, "media"), 0o755); err != nil {
@@ -275,8 +281,26 @@ func benchIn(t *testing.T, top, more string, create bool, ids ...string) *bench 
 	return b
 }
 
+// afterLooks waits until the kernel's clock is past every look the catalog recorded, so that what a test writes next is
+// stamped after them, as a user's write after a look is: one stamped in a look's own tick is no user's change, a conflict
+// (specs.md §15.4; flaw 94 of conformance/models/README.md). A look time far ahead, of the clock guard, is not waited for.
+func (b *bench) afterLooks() {
+	b.t.Helper()
+	var looked sql.NullInt64
+	if err := b.db.QueryRowContext(b.t.Context(), "SELECT max(looked_ns) FROM copies").Scan(&looked); err != nil || !looked.Valid {
+		return
+	}
+	for range 1000 {
+		if fsx.StampTime() > looked.Int64 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (b *bench) write(id, path, text string) {
 	b.t.Helper()
+	b.afterLooks()
 	full := filepath.Join(b.dirs[id], "media", path)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		b.t.Fatal(err)
