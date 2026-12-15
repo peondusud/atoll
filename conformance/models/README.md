@@ -595,6 +595,21 @@ It is counted as the user's replacement of the copy (`ghost.left`, `TakenAtNew`,
 
 Closed on 2026-12-10 as the maintainer chose: (a), as built.
 
+### Flaw 98: two files renamed to one new name, each on its own disk, never settle
+
+Waiting for the maintainer's remedy. Found on 2026-12-15 in the code, by a Go test written for a mutant of `pass.go` (the loop that pulls into a page the files moved onto a name, `twomovers_test.go`), not by this model, which leaves the overwriting move out (below); `TestFlaw98TwoFilesRenamedToOneNameOnTwoDisksNeverSettle` (`internal/jobs/flaws_test.go`, build tag `flaws`) shows it:
+
+1. `g.mkv` and `zz.mkv` on t1 and t2.
+2. `g.mkv` is renamed to `h.mkv` on t1, and `zz.mkv` to `h.mkv` on t2: directly on each disk, or through mergerfs, each while the other disk was away (through Atoll's own view, whose renames a pass carries, not checked).
+
+The next pass decides `g.mkv` renamed to `h.mkv`, the first copy moved by position (§15.12, Rename), and `zz.mkv` `path-taken`, its copy on t2 sitting at `h.mkv`, a name `g.mkv` now holds; t2's rename of `g.mkv`'s copy finds `zz.mkv`'s at `h.mkv`, `path-taken` too. Neither name is ever free: every pass decides `zz.mkv` `path-taken` again and runs t2's rename again, for good, and t2 keeps `g.mkv`'s copy at `g.mkv` and `zz.mkv`'s at `h.mkv`, which mergerfs presents in place of t1's when t2 comes first. Nothing is lost: each version is on both disks. The same happens with a file at `h.mkv` before, each move overwriting its copy on its disk (`g.mkv` and `zz.mkv` `path-taken`, `h.mkv` `gone`, then the same loop).
+
+The candidate remedies:
+
+- (a) **"conflict at the name"**: the two moves are one file's two versions at `h.mkv`, as flaw 76's remedy makes of a move onto a name whose other copy changed: `h.mkv` is a `conflict` holding `g.mkv`'s version on t1 and `zz.mkv`'s on t2, kept until `atoll conflicts resolve --keep`; `g.mkv`'s copy left at `g.mkv` on t2 and `zz.mkv`'s at `zz.mkv` on t1 go to the trash, their bytes staying at `h.mkv` on the other disk. Both versions kept where the users put them, each on one disk until the resolve, the leftovers recoverable from the trash for its retention.
+- (b) **"first by position"**: the name goes to the first copy moved by position, as now, and the other copy goes back to its file's path on its disk (`h.mkv` to `zz.mkv` on t2), as a pass carries a rename; t2's rename of `g.mkv` then runs. Settles at once, and undoes the rename a user made on t2.
+- (c) **limit written** (§15.12): the two wait for a user to rename one of them, every pass reporting `path-taken`.
+
 ### What it leaves out
 
 Content beyond a version, edits seen as modifications and conflicts (`Replication.tla`'s); deletions propagated to the trash (a copy gone has its row go: Kept); folders renamed and their jobs, cycles and exchanges (`Folders.tla`'s); NTFS, refused names and collisions; the guards and the debounce; more than two disks; the time of folders; a rename onto a name a file holds, the overwriting move; and the verdicts `uncertain` and `own`, as no hard link and no trash is modelled; and of the move through `tmp/` (flaw 71), a name in `tmp/` left durable by an operation that is no longer planned, which nothing reads here (`Replication.tla`'s invariant 11 does), and the reprise's taking of the old name, one step with its look.
@@ -2238,6 +2253,23 @@ The candidate remedies:
 - (a) **"keyed-new"**: on a holder the rename keyed, a folder at the new name that is not the one it keyed, a user's, holds nothing the rename put there: once no holder holds the folder at the new name, the rename is moot and taken in as it is, the catalog presenting what the disks hold. On a holder the rename did not key, a folder at the new name holds nothing the rename put there while that holder holds at the old name the very folder its entry records there. Probed by TLC on 2026-12-15 (`Fixes = {"keyed-new"}`, instances not kept): the flaw's pool passes (94,490 states), and so do `GateViewFolders` (4,750,175, 9 min 9 s), `GateViewFoldersLive` (71,803), `GatedViewFolders` (680,641), `GatedViewFoldersLive` (26,134), `GatedViewFoldersNoReplace` (88,746), `GatedViewFoldersUser` (153,983) and `GatedViewFoldersUserLive` (13,334) with it. Its first form, the keyed holder alone, left a second trace: the rename keyed on t1 alone, t2 unkeyed holding the user's folder at the new name and the renamed one still at the old.
 - (b) the view, its rename on a holder finding the new name taken, puts back those it renamed and answers `EEXIST`, the operation undone: the race closed at the view, a put back that fails leaving it as now.
 - (c) a limit written in §21.2.
+
+### Flaw 97: a folder the view removed on a disk it held no handle on, that disk away at the take-in, comes back for good
+
+Waiting for the maintainer's remedy. Found on 2026-12-15 in the code, by a test written for two mutants of `work.go` 370 (a folder's job and a folder left at a name the view removed), and shown by `TestFlaw97AFolderTheViewRemovedComesBackWithADiskAwayAtTheTakeIn` (`internal/jobs/flaws_test.go`, build tag `flaws`):
+
+1. An empty folder `Shows/D` on t2.
+2. The view removes `Shows/D` while it holds no handle on t2, as when its session began with t2 away: the removal keys t2's folder from t2's entry and leaves it there for a pass (`view.Writer.keyLeft`), and is done.
+3. t2 is away at the next passes: a pass takes the folder away only from a disk it looked at (`jobs.removeLeftAt`), yet it takes the removal in.
+4. t2 comes back: the removal is no longer among the operations a pass reads, so no pass takes the folder away, and the view presents `Shows/D` again, from t2, for good.
+
+The user's removal is undone. Nothing is lost: the folder is empty. The model does the same: a folder's rename waits for a holder away (`TAway`), a removal does not, and `LeftOn` acts only on a disk this pass walked. `RemovalsReach`, an invariant to come into `ViewNames.tla` with the remedy, with the switch `left-waits` of (a) below, says it: a removal taken in leaves on no disk of the pool the empty folder it keyed there. TLC finds it with `ProbeRmdirLeftKept`, `ViewNamesRmdirLive`'s pool checking `RemovalsReach` alone (not kept): 391,434 states, 25 s, 24 steps. The view makes a folder on disk 1, which a pass takes in; disk 1 drops, and the view, with no session there, removes the folder, keyed there and left; the next pass, disk 1 still away, takes the removal in.
+
+The candidate remedies:
+
+- (a) **"left-waits"**: a removal of the view is not taken in while a disk it keyed a folder on, failed by neither nor out of the pool, is one this pass did not look at; the pass that looks at it takes the folder away there, as now, then the removal in. A folder's rename already waits so (`TAway`). Meanwhile the view presents nothing at that name, as for any removal not taken in. Probed by TLC on 2026-12-15 (`Fixes = {"left-waits"}`, instances not kept): `RemovalsReach` holds in the flaw's pool (1,125,381 states, 1 min 14 s), and so does `EventuallySettled` with it (the same states, 10 min 29 s).
+- (b) **"keys kept"**: the removal is taken in as now, but its keys stay, and the first pass to look at that disk takes the folder away there. A removal then outlives its take-in, and its keys are read for good.
+- (c) **limit written** (§21.2): the folder comes back, and the user removes it again.
 
 ### Modelling mistakes, found by TLC and fixed
 
