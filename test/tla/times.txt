@@ -15,7 +15,7 @@
 # Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive, and for the five
 # liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive, and on
 # 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild, then for FlawTrashClockBehind,
-# the three of ViewMakeOnTheWay split, ViewFolders, and LinkIdsRebuild and its twin LinkIdsRebuildDisksOnly.
+# the four of ViewMakeOnTheWay, split, ViewFolders, and LinkIdsRebuild and its twin LinkIdsRebuildDisksOnly.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -387,6 +387,7 @@
 38 ViewFoldersUser
 5 ViewFoldersUserLive
 216 ViewMakeOnTheWay
+1821 ViewMakeOnTheWayLive
 215 ViewMakeOnTheWayRestore
 113 ViewMakeOnTheWayTwice
 80 ViewLive
