@@ -55,6 +55,11 @@
    view presents it only when no other copy is in sync; the transfer's purge never leans on an adopted copy alone. The
    scrub verifies it, a copy never verified read first (§16).
 
+   A backup of the catalog put back (§9; 2026-12-15, a gap the review of 2026-12-09 named): with "backup" and "putback"
+   of WorldActs, a copy of the catalog at its path taken at any step but a rebuild's, what it had planned with it, then
+   put back in its place by a user, Atoll's daemon and its view stopped for it; what the catalog learned since is lost
+   with it, what the disks hold since stays, and each disk is counted again, as each command that writes opens it.
+
    A catalog older than what a disk holds (§9; the maintainer's decision of 2026-12-09), what every instance does: a
    disk whose trash names an operation past the highest id the catalog ever gave holds what that catalog never knew, as
    the disks do of a backup put back, and as a disk missing while a rebuild made the catalog does once back. A look
@@ -72,8 +77,7 @@
 
    What it leaves out: other files, folders, renames and names (Nested.tla's, ViewNames.tla's, Collisions.tla's); the
    link guard's links/, whose ids a new catalog starts past as it starts its operations, and whose names tell a catalog
-   older as the trash's do (§9); a backup put back, no step here, the catalog a rebuild makes while a disk is missing
-   being the one that is older than what a disk holds; the pass such a disk fails, which here takes in the disks the
+   older as the trash's do (§9); the pass such a disk fails, which here takes in the disks the
    catalog is not older than, where the code's stops at that disk, those after it left for the next run, as a pass
    killed between two disks leaves them; a trash entry that is no
    operation's folder of one file; one whose folder gives an id past those a name moves the counter to, or one an entry
@@ -97,7 +101,7 @@ CONSTANTS
     UserActs,    \* some of "edit", "delete", "view", "vdelete"
     UserDisks,
     MaxUser,
-    WorldActs,   \* some of "lose", "readonly", "tick"
+    WorldActs,   \* some of "lose", "readonly", "tick", "backup", "putback"
     WorldDisks,
     MaxWorld,
     AtollActs,   \* some of "rebuild", "guard", "kill", "viewstop"
@@ -114,7 +118,7 @@ FixNames == {}
 ASSUME /\ NDisks \in 2..3 /\ Cache \in BOOLEAN /\ AtStart \subseteq Disks /\ AtStart # {} /\ TrashAt \subseteq Disks
        /\ (Cache => AtStart = {1})
        /\ UserActs \subseteq {"edit", "delete", "view", "vdelete"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
-       /\ WorldActs \subseteq {"lose", "readonly", "tick"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
+       /\ WorldActs \subseteq {"lose", "readonly", "tick", "backup", "putback"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
        /\ AtollActs \subseteq {"rebuild", "guard", "kill", "viewstop"} /\ MaxKill \in Nat /\ MaxRebuild \in Nat
        /\ Fixes \subseteq FixNames
 
@@ -147,7 +151,8 @@ Init ==
     /\ w = [up |-> [d \in Disks |-> TRUE], ro |-> [d \in Disks |-> FALSE],
             at |-> [d \in Disks |-> IF d \in AtStart THEN 1 ELSE 0], ct |-> [d \in Disks |-> 1],
             tr |-> [d \in Disks |-> IF d \in TrashAt THEN {[id |-> 1, v |-> 1, due |-> FALSE]} ELSE {}],
-            tmp |-> [d \in Disks |-> {}], nv |-> 2, user |-> 0, world |-> 0, kills |-> 0, rebuilds |-> 0, views |-> 0]
+            tmp |-> [d \in Disks |-> {}], nv |-> 2, user |-> 0, world |-> 0, kills |-> 0, rebuilds |-> 0, views |-> 0,
+            bk |-> Cat0, hasbk |-> FALSE, cid |-> 1, ncid |-> 2, bkcid |-> 0, bknext |-> 0]
     /\ cats = [g \in Gens |-> IF g = 1 THEN Cat0 ELSE Empty(0)]
     /\ gen = 1
     /\ kept = {}
@@ -307,6 +312,27 @@ Tick(d) ==
     /\ \E e \in w.tr[d] : ~e.due /\ w' = [w EXCEPT !.tr[d] = (@ \ {e}) \cup {[e EXCEPT !.due = TRUE]}, !.world = @ + 1]
     /\ UNCHANGED <<cats, gen, kept, rb, pc, vw, ghost>>
 
+\* A backup of the catalog (§9): a copy of the one at the catalog's path as a transaction left it, what it had planned
+\* with it, taken at any time but during a rebuild, which writes another file.
+Backup ==
+    /\ "backup" \in WorldActs /\ WorldStep /\ ~w.hasbk /\ rb.ph = "idle"
+    /\ w' = [w EXCEPT !.bk = Cat, !.hasbk = TRUE, !.bkcid = w.cid, !.bknext = Cat.next, !.world = @ + 1]
+    /\ UNCHANGED <<cats, gen, kept, rb, pc, vw, ghost>>
+\* The backup put back by a user in place of the catalog, Atoll's daemon and its view stopped for it: what the catalog
+\* learned since is lost with the file it replaced, and what the disks hold since stays. Each command that writes
+\* opens each disk again, moving the counter past what its tmp/ names (trash.Session.cleanTmp), as the catalog's
+\* counted disks here, which the backup's are not; nothing the view held open is held in it. The catalog put back is
+\* another than the one it replaced: of the parts in tmp/, those of the operations it journaled are its own (the ghost
+\* that PartsKept reads), those the catalog it was copied from made since are not.
+PutBack ==
+    /\ "putback" \in WorldActs /\ WorldStep /\ w.hasbk /\ rb.ph = "idle" /\ ~vw.on
+    /\ cats' = [cats EXCEPT ![gen] = [w.bk EXCEPT !.counted = {}, !.holds = {}]]
+    /\ pc' = "idle"
+    /\ w' = [w EXCEPT !.hasbk = FALSE, !.world = @ + 1, !.cid = w.ncid, !.ncid = @ + 1,
+                       !.tmp = [d \in Disks |-> {IF p.g = w.bkcid /\ p.id < w.bknext THEN [p EXCEPT !.g = w.ncid] ELSE p
+                                                 : p \in w.tmp[d]}]]
+    /\ UNCHANGED <<gen, kept, rb, vw, ghost>>
+
 -----------------------------------------------------------------------------
 (* Atoll's daemon: one step at a time, under the catalog's lock, which a rebuild holds through its steps. *)
 Daemon == rb.ph = "idle"
@@ -381,7 +407,7 @@ JCreate(d) ==
        THEN /\ cats' = [cats EXCEPT ![gen] = [@ EXCEPT !.next = @ + 1, !.over = @ \cup {[d |-> d, id |-> Cat.next]}]]
             /\ UNCHANGED <<w, pc, ghost>>
        ELSE /\ Journal("create", d, Cat.fv, "none")
-            /\ w' = [w EXCEPT !.tmp[d] = @ \cup {[id |-> Cat.next, v |-> Cat.fv, g |-> gen]}]
+            /\ w' = [w EXCEPT !.tmp[d] = @ \cup {[id |-> Cat.next, v |-> Cat.fv, g |-> w.cid]}]
             /\ pc' = "act"
     /\ UNCHANGED <<gen, kept, rb, vw>>
 \* A copy to send to the trash: a stale one (overwritten), or one of a file whose deletion is sent on (deleted).
@@ -498,7 +524,7 @@ Clean(d) ==
     /\ Daemon /\ pc = "idle" /\ Cat.op.k = "none" /\ Writable(d) /\ ~Older(Cat, d) /\ d \in Cat.counted
     /\ \E p \in w.tmp[d] : [d |-> d, id |-> p.id] \in Cat.over
     /\ w' = [w EXCEPT !.tmp[d] = {p \in @ : [d |-> d, id |-> p.id] \notin Cat.over}]
-    /\ Flag(IF \E p \in w.tmp[d] : [d |-> d, id |-> p.id] \in Cat.over /\ p.g # gen THEN {"part-of-another"} ELSE {})
+    /\ Flag(IF \E p \in w.tmp[d] : [d |-> d, id |-> p.id] \in Cat.over /\ p.g # w.cid THEN {"part-of-another"} ELSE {})
     /\ UNCHANGED <<cats, gen, kept, rb, pc, vw>>
 \* A command that writes opens a disk before it makes or cleans a part there: the catalog's operations start past the
 \* highest id its tmp/ names, a disk missing as the catalog was made among them, once back (§9; the maintainer,
@@ -562,13 +588,14 @@ RbSwap ==
     /\ gen' = gen + 1
     /\ kept' = kept \cup {gen}
     /\ rb' = [rb EXCEPT !.ph = "idle", !.seen = {}]
-    /\ w' = [w EXCEPT !.rebuilds = @ + 1]
+    /\ w' = [w EXCEPT !.rebuilds = @ + 1, !.cid = w.ncid, !.ncid = @ + 1]
     /\ UNCHANGED <<pc, vw>>
 
 -----------------------------------------------------------------------------
 UserNext == \/ \E d \in Disks : Edit(d) \/ Delete(d)
             \/ VOpen \/ VWrite \/ VClose \/ VDelete \/ VStop \/ VStart \/ Reject
-WorldNext == \E d \in Disks : Lose(d) \/ Back(d) \/ ReadOnly(d) \/ Tick(d)
+WorldNext == \/ \E d \in Disks : Lose(d) \/ Back(d) \/ ReadOnly(d) \/ Tick(d)
+             \/ Backup \/ PutBack
 AtollNext == \/ Pass \/ FileGone \/ Act \/ XPurge \/ Commit \/ Reprise \/ JXfer
              \/ \E d \in Disks : JCreate(d) \/ JTrash(d) \/ Purge(d) \/ Clean(d) \/ Count(d) \/ Scrub(d)
 RebuildNext == RbStart \/ RbSwap \/ \E d \in Disks : RbList(d) \/ RbScan(d)

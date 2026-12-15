@@ -1589,7 +1589,15 @@ PassWalk ==
                   /\ LET putOff == {m \in FNames \X FNames : /\ m[1] # m[2] /\ WWaited(d, <<m[1], 0>>)
                                                             /\ ce[d][m[2]] = 0 /\ root[d][m[2]] # 0
                                                             /\ ce[d][m[1]] = root[d][m[2]]}
-                     IN fseen' = [fseen EXCEPT ![d] = (FMovesFound(d) \ FMoves(d)) \cup {<<m[1], m[2], "put">> : m \in putOff}]
+                         \* and a walk that cannot tell, the new name waiting, leaves the clock of a move it found
+                         \* before as it was: the code has none of a folder's own, only its copies' (jobs.decideFolder,
+                         \* folderWaits), which such a walk leaves (watch.compared.clock: VerdictUnknown changes nothing;
+                         \* a modelling mistake, README.md, 2026-12-15, the folder's form of 2026-12-14's)
+                         keptMoves == {m \in FSeen(d) : /\ ~WWaited(d, <<m[1], 0>>) /\ WWaited(d, <<m[2], 0>>)
+                                                         /\ ce[d][m[1]] # 0 /\ root[d][m[1]] # ce[d][m[1]]
+                                                         /\ root[d][m[2]] = ce[d][m[1]] /\ ce[d][m[2]] = 0}
+                     IN fseen' = [fseen EXCEPT ![d] = (FMovesFound(d) \ FMoves(d)) \cup {<<m[1], m[2], "put">> : m \in putOff}
+                                                      \cup keptMoves]
                   \* a change's clock runs from the walk that first found it until a decision takes it
                   \* and a walk that cannot tell, at a name it waits at, leaves a copy's clock as it was
                   \* (watch.compared.clock: VerdictUnknown changes nothing; a modelling mistake, README.md, 2026-12-14)

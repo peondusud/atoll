@@ -268,3 +268,60 @@ func TestTwoChainsOfTheViewAreFollowedPastARenameAtOtherNames(t *testing.T) {
 		})
 	}
 }
+
+// What TLC found on 2026-12-15 in FlawViewFolderBackThenOnLive, run by hand, once a walk that cannot tell left a
+// copy's clock as it was, and which the code does not do: a mistake of the model, a folder's clock the walk cleared
+// (conformance/models/README.md). Shows/D on t1 and t2. The view renames Shows/D to Shows/E on both disks, and a pass
+// walks t1 alone, which finds the file moved there and starts its clock; the view renames Shows/E to Shows/F, made on
+// t2 alone, t1 failing it, as a pass walks t1 while that rename is under way, which leaves the copy's clock as it was.
+// The next pass decides the folder's rename on t1 with its copy, and t1 follows the chain to its end, Shows/F, in one
+// rename: nothing is left at Shows/E, and both renames are taken in (specs.md §15.12, §21.2, "wait then follow").
+func TestAFolderRenamedOnWhileACopysClockRunsIsFollowedToItsEndInOneRename(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.passOn("t1")
+	b.now += 31_000_000_000
+	walked := false
+	b.fail[b.dirs["t1"]] = func(call, name string) error {
+		if call == "rename" && name == "F" {
+			// a pass walks t1 while the rename is under way, then t1 fails it
+			if !walked {
+				walked = true
+				b.passOn("t1")
+				b.now += 31_000_000_000
+			}
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := w.Rename(t.Context(), "Shows/E", "Shows/F", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.fail[b.dirs["t1"]] = nil
+	if !walked || !b.exists("t1", "media/Shows/E/x.mkv") || !b.exists("t2", "media/Shows/F/x.mkv") {
+		t.Fatalf("no walk under way, or t1 not at Shows/E and t2 not at Shows/F: t1 %s, t2 %s", b.tree("t1", "media", 2), b.tree("t2", "media", 2))
+	}
+	if err := w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.passes(8)
+	if got := b.filesOf(); got != "Shows/F/x.mkv" {
+		t.Errorf("the catalog holds %s, not Shows/F/x.mkv", got)
+	}
+	for _, id := range []string{"t1", "t2"} {
+		if !b.exists(id, "media/Shows/F/x.mkv") || b.exists(id, "media/Shows/D") || b.exists(id, "media/Shows/E") {
+			t.Errorf("%s does not hold the folder at Shows/F alone: %s", id, b.tree(id, "media", 2))
+		}
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+}

@@ -2,6 +2,11 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A backup put back, and a folder's clock, 2026-12-15
+
+- **A backup of the catalog put back**, in `Rebuild.tla`, for a gap the review of 2026-12-09 named: the acts `backup` and `putback` of `WorldActs`, the catalog's identity (`w.cid`) for the ghost `PartsKept` reads, and two instances, `RebuildPutBackNoRebuild` and `FlawRebuildPutBack`. TLC found flaw 91 there, shown in the code by `TestFlaw91ABackupPutBackRemovesAPartOfACatalogMadeSince` (`internal/trash/flaws_test.go`, build tag `flaws`), waiting for the maintainer's remedy (`conformance/models/README.md`).
+- **A modelling mistake** of `ViewNames.tla` (README.md): a walk that could not tell of a folder found renamed, its new name waiting, cleared the folder's clock, which the code, which keeps only its copies' clocks, does not; TLC found it in `FlawViewFolderBackThenOnLive`, run by hand. `PassWalk` keeps such a move now. The code's test `TestAFolderRenamedOnWhileACopysClockRunsIsFollowedToItsEndInOneRename` (`internal/jobs/viewchain_test.go`) walks a disk under the folder's rename and shows the code follows the chain in one rename.
+
 ## Flaws 87 to 90, 2026-12-15
 
 - **The folder made on the way** (`MakeStep`, `ViewNames.tla`), for a gap the review of 2026-12-09 named: a rename or a replacement of the view onto a name whose folder its disk lacks makes that folder in a step of its own, as `ops.userParent` does, three instances `ViewMakeOnTheWay`, `ViewMakeOnTheWayRestore` and `ViewMakeOnTheWayLive` (`conformance/models/README.md`, "The folder made on the way"). A point `taking-in` (`jobs.pass.finish`, a no-op in delivered builds) lets a test act between a pass's decisions and its take-in; a conformance build may stop there too, so the table of `conformance/scenarios/README.md` names it (CONFIRM.md line 175).
