@@ -2,15 +2,14 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-15, about 14:10 UTC)
+## Where things stand (2026-12-15, about 23:40 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `76090dce`, pull request #41 ready for review, its CI running again: the run on `838f393b` passed but for two of the six TLC parts, which passed the 60 minutes, as `ViewMakeOnTheWayLive` took 56 minutes alone on a slower runner. The TLC now runs in eight parts, by the times of that run (register line 187).
+- **Branches.** `origin/main` holds pull request #40; `origin/beta` holds pull request #41, ready for review, its CI passing on `3575c3f6`; the commits since (flaw 96, the mutants of `jobs` killed or argued) wait for lint, the scenarios and the race on the head before they are pushed.
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
-- **Flaws 87 to 92**: each given the maintainer's remedy, built in the code, specs.md and the models, and pushed. Race, lint and the scenarios passed.
-- **`Trash.tla`**: its 18 instances pass, `TrashClockKilled` among them, after two mistakes of the model it found were fixed.
-- **`ViewNames.tla`**: of the eleven `Flaw*` instances that passed with their remedy out, ten now find their flaw with the part that holds it out too, each named in the models' README; flaw 45's stays held by more than one part.
-- **Mutation**: `alerts` (91.50 / 96.60) and `view` (79.02 / 90.40) measured, not gated.
-- **Waiting for the maintainer**: the register's lines 169 to 187 (CONFIRM.md); whether to gate `alerts` and `view`.
+- **Flaws 93 to 96**: each given the maintainer's remedy, built in the code, specs.md and the models; flaw 96's by-hand set of `ViewNames.tla` passed before its commit.
+- **Flaws 97 and 98**, found on 2026-12-15: recorded in the models' README with their candidate remedies, each shown by a test behind the build tag `flaws` (`internal/jobs/flaws_test.go`), flaw 97 by TLC too; waiting for the maintainer's remedy.
+- **Mutation of `jobs`**: about 30 survivors left to reach 98 %, most of them in `viewops.go`, whose run on flaw 96's code stopped on a test made steady since (`failedout_test.go`).
+- **Waiting for the maintainer**: flaws 97 and 98; the register's lines 169 to 201 (CONFIRM.md); whether to gate `alerts` and `view`.
 
 ## Models (TLA+)
 

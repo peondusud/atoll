@@ -61,7 +61,8 @@ CONSTANTS
     ViewActs,   \* some of "rename", "replace", "mvdir", "rmdir", "mkdir": what the view is asked
     MaxView,    \* how many operations the view may journal
     UserActs,   \* some of "mv", "mvover", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir": a user on a disk;
-                \* "fail" and "remove": atoll disk fail --yes of a disk lost, and atoll disk remove of a failed one
+                \* "fail" and "remove": atoll disk fail --yes of a disk lost, and atoll disk remove of a failed one;
+                \* "kill": the daemon killed once between two steps of its pass, not counted in MaxUser
     MaxUser,    \* how many times a user acts directly on a disk
     MaxStop,    \* how many times atoll mount is stopped short
     MaxDrop,    \* how many times a disk is lost
@@ -91,7 +92,8 @@ ASSUME /\ NFolders \in 1..3 /\ NNames \in 1..2 /\ NFiles \in 1..2
        /\ \A f, g \in FileIds : f # g => StartPath[f] # StartPath[g]
        /\ Direct \in {"propagate", "restore"}
        /\ ViewActs \subseteq {"rename", "replace", "mvdir", "rmdir", "mkdir"}
-       /\ UserActs \subseteq {"mv", "mvover", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir", "fail", "remove"}
+       /\ UserActs \subseteq {"mv", "mvover", "create", "delete", "save", "write", "mkdir", "rmdir", "mvdir", "fail", "remove",
+                                "kill"}
        \* flaws 18 to 23's, 36, 37, 39 and 40's, observation 5's, flaws 38 and 42's "back-pair" and flaw 41's
        \* "later-reached" are specs.md's, the code's and the model's; flaw 38's trace here, flaw 42's file made
        \* before a pass and its variant, and flaw 43 are open: FixNames are those tried for them (README.md)
@@ -392,7 +394,7 @@ Init ==
     /\ vpc = VIdle
     /\ vsess = [d \in Disks |-> 1]
     /\ pc = PIdle
-    /\ cnt = [user |-> 0, stop |-> 0, drop |-> 0]
+    /\ cnt = [user |-> 0, stop |-> 0, drop |-> 0, kill |-> 0]
     /\ nver = NFiles
     /\ ghost = [written |-> FileIds, udest |-> {}, flags |-> {}, direct |-> FALSE, ur |-> [d \in Disks |-> NoUr],
                  um |-> [d \in Disks |-> NoUm]]
@@ -499,6 +501,17 @@ URemove(d) ==
                                ELSE vops[v]]
     /\ UNCHANGED <<objs, root, trash, mgen, cat, nextV, vpc, vsess, pc, cnt, nver, ghost>>
 
+(* the daemon killed (kill -9) between two steps of its pass and started again: what the pass committed stays, the
+   catalog's rows, its jobs and the changes its walks found not yet due among them, and what it held in memory goes;
+   its next pass starts anew (jobs.Pass reads all it needs from the catalog). Once, when UserActs has "kill", and
+   not counted among a user's acts. Each of the pass's operations is one step here, so no operation of its own is
+   left planned (Replication.tla's and Folders.tla's reprise). *)
+UKill ==
+    /\ "kill" \in UserActs /\ cnt.kill = 0 /\ pc # PIdle
+    /\ pc' = PIdle
+    /\ cnt' = [cnt EXCEPT !.kill = 1]
+    /\ UNCHANGED <<disk, cat, view, nver, ghost>>
+
 VStop ==
     /\ cnt.stop < MaxStop /\ vpc.ph # "down"
     /\ vpc' = VDown /\ vsess' = [d \in Disks |-> 0]
@@ -510,7 +523,7 @@ World ==
     \/ \E d \in Disks, p \in Paths : UCreate(d, p) \/ UDelete(d, p) \/ USave(d, p) \/ UWrite(d, p)
     \/ \E d \in Disks, F, G \in FNames : UMkdir(d, F) \/ URmdir(d, F) \/ UMvDir(d, F, G)
     \/ \E d \in Disks : Drop(d) \/ Return(d) \/ UFail(d) \/ URemove(d)
-    \/ VStop
+    \/ UKill \/ VStop
 
 -----------------------------------------------------------------------------
 (* The view's journal marked: done or undone, its operation trash with it, and whether that is what the disks hold (for
@@ -2115,7 +2128,13 @@ TMoot(i) ==
         \* the view's own, no folder it renamed ("made-past" read at the chain's places, flaw 46, 2026-12-05, README.md)
         gone(e) == \A y \in Trail(o.q, i + 1, e, OpenOps) \ {o.p} :
                        IF e = o.d /\ o.key # 0 THEN root[e][y[1]] # o.key
-                       ELSE root[e][y[1]] = 0 \/ ViewMadeAtName(i, e, y[1])
+                       ELSE \/ root[e][y[1]] = 0 \/ ViewMadeAtName(i, e, y[1])
+                            \* "keyed-new" (flaw 96, the maintainer's remedy of 2026-12-15): a folder there holds nothing
+                            \* the rename put there when it is not the one the rename keyed on that holder, or, the holder
+                            \* unkeyed, while the holder holds at the old name the very folder its entry records there
+                            \/ \E k \in o.hk : k[1] = e /\ root[e][y[1]] # k[2]
+                            \/ /\ ~\E k \in o.hk : k[1] = e
+                               /\ ce[e][F] # 0 /\ root[e][F] = ce[e][F]
         emptyHere(e) == ~\E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F
         \* the catalog's entry there recording that folder: while it records another, the folder the view renamed
         \* found moved from there and not yet decided, the rename waits for that decision, which its holders bound;
