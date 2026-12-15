@@ -199,6 +199,53 @@ func IDsGiven(ctx context.Context, db *sql.DB) (Given, error) {
 	return g, nil
 }
 
+// PastUnread is how far past the highest id the disks name a new catalog starts its ids when the catalog before it
+// cannot be read, 2^32: past every id a backup of that catalog may name (specs.md §9; flaw 91 of
+// conformance/models/README.md, the maintainer's remedy (a), 2026-12-15).
+const PastUnread = 1 << 32
+
+// OldIDsGiven reads, read-only, the highest ids the catalog at file ever gave an operation and a file, as a rebuild
+// reads the catalog it replaces before it sets it aside: the new one starts past them, so that a backup of the old
+// one, put back after the rebuild, names nothing the new one made, a part it left in tmp/ among them (specs.md §9;
+// flaw 91 of conformance/models/README.md). An error says that the file cannot be read: gone, damaged, or not a
+// catalog.
+func OldIDsGiven(ctx context.Context, file string) (g Given, err error) {
+	switch there, err := fsx.Exists(file); {
+	case err != nil:
+		return Given{}, fmt.Errorf("catalog %s: %w", file, err)
+	case !there:
+		return Given{}, fmt.Errorf("catalog %s: none there", file)
+	}
+	dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return Given{}, fmt.Errorf("catalog %s: %w", file, err)
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	if g, err = IDsGiven(ctx, db); err != nil {
+		return Given{}, fmt.Errorf("catalog %s: %w", file, err)
+	}
+	return g, nil
+}
+
+// StartPast gives where a new catalog's ids start: past the highest the disks name, and past those the catalog it
+// replaces gave, or PastUnread past the disks' when that catalog could not be read; never past MaxNamedID (specs.md
+// §9).
+func StartPast(disks Given, old Given, oldRead bool) Given {
+	if !oldRead {
+		return Given{Op: past(disks.Op), File: past(disks.File)}
+	}
+	return Given{Op: max(disks.Op, min(old.Op, MaxNamedID)), File: max(disks.File, min(old.File, MaxNamedID))}
+}
+
+// past gives id moved PastUnread further, never past MaxNamedID.
+func past(id int64) int64 {
+	if id > MaxNamedID-PastUnread {
+		return MaxNamedID
+	}
+	return id + PastUnread
+}
+
 // StartOpsAfter makes the next operation's id come after id, at the least: a rebuilt catalog's operations must not
 // meet the folders and parts the old ones left on the disks (specs.md §9, §17).
 func StartOpsAfter(ctx context.Context, db *sql.DB, id int64) error {

@@ -112,7 +112,7 @@ CONSTANTS
 Disks == 1..NDisks
 Data == IF Cache THEN Disks \ {1} ELSE Disks
 Gens == 1..(MaxRebuild + 1)
-\* flaw 35 is fixed, with rebuild-view, what every instance does (README.md): no remedy
+\* flaws 35 and 91 are fixed, with rebuild-view and past-old, what every instance does (README.md): no remedy
 FixNames == {}
 
 ASSUME /\ NDisks \in 2..3 /\ Cache \in BOOLEAN /\ AtStart \subseteq Disks /\ AtStart # {} /\ TrashAt \subseteq Disks
@@ -546,13 +546,17 @@ Scrub(d) ==
 
 -----------------------------------------------------------------------------
 (* atoll catalog rebuild --yes (§9, §25): under the catalog's lock, which the daemon's step under way, if any, lets go
-   of first, so that none runs while it does. *)
+   of first, so that none runs while it does. Its ids start past the names the disks hold and past those the catalog it
+   replaces gave, which it reads (past-old, flaw 91's remedy, the maintainer's (a) of 2026-12-15): a backup of that
+   catalog, put back, then names nothing this one made. The catalog here can always be read; when it cannot, the code
+   starts 2^32 past the disks' names, past every id a backup may name. *)
 RbStart ==
     /\ "rebuild" \in AtollActs /\ w.rebuilds < MaxRebuild /\ rb.ph = "idle" /\ pc = "idle"
     \* the rebuild's side of the lock, exclusive: never while a view holds it (rebuild-view, flaw 35)
     /\ ~vw.on
     /\ LET up == {x \in Disks : w.up[x]}
            named == UNION {{e.id : e \in w.tr[d]} \cup {p.id : p \in w.tmp[d]} : d \in up}
+                    \cup {Cat.next - 1}
        IN rb' = [ph |-> "list", cat |-> [Empty(Max(named) + 1) EXCEPT !.counted = up], seen |-> {}]
     /\ UNCHANGED <<w, cats, gen, kept, pc, vw, ghost>>
 \* Each disk's trash listed again, of a disk its check confirms: each entry of the reason unknown; a missing one's not.

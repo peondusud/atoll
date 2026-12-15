@@ -8,8 +8,8 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
 - **Flaws 87 to 90**: found by TLC (`ViewNames.tla`'s folder made on the way, then the model's clock fixed) and by tests, each given the maintainer's remedy (2026-12-14 and 2026-12-15) and built in the code, the model and specs.md §21.2 (DONE.md, "Flaws 87 to 90"). Not committed yet: TLC on the instances that failed, then every `ViewNames` instance, then race, lint and the scenarios.
 - **The register** (CONFIRM.md): lines 169 to 175, the choices made alone while building those remedies, four of them marked [data].
-- **Flaw 91**, found by TLC on 2026-12-15 in `FlawRebuildPutBack` and shown in the code (`internal/trash/flaws_test.go`): a backup of the catalog put back after a rebuild removes a part in `tmp/` of the rebuilt catalog's, the user's file when that part is a swap's (`conformance/models/README.md`). Waiting for the maintainer's remedy.
-- **Waiting for the maintainer**: flaw 91's remedy; the register's lines 169 to 176.
+- **Flaws 91 and 92**: each given the maintainer's remedy (a) at about 10:05 UTC and built in the code, specs.md and the models (DONE.md, "Flaws 91 and 92 fixed"); `Trash.tla` has a clock that can be set back now, and observation 20 is closed.
+- **Waiting for the maintainer**: the register's lines 169 to 176 and 177 to 186.
 
 ## Models (TLA+)
 
@@ -19,7 +19,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
   - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry and no rebuild that renumbers an entry;
-  - no model has a clock that can be set back;
+  - the clock that can be set back is in `Trash.tla` alone: a changed copy that waits while the guard stands (§15.4) is in no model;
 
 ## Tests
 

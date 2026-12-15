@@ -36,7 +36,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "e914524a882d400574a7123aafb92cbaf3b181da040849b79c0c1e5acdcc6a1a"
+      "sha256": "8909d56b3b304796286e530e7f6c27ec210a098e01229f6a93061e7970963d76"
     },
     {
       "section": "10",
@@ -111,7 +111,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "093c32696c184f19ef259e11135471c31fb3d46dfcfa84a41112e8f150d84186"
+      "sha256": "0dfdc5e8cd110c073d578cdd2ab1a5d07b6758befe90347d8530768f56106fba"
     },
     {
       "section": "15.7",
@@ -136,7 +136,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "ec462115648ce30cc7e11cca3b1540136688936391abed31a8232270716cf7de"
+      "sha256": "b817c0c9c8c16adc9d1a612399e26dcddffd25b297991ade8f1af393030aaf2a"
     },
     {
       "section": "16",
@@ -151,12 +151,12 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "cd565cca20ebd9b7a7e7073c3daf6994d3ef5aa2144e65b2c47a77d0d2bbd8fc"
+      "sha256": "dfdd25357ebdc3477f6c5504f9d467c15dc8ff3e82ffb8af3efb285374fd57cb"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "ef49d3d74aa09e5e82ba258ee247c4199ca1f844e02c3bde811f423bc339cdd5"
+      "sha256": "2ed2ccdfdba547951954b177b295b3041a445ccf70dd2f856545dff17e526f0d"
     },
     {
       "section": "17.2",

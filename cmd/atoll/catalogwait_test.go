@@ -235,7 +235,7 @@ func TestACommandThatWaitedThroughARebuildWorksOnTheNewCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := catalogRebuildOutput{Catalog: file, Disks: []scanDisk{}, Conflicts: []pathItem{}}
-	if _, err := rebuildInto(t.Context(), c, b.machine, fresh, &out, io.Discard); err != nil {
+	if _, err := rebuildInto(t.Context(), c, b.machine, file, fresh, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	// A file that came once the rebuild had read the disk: the scan that waits is the one to find it.

@@ -65,14 +65,24 @@
    to the trash while a user deleted, directly on their disks, the copies that stay, after the look at them and before
    the move, reached the trash as surplus, the deleted file's last data, and a purge for room took it before the
    retention a deletion gives it; balance's, as rebalance, the same. The maintainer's remedy, surplus-looked
-   (2026-11-26), with rebalance, is what every instance does. *)
+   (2026-11-26), with rebalance, is what every instance does.
+
+   The clock (§15.6, the gap TODO.md named on 2026-12-13): the wall clock a run reads, which a user sets back, earlier
+   than the newest time the catalog saw, the time it last journaled an operation, and sets right again while the clock
+   guard stands; a clock behind by less than the time since the last event, which the guard does not see, is a limit
+   written in §15.6, and the model's clock is never set right once past that time. While the guard stands no entry
+   goes for its age, and a copy sent to the trash is held, past every time, until the first purge once the clock is
+   right gives it its retention from then. Flaw 92, fixed (README.md): dated that newest time with its retention from
+   there, a copy sent to the trash long after it, the machine off, was purged once the clock was right before the
+   retention its deletion gives it. The maintainer's remedy (a), held-retention (2026-12-15), is what every instance
+   does. *)
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANTS
     NFiles,     \* files, each with a copy on disk 1 and on disk 2 at the start
     Level,      \* 1: disk 1's copy is surplus at the start, disk 2's alone counts; 2: both count
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
-    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"
+    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock"
     MaxUser,    \* how many times a user acts
     AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"
     MaxTime,    \* how many ticks
@@ -93,7 +103,7 @@ FixNames == {}
 
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
-       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"}
+       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock"}
        /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
@@ -110,10 +120,12 @@ VARIABLES
             \*   lk |-> [Disks -> [Files -> object or 0]],
             \*   tr |-> [OpIds -> object or 0]: what the trash path of each move holds, ds |-> [Disks -> state]]
     cat,    \* the catalog: [cf |-> [Files -> [on, v, cfl]], cr |-> [Disks -> [Files -> [st, key, v]]],
-            \*   ops |-> [OpIds -> operation], ent |-> [OpIds -> BOOLEAN]: a move's trash row, jobs |-> the queue]
+            \*   ops |-> [OpIds -> operation], ent |-> [OpIds -> BOOLEAN]: a move's trash row, jobs |-> the queue,
+            \*   newest |-> the newest time it saw, the wall clock's when it last journaled an operation]
     pc,     \* Atoll's process
     w,      \* [now, users, nv |-> the next version, no |-> the next object, ses |-> [Disks -> state]: each disk as
-            \*   the session of the command that runs found it at its start, missing once lost in it]
+            \*   the session of the command that runs found it at its start, missing once lost in it, back |-> how far
+            \*   the wall clock is behind now]
     ghost   \* for the invariants only: [udest |-> the versions a user's own action took the last of, kept |-> set of
             \*   <<f, v, until>>: a version of f a user deleted while the pool held it elsewhere, uv |-> [Files -> the
             \*   version a user has at the path, 0 once deleted], te |-> set of <<p, v>>: the version v a user wrote by
@@ -126,6 +138,16 @@ NoRow == [st |-> "none", key |-> 0, v |-> 0]
 Dead == [d |-> 0, ino |-> 0, v |-> 0, s |-> 0]
 Idle == [ph |-> "idle"]
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
+
+(* §15.6 The wall clock, what a run of Atoll reads, back ticks behind the time that passes; the clock guard, while it
+   is earlier than the newest time the catalog saw; that time once an operation is journaled, as each writes an
+   event. While the guard stands, an entry of the trash is held, its expiry past every time the model reaches, until
+   the first purge once the clock is right gives it its retention from then (catalog.dated, RestartHeld; flaw 92). *)
+Wall == w.now - w.back
+Behind == Wall < cat.newest
+Later == IF Wall > cat.newest THEN Wall ELSE cat.newest
+HeldExp == MaxTime + Retention + 1
+Expiry == IF Behind THEN HeldExp ELSE Wall + Retention
 
 (* At the start: file f has version f, its object 2f-1 on disk 1 and 2f on disk 2, inode f on each. *)
 Init ==
@@ -140,9 +162,9 @@ Init ==
               cr |-> [d \in Disks |-> [f \in Files |-> [st |-> IF d = 1 /\ Level = 1 THEN "surplus" ELSE "ok", key |-> f, v |-> f]]],
               ops |-> [p \in OpIds |-> NoOp],
               ent |-> [p \in OpIds |-> FALSE],
-              jobs |-> <<>>]
+              jobs |-> <<>>, newest |-> 0]
     /\ pc = Idle
-    /\ w = [now |-> 0, users |-> 0, nv |-> NFiles + 1, no |-> 2 * NFiles + 1, ses |-> [d \in Disks |-> "on"]]
+    /\ w = [now |-> 0, users |-> 0, nv |-> NFiles + 1, no |-> 2 * NFiles + 1, ses |-> [d \in Disks |-> "on"], back |-> 0]
     /\ ghost = [udest |-> {}, kept |-> {}, uv |-> [f \in Files |-> f], te |-> {}, flags |-> {}]
 
 -----------------------------------------------------------------------------
@@ -185,10 +207,11 @@ InPool(F, f, v) == \E o \in Refs(F) : F.obj[o].v = v
 (* What Atoll must keep, in the state before a step of its own: the version a user has at a path; a version a user
    deleted while the pool held it elsewhere, for the retention, as its other copies then go to the trash, deleted
    (§15.5, §17), or with the link guard its link (§17); and an entry deleted, within its retention (§17). *)
+Promised == {k[2] : k \in {x \in ghost.kept : w.now < x[3]}}
 KeptNow ==
     (({ghost.uv[f] : f \in Files} \ {0})
-     \cup {k[2] : k \in {x \in ghost.kept : w.now < x[3]}}
-     \cup {cat.ops[p].v : p \in {q \in OpIds : InTrash(q) /\ cat.ops[q].rsn = "deleted" /\ w.now < cat.ops[q].exp
+     \cup Promised
+     \cup {cat.ops[p].v : p \in {q \in OpIds : InTrash(q) /\ cat.ops[q].rsn = "deleted" /\ Wall < cat.ops[q].exp
                                                \* as a user left it there: one edited by hand holds no promise
                                                /\ fs.tr[q] # 0 /\ fs.obj[fs.tr[q]].v = cat.ops[q].v}})
     \ ghost.udest
@@ -217,7 +240,7 @@ Blind(F, e, looked) ==
           /\ ~\E d \in Disks : F.ds[d] # "miss" /\ F.root[d][f] # 0 /\ F.obj[F.root[d][f]].v = v
        THEN {"blind"} ELSE {}
 
-NewOp(p, op) == cat' = [cat EXCEPT !.ops[p] = op]
+NewOp(p, op) == cat' = [cat EXCEPT !.ops[p] = op, !.newest = Later]
 Done(p) == [cat.ops[p] EXCEPT !.st = "done"]
 Undone(p) == [cat.ops[p] EXCEPT !.st = "undone"]
 
@@ -293,6 +316,15 @@ UBack(d) ==
     /\ UNCHANGED <<cat, pc, w, ghost>>
 
 (* Atoll killed between two steps: the next command starts from what the journal holds. *)
+(* the machine's clock set back, earlier than the newest time the catalog saw, as one whose battery is flat starts;
+   or set right while the guard stands, as the network's time sets it (§15.6); between two commands, as a run reads
+   the clock once, as it begins, and nothing else reads it: set during one, it is set after it for what Atoll does *)
+UClock ==
+    /\ UserStep("clock") /\ pc = Idle
+    /\ \/ w.back = 0 /\ \E b \in 1..w.now : w.now - b < cat.newest /\ w' = [w EXCEPT !.back = b, !.users = @ + 1]
+       \/ w.back > 0 /\ Behind /\ w' = [w EXCEPT !.back = 0, !.users = @ + 1]
+    /\ UNCHANGED <<fs, cat, pc, ghost>>
+
 UStop ==
     /\ UserStep("stop") /\ pc # Idle
     /\ pc' = Idle /\ w' = [w EXCEPT !.users = @ + 1]
@@ -307,7 +339,7 @@ World ==
     \/ \E d \in Disks, f \in Files : UDel(d, f) \/ UWrite("rep", d, f) \/ UWrite("new", d, f) \/ UEdit(d, f)
     \/ \E p \in OpIds : UTrash("tedit", p) \/ UTrash("tkeep", p) \/ UTrash("trm", p) \/ UTrash("tout", p)
     \/ \E d \in Disks : UDisk("lose", d) \/ UDisk("ro", d) \/ UBack(d)
-    \/ UStop \/ Tick
+    \/ UStop \/ UClock \/ Tick
 
 -----------------------------------------------------------------------------
 (* §17.2 The reprise, first in every command: the planned operations of each disk it can write to, in the order of
@@ -354,7 +386,7 @@ RepStep ==
                  IN IF t = "same"
                     THEN \* it moved: it finishes, its retention starting again, and this run does not purge it;
                          \* its entry records what its row said, which the file there has
-                         /\ cat' = [cat EXCEPT !.ops[p] = [Done(p) EXCEPT !.exp = w.now + Retention, !.o = T,
+                         /\ cat' = [cat EXCEPT !.ops[p] = [Done(p) EXCEPT !.exp = Expiry, !.o = T,
                                                                            !.s = IF op.src = "root" THEN fs.obj[T].s ELSE 0],
                                                !.cf = rows.cf, !.cr = rows.cr]
                          /\ pc' = [pc EXCEPT !.held = @ \cup {p}]
@@ -408,7 +440,12 @@ RepEnd ==
                [] pc.cmd = "restore" -> [ph |-> "rs", e |-> pc.arg]
                [] pc.cmd = "to" -> [ph |-> "tol", e |-> pc.arg]
                [] OTHER -> [ph |-> "pg", mode |-> pc.cmd, seen |-> {}, held |-> pc.held]
-    /\ UNCHANGED <<fs, cat, w, ghost>>
+    \* a purge, the clock right, gives each entry the guard held its retention from now (trash.Session.restartHeld)
+    /\ cat' = IF pc.cmd \in {"purge", "room", "older"} /\ ~Behind
+              THEN [cat EXCEPT !.ops = [p \in OpIds |-> IF cat.ent[p] /\ cat.ops[p].exp = HeldExp
+                                                        THEN [cat.ops[p] EXCEPT !.exp = Wall + Retention] ELSE cat.ops[p]]]
+              ELSE cat
+    /\ UNCHANGED <<fs, w, ghost>>
 
 -----------------------------------------------------------------------------
 (* §15.12 A pass, simplified: each file decided from what its disks hold, both mounted (a disk away holds its
@@ -495,8 +532,8 @@ TJournal(d, f, src, rsn, ret) ==
            key == IF src = "root" THEN cat.cr[d][f].key ELSE fs.obj[fs.lk[d][f]].ino
            v == IF src = "root" THEN cat.cr[d][f].v ELSE fs.obj[fs.lk[d][f]].v
        IN /\ cat' = [cat EXCEPT !.ops[p] = [k |-> "trash", st |-> "planned", d |-> d, f |-> f, key |-> key, src |-> src,
-                                            rsn |-> rsn, exp |-> w.now + Retention, v |-> v, e |-> p, o |-> 0, s |-> 0],
-                                !.ent[p] = TRUE,
+                                            rsn |-> rsn, exp |-> Expiry, v |-> v, e |-> p, o |-> 0, s |-> 0],
+                                !.ent[p] = TRUE, !.newest = Later,
                                 !.jobs = IF ret.ph = "job" THEN Tail(@) ELSE @]
           /\ pc' = [ph |-> "tm", p |-> p, ret |-> ret]
 TMove ==
@@ -769,10 +806,11 @@ Waits(op) == LooksFirst(op.rsn) /\ Live(op) /\ ~Vouched(op)
 Reaches(mode, p) ==
     LET op == cat.ops[p]
     IN /\ ~Waits(op)
-       /\ CASE mode = "purge" -> op.exp <= w.now
+       \* while the clock guard stands, nothing for its age: what goes for room alone (§15.6)
+       /\ CASE mode = "purge" -> ~Behind /\ op.exp <= Wall
             \* an entry whose file is gone is that version's last data: never for room before its expiry
-            [] mode = "room" -> op.exp <= w.now \/ (op.rsn \in RoomRsn /\ (LooksFirst(op.rsn) => Live(op)))
-            [] mode = "older" -> TRUE
+            [] mode = "room" -> (~Behind /\ op.exp <= Wall) \/ (op.rsn \in RoomRsn /\ (LooksFirst(op.rsn) => Live(op)))
+            [] mode = "older" -> ~Behind
 PgPick ==
     /\ pc.ph = "pg"
     /\ LET C == {p \in OpIds : InTrash(p) /\ p \notin pc.seen /\ p \notin pc.held /\ Writable(cat.ops[p].d) /\ Reaches(pc.mode, p)}
@@ -823,7 +861,10 @@ PgUnlink ==
                   /\ ghost' = [ghost EXCEPT
                          !.udest = IF older THEN @ \cup LostBy(fs, F) ELSE @,
                          !.flags = (IF older THEN @ \cup EditLost(F)
-                                    ELSE IF cat.ops[op.e].exp <= w.now THEN AtollFlags(F, q) \ ({"lost"} \ @)
+                                    \* its retention ended, as the catalog says, and as the time that passed says
+                                    \* of what a user deleted: the promise a deletion makes is kept in that time
+                                    ELSE IF cat.ops[op.e].exp <= Wall /\ LostBy(fs, F) \cap Promised = {}
+                                         THEN AtollFlags(F, q) \ ({"lost"} \ @)
                                     ELSE AtollFlags(F, q)) \cup Blind(F, op.e, pc.lkd)]
                   \* the operation keeps, for PurgedStaysPurged, the data it took from the trash
                   /\ cat' = [cat EXCEPT !.ops[q].o = T]
@@ -871,6 +912,7 @@ LiveSpec == Spec /\ WF_vars(Atoll) /\ \A d \in Disks : WF_vars(UBack(d))
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ fs.ds \in [Disks -> {"on", "miss", "ro"}]
+    /\ w.back \in 0..w.now /\ cat.newest \in 0..MaxTime
     /\ \A p \in OpIds : cat.ops[p].st \in {"", "planned", "done", "undone"}
     /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost", "blind"}
 

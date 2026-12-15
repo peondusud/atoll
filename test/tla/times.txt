@@ -14,7 +14,8 @@
 # of the view's rename in Rename.tla, RenameViewTmp*, for the two of LinkIds.tla, and for the three of
 # Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive, and for the five
 # liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive, and on
-# 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild.
+# 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild, then for FlawTrashClockBehind,
+# the three of ViewMakeOnTheWay split, ViewFolders, and LinkIdsRebuild and its twin LinkIdsRebuildDisksOnly.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -124,7 +125,7 @@
 0 FlawMoveRecheckOpen
 1 FlawMoveTargetGone
 1 FlawParallelRoom
-30 FlawRebuildPutBack
+255 FlawRebuildPutBack
 1 FlawRebuildViewHeld
 2 FlawRenameFileTaken
 3 FlawRenameFolderTaken
@@ -137,6 +138,7 @@
 1 FlawTransferPurged
 2 FlawTransferUnseen
 2 FlawTransferWritten
+270 FlawTrashClockBehind
 3 FlawTrashRebalanced
 10 FlawTrashSurplusAtOnce
 3 FlawTrashSurplusPruned
@@ -266,7 +268,8 @@
 125 Link
 13 LinkEdited
 147 LinkIdsLive
-88 LinkIdsRebuild
+78 LinkIdsRebuild
+84 LinkIdsRebuildDisksOnly
 43 Live
 71 MergerfsFailedLive
 163 MergerfsFailedLost
@@ -378,11 +381,14 @@
 21 ViewFailedReplaceLive
 19 ViewFailedReplaceRestoreLive
 8 ViewFailedReplaceTrashLive
-40 ViewFolders
+151 ViewFolders
 9 ViewFoldersLive
 32 ViewFoldersNoReplace
 38 ViewFoldersUser
 5 ViewFoldersUserLive
+216 ViewMakeOnTheWay
+215 ViewMakeOnTheWayRestore
+113 ViewMakeOnTheWayTwice
 80 ViewLive
 45 ViewLiveLost
 3 ViewMove

@@ -2,6 +2,7 @@ package trash
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -124,26 +125,82 @@ func TestNothingLeavesTheTrashForItsAgeWhileTheClockIsBehind(t *testing.T) {
 	}
 }
 
-// A copy sent to the trash while the clock is behind is dated the newest time the catalog saw, with its whole
-// retention from there (specs.md §15.6, §17.1): dated the clock's, it had reached its time, or nearly, once the clock
-// was right, and the first purge took what the user had a retention to take back.
+// A copy sent to the trash while the clock is behind is dated the newest time the catalog saw, and kept for good, at
+// the largest time the catalog holds, until the first purge that finds the clock right gives it its whole retention
+// from then (specs.md §15.6, §17.1): dated the clock's, it had reached its time, or nearly, once the clock was right,
+// and the first purge took what the user had a retention to take back; dated that newest time with its retention
+// from there, so did one moved long after it (flaw 92 of conformance/models/README.md).
 func TestWhatGoesToTheTrashWhileTheClockIsBehindKeepsItsRetention(t *testing.T) {
+	const day = 24 * int64(time.Hour)
+	const year = 365 * day
+	for _, c := range []struct {
+		name  string
+		since int64 // how long before the move the catalog's last event was, by the clock set right
+	}{
+		{"moved at the newest time", 0},
+		// The machine off for 60 days after its last event, and started with its clock a year behind.
+		{"moved 60 days after it", 60 * day},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.addFiles("b")
+			newest := b.Now() + year - c.since
+			b.exec("INSERT INTO events(ts_ns, level, kind, data) VALUES (?, 'info', 'trash', '{}')", newest)
+			b.prune()
+			if got := b.count(fmt.Sprintf("SELECT count(*) FROM trash WHERE deleted_ns = %d AND expires_ns = %d", newest, int64(math.MaxInt64))); got != 2 {
+				t.Fatalf("%d entries dated the newest time and held, want both", got)
+			}
+			// Behind still, no purge is due, and none takes them.
+			if due, err := PurgeDue(t.Context(), b.db, b.config, b.Now()); err != nil || due {
+				t.Fatalf("a purge is due behind: %v, %v", due, err)
+			}
+			// The clock set right, a minute after the move: a purge is due, which takes nothing and gives both their
+			// 30 days from then.
+			b.elapsed += year + int64(time.Minute)
+			if due, err := PurgeDue(t.Context(), b.db, b.config, b.Now()); err != nil || !due {
+				t.Fatalf("no purge is due once the clock is right: %v, %v", due, err)
+			}
+			if items, summary := b.purgeNow(nil); len(items) != 0 || summary.ClockHeld != 0 {
+				t.Fatalf("a purge once the clock is right: %+v, %+v", items, summary)
+			}
+			if got := b.count(fmt.Sprintf("SELECT count(*) FROM trash WHERE deleted_ns = %d AND expires_ns = %d", newest, b.Now()+30*day)); got != 2 {
+				t.Fatalf("%d entries with 30 days from the purge, want both", got)
+			}
+			if due, err := PurgeDue(t.Context(), b.db, b.config, b.Now()); err != nil || due {
+				t.Fatalf("a purge is due once their retention started: %v, %v", due, err)
+			}
+			// A day short of it, nothing goes; at its end, both.
+			b.elapsed += 29 * day
+			if items, _ := b.purgeNow(nil); len(items) != 0 {
+				t.Fatalf("a purge 29 days later: %+v", items)
+			}
+			b.elapsed += day
+			if items, _ := b.purgeNow(nil); len(items) != 2 || items[0].Why != "expired" {
+				t.Fatalf("a purge 30 days later: %+v", items)
+			}
+		})
+	}
+}
+
+// A dry run gives no entry its retention: it changes nothing, and the entries stay held (specs.md §15.6).
+func TestADryRunGivesNoHeldEntryItsRetention(t *testing.T) {
 	b := newBench(t)
 	b.addFiles("b")
-	const year = 365 * 24 * int64(time.Hour)
-	newest := b.Now() + year
+	const day = 24 * int64(time.Hour)
+	newest := b.Now() + day
 	b.exec("INSERT INTO events(ts_ns, level, kind, data) VALUES (?, 'info', 'trash', '{}')", newest)
 	b.prune()
-	if got := b.count(fmt.Sprintf("SELECT count(*) FROM trash WHERE deleted_ns = %d AND expires_ns = %d", newest, newest+30*24*int64(time.Hour))); got != 2 {
-		t.Fatalf("%d entries dated the newest time with 30 days from there, want both", got)
+	b.elapsed += 2 * day
+	s, err := Open(t.Context(), b.db, b.config, b, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The clock set right, a day past that time: nothing has reached its time.
-	b.elapsed += year + 24*int64(time.Hour)
-	if due, err := PurgeDue(t.Context(), b.db, b.config, b.Now()); err != nil || due {
-		t.Fatalf("a purge is due a day later: %v, %v", due, err)
+	if _, err := s.Purge(t.Context(), nil, func(*EntryItem) error { return nil }); err != nil {
+		t.Fatal(err)
 	}
-	if items, summary := b.purgeNow(nil); len(items) != 0 || summary.ClockHeld != 0 {
-		t.Fatalf("a purge a day later: %+v, %+v", items, summary)
+	s.Close()
+	if got := b.count(fmt.Sprintf("SELECT count(*) FROM trash WHERE expires_ns = %d", int64(math.MaxInt64))); got != 2 {
+		t.Fatalf("%d entries held after a dry run, want both", got)
 	}
 }
 

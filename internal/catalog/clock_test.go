@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The newest time the catalog saw is the latest time of its events, whatever order they came in, and a clock earlier
@@ -53,9 +54,11 @@ func (b *testDB) datesOf(op *Op) trashDates {
 
 const day = int64(86400e9)
 
-// A copy sent to the trash is dated the clock's time, or the newest time the catalog saw while the clock is behind
-// it: its operation, its entry, its event and its name, with a retention as long as asked (specs.md §15.6, §17.1). A
-// retention counted from a clock that is behind would be over, or nearly, once the clock is right.
+// A copy sent to the trash is dated the clock's time, with the retention asked, or, while the clock is behind the
+// newest time the catalog saw, that time, its operation, its entry, its event and its name, and held at the largest
+// time until a purge once the clock is right gives it its retention from then (specs.md §15.6, §17.1). A retention
+// counted from a clock that is behind would be over, or nearly, once the clock is right; one counted from that newest
+// time, which may be long before, was over at once (flaw 92).
 func TestATrashEntryIsDatedNoEarlierThanTheCatalogSaw(t *testing.T) {
 	b := openForOps(t)
 	ctx := t.Context()
@@ -77,19 +80,19 @@ func TestATrashEntryIsDatedNoEarlierThanTheCatalogSaw(t *testing.T) {
 	if got, want := b.datesOf(op), (trashDates{10 * day, 10 * day, 40 * day, 10 * day, "1970-01-11/2/b"}); got != want {
 		t.Errorf("the clock at the newest time: %+v", got)
 	}
-	// The clock set back seven days: the entry is dated the newest time, its retention as long, and what was asked is
-	// left as it was asked.
+	// The clock set back seven days: the entry is dated the newest time and held, and what was asked is left as it
+	// was asked.
 	behind := start("c", 3*day, 33*day)
 	if op, err = BeginTrash(ctx, b.sql(), behind); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := b.datesOf(op), (trashDates{10 * day, 10 * day, 40 * day, 10 * day, "1970-01-11/3/c"}); got != want {
+	if got, want := b.datesOf(op), (trashDates{10 * day, 10 * day, math.MaxInt64, 10 * day, "1970-01-11/3/c"}); got != want {
 		t.Errorf("the clock behind: %+v", got)
 	}
 	if behind.NowNS != 3*day || behind.ExpiresNS != 33*day {
 		t.Errorf("what was asked changed: %+v", behind)
 	}
-	// A retention that would end past the largest time ends there.
+	// A retention that would end past the largest time is held there too.
 	if op, err = BeginTrash(ctx, b.sql(), start("d", 3*day, math.MaxInt64-day)); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +115,7 @@ func TestATrashEntryIsDatedNoEarlierThanTheCatalogSaw(t *testing.T) {
 }
 
 // A retention that starts again, as a reprise that finishes a move to the trash starts it, starts no earlier than the
-// newest time the catalog saw either (specs.md §15.6, §17.2).
+// newest time the catalog saw either, held while the clock is behind it (specs.md §15.6, §17.2).
 func TestARetentionThatStartsAgainIsDatedNoEarlierThanTheCatalogSaw(t *testing.T) {
 	b := openForOps(t)
 	ctx := t.Context()
@@ -120,7 +123,7 @@ func TestARetentionThatStartsAgainIsDatedNoEarlierThanTheCatalogSaw(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ now, deleted, expires int64 }{{4 * day, 10 * day, 40 * day}, {11 * day, 11 * day, 41 * day}} {
+	for _, c := range []struct{ now, deleted, expires int64 }{{4 * day, 10 * day, math.MaxInt64}, {11 * day, 11 * day, 41 * day}} {
 		if err := FinishTrash(ctx, b.sql(), op, &Restart{DeletedNS: c.now, ExpiresNS: c.now + 30*day}, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +144,7 @@ func TestARepairsEntryIsDatedNoEarlierThanTheCatalogSaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := b.datesOf(op)
-	if got.started != 10*day || got.deleted != 10*day || got.expires != 40*day || got.event != 10*day || !strings.HasPrefix(got.name, "1970-01-11/") {
+	if got.started != 10*day || got.deleted != 10*day || got.expires != math.MaxInt64 || got.event != 10*day || !strings.HasPrefix(got.name, "1970-01-11/") {
 		t.Errorf("the clock behind: %+v", got)
 	}
 	if asked.NowNS != 3*day || asked.ExpiresNS != 33*day {
@@ -171,5 +174,59 @@ func TestAnEntryIsDatedTheClocksTimeWithNoEvent(t *testing.T) {
 		if err := tx.Rollback(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// An entry held while the clock was behind waits, once the clock is right, for the first purge, which gives it its
+// retention from then; one whose retention from its time passes the largest time keeps it, and nothing else changes
+// (specs.md §15.6, flaw 92).
+func TestHeldEntriesGetTheirRetentionOnceTheClockIsRight(t *testing.T) {
+	b := openForOps(t)
+	ctx := t.Context()
+	b.exec("INSERT INTO events(ts_ns, level, kind, data) VALUES (?, 'info', 'trash', '{}')", 10*day)
+	begin := func(path string, now, expires int64) *Op {
+		op, err := BeginTrash(ctx, b.sql(), &TrashStart{Disk: "u1", Path: path, FileKey: "7", Reason: "deleted", NowNS: now, ExpiresNS: expires})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return op
+	}
+	held, planned := begin("a", 3*day, 33*day), begin("b", 3*day, 33*day)
+	if err := FinishTrash(ctx, b.sql(), held, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	right := begin("c", 11*day, 41*day)
+	if err := FinishTrash(ctx, b.sql(), right, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := TrashHeldByClock(ctx, b.sql(), 30*24*time.Hour); err != nil || !got {
+		t.Fatalf("held: %v, %v", got, err)
+	}
+	// A retention so long that it passes the largest time from the entry's time is the entry's own.
+	if got, err := TrashHeldByClock(ctx, b.sql(), time.Duration(math.MaxInt64)); err != nil || got {
+		t.Fatalf("held with a retention past the largest time: %v, %v", got, err)
+	}
+	n, err := RestartHeld(ctx, b.sql(), 20*day, 30*24*time.Hour)
+	if err != nil || n != 2 {
+		t.Fatalf("restarted %d, %v, want both held rows", n, err)
+	}
+	for _, c := range []struct {
+		op      *Op
+		expires int64
+	}{{held, 50 * day}, {planned, 50 * day}, {right, 41 * day}} {
+		if got := b.datesOf(c.op); got.expires != c.expires {
+			t.Errorf("%q: %+v, want expires %d", c.op.Path, got, c.expires)
+		}
+	}
+	if got, err := TrashHeldByClock(ctx, b.sql(), 30*24*time.Hour); err != nil || got {
+		t.Fatalf("held once restarted: %v, %v", got, err)
+	}
+	// Near the largest time, the retention ends there.
+	b.exec("UPDATE trash SET expires_ns = ? WHERE op_id = ?", int64(math.MaxInt64), held.ID)
+	if _, err := RestartHeld(ctx, b.sql(), math.MaxInt64-day, 30*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.datesOf(held); got.expires != math.MaxInt64 {
+		t.Errorf("a retention past the largest time: %+v", got)
 	}
 }

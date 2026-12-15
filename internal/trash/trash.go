@@ -120,6 +120,16 @@ func OpenToRead(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	return openSession(ctx, db, c, m, true, false, true)
 }
 
+// retentionOf reads [trash].retention.
+func retentionOf(c *config.Config) (time.Duration, error) {
+	text, _ := c.Effective()["trash.retention"].(string)
+	retention, err := value.ParseDuration(text)
+	if err != nil {
+		return 0, fmt.Errorf("trash.retention: %w", err)
+	}
+	return retention, nil
+}
+
 // openSession is Open, with whether the session may write to the disks: only one that may runs the reprise; and
 // whether it records what its mount check finds of the disks.
 func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply, writes, records bool) (*Session, error) {
@@ -127,10 +137,9 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		db: db, config: c, machine: m, apply: apply, writes: writes, now: m.Now(), slots: map[string]*slot{},
 		reprised: map[string]int64{}, repriseTrashed: map[int64]bool{}, emptied: map[string]map[string]bool{}, full: map[string]bool{},
 	}
-	text, _ := c.Effective()["trash.retention"].(string)
-	retention, err := value.ParseDuration(text)
+	retention, err := retentionOf(c)
 	if err != nil {
-		return nil, fmt.Errorf("trash.retention: %w", err)
+		return nil, err
 	}
 	s.retention = retention
 	if s.newest, s.behind, err = catalog.ClockBehind(ctx, db, s.now); err != nil {
@@ -1367,6 +1376,9 @@ func (s *Session) makeFolder(ctx context.Context, handle *ops.Disk, e *catalog.T
 // counts in its disk's trash. The summary's Full lists the disks whose trash still holds more once what was purged,
 // or would be, is gone.
 func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func(*EntryItem) error) (*Summary, error) {
+	if err := s.restartHeld(ctx); err != nil {
+		return nil, err
+	}
 	entries, err := catalog.TrashEntries(ctx, s.db)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
@@ -1724,6 +1736,20 @@ func purgeInput(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64, 
 	return in, nil
 }
 
+// restartHeld gives the entries the clock guard held their retention from the session's time, once a purge that
+// writes finds the clock no longer behind (specs.md §15.6; flaw 92 of conformance/models/README.md): while it stood,
+// each was dated the newest time the catalog saw and kept at the largest time, as nothing tells how long after that
+// time it went. A dry run changes nothing.
+func (s *Session) restartHeld(ctx context.Context) error {
+	if s.behind || !s.apply {
+		return nil
+	}
+	if _, err := catalog.RestartHeld(ctx, s.db, s.now, s.retention); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
 // PurgeDue says whether a purge would reach anything now, reading the catalog only: the daemon looks before it checks
 // a disk (specs.md §15.13). It is asked after each pass, whatever the trash holds, so it lists no entry it need not:
 // it asks the index of the expiries whether one has reached its time, then each disk's sum, and looks at the entries
@@ -1738,6 +1764,15 @@ func PurgeDue(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64) (b
 	}
 	due := false
 	if !behind {
+		// An entry the clock guard held waits for its retention, which a purge gives (specs.md §15.6).
+		retention, err := retentionOf(c)
+		if err != nil {
+			return false, err
+		}
+		held, err := catalog.TrashHeldByClock(ctx, db, retention)
+		if err != nil || held {
+			return held, err
+		}
 		if due, err = catalog.TrashDue(ctx, db, nowNS); err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
@@ -1919,6 +1954,9 @@ func clockHeld(in *solver.PurgeInput, chosen *solver.PurgeResult) (int, error) {
 // is one operation, journaled before it runs, as in Purge. An entry that waits for a verified copy of its file is
 // passed, and is none left.
 func (s *Session) PurgeUntil(ctx context.Context, until int64, each func(*EntryItem) error) (*Summary, bool, error) {
+	if err := s.restartHeld(ctx); err != nil {
+		return nil, false, err
+	}
 	summary := &Summary{Applied: s.apply}
 	settle := func(e *catalog.TrashEntry, why solver.PurgeWhy, b *backing) error {
 		outcome, err := s.purgeFor(ctx, e, b)

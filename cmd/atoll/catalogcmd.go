@@ -275,7 +275,7 @@ func catalogRebuild(ctx context.Context, c *config.Config, flags map[string]bool
 		return failure(stderr, fmt.Errorf("catalog rebuild: %w", err))
 	}
 	defer releaseFresh()
-	outcome, err := rebuildInto(ctx, c, m, fresh, &out, stderr)
+	outcome, err := rebuildInto(ctx, c, m, file, fresh, &out, stderr)
 	if err != nil {
 		return failure(stderr, fmt.Errorf("catalog rebuild: %w", err))
 	}
@@ -348,8 +348,9 @@ func notInPlace(fresh string, err error) error {
 }
 
 // rebuildInto fills the new catalog: its operations past the highest id the disks' trash and tmp/ name, and its files
-// past the highest id their links folders name, then a full scan, which reads every copy whole.
-func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, fresh string, out *catalogRebuildOutput, stderr io.Writer) (outcome *watch.Outcome, err error) {
+// past the highest id their links folders name, both past those the old catalog gave, or 2^32 past the disks' when it
+// cannot be read, then a full scan, which reads every copy whole. out.OpsAfter stays the disks' alone, as --json says.
+func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, old, fresh string, out *catalogRebuildOutput, stderr io.Writer) (outcome *watch.Outcome, err error) {
 	db, err := catalog.OpenPool(ctx, fresh, c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
@@ -369,10 +370,17 @@ func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, fresh s
 		out.OpsAfter = max(out.OpsAfter, highest)
 		filesAfter = max(filesAfter, files)
 	}
-	if err := catalog.StartOpsAfter(ctx, db, out.OpsAfter); err != nil {
+	// A backup of the old catalog, put back after this rebuild, must name nothing the new one makes (specs.md §9; flaw
+	// 91 of conformance/models/README.md).
+	given, err := catalog.OldIDsGiven(ctx, old)
+	if err != nil {
+		report(stderr, fmt.Sprintf(T("warning: the catalog this rebuild replaces cannot be read (%v): the new one's ids start 2^32 past those the disks name, so that a backup of the old one, put back, names none of them"), err))
+	}
+	start := catalog.StartPast(catalog.Given{Op: out.OpsAfter, File: filesAfter}, given, err == nil)
+	if err := catalog.StartOpsAfter(ctx, db, start.Op); err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	if err := catalog.StartFilesAfter(ctx, db, filesAfter); err != nil {
+	if err := catalog.StartFilesAfter(ctx, db, start.File); err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 	// Before the scan: a copy it finds gone is looked for in the journal, which knows the trash from here on.
