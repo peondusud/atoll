@@ -185,7 +185,9 @@ jobs:
   # rename folders are run by hand (test/tla/run.sh --by-hand, conformance/models/README.md, Behind the gate), 100
   # minutes of those 3 hours, FlawViewFolderBackThenOnLive among them, each with a twin with the gate in its place
   # here: the six parts take about 19 minutes each by those times. Since 2026-12-11 models-weekly.yml runs those by
-  # hand each week.
+  # hand each week. On 2026-12-15 two parts passed 60 (run 49535310227): ViewMakeOnTheWayLive, new, took 56 minutes
+  # alone there, its time taken short here, on a runner a third slower than those before: eight parts by that run's
+  # times, 42 minutes each but ViewMakeOnTheWayLive's, alone in one.
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -194,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,7 +208,7 @@ jobs:
           restore-keys: tla2tools-
       - run: bash test/tla/run.sh --inside
         env:
-          TLA_PART: ${{ matrix.part }}/6
+          TLA_PART: ${{ matrix.part }}/8
 
   # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
   # being skipped, when one did not.
