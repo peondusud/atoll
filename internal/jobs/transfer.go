@@ -59,7 +59,8 @@ func (p *pass) transfers(ctx context.Context) error {
 			p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.now + p.debounce.Nanoseconds(), Valid: true})
 			continue
 		}
-		if p.batteryHolds() {
+		// A transfer writes a copy on a data disk: it waits while the clock guard stands (flaw 93, specs.md §15.6).
+		if p.clockHoldsJob() || p.batteryHolds() {
 			continue
 		}
 		if !p.apply {

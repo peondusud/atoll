@@ -20,7 +20,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
   - `Trash.tla` has no copy's verification, no state `corrupt` and no rebuild that renumbers an entry (`TrashRenamed.tla`, 2026-12-15, has the first two around a `renamed` entry and its purge);
-  - the clock that can be set back is in `Trash.tla` alone: a changed copy that waits while the guard stands (§15.4) is in no model;
+  - the clock that can be set back is in `Trash.tla` and `Clock.tla` (2026-12-15: a changed copy that waits while the guard stands, and the copies that wait with it, flaw 93), for one file on two disks: renames, attributes, links and repairs under the guard are in no model, which the remedy holds as it holds a copy;
 
 ## Tests
 

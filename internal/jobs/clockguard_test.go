@@ -3,8 +3,11 @@ package jobs
 import (
 	"database/sql"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/peondusud/atoll/internal/trash"
 )
 
 // clockSetBack makes the bench's clock one set back by a duration: the catalog saw a time that much later, the time of
@@ -120,5 +123,174 @@ func TestAReadLeftByAPassWaitsWhileTheClockIsBehind(t *testing.T) {
 	b.now = newest
 	if out = b.passLater(); len(out.ToRead) != 1 || out.Waiting != 0 || out.ClockBehindNS != 0 || out.Held {
 		t.Fatalf("the pass once the clock is there: %+v", out)
+	}
+}
+
+// While the clock guard stands a scrub writes no corrupt copy's chunks back: their change time would be stamped by a
+// clock behind, which the copy's row would keep. It moves the copy to the trash instead, as invariant 14 wants a
+// corrupt copy gone as soon as a healthy one allows, and the copy that takes its place waits for the clock (flaw 93 of
+// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6, §16.1).
+func TestAScrubMovesACorruptCopyToTheTrashWhileTheClockIsBehind(t *testing.T) {
+	b, data := repairBench(t, "")
+	b.rotChunks("t2", "a.mkv", data, 1)
+	b.clockSetBack(time.Hour)
+	out := b.scrub(ScrubOptions{Apply: true, Quarantine: true})
+	t2 := diskOf(out, "t2")
+	if !slices.Equal(t2.Corrupt, []string{"a.mkv"}) || len(t2.Repaired) != 0 || !slices.Equal(t2.Quarantined, []string{"a.mkv"}) || out.Partial {
+		t.Fatalf("%+v", out)
+	}
+	if got := b.text("SELECT group_concat(kind) FROM ops"); got != "trash" {
+		t.Errorf("ops %s", got)
+	}
+	if got := b.text("SELECT reason FROM trash"); got != "quarantined" {
+		t.Errorf("the trash holds %q", got)
+	}
+	if got := b.read("t1", "a.mkv"); got != string(data) {
+		t.Error("the healthy copy changed")
+	}
+	// Without --yes it says so too.
+	b2, data2 := repairBench(t, "")
+	b2.rotChunks("t2", "a.mkv", data2, 1)
+	b2.clockSetBack(time.Hour)
+	said := diskOf(b2.scrub(ScrubOptions{Apply: true}), "t2")
+	if len(said.Repaired) != 0 || !slices.Equal(said.Quarantined, []string{"a.mkv"}) {
+		t.Fatalf("without --yes: %+v", said)
+	}
+}
+
+// atoll repair --yes writes nothing while the clock guard stands: it says what it would repair, as without --yes, and
+// that the guard held it. Once the clock is there, it repairs (flaw 93, specs.md §15.6, §16.1).
+func TestARepairWaitsWhileTheClockIsBehind(t *testing.T) {
+	b, data := repairBench(t, "")
+	b.rotChunks("t2", "a.mkv", data, 0, 2)
+	b.scrub(ScrubOptions{Apply: true})
+	newest := b.clockSetBack(time.Hour)
+	held := b.repair(RepairOptions{Apply: true})
+	if len(held.Items) != 1 || held.Items[0] != (RepairItem{Disk: "t2", Path: "a.mkv", Mode: RepairChunk, Chunks: 2, Outcome: OutcomeToRepair}) || held.Applied || !held.ClockHeld {
+		t.Fatalf("%+v", held)
+	}
+	if b.count("SELECT count(*) FROM ops") != 0 || b.read("t2", "a.mkv") == string(data) {
+		t.Fatal("something was written")
+	}
+	b.now = newest
+	done := b.repair(RepairOptions{Apply: true})
+	if len(done.Items) != 1 || done.Items[0].Outcome != trash.OutcomeRepaired || done.ClockHeld {
+		t.Fatalf("%+v", done)
+	}
+	if b.read("t2", "a.mkv") != string(data) {
+		t.Error("not repaired")
+	}
+}
+
+// While the clock guard stands a pass renames no copy behind its file's name: a rename changes the copy's change time,
+// which its row would keep, stamped by a clock behind. The copy stays at its old name, counted as waiting, and is
+// renamed once the clock is there (flaw 93 of conformance/models/README.md, the maintainer's remedy "the copies
+// wait", 2026-12-15; specs.md §15.6).
+func TestARenameWaitsWhileTheClockIsBehind(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "a", "content")
+	b.write("t2", "a", "content")
+	b.scan(true)
+	b.rename("t1", "a", "c")
+	b.pass()
+	b.now += 30_000_000_000
+	newest := b.clockSetBack(time.Hour)
+	for i, out := range []*Outcome{b.dryPass(), b.pass()} {
+		for _, op := range out.Operations {
+			if op.Kind == KindRename {
+				t.Fatalf("pass %d renamed under the guard: %+v", i, out)
+			}
+		}
+		if out.Waiting == 0 || !out.Held || out.ClockBehindNS != newest {
+			t.Fatalf("pass %d under the guard: %+v", i, out)
+		}
+	}
+	if b.read("t2", "a") != "content" {
+		t.Fatal("the copy on t2 left its name")
+	}
+	b.now = newest
+	out := b.pass()
+	if !slices.ContainsFunc(out.Operations, func(op Operation) bool { return op.Disk == "t2" && op.Kind == KindRename && op.To == "c" }) || out.Held {
+		t.Fatalf("once the clock is there: %+v", out)
+	}
+	if b.read("t2", "c") != "content" {
+		t.Fatal("the copy on t2 is not at its file's name")
+	}
+}
+
+// While the clock guard stands a file does not leave the SSD cache: its transfer makes a copy on a data disk, whose
+// change time would be stamped by a clock behind. It waits, and runs once the clock is there (flaw 93, specs.md §15.6,
+// §19).
+func TestATransferWaitsWhileTheClockIsBehind(t *testing.T) {
+	b := cacheBench(t, "[cache]\nenabled = true\nmin_age = \"0s\"\n"+windowOpen)
+	for _, id := range []string{"c", "t1", "t2"} {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	newest := b.clockSetBack(time.Hour)
+	out := b.pass()
+	if got := outcomeOf(out, KindTransfer, "a"); got != "" || !b.exists("c", "media/a") {
+		t.Fatalf("a transfer under the guard: %q", got)
+	}
+	if out.Waiting == 0 || !out.Held {
+		t.Errorf("under the guard: %+v", out)
+	}
+	b.now = newest
+	out = b.pass()
+	if got := outcomeOf(out, KindTransfer, "a"); got != OutcomeTransferred || b.exists("c", "media/a") {
+		t.Fatalf("once the clock is there: %q", got)
+	}
+}
+
+// While the clock guard stands an attribute set through Atoll's own view reaches no other copy: setting it changes that
+// copy's change time, which its row would keep, stamped by a clock behind. The view's operation waits, not taken in, and
+// the attribute goes to the others once the clock is there (flaw 93, specs.md §15.6, §21.2).
+func TestAnAttributeWaitsWhileTheClockIsBehind(t *testing.T) {
+	b, w, _, other := xattrPool(t, "")
+	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	newest := b.clockSetBack(time.Hour)
+	ops := b.settleAll(2)
+	if got := xattrOutcomes(ops); len(got) != 0 {
+		t.Fatalf("operations xattr under the guard: %v", got)
+	}
+	if open := b.openViewOps(); len(open) == 0 {
+		t.Error("the view's operation was taken in under the guard")
+	}
+	if got := b.xattrsOf(other, "media/Films/a.mkv"); len(got) != 0 {
+		t.Fatalf("%s holds %v under the guard", other, got)
+	}
+	b.now = newest
+	ops = b.settleAll(2)
+	if got := strings.Join(xattrOutcomes(ops), " "); got != other+":applied" {
+		t.Errorf("once the clock is there, operations xattr %q", got)
+	}
+	if got := b.xattrsOf(other, "media/Films/a.mkv"); got["user.DOSATTRIB"] != "0x20" {
+		t.Errorf("%s holds %v", other, got)
+	}
+}
+
+// While the clock guard stands the link guard makes no link: a link changes its file's change time, which the copy's
+// row would keep, stamped by a clock behind. The links are made once the clock is there (flaw 93, specs.md §15.6, §17).
+func TestTheLinkGuardWaitsWhileTheClockIsBehind(t *testing.T) {
+	b := newBenchWith(t, "[trash]\nlink_guard = true\n", "t1", "t2")
+	b.write("t1", "a", "content")
+	b.write("t2", "a", "content")
+	b.scan(true)
+	newest := b.clockSetBack(time.Hour)
+	rows := b.copyRows()
+	b.pass()
+	if got := b.links("t1"); len(got) != 0 {
+		t.Fatalf("links made under the guard: %v", got)
+	}
+	if got := b.count("SELECT count(*) FROM ops WHERE kind = 'link'"); got != 0 {
+		t.Errorf("%d operations link under the guard", got)
+	}
+	if got := b.copyRows(); got != rows {
+		t.Errorf("the rows changed: %s, were %s", got, rows)
+	}
+	b.now = newest
+	b.pass()
+	if got := b.links("t1"); len(got) != 1 {
+		t.Fatalf("once the clock is there, links %v", got)
 	}
 }

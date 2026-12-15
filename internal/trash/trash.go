@@ -1150,7 +1150,7 @@ func (s *Session) RestoreOp(ctx context.Context, opID int64, to string, each fun
 	case len(entries) == 0:
 		return nil, fmt.Errorf("operation %d: %w", opID, ErrNoEntry)
 	}
-	summary := &Summary{Applied: s.apply}
+	summary := &Summary{Applied: s.restores()}
 	for i := range entries {
 		e := &entries[i]
 		one := s.restoreEntry
@@ -1163,6 +1163,14 @@ func (s *Session) RestoreOp(ctx context.Context, opID int64, to string, each fun
 	}
 	summary.DiskLost = s.lost
 	return summary, nil
+}
+
+// restores says whether a restore of this session puts an entry back: not while the clock guard stands, as the copy put
+// back would take a change time stamped by a clock behind, which its row would keep; it says what it would put back, as
+// without --yes (flaw 93 of conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15;
+// specs.md §15.6, §17.4).
+func (s *Session) restores() bool {
+	return s.apply && !s.behind
 }
 
 // settleRestore gives one entry to the function that puts it back, counts its outcome and reports it.
@@ -1186,7 +1194,7 @@ func (s *Session) settleRestore(ctx context.Context, summary *Summary, e *catalo
 
 // restore gives one function each newest entry at or below under, as Restore says.
 func (s *Session) restore(ctx context.Context, under string, one func(context.Context, *catalog.TrashEntry) (string, error), each func(*EntryItem) error) (*Summary, error) {
-	summary := &Summary{Applied: s.apply}
+	summary := &Summary{Applied: s.restores()}
 	settle := func(e *catalog.TrashEntry) error {
 		if e.OpID < s.reprised[e.Path] {
 			return nil
@@ -1277,7 +1285,7 @@ func (s *Session) restoreEntry(ctx context.Context, e *catalog.TrashEntry) (stri
 	if collides {
 		return OutcomeNameCollision, nil
 	}
-	if !s.apply {
+	if !s.restores() {
 		return OutcomeToRestore, nil
 	}
 	op, err := catalog.BeginFromTrash(ctx, s.db, catalog.OpRestore, e, s.now)

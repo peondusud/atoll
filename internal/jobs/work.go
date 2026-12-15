@@ -696,6 +696,11 @@ func (p *pass) folderLike(ctx context.Context, skip, folder string, holders map[
 // runRenames renames what is behind on a disk, by old path, again and again until a round moves nothing,
 // as one may free another's target (specs.md §15.12). It gives what is refused.
 func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk) ([]catalog.RenameRow, error) {
+	// A rename changes its copy's change time, which the copy's row then takes: none runs while the clock guard stands,
+	// each counted as waiting (flaw 93, specs.md §15.6).
+	if p.clockBehind {
+		return nil, p.holdRenames(ctx, d.ID)
+	}
 	// A job still here failed for now, and holds what it will carry.
 	waiting, err := catalog.FolderJobs(ctx, p.db, d.ID)
 	if err != nil {
@@ -720,6 +725,16 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 			return refused, nil
 		}
 	}
+}
+
+// holdRenames counts each copy behind its file's name on a disk as waiting for the clock guard.
+func (p *pass) holdRenames(ctx context.Context, disk string) error {
+	return eachPending(ctx, p.db, disk, func(rows []catalog.RenameRow) error {
+		for range rows {
+			p.clockHoldsJob()
+		}
+		return nil
+	})
 }
 
 // renameRound goes over the copies behind once. What it could not do is only said once the last round
@@ -1522,6 +1537,14 @@ func (p *pass) listWork(ctx context.Context, d *config.Disk) error {
 		return err
 	}
 	plan.trashes = append(waiting, plan.trashes...)
+	// As a real pass, a dry run counts the renames the clock guard holds as waiting, and lists none, each copy staying
+	// where it is (flaw 93).
+	if p.clockBehind {
+		for range plan.renames {
+			p.clockHoldsJob()
+		}
+		plan.renames = nil
+	}
 	// What a real pass renames at once on a disk that missed a folder's rename of the view (backRenames).
 	back, err := p.backRenamesOn(ctx, d)
 	if err != nil {

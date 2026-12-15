@@ -65,6 +65,8 @@ type RepairSummary struct {
 	Items   []RepairItem
 	// Partial says that a disk could not be relied on.
 	Partial bool
+	// ClockHeld says that the clock guard stood: nothing was repaired, as without Apply (specs.md §15.6, flaw 93).
+	ClockHeld bool
 }
 
 // repairRun is what the repair of a copy takes from its run, atoll repair's or a scrub's (specs.md §16.1).
@@ -95,6 +97,12 @@ func Repair(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, 
 	}
 	r := &repairRun{db: db, config: c, machine: m, session: session, apply: opts.Apply, record: opts.Apply || opts.Record}
 	sum := &RepairSummary{Applied: opts.Apply, Items: []RepairItem{}}
+	// While the clock guard stands nothing is repaired, as without Apply, and what is found is still recorded: a chunk
+	// written back would take a change time stamped by a clock behind, which the copy's row would keep (flaw 93 of
+	// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6).
+	if _, behind := session.ClockBehind(); behind && opts.Apply {
+		r.apply, sum.Applied, sum.ClockHeld = false, false, true
+	}
 	var remake []string
 	// at says where the item of a copy is in the summary, and -1 for a copy that has none.
 	at := make([]int, len(list))

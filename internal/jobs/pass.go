@@ -2293,6 +2293,12 @@ func holdsSeen(f *catalog.FileRow, disk string, s *watch.CopySeen) bool {
 // is awake: a disk the pass did not walk is not opened for it. A disk spared has its links kept in step too once the
 // pass has read or written it, as it is awake then: its replicas get their links at once, rather than at its next walk.
 func (p *pass) linkGuard(ctx context.Context) error {
+	// A link made or dropped changes its file's change time, which the copy's row then takes: while the clock guard
+	// stands the links are left as they are, kept in step by the first pass after it (flaw 93, specs.md §15.6). Nothing
+	// waits for that alone, so nothing is counted.
+	if p.clockBehind {
+		return nil
+	}
 	for i := range p.config.Disks {
 		id := p.config.Disks[i].ID
 		// A look limited to names read none of the links: as a disk spared, it keeps them in step once opened.

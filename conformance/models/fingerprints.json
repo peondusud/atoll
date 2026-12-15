@@ -20,7 +20,8 @@
     "Modes.tla",
     "Adoption.tla",
     "LinkIds.tla",
-    "TrashRenamed.tla"
+    "TrashRenamed.tla",
+    "Clock.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
@@ -112,7 +113,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "0dfdc5e8cd110c073d578cdd2ab1a5d07b6758befe90347d8530768f56106fba"
+      "sha256": "14f0c7e953231a3887421ce1969c781c3ff0079d799351672ea1d2858feb2e3e"
     },
     {
       "section": "15.7",

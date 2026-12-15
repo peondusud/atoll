@@ -85,13 +85,17 @@ func runRepair(configPath string, args []string, stdout, stderr io.Writer) int {
 	} else {
 		err = writeText(stdout, repairText(&result))
 	}
+	if err == nil && out.ClockHeld {
+		err = writeText(stderr, T("repair: the clock is behind the newest time the catalog saw: nothing is repaired until it gets there\n"))
+	}
 	if err != nil {
 		return failure(stderr, err)
 	}
 	switch {
 	case out.Partial || stays:
 		return exitPartial
-	case toRepair && !parsed.yes && !parsed.dryRun:
+	case toRepair && (!parsed.yes || out.ClockHeld) && !parsed.dryRun:
+		// Asked for, or held by the clock guard (specs.md §15.6).
 		return exitConfirm
 	default:
 		return exitOK

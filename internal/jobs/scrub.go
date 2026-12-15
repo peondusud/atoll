@@ -154,6 +154,13 @@ func Scrub(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, o
 	s := &scrubber{db: db, machine: m, session: session, opts: opts, now: now, due: now - every.Nanoseconds(),
 		deadline: now + opts.Budget.Nanoseconds(), buf: make([]byte, integrity.ChunkSize)}
 	s.repair, _ = effective["integrity.auto_repair"].(bool)
+	// While the clock guard stands no chunk is written back: its change time would be stamped by a clock behind, which
+	// the copy's row would keep. A corrupt copy another is healthy for goes to the trash instead, as invariant 14 wants
+	// it gone as soon as that copy allows, and the copy that takes its place waits for the clock (flaw 93 of
+	// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6, §16.1).
+	if _, behind := session.ClockBehind(); behind {
+		s.repair = false
+	}
 	s.mode, _ = effective["integrity.repair_mode"].(string)
 	// A repair writes with Quarantine alone, and what a look at a corrupt copy that changed finds is recorded unless
 	// the scrub records nothing (specs.md §16.1).

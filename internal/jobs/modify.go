@@ -293,6 +293,24 @@ func (p *pass) clockHolds(in *solver.ModInput) {
 	}
 }
 
+// clockHoldsJob says that the clock guard stands as a job that writes a copy is about to run, a copy, the one that
+// refreshes a stale copy among them, a transfer, a rename or the attributes given to a copy: none runs then, and each
+// counts as waiting, due at the newest time the catalog saw, as a changed copy does. A copy written then takes a change
+// time the kernel stamps from a clock that is behind, which its row keeps, and a copy of before put back later from an
+// image would pass it as a user's change (flaw 93 of conformance/models/README.md, the maintainer's remedy "the copies
+// wait", 2026-12-15; specs.md §15.6). A stale copy still goes to the trash, which writes no copy, as invariant 14 sends
+// it there as soon as it is found.
+func (p *pass) clockHoldsJob() bool {
+	if !p.clockBehind {
+		return false
+	}
+	p.clockWaiting++
+	p.copiesWaiting++
+	p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.newestSeen, Valid: true})
+	p.out.Held = true
+	return true
+}
+
 // unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
 // the daemon keeps such a disk, found again, out of mergerfs's branches until it is (branch-settled, the maintainer's
 // remedy of 2026-12-08 for flaw 62 of conformance/models/README.md; specs.md §18, §21.1). A change the guard holds
