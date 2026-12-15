@@ -2,13 +2,15 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-15, about 11:40 UTC)
+## Where things stand (2026-12-15, about 14:10 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `36c7ac5f`, pull request #41 a draft.
+- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `76090dce`, pull request #41 ready for review, its CI running again: the run on `838f393b` passed but for two of the six TLC parts, which passed the 60 minutes, as `ViewMakeOnTheWayLive` took 56 minutes alone on a slower runner. The TLC now runs in eight parts, by the times of that run (register line 187).
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
-- **Flaws 87 to 92**: each given the maintainer's remedy, built in the code, specs.md and the models, and pushed (DONE.md, "Flaws 87 to 90" and "Flaws 91 and 92 fixed"). Race, lint and the scenarios passed on `056d705b`; `Trash.tla` has a clock that can be set back, and observation 20 is closed.
-- **`Trash.tla`**: a new instance, `TrashClockKilled` (the clock with the link guard, restores and Atoll killed), found two mistakes of the model, not of the code: a restore did not end the promises of the file's earlier deletions, as a write does, and a link whose copy a user replaced, the pass having seen it, was counted as a deletion's. Both fixed in the model; TLC is running every instance again.
-- **Waiting for the maintainer**: the register's lines 169 to 186 (CONFIRM.md).
+- **Flaws 87 to 92**: each given the maintainer's remedy, built in the code, specs.md and the models, and pushed. Race, lint and the scenarios passed.
+- **`Trash.tla`**: its 18 instances pass, `TrashClockKilled` among them, after two mistakes of the model it found were fixed.
+- **`ViewNames.tla`**: of the eleven `Flaw*` instances that passed with their remedy out, ten now find their flaw with the part that holds it out too, each named in the models' README; flaw 45's stays held by more than one part.
+- **Mutation**: `alerts` (91.50 / 96.60) and `view` (79.02 / 90.40) measured, not gated.
+- **Waiting for the maintainer**: the register's lines 169 to 187 (CONFIRM.md); whether to gate `alerts` and `view`.
 
 ## Models (TLA+)
 
@@ -17,7 +19,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
-  - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry and no rebuild that renumbers an entry;
+  - `Trash.tla` has no copy's verification, no state `corrupt` and no rebuild that renumbers an entry (`TrashRenamed.tla`, 2026-12-15, has the first two around a `renamed` entry and its purge);
   - the clock that can be set back is in `Trash.tla` alone: a changed copy that waits while the guard stands (§15.4) is in no model;
 
 ## Tests

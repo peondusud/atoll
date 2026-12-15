@@ -17,7 +17,8 @@
 # 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild, then for FlawTrashClockBehind and TrashClockKilled,
 # the four of ViewMakeOnTheWay, split, ViewFolders, and LinkIdsRebuild and its twin LinkIdsRebuildDisksOnly; then, on
 # 2026-12-15, every instance the CI's run 49535310227 (838f393b) ran from its log, 251 of them, whose runner was a
-# third slower than those before, and the CI's other instances at 1.33 times their time before, alike.
+# third slower than those before, and the CI's other instances at 1.33 times their time before, alike. And TrashRenamed,
+# new on 2026-12-15, at 1.84 times its time here, as ViewMakeOnTheWayLive took on that run against here.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -369,6 +370,7 @@
 47 TrashLooks
 7 TrashPrune
 20 TrashPurge
+990 TrashRenamed
 6 TrashRestore
 10 TrashRestoreTo
 58 TwoFiles
