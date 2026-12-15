@@ -187,12 +187,14 @@ jobs:
   # here: the six parts take about 19 minutes each by those times. Since 2026-12-11 models-weekly.yml runs those by
   # hand each week. On 2026-12-15 two parts passed 60 (run 49535310227): ViewMakeOnTheWayLive, new, took 56 minutes
   # alone there, its time taken short here, on a runner a third slower than those before: eight parts by that run's
-  # times, 42 minutes each but ViewMakeOnTheWayLive's, alone in one.
+  # times, 42 minutes each but ViewMakeOnTheWayLive's, alone in one. The run after that (49559260546, 76090dce) took
+  # BalanceMixedLive 55 minutes, 26 on that run, and GateViewMadePast 22, 15: a runner can be twice as slow, so the
+  # maintainer gave each part 120 minutes the same day.
   tla-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     container: eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd # 25.0.5.1_2-jre-noble
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
