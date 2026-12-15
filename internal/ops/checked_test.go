@@ -464,8 +464,8 @@ func TestUserOperationsActOnlyOnWhatWasChecked(t *testing.T) {
 				fail = firesAt(tc.call, tc.at, func() { tc.change(tr) })
 			}
 			err := tc.do(openAt(t, tr.mount, fail), c, tr)
-			if !errors.Is(err, ErrChanged) {
-				t.Errorf("%v, want ErrChanged", err)
+			if !errors.Is(err, ErrChanged) || errors.Is(err, ErrDiskLost) {
+				t.Errorf("%v, want ErrChanged alone", err)
 			}
 			tc.kept(t, tr)
 		})

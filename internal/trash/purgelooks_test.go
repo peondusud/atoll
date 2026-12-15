@@ -303,6 +303,28 @@ func TestACopyOnADrainingDiskVouchesForNothing(t *testing.T) {
 	}
 }
 
+// What the daemon asks before it checks a disk reads each disk's own state from the configuration: t1 and t3 draining,
+// t2 not, the verified copy on t2 vouches for t3's entry, as t1's, not verified, would not (specs.md §15.13, §17.3,
+// §18). A disk given another's state took t1 for present and t2 for draining, and the entry waited.
+func TestWhatIsDueReadsEachDisksOwnState(t *testing.T) {
+	b := newBench(t)
+	b.prunedSurplus()
+	b.elapsed += int64(month)
+	b.exec("UPDATE copies SET verified_ns = NULL WHERE disk_id = 't1'")
+	for i := range b.config.Disks {
+		if b.config.Disks[i].ID != "t2" {
+			b.config.Disks[i].State = config.DiskDraining
+		}
+	}
+	if !b.due() {
+		t.Error("t2's verified copy vouches for the entry, which is due")
+	}
+	b.exec("UPDATE copies SET verified_ns = NULL WHERE disk_id = 't2'")
+	if b.due() {
+		t.Error("with no verified copy on a disk not draining, the entry waits")
+	}
+}
+
 // A purge by slices goes past what waits to what goes, and leaves nothing for a next slice (specs.md §15.13, §17).
 func TestAPurgeSliceGoesPastWhatWaits(t *testing.T) {
 	b := trashed(t, "b")

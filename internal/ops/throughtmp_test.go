@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -103,16 +104,17 @@ func TestWhatARenameIntoTmpTookThatIsNoCopyWaitsWhileItsNameIsTaken(t *testing.T
 }
 
 // What stops such a move leaves nothing a user wrote without a name, and the copy at one of its names: each call of it
-// failing in turn, with a file saved at the copy's name right before that name goes.
+// failing in turn, with a file saved at the copy's name right before that name goes. And the move says so: a call that
+// failed is never a move done, but for the close of a folder's handle, once what it was opened for is done.
 func TestALinkedMoveThroughTmpStoppedAtEachCall(t *testing.T) {
 	const saved = "a file saved at a"
-	run := func(at int) (mount string, calls []string, fired bool) {
+	run := func(at int) (mount string, calls []string, fired bool, err error) {
 		mount = newMount(t)
 		put(t, mount, "media/a", "film")
 		row := rowAt(t, mount, "a")
 		op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: row.FileKey.String}
 		hook := lettingGo("a", "7.part", func() { fired = true; save(t, mount, "media/a", saved) })
-		_, _, _ = openAt(t, mount, func(call, name string) error {
+		_, _, err = openAt(t, mount, func(call, name string) error {
 			if err := hook(call, name); err != nil {
 				return err
 			}
@@ -121,14 +123,17 @@ func TestALinkedMoveThroughTmpStoppedAtEachCall(t *testing.T) {
 			}
 			return nil
 		}).RenameFile(op, row)
-		return mount, calls, fired
+		return mount, calls, fired, err
 	}
-	_, calls, fired := run(0)
-	if !fired || len(calls) < 8 {
-		t.Fatalf("the move made %q, a file saved: %v", calls, fired)
+	_, calls, fired, err := run(0)
+	if !fired || len(calls) < 8 || err != nil {
+		t.Fatalf("the move made %q, a file saved: %v, %v", calls, fired, err)
 	}
 	for i, call := range calls {
-		mount, _, fired := run(i + 1)
+		mount, _, fired, err := run(i + 1)
+		if err == nil && !strings.HasPrefix(call, "close ") {
+			t.Errorf("call %d of %d (%s) failing: the move says it is done", i+1, len(calls), call)
+		}
 		kept := func(text string) bool {
 			return holding(mount, "media/a", text) || holding(mount, "media/b", text) || holding(mount, "Atoll/tmp/7.part", text)
 		}

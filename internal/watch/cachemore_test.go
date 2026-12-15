@@ -59,6 +59,24 @@ func TestACacheDiskAfterADataDiskIsOne(t *testing.T) {
 	}
 }
 
+// A file resident on the cache for a month waits: CacheWaits counts it, and says when it may leave, the window's first
+// opening once its residency is over; a file that leaves now is no wait (specs.md §15.12, §19).
+func TestAFileResidentForAMonthWaits(t *testing.T) {
+	b := filledCache(t, "c", "t1", "t2")
+	for _, d := range []string{"c", "t1", "t2"} {
+		b.write(d, "keep/k.mkv", "kept")
+	}
+	hour := time.Unix(0, b.now).UTC().Hour()
+	b.reconfigure("timezone = \"UTC\"\n", "engine = \"atoll\"\n", map[string]string{"c": "role = \"cache\"\n"},
+		fmt.Sprintf("[defaults]\nsettle = \"0s\"\n[replication]\nwindow = \"%02d:00-%02d:00\"\n[cache]\nenabled = true\nmin_age = \"0s\"\n"+
+			"[[rule]]\nlabel = \"kept\"\npath = \"keep/**\"\ncache_min_age = \"30d\"\n", hour, (hour+2)%24))
+	b.scan(Options{Full: true})
+	n, at, err := CacheWaits(t.Context(), b.db, b.config, b.now)
+	if err != nil || n != 1 || !at.Valid || at.Int64 < b.now+30*24*int64(time.Hour) {
+		t.Errorf("%d wait, until %v, %v: want keep/k.mkv, in a month", n, at, err)
+	}
+}
+
 // Each file that leaves the cache gets its transfer, whatever order the files resident come in beside it: asked
 // again and again, as a map gives them in an order of its own each time. keep/k.mkv stays resident for a month.
 func TestEachFileLeavingTheCacheIsATransferWhateverComesBeside(t *testing.T) {
