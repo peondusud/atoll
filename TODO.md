@@ -12,7 +12,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Models (TLA+)
 
-- **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: seven (the four of flaws 36 and 37, `FlawViewFolderChainMoot`, `FlawViewFolderBornAfterLive`, `FlawViewFolderPlannedLive`; the four of flaws 36 and 37 and flaw 39's two pass with their part out even at the commit that brought the remedy in, so another part of the remedy or of the pool holds them): name the part of the module that holds each, or take its flaw back within reach (`conformance/models/README.md`, ViewNames' How sensitive it is). `GatedFlawViewFolderBackThenOnLive`, the CI's form of flaw 44's instance, does not find the flaw with the chain's following out, which the instance without the gate does, by hand only.
+- **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: one left, `FlawViewFolderChainMoot` without `TUnder` (flaw 45), which passes from observation 1's commit `64d93689` on, held at the head by more than one part, none of that commit's alone (`conformance/models/README.md`, ViewNames' How sensitive it is). `GatedFlawViewFolderBackThenOnLive`, the CI's form of flaw 44's instance, does not find the flaw with the chain's following out, which the instance without the gate does, by hand only.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
@@ -32,7 +32,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 ## Mutation
 
 - The six packages gated on 2026-12-13 at their measures (`fsx`, `disks`, `catalog`, `daemon`, `view/writer`, `cmd/atoll`): their first weekly run, then their floors raised as the mutants that live are killed, `view/writer` (74/89) and `daemon` (76/92) first.
-- `internal/view` and `internal/alerts` have no gate: measure them.
+- `internal/view` and `internal/alerts` have no gate. Measured on 838f393b (2026-12-15): `alerts` 91.50 % of efficacy, 96.60 % of coverage, in 2 minutes; `view` 79.02 % and 90.40 %, in 1 h 54, its run taking in `view/writer`, gated on its own, as `test/ci/mutation.sh` leaves no subpackage out. Whether to gate them, and `view` without `view/writer`, is the maintainer's decision.
 - The floors of `ops`, `trash`, `watch` and `jobs` are judged on Sundays only, and a release waits for `ci.yml` alone.
 
 ## Soaks and the maintainer's hardware
