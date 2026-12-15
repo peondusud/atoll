@@ -14,7 +14,7 @@
 # of the view's rename in Rename.tla, RenameViewTmp*, for the two of LinkIds.tla, and for the three of
 # Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive, and for the five
 # liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive, and on
-# 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild, then for FlawTrashClockBehind,
+# 2026-12-15 for TrashRestoreTo, FlawRebuildPutBack and RebuildPutBackNoRebuild, then for FlawTrashClockBehind and TrashClockKilled,
 # the four of ViewMakeOnTheWay, split, ViewFolders, and LinkIdsRebuild and its twin LinkIdsRebuildDisksOnly.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
@@ -139,6 +139,7 @@
 2 FlawTransferUnseen
 2 FlawTransferWritten
 270 FlawTrashClockBehind
+288 TrashClockKilled
 3 FlawTrashRebalanced
 10 FlawTrashSurplusAtOnce
 3 FlawTrashSurplusPruned
@@ -356,10 +357,10 @@
 14 SwapDirs
 11 SwapDirsTmp
 36 TrashAtOnce
-70 TrashDisks
+51 TrashDisks
 23 TrashGuard
 49 TrashGuardLive
-141 TrashGuardRestore
+129 TrashGuardRestore
 6 TrashInPlace
 12 TrashInodes
 16 TrashLive

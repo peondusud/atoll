@@ -10,6 +10,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 - **Observation 20 closed**: `ViewFolders` passes again since the model of flaw 90's remedy, the view presenting no copy whose clock runs, as the code does, and a walk that cannot tell keeping a copy's clock; each taken out alone brings the trace back (`conformance/models/README.md`).
 - **`ViewMakeOnTheWay` split**: the view once with the user, and `ViewMakeOnTheWayTwice` with no user, as twice with the user took 145 minutes here, past the CI's parts.
 - **The register** (CONFIRM.md): lines 177 to 186, the choices made alone while building those remedies, four marked [data] and one [contract].
+- **`TrashClockKilled`**, a new instance of `Trash.tla` (the clock with the link guard, restores and Atoll killed, four acts of a user): it found two mistakes of the model, not of the code, fixed in the model. A restore left standing the promises of the file's earlier deletions, which a write and a hand's taking back end; and a link whose copy a user replaced and then deleted, a pass having seen the replacement, counted as a deletion's. The eighteen instances pass; with flaw 92's remedy out, `FlawTrashClockBehind` still fails (`conformance/models/README.md`).
 
 ## A backup put back, and a folder's clock, 2026-12-15
 

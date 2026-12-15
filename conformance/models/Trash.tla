@@ -199,10 +199,12 @@ SameAsRow(d, f) == LET o == fs.root[d][f] IN o # 0 /\ fs.obj[o].ino = cat.cr[d][
 RemovedAtOnce(d, f) == \E p \in OpIds : cat.ops[p].k = "rmroot" /\ cat.ops[p].st = "planned" /\ cat.ops[p].d = d /\ cat.ops[p].f = f
 (* a version of a file the pool holds beside the trash: at the file's path, or with the guard in the link of a copy
    deleted around Atoll, as the guard then sends it to the trash, deleted (§17); not in a link whose data is an entry of
-   the trash, Atoll's own move, nor in one whose copy a user replaced, an old version, which goes there overwritten *)
+   the trash, Atoll's own move, nor in one whose copy a user replaced, an old version, which goes there overwritten:
+   its disk's row names another inode, the replacement a pass saw, whatever became of that one since *)
 InPool(F, f, v) == \E o \in Refs(F) : F.obj[o].v = v
                        /\ \E d \in Disks : (F.root[d][f] = o /\ ~RemovedAtOnce(d, f))
-                                           \/ (F.lk[d][f] = o /\ F.root[d][f] = 0 /\ ~\E p \in OpIds : F.tr[p] = o)
+                                           \/ (F.lk[d][f] = o /\ F.root[d][f] = 0 /\ ~\E p \in OpIds : F.tr[p] = o
+                                               /\ (cat.cr[d][f].st = "none" \/ cat.cr[d][f].key = F.obj[o].ino))
 
 (* What Atoll must keep, in the state before a step of its own: the version a user has at a path; a version a user
    deleted while the pool held it elsewhere, for the retention, as its other copies then go to the trash, deleted
@@ -717,7 +719,9 @@ InPlaceUnlink ==
 
 -----------------------------------------------------------------------------
 (* §17.4 atoll trash restore of a path: its newest entry, back to its own disk, the path looked at first; with "op",
-   of an entry named by its operation: that one, whichever it is among its path's. *)
+   of an entry named by its operation: that one, whichever it is among its path's. The user takes a version back, as
+   by a write or by hand ("tout", UserGhost): what they deleted of the file before is behind them, and a deletion of
+   what the restore put back is judged on its own, its copy without a link until a pass makes one (§17). *)
 Newest(p) == \A q \in OpIds : (InTrash(q) /\ cat.ops[q].f = cat.ops[p].f) => q <= p
 RsLook ==
     /\ pc.ph = "rs"
@@ -739,6 +743,7 @@ RsMove ==
              THEN \* the user asked it back: the version a user has at the path once it is there
                   /\ fs' = Canon([fs EXCEPT !.tr[op.e] = 0, !.root[op.d][op.f] = T])
                   /\ ghost' = [ghost EXCEPT !.uv[op.f] = fs.obj[T].v,
+                                            !.kept = {k \in @ : k[1] # op.f \/ fs.obj[T].v = ghost.uv[op.f]},
                                             !.flags = AtollFlags([fs EXCEPT !.tr[op.e] = 0, !.root[op.d][op.f] = T], q)]
                   /\ pc' = [ph |-> "rc", p |-> q, o |-> T, ino |-> fs.obj[T].ino, v |-> fs.obj[T].v] /\ UNCHANGED cat
              ELSE \* changed, or path-taken: undone, the entry stays
@@ -788,6 +793,7 @@ TsCopy ==
                      /\ cat' = [cat EXCEPT !.cf = rows.cf, !.cr = rows.cr]
                      /\ w' = [w EXCEPT !.no = @ + 1]
                      /\ ghost' = [ghost EXCEPT !.uv[op.f] = v,
+                                               !.kept = {k \in @ : k[1] # op.f \/ v = ghost.uv[op.f]},
                                                !.flags = AtollFlags(F, 0) \cup (IF T # op.o THEN {"restore-other"} ELSE {})]
              ELSE \* changed, path-taken, or no room: nothing is made, the entry stays
                   UNCHANGED <<fs, cat, w, ghost>>

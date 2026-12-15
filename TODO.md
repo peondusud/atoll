@@ -2,14 +2,13 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-15, about 01:10 UTC)
+## Where things stand (2026-12-15, about 11:40 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `9fe861b5`, pull request #41 a draft.
+- **Branches.** `origin/main` holds pull request #40; `origin/beta` is at `36c7ac5f`, pull request #41 a draft.
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
-- **Flaws 87 to 90**: found by TLC (`ViewNames.tla`'s folder made on the way, then the model's clock fixed) and by tests, each given the maintainer's remedy (2026-12-14 and 2026-12-15) and built in the code, the model and specs.md §21.2 (DONE.md, "Flaws 87 to 90"). Not committed yet: TLC on the instances that failed, then every `ViewNames` instance, then race, lint and the scenarios.
-- **The register** (CONFIRM.md): lines 169 to 175, the choices made alone while building those remedies, four of them marked [data].
-- **Flaws 91 and 92**: each given the maintainer's remedy (a) at about 10:05 UTC and built in the code, specs.md and the models (DONE.md, "Flaws 91 and 92 fixed"); `Trash.tla` has a clock that can be set back now, and observation 20 is closed.
-- **Waiting for the maintainer**: the register's lines 169 to 176 and 177 to 186.
+- **Flaws 87 to 92**: each given the maintainer's remedy, built in the code, specs.md and the models, and pushed (DONE.md, "Flaws 87 to 90" and "Flaws 91 and 92 fixed"). Race, lint and the scenarios passed on `056d705b`; `Trash.tla` has a clock that can be set back, and observation 20 is closed.
+- **`Trash.tla`**: a new instance, `TrashClockKilled` (the clock with the link guard, restores and Atoll killed), found two mistakes of the model, not of the code: a restore did not end the promises of the file's earlier deletions, as a write does, and a link whose copy a user replaced, the pass having seen it, was counted as a deletion's. Both fixed in the model; TLC is running every instance again.
+- **Waiting for the maintainer**: the register's lines 169 to 186 (CONFIRM.md).
 
 ## Models (TLA+)
 
