@@ -17,7 +17,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
-  - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry, no `restore --to` (with `--op` or not) and no rebuild that renumbers an entry;
+  - `Trash.tla` has no copy's verification, no state `corrupt`, no `renamed` entry and no rebuild that renumbers an entry;
   - no model has a clock that can be set back, nor a backup of the catalog put back;
 
 ## Tests

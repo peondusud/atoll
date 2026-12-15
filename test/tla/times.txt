@@ -13,7 +13,8 @@
 # for the eleven instances of the models of that night, ScrubTwo* to ViewFailed*, and on 2026-12-13 for the three
 # of the view's rename in Rename.tla, RenameViewTmp*, for the two of LinkIds.tla, and for the three of
 # Replication.tla's level of 3 and two files under liveness, LevelThree* and TwoFilesLive, and for the five
-# liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive.
+# liveness twins ConflictsCorruptWideLive, GuardsModLive, TrashGuardLive, ViewMoveCutLive and BalanceMixedLive, and on
+# 2026-12-15 for TrashRestoreTo.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -361,6 +362,7 @@
 5 TrashPrune
 17 TrashPurge
 6 TrashRestore
+10 TrashRestoreTo
 88 TwoFiles
 165 TwoFilesLive
 3 ViewDelete

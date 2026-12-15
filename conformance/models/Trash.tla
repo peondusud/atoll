@@ -26,7 +26,9 @@
    - atoll trash restore (§17.4): the newest entry of a path or, with "op", any entry, the one --op names by its
      operation whatever else its path has there (trash.Session.RestoreOp; the maintainer, 2026-12-09), its path
      looked at, then the entry moved back without replacing anything, when its name holds the entry's file
-     (catalog.BeginFromTrash, ops.FromTrash, catalog.FinishRestore);
+     (catalog.BeginFromTrash, ops.FromTrash, catalog.FinishRestore); with "to", --to the other disk: the path looked
+     at there, then the entry's file copied there, the entry kept, its copy a restored one (trash.Session.restoreTo),
+     the copy one step as a copy job's;
    - a purge (§17, §17.4; trash.Session.Purge, PurgeUntil): what reached its expiry; with "room", what goes for room
      too, surplus, rebalance and overwritten, as the trash may hold more than trash.max_size at any time; with "older",
      anything, as --older-than does, the user's choice; but never an entry the reprise of the same run sent there. And
@@ -53,7 +55,8 @@
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
    and the order of a purge for room (conformance/vectors/trash_purge.json), a copy's verification and the state
    corrupt (Scrub.tla's: a row ok with the entry's version stands here for a verified copy), the reason renamed and
-   the file found by its hash at another path, with the renames, restore --to, the chunks of a repair, an
+   the file found by its hash at another path, with the renames, the steps of restore --to's copy, the chunks of a
+   repair, an
    entry a catalog rebuild renumbered, which a restore never takes for the newest of its path while one of that path is
    not (§9, §17.4: no rebuild runs here, Rebuild.tla's), an entry from before migration 0031, known by its inode alone
    as a link's is: see README.md.
@@ -71,7 +74,7 @@ CONSTANTS
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
     UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"
     MaxUser,    \* how many times a user acts
-    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"
+    AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"
     MaxTime,    \* how many ticks
     Retention,  \* [trash].retention, in ticks
     NIno,       \* the inode numbers of a disk
@@ -91,7 +94,7 @@ FixNames == {}
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
        /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop"}
-       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "purge", "room", "older"}
+       /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
 (* The reasons a purge for room takes before their retention ends (§17), surplus and rebalance ranked first; the
@@ -403,6 +406,7 @@ RepEnd ==
                [] pc.cmd = "prune" -> [ph |-> "pr", todo |-> Files, rsn |-> "surplus"]
                [] pc.cmd = "balance" -> [ph |-> "pr", todo |-> Files, rsn |-> "rebalance"]
                [] pc.cmd = "restore" -> [ph |-> "rs", e |-> pc.arg]
+               [] pc.cmd = "to" -> [ph |-> "tol", e |-> pc.arg]
                [] OTHER -> [ph |-> "pg", mode |-> pc.cmd, seen |-> {}, held |-> pc.held]
     /\ UNCHANGED <<fs, cat, w, ghost>>
 
@@ -713,6 +717,45 @@ RsCommit ==
     /\ pc' = Idle
     /\ UNCHANGED <<fs, w>>
 
+(* §17.4 atoll trash restore --to: the entry put on the other disk, through the copy pipeline from the trash, which
+   keeps it, to expire as any other. Its disk one that can be read, the other one that can be written to; the path
+   looked at there first, as for a restore; then the copy, one step here as a copy job's is (its steps, its part and
+   its reprise are Replication.tla's): the file of the trash, the entry's, copied to a new file with an inode of that
+   disk, which takes the path without replacing anything, and its row, a restored one. *)
+TsLook ==
+    /\ pc.ph = "tol"
+    /\ LET p == pc.e
+           op == cat.ops[p]
+           e == Other(op.d)
+       IN IF InTrash(p) /\ Readable(op.d) /\ Writable(e) /\ fs.root[e][op.f] = 0 /\ cat.cr[e][op.f].st = "none"
+          THEN pc' = [ph |-> "toc", e |-> p]
+          ELSE \* path-taken, disk-unavailable, or nothing left to restore
+               pc' = Idle
+    /\ UNCHANGED <<fs, cat, w, ghost>>
+TsCopy ==
+    /\ pc.ph = "toc"
+    /\ LET p == pc.e
+           op == cat.ops[p]
+           e == Other(op.d)
+           T == fs.tr[p]
+       IN /\ Writable(e)
+          /\ IF InTrash(p) /\ Readable(op.d) /\ EntryIs(T, p) /\ fs.root[e][op.f] = 0 /\ cat.cr[e][op.f].st = "none"
+                /\ w.no <= NObj /\ FreeInos(fs, e) # {}
+             THEN LET o == w.no
+                      i == Min(FreeInos(fs, e))
+                      v == fs.obj[T].v
+                      F == [fs EXCEPT !.obj[o] = [d |-> e, ino |-> i, v |-> v, s |-> fs.obj[T].s], !.root[e][op.f] = o]
+                      rows == RestoredRows([op EXCEPT !.d = e], i, v)
+                  IN \* the user asked it back on that disk: the version a user has at the path once it is there
+                     /\ fs' = F
+                     /\ cat' = [cat EXCEPT !.cf = rows.cf, !.cr = rows.cr]
+                     /\ w' = [w EXCEPT !.no = @ + 1]
+                     /\ ghost' = [ghost EXCEPT !.uv[op.f] = v,
+                                               !.flags = AtollFlags(F, 0) \cup (IF T # op.o THEN {"restore-other"} ELSE {})]
+             ELSE \* changed, path-taken, or no room: nothing is made, the entry stays
+                  UNCHANGED <<fs, cat, w, ghost>>
+    /\ pc' = Idle
+
 -----------------------------------------------------------------------------
 (* §17, §17.4 A purge: what its mode reaches, each entry once, but none the reprise of the same run sent there. *)
 (* What the catalog says of the version a surplus or rebalance entry holds (trash.backings): its file still has it;
@@ -810,11 +853,12 @@ Atoll ==
     \/ "prune" \in AtollActs /\ Start("prune", 0)
     \/ "balance" \in AtollActs /\ Start("balance", 0)
     \/ "restore" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ (Newest(p) \/ "op" \in AtollActs) /\ Start("restore", p)
+    \/ "to" \in AtollActs /\ \E p \in OpIds : InTrash(p) /\ (Newest(p) \/ "op" \in AtollActs) /\ Start("to", p)
     \/ \E m \in {"purge", "room", "older"} : m \in AtollActs /\ Start(m, 0)
     \/ RepStep \/ RepEnd \/ Decide \/ DecEnd \/ JobRun \/ JobEnd \/ TMove \/ TCommit
     \/ LGStart \/ LGStep \/ LAct \/ LCommit
     \/ PrLook \/ PrEnd \/ AtOnceLook \/ InPlaceLook \/ InPlaceUnlink
-    \/ RsLook \/ RsMove \/ RsCommit
+    \/ RsLook \/ RsMove \/ RsCommit \/ TsLook \/ TsCopy
     \/ PgPick \/ PgLook \/ PgLinks \/ PgJournal \/ PgUnlink \/ PgCommit \/ Abandon \/ OutOfOps
 
 Next == Atoll \/ World

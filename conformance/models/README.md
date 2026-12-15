@@ -2661,9 +2661,24 @@ Every invariant holds with it, `RestoreExact`, `NoKeptLost`, `OneAtATime`, `Tras
 
 A probe, in a copy not kept: the action property that a restore only ever starts on its path's newest entry (`[][(pc = Idle /\ pc'.ph = "rep" /\ pc'.cmd = "restore") => Newest(pc'.arg)]_vars`) holds in `TrashRestore` without `op` (118,090 states) and is violated with it (after 60,173): the instances do reach a restore of an entry that is not its path's newest.
 
-What the model does not have, so that the tests and the scenarios alone check it (`internal/trash/restoreop_test.go`, `cmd/atoll/restoreop_test.go`, `trash-restore-op`, `trash-restore-op-away`): `--to` with `--op`, as no instance has `restore --to`; the number's form, the entry found by a read of the rows of the trash, and the exit codes, a number that names no entry among them; an entry a rebuild renumbered, `Rebuild.tla`'s, which a path takes only when it has no other and `--op` reaches by its new number; the chunks a repair saved, which never go back. The model picks its entry when the restore starts, before the reprise, for both forms: wider than the code, which reads the entries once the reprise ran, so that an entry the same run's reprise put back is no longer there to name (specs.md §17.4).
+What the model does not have, so that the tests and the scenarios alone check it (`internal/trash/restoreop_test.go`, `cmd/atoll/restoreop_test.go`, `trash-restore-op`, `trash-restore-op-away`): the number's form, the entry found by a read of the rows of the trash, and the exit codes, a number that names no entry among them; an entry a rebuild renumbered, `Rebuild.tla`'s, which a path takes only when it has no other and `--op` reaches by its new number; the chunks a repair saved, which never go back. The model picks its entry when the restore starts, before the reprise, for both forms: wider than the code, which reads the entries once the reprise ran, so that an entry the same run's reprise put back is no longer there to name (specs.md §17.4).
 
 The other models that cite §17 or §17.4 are confirmed unchanged. `Rename.tla` cites §17.4 for the folders a restore makes on its way, which an entry named makes as a path's does. `Replication.tla` cites §17 for the trash, its entries and the link guard, and §17.4 for the purge's journaled unlink, and has no restore. `Rebuild.tla` has the entry a rebuild renumbers, which a path never takes for its newest while another of its entries is not renumbered, and the purge by age, and no restore either: which entry a restore takes is not there.
+
+
+### A restore --to the other disk
+
+A gap the review of 2026-12-09 named, closed on 2026-12-15: no instance had `atoll trash restore --to <disk>` (§17.4), with or without `--op`. In the model: the act `to` of `AtollActs`, a restore that puts its entry on the other disk, of the newest entry of its path or, with `op`, of any entry. Its path is looked at on that disk first (`TsLook`), as a restore's is: something there, or a row of its file there, is `path-taken`, and a disk that cannot be read, or the other that cannot be written to, `disk-unavailable`. Then the copy (`TsCopy`), one step as a copy job's is, its part, its steps and its reprise being `Replication.tla`'s: the file of the trash, the entry's by its inode and the size and the time its entry records, copied to a new file with an inode of that disk, which takes the path without replacing anything, the entry kept in the trash to expire as any other, and the copy's row a restored one (`RestoredRows`): the file made again when the catalog had none, a conflict when it holds another version. The version a user has at the path is then the restored one, as for a restore in place.
+
+Measured on 2026-12-15 with `test/tla/run.sh`, 2 workers:
+
+| Instance | Expects | What it explores | States | Time |
+|---|---|---|---|---|
+| `TrashRestoreTo` | pass | `TrashRestore`'s pool and users, with `restore --to` beside the restore in place, both of a path's newest entry and of any entry by its operation, and the purge by expiry | 477,828 | 10 s |
+
+Every invariant holds, `NoKeptLost`, `RestoreExact`, `OneAtATime`, `JournaledFirst`, `TrashEditKept` and `PurgedStaysPurged` among them. `TrashRestore`, without `to`, explores the very states it did (119,282). A probe in a copy not kept, an invariant that no `--to` copy of another version than the file's is ever about to be made, is broken in 36,631 states: the instance reaches the copy that makes its file a conflict.
+
+What the model does not have, so that the tests and the scenarios alone check it (`internal/trash/restoreto_test.go`, `cmd/atoll`'s): the copy's steps and their reprise, a name the target's filesystem refuses, a copy set aside or verified (`Scrub.tla`'s), a write into the copy made since, which the next look reads as an edit (§17.4), and an entry already on the target disk, which goes back in place.
 
 ### Observations
 
