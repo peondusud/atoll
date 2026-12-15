@@ -613,9 +613,10 @@ func (w *Writer) knownBelow(ctx context.Context, path string) error {
 	return nil
 }
 
-// heldName says, ErrHeld, that a rename, a replacement or a file's deletion of the view left planned holds a name, its
-// old one: the view presents nothing there, as the operation is to leave it, and its reprise may yet find it not made
-// and undo it, the file, or the folder and what it holds, back at that name. Nothing is made, linked or renamed onto it meanwhile (specs.md §21.2;
+// heldName says, ErrHeld, that a file's rename, replacement or deletion of the view left planned holds a name, its old
+// one: the view presents nothing there, as the operation is to leave it, and its reprise may yet find it not made and
+// undo it, the file back at that name. A folder's rename holds nothing: one left planned of a disk lost may be taken
+// back through the view meanwhile, which flaw 41's remedy ("later-reached") resolves once that disk is back. Nothing is made, linked or renamed onto it meanwhile (specs.md §21.2;
 // conformance/models/README.md, flaw 88, the maintainer's remedy of 2026-12-14, "hold the old name": before, a file of
 // another disk took it through the view, and the reprise's undoing then left two files at one name, for good; flaw 89,
 // his remedy of 2026-12-15, "hold the deleted name too": before, a new file made there was taken for a copy of the old
@@ -628,7 +629,7 @@ func (w *Writer) heldName(ctx context.Context, path string) error {
 	}
 	if slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
 		return v.State == catalog.OpPlanned && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink) &&
-			v.Path == path
+			!v.Folder && v.Path == path
 	}) {
 		return ErrHeld
 	}

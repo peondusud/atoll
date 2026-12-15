@@ -561,8 +561,6 @@ VNew(rec, s, left) ==
    may yet give back to the file; the view answers EBUSY. Flaw 89's, the deletion's name held too, has no deletion of
    the view here to hold. *)
 NameHeld(q) == \E v \in OpenOps : vops[v].st = "planned" /\ vops[v].k \in {"rename", "replace"} /\ vops[v].p = q
-\* and a folder's rename left planned holds its old name, which its reprise may give back to the folder and what it holds
-FolderHeld(F) == \E v \in OpenOps : vops[v].st = "planned" /\ vops[v].k = "mvdir" /\ vops[v].p[1] = F
 
 VRename(p, q) ==
     /\ VAct("rename") /\ p # q /\ ~NameHeld(q)
@@ -708,7 +706,7 @@ LeftKey(h, F, v) ==
    for the one the rename missed (Made, KeyedBy). *)
 VMvDir(F, G) ==
     /\ VAct("mvdir") /\ F # G
-    /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps) /\ ~Unreadable(G) /\ ~FolderHeld(G)
+    /\ PresentFolder(F, OpenOps) /\ ~PresentFolder(G, OpenOps) /\ ~Unreadable(G)
     /\ \A n \in Names : PresentFile(<<G, n>>, OpenOps).k = "none"
     /\ HoldersOf(F) # {}
     /\ Gate => GateOpen(F, G)
@@ -836,7 +834,7 @@ VRmdirEnd ==
 VMkdir(F) ==
     /\ VAct("mkdir")
     /\ ~PresentFolder(F, OpenOps) /\ \A n \in Names : PresentFile(<<F, n>>, OpenOps).k = "none"
-    /\ ~Unreadable(F) /\ ~FolderHeld(F)
+    /\ ~Unreadable(F)
     /\ \E d \in Disks : /\ VUp(d) /\ root[d][F] = 0
                        /\ VNew([NoV EXCEPT !.k = "mkdir", !.d = d, !.p = <<F, 0>>, !.st = "planned"], "mkdir", {})
     /\ UNCHANGED <<disk, cat, vsess, pc, cnt, nver, ghost>>
