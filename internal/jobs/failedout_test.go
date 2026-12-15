@@ -22,6 +22,9 @@ func TestAChangeBesideAFailedDiskIsDecided(t *testing.T) {
 			if got := b.text("SELECT state || ':' || (blake3 IS NULL) FROM files"); got != "ok:1" {
 				t.Fatalf("the file is %s, want one in no conflict, never read", got)
 			}
+			// A change in the tick the walk looked in is no user's, as its time says nothing of which came first (flaw
+			// 94, the look's time): the chmod comes a tick later.
+			pastTick()
 			mode := b.chmod("t2", "a", 0o600, 0o640)
 			switch how {
 			case "failed":
