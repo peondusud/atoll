@@ -131,6 +131,7 @@ internal/solver/plan.go:1427:8	CONDITIONALS_BOUNDARY	if i < 0 {	i <= 0: a group 
 internal/solver/plan.go:1481:18	CONDITIONALS_BOUNDARY	if y <= 0 || x < 0 {	x <= 0: a share of 0 over y > 0 becomes 0 over 1, which compares with any share as 0 over y does
 internal/solver/propagate.go:439:94	CONDITIONALS_BOUNDARY	if c := &f.Copies[i]; c.Verdict == VerdictMoved && c.OldPath == nil && (!moved || c.GoneNS < leftSince) {	c.GoneNS <= leftSince: an equal time set again
 internal/solver/propagate.go:563:9	CONDITIONALS_BOUNDARY	if at < 0 {	at <= 0: at 0, the copy found is there, so that the second search, of any copy there, finds that one first again
+internal/solver/propagate.go:755:42	INVERT_LOGICAL	if _, done := handed[t]; held && (done || slices.Contains(list, holder) || !givesWay(&files[holder], disks)) {	done && slices.Contains(list, holder): either says !givesWay already, so the guard reads !givesWay alone either way: a file a handover decided at that path, holder or mover, has a copy gone or moved, and a holder in the list has a copy moved to its own path, each of which givesWay refuses
 internal/solver/prune.go:89:13	INCREMENT_DECREMENT	stay.user++	stay.user--: the count is only ever compared with 0, and goes as far below as it went above
 internal/solver/purge.go:246:7	CONDITIONALS_BOUNDARY	if b > math.MaxInt64-a {	b >= MaxInt64-a: at the equality, a+b is MaxInt64 exactly, what the mutant returns
 internal/solver/purge.go:254:7	CONDITIONALS_BOUNDARY	if b > 0 && a < math.MinInt64+b {	b >= 0: with b 0, a < MinInt64 never holds
