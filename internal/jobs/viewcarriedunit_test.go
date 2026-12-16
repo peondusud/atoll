@@ -104,6 +104,50 @@ func TestTheClocksTheViewsOperationsStartOnADiskFailedSince(t *testing.T) {
 	}
 }
 
+// The places whose copies startTakenOut reads on a disk failed since: those of the view's operations of files done there
+// that move or remove a file, a rename, a replacement or a deletion, and each one after an operation that does neither.
+// An operation still planned, or one of another kind, starts no clock of a copy at its names, even one below a folder
+// the view renamed there, when that disk's entry at the folder's old name is not the folder the journal keyed:
+// carryFolders leaves that folder's copies where they are, and no operation of the view moved that one.
+func TestTheViewsOperationsAClockOnADiskFailedSinceStartsFrom(t *testing.T) {
+	op := func(kind, from, to, state string) catalog.ViewOp {
+		return catalog.ViewOp{Kind: kind, Disk: "t2", Path: from, Path2: to, State: state}
+	}
+	for _, tc := range []struct {
+		name string
+		ops  []catalog.ViewOp
+		want string
+	}{
+		{"an attribute's change, then a deletion", []catalog.ViewOp{op(catalog.ViewXattr, "w", "", catalog.OpDone), op(catalog.ViewUnlink, "a", "", catalog.OpDone)}, "a:gone"},
+		{"a deletion still planned below a folder renamed", []catalog.ViewOp{op(catalog.ViewUnlink, "D/x", "", catalog.OpPlanned)}, ""},
+		{"an attribute's change below a folder renamed", []catalog.ViewOp{op(catalog.ViewXattr, "D/x", "", catalog.OpDone)}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "t1", "t2")
+			for _, id := range []string{"t1", "t2"} {
+				for _, name := range []string{"a", "w", "D/x"} {
+					b.write(id, name, name)
+				}
+			}
+			b.scan(true)
+			b.takeOut("t2", "failed")
+			p := unitPass(t, b, nil)
+			p.viewOps = append(tc.ops, catalog.ViewOp{Kind: catalog.ViewRename, Disk: "t1", Path: "D", Path2: "E", Folder: true,
+				State: catalog.OpDone, Holders: []string{"t1", "t2"}, HolderKeys: map[string]string{"t2": "1"}})
+			for i := range p.viewOps {
+				p.viewOps[i].ID = int64(i + 1)
+			}
+			if err := p.startTakenOut(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got := b.text("SELECT coalesce(group_concat(p || ':' || k, ' '), '') FROM (SELECT CAST(f.lpath AS TEXT) AS p, c.gone_kind AS k FROM copies c JOIN files f ON f.id = c.file_id WHERE c.gone_kind IS NOT NULL ORDER BY f.lpath, c.disk_id)")
+			if got != tc.want {
+				t.Errorf("clocks %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // What carryFolders reads of a folder's operation of the view done on disks failed since (flaw 81, "carried out,
 // folders too"): a disk with no entry at the old name, or one whose entry records another folder than the journal
 // keyed there, gets nothing, and the next disk is read all the same; one whose entry records the folder the journal
@@ -160,6 +204,44 @@ func TestWhatAFolderOperationOfTheViewCarriesOutOnDisksFailedSince(t *testing.T)
 			}
 			if got != tc.want {
 				t.Errorf("%q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The operations carryFolders carries out: a folder's rename or removal done; not one still planned, and not a file's
+// rename, which comes first and leaves the folder's rename after it to be carried out all the same.
+func TestTheFolderOperationsOfTheViewCarriedOutOnADiskFailedSince(t *testing.T) {
+	folder := func(state string) catalog.ViewOp {
+		return catalog.ViewOp{Kind: catalog.ViewRename, Disk: "t1", Path: "D", Path2: "E", Folder: true, State: state, Holders: []string{"t1", "t2"}}
+	}
+	for _, tc := range []struct {
+		name string
+		ops  []catalog.ViewOp
+		want int
+	}{
+		{"a folder's rename still planned", []catalog.ViewOp{folder(catalog.OpPlanned)}, 0},
+		{"a file's rename, then a folder's", []catalog.ViewOp{{Kind: catalog.ViewRename, Disk: "t2", Path: "a", Path2: "b", State: catalog.OpDone}, folder(catalog.OpDone)}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "t1", "t2")
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "D/x", "x")
+				b.write(id, "a", "a")
+			}
+			b.scan(true)
+			b.takeOut("t2", "failed")
+			p := unitPass(t, b, nil)
+			p.viewOps = tc.ops
+			for i := range p.viewOps {
+				p.viewOps[i].ID = int64(i + 1)
+			}
+			carried := 0
+			if err := p.carryFolders(t.Context(), func(string, *catalog.FileRow, int) { carried++ }); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.moves["t2"]) != tc.want || carried != tc.want {
+				t.Errorf("moves on t2 %+v and %d copies carried, want %d", p.moves["t2"], carried, tc.want)
 			}
 		})
 	}
