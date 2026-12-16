@@ -164,3 +164,39 @@ func TestTwoFilesOfOneContentRenamedToOneNameOnTwoDisksMakeNoConflict(t *testing
 		t.Errorf("files %q", got)
 	}
 }
+
+// Three files renamed to one name, each on its own disk, g.mkv and h2.mkv on the pass's first page and zz.mkv on the
+// next: a dry run decides the three together, as on one page, each deleted first, its copy that moved staying, zz.mkv
+// pulled along though h2.mkv, which also wants the name, is in the page already (solver.Decide's rivals; flaw 98).
+func TestThreeFilesRenamedToOneNameAreDecidedTogetherAcrossPages(t *testing.T) {
+	names := []string{"Films/g.mkv", "Films/h2.mkv", "Films/zz.mkv"}
+	run := func(apart bool) (string, string) {
+		b := newBench(t, "t1", "t2", "t3")
+		for _, id := range []string{"t1", "t2", "t3"} {
+			for _, n := range names {
+				b.write(id, n, "film "+n)
+			}
+			if apart {
+				// g.mkv and h2.mkv close the first page, zz.mkv opens the next.
+				for i := range 998 {
+					b.write(id, fmt.Sprintf("Films/aa/%04d.mkv", i), "f")
+				}
+			}
+		}
+		b.scan(true)
+		for i, n := range names {
+			b.rename(fmt.Sprintf("t%d", i+1), n, "Films/t.mkv")
+		}
+		b.pass()
+		b.now += settleNS + 60_000_000_000
+		dry := b.dryPass()
+		return fmt.Sprintf("%+v", dry.Decisions), fmt.Sprintf("%+v", dry.Operations)
+	}
+	decided, ops := run(false)
+	if want := fmt.Sprintf("%+v", []Decision{{Path: "Films/g.mkv", Kind: "deleted"}, {Path: "Films/h2.mkv", Kind: "deleted"}, {Path: "Films/zz.mkv", Kind: "deleted"}}); decided != want {
+		t.Errorf("on one page, the dry run decides %s, want %s", decided, want)
+	}
+	if d, o := run(true); d != decided || o != ops {
+		t.Errorf("pages apart, the dry run decides %s and lists %s;\non one page %s and %s", d, o, decided, ops)
+	}
+}

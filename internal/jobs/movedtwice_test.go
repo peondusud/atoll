@@ -74,3 +74,53 @@ func firstDiff(a, b []Decision) [2]*Decision {
 	}
 	return [2]*Decision{}
 }
+
+// The same file z.mkv wants a second name too, d.mkv, where a user moved its copy on the other disk, and which a third
+// file holds on t1 and t3: past c.mkv, which b.mkv got on its earlier page, a dry run still looks at d.mkv, taken, and
+// says what the pass after it says, z.mkv's move waiting, path-taken (landed).
+func TestADryRunTakesANameHeldPastOneItGaveOnAnEarlierPage(t *testing.T) {
+	// No replica: t1 failed leaves no copy to make again on t3.
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Films/b.mkv", "film b")
+		b.write(id, "Films/z.mkv", "film z")
+		for i := range 1000 {
+			b.write(id, fmt.Sprintf("Films/m/%04d.mkv", i), "f")
+		}
+	}
+	for _, id := range []string{"t1", "t3"} {
+		b.write(id, "Films/d.mkv", "film d")
+	}
+	b.scan(true)
+	// The view presents z.mkv's copy on t1, the older: its rename there is the one the journal carries.
+	if disk := b.presented("Films/z.mkv"); disk != "t1" {
+		t.Fatalf("z.mkv presented on %s", disk)
+	}
+	if err := b.viewOf().Rename(t.Context(), "Films/z.mkv", "Films/c.mkv", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.takeOut("t1", "failed")
+	b.rename("t2", "Films/b.mkv", "Films/c.mkv")
+	b.rename("t2", "Films/z.mkv", "Films/d.mkv")
+	// A thousand files between b.mkv and z.mkv, each due, so that the two fall on two pages.
+	for i := range 1000 {
+		b.rename("t2", fmt.Sprintf("Films/m/%04d.mkv", i), fmt.Sprintf("Films/n/%04d.mkv", i))
+	}
+	b.pass()
+	b.now += settleNS + 60_000_000_000
+	dry := b.dryPass()
+	real := b.pass()
+	if !slices.Equal(dry.Decisions, real.Decisions) {
+		t.Errorf("the dry run decides %d, the pass after it %d; first difference %+v", len(dry.Decisions), len(real.Decisions), firstDiff(dry.Decisions, real.Decisions))
+	}
+	var mine []Decision
+	for _, d := range real.Decisions {
+		if d.Path == "Films/b.mkv" || d.Path == "Films/z.mkv" || d.Path == "Films/d.mkv" {
+			mine = append(mine, d)
+		}
+	}
+	want := []Decision{{Path: "Films/b.mkv", Kind: "renamed", To: "Films/c.mkv"}, {Path: "Films/z.mkv", Kind: "path-taken", To: "Films/c.mkv"}}
+	if !slices.Equal(mine, want) {
+		t.Errorf("the pass decides %+v, want %+v", mine, want)
+	}
+}
