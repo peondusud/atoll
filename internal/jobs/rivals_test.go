@@ -200,3 +200,36 @@ func TestThreeFilesRenamedToOneNameAreDecidedTogetherAcrossPages(t *testing.T) {
 		t.Errorf("pages apart, the dry run decides %s and lists %s;\non one page %s and %s", d, o, decided, ops)
 	}
 }
+
+// A file moved onto a name whose holder's copy on that disk is still to make, the passes on battery so that it stays
+// so: the holder gives way to it there, as to a disk with no copy of it (givesWayTo; flaw 99). The two are decided
+// together, the mover's copy left at its own path going to the trash, then the copy that moved joining the holder, in
+// conflict, as the two versions differ. Before, the name was taken, and the move waited, path-taken, pass after pass.
+func TestAFileMovedOntoANameWhoseCopyThereIsStillToMakeJoinsIt(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Films/g.mkv", "film g")
+	}
+	b.scan(true)
+	b.write("t1", "Films/h.mkv", "film h")
+	b.passScoped(nil, true)
+	if got := b.holders("Films/h.mkv"); got != "t1:user:ok t2:atoll:pending" {
+		t.Fatalf("copies of h.mkv: %q", got)
+	}
+	b.rename("t2", "Films/g.mkv", "Films/h.mkv")
+	var decided []Decision
+	for range 4 {
+		decided = append(decided, b.passScoped(nil, true).Decisions...)
+		b.now += settleNS + 60_000_000_000
+	}
+	want := []Decision{{Path: "Films/g.mkv", Kind: "deleted"}, {Path: "Films/g.mkv", Kind: "renamed", To: "Films/h.mkv"}, {Path: "Films/h.mkv", Kind: "conflict"}}
+	if !slices.Equal(decided, want) {
+		t.Errorf("decided %+v, want %+v", decided, want)
+	}
+	if got := b.filesLine(); got != "Films/h.mkv:t1/ok/user Films/h.mkv:t2/ok/user" {
+		t.Errorf("files %q", got)
+	}
+	if h, g := b.readMedia("t1", "Films/h.mkv"), b.readMedia("t2", "Films/h.mkv"); h != "film h" || g != "film g" {
+		t.Errorf("h.mkv holds %q on t1 and %q on t2", h, g)
+	}
+}
