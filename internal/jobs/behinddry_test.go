@@ -35,4 +35,3 @@ func TestADryRunListsTheRenameOfACopyBehindBeforeItsTrash(t *testing.T) {
 		t.Errorf("the pass after it: %+v", out.Operations)
 	}
 }
-
