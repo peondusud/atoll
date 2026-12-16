@@ -236,7 +236,8 @@ func TestATransferWaitsWhileTheClockIsBehind(t *testing.T) {
 	if got := outcomeOf(out, KindTransfer, "a"); got != "" || !b.exists("c", "media/a") {
 		t.Fatalf("a transfer under the guard: %q", got)
 	}
-	if out.Waiting == 0 || !out.Held {
+	// The transfer alone waits, due when the clock is there.
+	if out.Waiting != 1 || !out.Held || out.NextDue != (sql.NullInt64{Int64: newest, Valid: true}) {
 		t.Errorf("under the guard: %+v", out)
 	}
 	b.now = newest

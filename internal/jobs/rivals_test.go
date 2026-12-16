@@ -135,3 +135,32 @@ func TestTwoFilesRenamedToOneNameOnTwoDisksMakeAConflictThere(t *testing.T) {
 		})
 	}
 }
+
+// Two files of one content renamed to one name, each on its own disk, are rivals that hold one version: h.mkv becomes
+// one file whose two copies agree, told of as no conflict, the copies left at their own paths gone as rivals' are
+// (specs.md §15.12, Rivals; flaw 98).
+func TestTwoFilesOfOneContentRenamedToOneNameOnTwoDisksMakeNoConflict(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Films/g.mkv", "film")
+		b.write(id, "Films/zz.mkv", "film")
+	}
+	b.scan(true)
+	b.rename("t1", "Films/g.mkv", "Films/h.mkv")
+	b.rename("t2", "Films/zz.mkv", "Films/h.mkv")
+	var decided []Decision
+	for range 6 {
+		decided = append(decided, b.pass().Decisions...)
+		b.now += settleNS + 60_000_000_000
+	}
+	want := []Decision{
+		{Path: "Films/g.mkv", Kind: "deleted"}, {Path: "Films/zz.mkv", Kind: "deleted"},
+		{Path: "Films/g.mkv", Kind: "renamed", To: "Films/h.mkv"}, {Path: "Films/zz.mkv", Kind: "renamed", To: "Films/h.mkv"},
+	}
+	if !slices.Equal(decided, want) {
+		t.Errorf("decided %+v, want %+v", decided, want)
+	}
+	if got := b.filesLine(); got != "Films/h.mkv:t1/ok/user Films/h.mkv:t2/ok/user" {
+		t.Errorf("files %q", got)
+	}
+}
