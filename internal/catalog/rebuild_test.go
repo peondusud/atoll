@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -372,6 +373,24 @@ func TestARebuildStartsPastTheOldCatalog(t *testing.T) {
 	}
 	if _, err := OldIDsGiven(ctx, damaged); err == nil {
 		t.Error("a file that is no catalog gave its ids")
+	}
+	if _, err := OldIDsGiven(ctx, filepath.Join(damaged, "catalog.db")); err == nil {
+		t.Error("a catalog below a file, which cannot be looked at, gave its ids")
+	}
+	// A catalog whose ids can be read and its newest time cannot, with no events.
+	noEvents := filepath.Join(t.TempDir(), "catalog.db")
+	old, err := sql.Open("sqlite", noEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, "CREATE TABLE ops(id INTEGER PRIMARY KEY AUTOINCREMENT); CREATE TABLE files(id INTEGER PRIMARY KEY AUTOINCREMENT)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OldIDsGiven(ctx, noEvents); err == nil {
+		t.Error("a catalog with no events gave its ids and its newest time")
 	}
 	for _, c := range []struct {
 		name  string
