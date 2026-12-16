@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"database/sql"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -220,9 +221,12 @@ func TestARenameWaitsWhileTheClockIsBehind(t *testing.T) {
 
 // While the clock guard stands a file does not leave the SSD cache: its transfer makes a copy on a data disk, whose
 // change time would be stamped by a clock behind. It waits, and runs once the clock is there (flaw 93, specs.md §15.6,
-// §19).
+// §19). Its window opens the hour the test runs and closes three hours later, so that it holds both the bench's time and
+// the newest one, an hour later: windowOpen, from the hour the tests began, closed before that time once they had run
+// past the next hour (the CI, 2026-12-16).
 func TestATransferWaitsWhileTheClockIsBehind(t *testing.T) {
-	b := cacheBench(t, "[cache]\nenabled = true\nmin_age = \"0s\"\n"+windowOpen)
+	hour := time.Now().UTC().Hour()
+	b := cacheBench(t, "[cache]\nenabled = true\nmin_age = \"0s\"\n"+fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", hour, (hour+3)%24))
 	for _, id := range []string{"c", "t1", "t2"} {
 		b.write(id, "a", "x")
 	}
