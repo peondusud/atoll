@@ -2,13 +2,12 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-16, about 02:00 UTC)
+## Where things stand (2026-12-16, about 09:20 UTC)
 
-- **Branches.** `origin/main` holds pull request #40 (`c16e4ca5`); `origin/beta` holds pull request #41, ready for review, at `21d7fdf8` (flaw 96, the mutants of `jobs`, flaws 97 and 98 recorded), its CI passing but for one TLC part still running.
+- **Branches.** `origin/main` holds pull request #40 (`c16e4ca5`); `origin/beta` holds pull request #41, ready for review, at `21d7fdf8` (flaw 96, the mutants of `jobs`, flaws 97 and 98 recorded). Two local commits, not pushed: `85b61dd3` (a status) and `40f758f5` (flaws 97 to 100 fixed).
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
-- **Flaws 97, 98, 99 and 100** fixed with the maintainer's remedies of 2026-12-16 ("left-waits", "conflict at the name", "conflict at the name, too" and the same for its second form, "what a pass reads too"), not committed: the code, specs.md §15.12 and §21.2, the vectors, five scenarios, the tests, `ViewNames.tla` (`RemovalsReach`, its by-hand set of 55 instances passed) and `Folders.tla` (`RivalsIn`). Their commit waits for the sixteen `Folders.tla` instances without the holder guards; then lint, scenarios and race on the commit.
-- **The uncommitted work** is saved in `bin/resume/wip-flaws-97-98-99.patch` (before flaw 99's code), with the new test files beside it.
-- **Mutation of `jobs`**: the run of `viewops.go` stopped when Docker broke at 01:13 UTC, past 218 of its mutants, 19 of which lived and 3 of which no test covers; to run again once flaws 97 to 99 are in, with the new code of `solver`, the pass and the catalog.
+- **Flaws 97, 98, 99 and 100** fixed with the maintainer's remedies of 2026-12-16 ("left-waits", "conflict at the name", "conflict at the name, too" and the same for its second form, "what a pass reads too"), committed in `40f758f5`: the code, specs.md §15.12 and §21.2, the vectors, five scenarios, the tests, `ViewNames.tla` (`RemovalsReach`, its by-hand set of 55 instances passed), `Folders.tla` (`RivalsIn`; its sixteen instances pass without the holder guards, which it does not need). Lint, scenarios and race on `40f758f5` were started at 09:17 UTC and stopped by a reboot of the machine: to run again (`test/ci/run.sh --jobs "lint conformance race" 40f758f5`), then push with `85b61dd3` once beta's CI is idle.
+- **Mutation**: of `solver/propagate.go` on `40f758f5`, started at 09:18 UTC and stopped by the reboot, to run again; then the new code of the pass and the catalog, and `viewops.go` again (stopped at 01:13 UTC past 218 of its mutants).
 - **Waiting for the maintainer**: the register's lines 169 to 217 (CONFIRM.md); whether to gate `alerts` and `view`.
 
 ## Models (TLA+)
