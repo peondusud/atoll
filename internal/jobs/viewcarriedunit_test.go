@@ -12,7 +12,7 @@ import (
 // "carried out on the other disks", flaws 81 and 83): a folder's rename held on that disk carries the copy below it
 // along; one not held there, or of another folder, does nothing to it; an operation of another disk, or of a folder,
 // before the deletion of the copy's file there leaves that deletion to say it is gone; a rename there and back leaves
-// the copy where it was; on a disk that is not failed, nothing.
+// the copy where it was, and one still planned does nothing; on a disk that is not failed, nothing.
 func TestWhatTheViewDidToACopyOnADiskFailedSince(t *testing.T) {
 	done := func(v catalog.ViewOp) catalog.ViewOp { v.State = catalog.OpDone; return v }
 	folder := func(from, to string, holders ...string) catalog.ViewOp {
@@ -21,6 +21,7 @@ func TestWhatTheViewDidToACopyOnADiskFailedSince(t *testing.T) {
 	file := func(kind, disk, from, to string) catalog.ViewOp {
 		return done(catalog.ViewOp{Kind: kind, Disk: disk, Path: from, Path2: to})
 	}
+	planned := func(v catalog.ViewOp) catalog.ViewOp { v.State = catalog.OpPlanned; return v }
 	for _, tc := range []struct {
 		name   string
 		failed bool
@@ -33,6 +34,7 @@ func TestWhatTheViewDidToACopyOnADiskFailedSince(t *testing.T) {
 		{"a folder's rename, then a deletion", true, []catalog.ViewOp{folder("F", "G", "t1", "t2"), file(catalog.ViewUnlink, "t1", "D/x", "")}, "gone"},
 		{"another disk's rename, then a deletion", true, []catalog.ViewOp{file(catalog.ViewRename, "t2", "D/x", "D/y"), file(catalog.ViewUnlink, "t1", "D/x", "")}, "gone"},
 		{"a rename there and back", true, []catalog.ViewOp{file(catalog.ViewRename, "t1", "D/x", "D/y"), file(catalog.ViewRename, "t1", "D/y", "D/x")}, "none"},
+		{"a rename still planned, then a folder's rename held there", true, []catalog.ViewOp{planned(file(catalog.ViewRename, "t1", "D/x", "D/z")), folder("D", "E", "t1", "t2")}, "moved E/x"},
 		{"a rename, on a disk not failed", false, []catalog.ViewOp{file(catalog.ViewRename, "t1", "D/x", "D/y")}, "none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
