@@ -11,7 +11,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   - `work.go` 370:64 and 370:71, `leftGoesFirst` in `folderReady`: its taking away of a removal's left folder is never followed, in a test, by the job going as one operation. The left folder goes at the end of the first pass that looks at its disk, and a folder's job runs at the earliest in the pass after, finding nothing there; the folder kept there for a pass by a file in it, or by its disk away, made no difference. Once it does go before the job, an open removal of the view at the job's new name holds that job (`viewHoldsRename`) unless the job carries out a rename of the view journaled after it. To find the case, or to put to the maintainer as a part of "left-first" that never runs.
   Then `viewops.go` past its line 1055, then `catalog` (its gate 91/88).
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: the register's lines 169 to 218 (CONFIRM.md); whether to gate `alerts` and `view`.
+- **Waiting for the maintainer**: the register's lines 169 to 217 (CONFIRM.md); whether to gate `alerts` and `view`.
 
 ## Models (TLA+)
 

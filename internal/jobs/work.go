@@ -1735,17 +1735,7 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 		}
 	}
 	decided := len(plan.trashes)
-	renamed := map[int64]string{}
-	stayed := p.renameRounds(d, rest, whole, held, renamed)
-	// A trash a real pass runs after the renames, of the copy where they put it, its own or its folder's.
-	at := map[string]int64{}
-	for i := range plan.renames {
-		at[plan.renames[i].Place] = plan.renames[i].FileID
-	}
-	for i := range plan.trashes {
-		plan.trashes[i].Path = onceRenamed(plan.trashes[i].Path, at, renamed, whole)
-	}
-	for _, left := range stayed {
+	for _, left := range p.renameRounds(d, rest, whole, held) {
 		p.operated(Operation{Disk: d.ID, Kind: KindRename, Path: left.row.Place, To: left.row.Target, Outcome: left.outcome})
 		if g := p.guards[d.ID]; left.outcome == trash.OutcomeNameRefused && g != nil && !g.tripped && g.wishes[left.row.FileID] && !onlyAFolderCan(d, left.row.Place, left.row.Target) &&
 			!p.leftAsItIs(d.ID, left.row.Place) {
@@ -1778,27 +1768,10 @@ func isFreed(freed map[string]bool, path string) bool {
 	}
 }
 
-// onceRenamed gives where a copy at a place is once a disk's listed renames ran: at its rename's target, by its file,
-// else below the new name of a folder's job that moved it, else where it is.
-func onceRenamed(place string, at map[string]int64, renamed map[int64]string, whole []catalog.FolderJob) string {
-	if id, ok := at[place]; ok {
-		if to, ok := renamed[id]; ok {
-			return to
-		}
-	}
-	for i := range whole {
-		if j := &whole[i]; isAtOrBelow(place, j.From) {
-			return j.To + place[len(j.From):]
-		}
-	}
-	return place
-}
-
 // renameRounds takes the rounds a real pass takes: what one rename frees lets another go, and once none can, a swap
 // of two names undoes the first of a cycle, unless held, as a swap through tmp/ is while a rename of the disk is left
-// planned. It says what would rename as it goes, and gives what stays; renamed takes, by file, where each copy renamed
-// ends.
-func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool, renamed map[int64]string) []plannedRename {
+// planned. It says what would rename as it goes, and gives what stays.
+func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) []plannedRename {
 	disk := d.ID
 	freed := map[string]bool{}
 	for i := range whole {
@@ -1812,11 +1785,9 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 				switch {
 				case r.outcome == OutcomeAlready:
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeAlready})
-					renamed[r.row.FileID] = r.row.Target
 					moved = true
 				case r.goOn, r.outcome == trash.OutcomePathTaken && isFreed(freed, r.row.Target):
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeToRename})
-					renamed[r.row.FileID] = r.row.Target
 					freed[r.row.Place] = true
 					moved = true
 				default:
@@ -1841,7 +1812,6 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 		r, s := rest[stuck[i]].row, rest[stuck[j]].row
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: OutcomeToRename})
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: OutcomeToRename})
-		renamed[r.FileID], renamed[s.FileID] = r.Target, r.Place
 		// s takes the place of r, from where it waits for its own target, unless that was it.
 		after := *s
 		after.Place = r.Place
