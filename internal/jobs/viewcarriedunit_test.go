@@ -47,11 +47,9 @@ func TestWhatTheViewDidToACopyOnADiskFailedSince(t *testing.T) {
 			f := &catalog.FileRow{ID: 1, Path: "D/x", Copies: []catalog.CopyRow{{Disk: "t1"}, {Disk: "t2"}}}
 			got := "none"
 			if s := p.carriedOut(f, &f.Copies[0]); s != nil {
-				switch s.Verdict {
-				case solver.VerdictMoved:
-					got = "moved " + s.Target
-				default:
-					got = string(s.Verdict)
+				got = string(s.Verdict)
+				if s.Verdict == solver.VerdictMoved {
+					got += " " + s.Target
 				}
 			}
 			if got != tc.want {
