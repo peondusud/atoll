@@ -57,7 +57,9 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	for i := range open {
 		ops = append(ops, OpOf(&open[i]))
 	}
-	t.unheld = unheldOf(open)
+	if t.unheld, err = unheldOf(ctx, db, open); err != nil {
+		return nil, err
+	}
 	var held []string
 	var taken []int64
 	for i := range open {
@@ -123,8 +125,13 @@ type unheld struct {
 // present too. Before, a folder the view made again at that name on a disk the removal never held was left out there,
 // and neither the make nor any operation before it at that name was taken in, for good (TLC, ViewNamesRmdirLive,
 // 2026-12-08); at a rename's old name, the same (conformance/models/README.md, flaw 57, the maintainer's remedy of
-// 2026-12-08, "later-own").
-func unheldOf(open []catalog.ViewOp) []unheld {
+// 2026-12-08, "later-own"). A removal leaves out too a disk it keyed a folder on whose entry at its name records
+// another, by its inode, or born after the removal was journaled: one made there since, a user's, which the removal
+// never takes, and which the catalog alone presents once it is taken in (conformance/models/README.md, flaw 101, the
+// maintainer's remedy of 2026-12-16, "keyed-gone": before, the removal never agreed, and the view hid that folder, and
+// every file below it, for good). The folder it keyed, left there, keeps that disk, and the removal waits for it as
+// before (jobs.removeLeftAt, jobs.leftWaits).
+func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld, error) {
 	var list []unheld
 	for i := range open {
 		v := &open[i]
@@ -132,6 +139,18 @@ func unheldOf(open []catalog.ViewOp) []unheld {
 			continue
 		}
 		holders := slices.Clone(v.Holders)
+		if v.Kind == catalog.ViewRmdir {
+			rows, err := catalog.ViewRowsOf(ctx, db, []string{v.Path})
+			if err != nil {
+				return nil, fmt.Errorf("catalog: %w", err)
+			}
+			holders = slices.DeleteFunc(holders, func(disk string) bool {
+				key := v.HolderKeys[disk]
+				return key != "" && slices.ContainsFunc(rows[v.Path].Entries, func(e catalog.ViewEntry) bool {
+					return e.Disk == disk && (e.Key != key || e.BornNS.Valid && e.BornNS.Int64 > v.AtNS)
+				})
+			})
+		}
 		for j := i + 1; j < len(open); j++ {
 			if w := &open[j]; at(w.Path, v.Path) || w.Path2 != "" && at(w.Path2, v.Path) {
 				holders = append(append(holders, w.Disk, w.Disk2), w.Holders...)
@@ -139,7 +158,7 @@ func unheldOf(open []catalog.ViewOp) []unheld {
 		}
 		list = append(list, unheld{from: v.Path, holders: holders})
 	}
-	return list
+	return list, nil
 }
 
 // dropUnheld leaves out of the catalog's rows at or below the old name of a folder's rename of the view what a disk

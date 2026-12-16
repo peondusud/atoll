@@ -94,3 +94,57 @@ func TestAFolderTheViewMakesAgainWhereItRenamedOneIsTakenIn(t *testing.T) {
 		{Kind: catalog.ViewMkdir, Disk: "t2", Path: "Shows/C", Folder: true, Holders: []string{"t2"}, AtNS: 14},
 	})
 }
+
+// The maintainer's remedy of 2026-12-16, "keyed-gone" (conformance/models/README.md, flaw 101): at the name of a folder
+// the view removed, the take-in leaves out what a disk it keyed a folder on holds there once that disk's entry records
+// another folder, by its inode, or born after the removal was journaled: a user's, made there since, which the catalog
+// alone presents once the removal is taken in. The folder it keyed, still recorded there, holds it back, as one left
+// on a disk the view held no handle on, which a pass takes away first.
+func TestARemovalOfTheViewIsTakenInOnceTheFolderItKeyedIsGone(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		key   string
+		born  any
+		taken bool
+	}{
+		{"another folder there", "8", nil, true},
+		{"its inode, born after the removal", "7", int64(20), true},
+		{"its folder still there", "7", int64(5), false},
+		{"its inode, no creation time", "7", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := takenCatalog(t)
+			for _, path := range []string{"Shows", "Shows/D"} {
+				if _, err := db.ExecContext(ctx, `INSERT INTO entries(lpath, disk_id, kind, mode, mtime_ns, created_by, file_key, btime_ns)
+					VALUES (CAST(? AS BLOB), 't1', 'dir', 493, 5, 'user', ?, ?)`, path, tc.key, tc.born); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := &catalog.ViewOp{Kind: catalog.ViewRmdir, Disk: "t1", Path: "Shows/D", Folder: true, Holders: []string{"t1"}, AtNS: 12}
+			if err := catalog.BeginViewOp(ctx, db, v); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.KeyViewHolder(ctx, db, v.ID, "t1", "7"); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.FinishViewOp(ctx, db, v, catalog.OpDone, false, 13); err != nil {
+				t.Fatal(err)
+			}
+			open, err := catalog.OpenViewOps(ctx, db)
+			if err != nil || len(open) != 1 || open[0].HolderKeys["t1"] != "7" {
+				t.Fatalf("the view's operations: %+v, %v", open, err)
+			}
+			look := func(_ context.Context, disk, path string) (*Node, bool, error) {
+				return &Node{Kind: NodeDir, Disk: disk, Mode: 493, Nlink: 1}, true, nil
+			}
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(taken) == 1; got != tc.taken {
+				t.Errorf("taken in: %v, want %v", taken, tc.taken)
+			}
+		})
+	}
+}

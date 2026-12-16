@@ -85,6 +85,10 @@ type ViewEntry struct {
 	Mode, UID, GID sql.NullInt64
 	Size, MtimeNS  sql.NullInt64
 	Target         []byte
+	// Key and BornNS are the inode the disk's walk found there, "" for none, and its creation time, which the take-in
+	// of a folder's removal of the view reads (view.unheldOf, "keyed-gone").
+	Key    string
+	BornNS sql.NullInt64
 }
 
 // ViewAt is what the catalog holds at a path, for the view: its file, nil when it has none, with its copies, and its
@@ -169,7 +173,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 }
 
 func viewEntries(ctx context.Context, db *sql.DB, marks string, args []any, out map[string]ViewAt) error {
-	rows, err := db.QueryContext(ctx, "SELECT lpath, disk_id, kind, mode, uid, gid, size, mtime_ns, target FROM entries WHERE lpath IN ("+marks+") ORDER BY lpath, disk_id", args...)
+	rows, err := db.QueryContext(ctx, "SELECT lpath, disk_id, kind, mode, uid, gid, size, mtime_ns, target, coalesce(file_key, ''), btime_ns FROM entries WHERE lpath IN ("+marks+") ORDER BY lpath, disk_id", args...)
 	if err != nil {
 		return fmt.Errorf("entries: %w", err)
 	}
@@ -177,7 +181,7 @@ func viewEntries(ctx context.Context, db *sql.DB, marks string, args []any, out 
 	for rows.Next() {
 		var path []byte
 		var e ViewEntry
-		if err := rows.Scan(&path, &e.Disk, &e.Kind, &e.Mode, &e.UID, &e.GID, &e.Size, &e.MtimeNS, &e.Target); err != nil {
+		if err := rows.Scan(&path, &e.Disk, &e.Kind, &e.Mode, &e.UID, &e.GID, &e.Size, &e.MtimeNS, &e.Target, &e.Key, &e.BornNS); err != nil {
 			return fmt.Errorf("entries: %w", err)
 		}
 		at := out[string(path)]

@@ -2058,7 +2058,15 @@ HeldBy(o) == IF o.k = "mvdir" THEN o.h ELSE Disks
    2026-12-08, README.md), and so at a rename's old name ("later-own", flaw 57's remedy, the maintainer's of 2026-12-08;
    view.unheldOf). *)
 LaterOn(v, F, ds) == UNION {{vops[w].d} \cup vops[w].h : w \in {x \in ds : x > v /\ (vops[x].p[1] = F \/ vops[x].q[1] = F)}}
-Kept(F, ds) == Disks \ UNION {Disks \ (vops[v].h \cup LaterOn(v, F, ds)) :
+(* A removal leaves out too a disk it keyed a folder on whose entry at its name records another: one made there since,
+   a user's, which the removal never takes, and which the catalog alone presents once it is taken in (README.md, flaw
+   101, the maintainer's remedy of 2026-12-16, "keyed-gone"; view.unheldOf): before, the removal never agreed, and the
+   view hid that folder for good. The folder it keyed, still recorded there, keeps that disk. No object is ever made
+   again with the number of one gone, so a folder made since is always another (an inode number taken again, which a
+   disk with no creation time cannot tell apart, is the code's limit, specs.md §21.2). *)
+RemadeOn(v, F) == {e \in vops[v].h : /\ \E x \in vops[v].hk : x[1] = e
+                                     /\ ce[e][F] # 0 /\ <<e, ce[e][F]>> \notin vops[v].hk}
+Kept(F, ds) == Disks \ UNION {Disks \ ((vops[v].h \ (IF vops[v].k = "rmdir" THEN RemadeOn(v, F) ELSE {})) \cup LaterOn(v, F, ds)) :
                                   v \in {w \in ds : vops[w].k \in {"mvdir", "rmdir"} /\ vops[w].p[1] = F}}
 CatFilesK(q, ds) == {f \in FileIds : cf[f].on /\ cf[f].path = q /\ \E e \in Kept(q[1], ds) : InSync(f, e)}
 CatPathK(ps, ds) == LET with == {i \in 1..Len(ps) : CatFilesK(ps[i], ds) # {}} IN IF with = {} THEN None ELSE ps[Min(with)]
