@@ -178,6 +178,9 @@ func TestAChangedCopyThatMovedWhenItsReadFailedWaits(t *testing.T) {
 	}{
 		{"written again", func(b *bench) { b.changeAgain("t1", "a", "z") }},
 		{"its mode changed", func(b *bench) {
+			// A change in the tick of the look taken when the read began is no change to it, as its time says nothing of
+			// which came first (flaw 94, the look's time): the chmod comes a tick later.
+			pastTick()
 			if err := os.Chmod(filepath.Join(b.dirs["t1"], "media", "a"), 0o600); err != nil {
 				b.t.Fatal(err)
 			}

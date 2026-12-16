@@ -7,8 +7,10 @@ import (
 
 // A deletion decided with deletes.direct = "propagate", whose trash jobs wait as their disks are away, no longer stands
 // once deletes.direct is "restore", though the file's copy on a disk back, read-only, was moved meanwhile onto a name
-// another file holds while the disk could not be written: the move waits for that name, and gives nothing over, so the
-// deletion's job on that disk is canceled, in a dry run as in a real pass (specs.md §15.5, §15.12; solver.Decide's handovers, flaw 76, are for a file overwritten).
+// another file holds while the disk could not be written: that file has no copy there, and gives way (flaw 99), so the
+// copy moved joins it once what is left on t3 is gone, the file decided deleted meanwhile, and the deletion's job on
+// t2, the copy kept, is canceled, in a dry run as in a real pass (specs.md §15.5, §15.12, Rivals). Before flaw 99's
+// remedy, the move waited for that name, path-taken, for good.
 func TestADeletionWaitingNoLongerStandsUnderRestorePastAMoveOntoATakenName(t *testing.T) {
 	for _, apply := range []bool{false, true} {
 		b := threeDisks(t)
@@ -34,8 +36,8 @@ func TestADeletionWaitingNoLongerStandsUnderRestorePastAMoveOntoATakenName(t *te
 		if apply {
 			out = b.pass()
 		}
-		if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "path-taken", To: "b"}}) {
-			t.Errorf("applied %v: decisions %+v, want the move waiting for its name", apply, out.Decisions)
+		if !slices.Equal(out.Decisions, []Decision{{Path: "a", Kind: "deleted"}}) {
+			t.Errorf("applied %v: decisions %+v, want what is left of the file going first", apply, out.Decisions)
 		}
 		want := Operation{Disk: "t2", Kind: KindTrash, Path: "a", Reason: reasonDeleted, Outcome: OutcomeCanceled}
 		if got := trashesOf(out); !slices.Contains(got, want) {
@@ -43,6 +45,10 @@ func TestADeletionWaitingNoLongerStandsUnderRestorePastAMoveOntoATakenName(t *te
 		}
 		if got := b.read("t2", "b"); got != "x" {
 			t.Errorf("applied %v: t2 holds %q at b, want the copy moved kept", apply, got)
+		}
+		// Only the job of the copy kept goes: t3's, for what is left there, stands while t3 is away.
+		if n := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash' AND dst_disk = 't3' AND state = 'queued'"); n != 1 {
+			t.Errorf("applied %v: %d trash jobs queued for t3, want the one of what is left there", apply, n)
 		}
 	}
 }

@@ -2210,7 +2210,14 @@ TUnder(i) == vops[i].k = "mvdir" /\
 (* A holder this pass did not look at, as one away at its walk and back since (jobs.missedViewOps, p.looked): before,
    only one away at the take-in, and a disk back between its walk and the take-in let a rename it missed be taken in
    (TLC, ViewNamesKept, 2026-12-05, a modelling mistake, README.md). *)
-TAway(i) == vops[i].k = "mvdir" /\ \E e \in THolders(i) : ~Never(e) /\ (~Up(e) \/ ~\E w \in pc.wk : w[1] = e)
+TAway(i) ==
+    \/ /\ vops[i].k = "mvdir"
+       /\ \E e \in THolders(i) : ~Never(e) /\ (~Up(e) \/ ~\E w \in pc.wk : w[1] = e)
+    \* a folder's removal waits while a disk it keyed a folder on, of the pool, is one this pass did not walk, as only a
+    \* pass that walks it takes away the folder left there (LeftOn; flaw 97 of README.md, the maintainer's remedy of
+    \* 2026-12-16, "left-waits", jobs.leftWaits)
+    \/ /\ vops[i].k = "rmdir"
+       /\ \E k \in vops[i].hk : ~Never(k[1]) /\ (~Up(k[1]) \/ ~\E w \in pc.wk : w[1] = k[1])
 
 (* Flaw 23's remedy: a folder's rename waits while the catalog holds a file below its old name on a disk that held the
    folder, which the view presents at the new one, as the take-in compares the folder's names alone. *)
@@ -2315,9 +2322,15 @@ PassRemoveLeft ==
 
 PassTakeIn ==
     /\ pc.ph = "takein" /\ ~\E d \in Disks, F \in FNames : LeftOn(d, F)
-    /\ LET T == TakeSet(1, {}, {}) IN vops' = [v \in VIds |-> IF v \in T THEN [vops[v] EXCEPT !.taken = TRUE] ELSE vops[v]]
+    /\ LET T == TakeSet(1, {}, {}) IN
+       /\ vops' = [v \in VIds |-> IF v \in T THEN [vops[v] EXCEPT !.taken = TRUE] ELSE vops[v]]
+       \* flaw 97 (README.md): a removal taken in while a disk of the pool still holds, empty, the folder it keyed there,
+       \* which no pass takes away once it is taken in
+       /\ ghost' = Flag(ghost, "left-kept", \E v \in T : vops[v].k = "rmdir" /\ \E k \in vops[v].hk :
+                                                /\ ~Never(k[1]) /\ root[k[1]][vops[v].p[1]] = k[2]
+                                                /\ objs[k[2]].kids = NoKids)
     /\ pc' = PIdle
-    /\ UNCHANGED <<disk, cat, nextV, vpc, vsess, cnt, nver, ghost>>
+    /\ UNCHANGED <<disk, cat, nextV, vpc, vsess, cnt, nver>>
 
 (* The reprise of a command or of the daemon, before a pass walks (catalog.PlannedOps, GivenUp; ops.ResolveTrashGivenUp):
    the copy a replacement the view gave up sent to the trash goes back to its name when that is free and its folder
@@ -2430,6 +2443,11 @@ BehindTheGate ==
 (* Atoll's own work never takes from a folder the name a user gave it through the view after Atoll decided that work:
    a job a pass decided before a rename of the view never carries the folder back from the name the view gave it, but
    to carry out a later rename of the view at its very names, which its disk missed (GivenSince). *)
+(* Flaw 97 (README.md): a folder a removal of the view keyed on a disk it held no handle on, left there empty, is gone
+   from that disk before the removal is taken in, unless that disk is out of the pool: once taken in, no pass takes it
+   away, and the view presents it again. *)
+RemovalsReach == "left-kept" \notin ghost.flags
+
 ViewNamesKept == "name-taken-back" \notin ghost.flags
 
 (* The rename a pass makes on a disk that missed a folder's rename of the view (flaw 23's remedy) never takes a folder

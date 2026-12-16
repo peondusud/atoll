@@ -322,8 +322,9 @@ type RowChange struct {
 	NothingLeft bool
 	// KeepGone keeps a gone row under a guard, with where it was.
 	KeepGone string
-	// Trash queues a trash job, with Src the disk the copy went from.
+	// Trash queues a trash job, with Src the disk the copy went from: the row's own, when it says one.
 	Trash bool
+	Src   string
 }
 
 // OwnFile moves copies of a file to a new file row at a path: what is at the old path did not exist when
@@ -337,6 +338,10 @@ type OwnFile struct {
 	First    int64
 	// FollowRows are the rows that follow as a Follow does, for a copy that moved there.
 	Follow []RowChange
+	// Rival says that its copies join the file at that name, another rival's made in this step or one that holds it,
+	// rather than go: one file that holds their versions, in conflict unless they held one hash (specs.md §15.12, Rivals;
+	// flaws 98 and 99).
+	Rival bool
 }
 
 // FileChange is what a decision does to one file.
@@ -476,10 +481,14 @@ func applyRow(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, r *Ro
 			return fmt.Errorf("job: %w", err)
 		}
 		// A file decided again with a job still queued: that job stands, with what it was asked for.
+		src := c.Src
+		if r.Src != "" {
+			src = r.Src
+		}
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state, reason) SELECT 'trash', ?1, ?2, ?3, ?4, ?5
 			WHERE NOT EXISTS(SELECT 1 FROM jobs WHERE kind = 'trash' AND file_id = ?1 AND dst_disk = ?3 AND state = ?4 AND reason = ?5)`,
-			c.ID, c.Src, r.Disk, JobQueued, c.Reason)
+			c.ID, src, r.Disk, JobQueued, c.Reason)
 		if err != nil {
 			return fmt.Errorf("job: %w", err)
 		}
@@ -529,6 +538,8 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 	// copy is, as it does of any file found there, with the checks of a copy not yet in the catalog.
 	err := tx.QueryRowContext(ctx, "SELECT id FROM files WHERE lpath = ?", []byte(o.Path)).Scan(&id)
 	switch {
+	case err == nil && o.Rival:
+		return joinRival(ctx, tx, nowNS, c, o, id)
 	case err == nil:
 		for _, disk := range o.Disks {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ? AND disk_id = ?", c.ID, disk); err != nil {
@@ -563,6 +574,44 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 		if err := followRow(ctx, tx, id, &o.Follow[i]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// joinRival puts the copies of a rival that moved to a name into the file there: the one another rival made in this
+// step, no file holding that name when the pass decided (flaw 98), or the one holding it, with no copy on those disks
+// once its copies behind there went (flaw 99). One file holds their versions, in conflict unless both held one hash,
+// each copy read against another version's hash no longer verified, as a modification's conflict leaves them (specs.md
+// §15.12, Rivals).
+func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *OwnFile, id int64) error {
+	var same bool
+	err := tx.QueryRowContext(ctx, "SELECT coalesce(a.blake3 IS NOT NULL AND a.blake3 = b.blake3, 0) FROM files a, files b WHERE a.id = ? AND b.id = ?", id, c.ID).Scan(&same)
+	if err != nil {
+		return fmt.Errorf("file %q: %w", o.Path, err)
+	}
+	for _, disk := range o.Disks {
+		// A file holding the name with a copy pending there, its job queued, lets go of both: the copy that joins it is
+		// there already (flaw 99). One whose job runs holds the file's decisions, which wait.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ? AND state = ?", id, disk, JobQueued); err != nil {
+			return fmt.Errorf("jobs: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.disk_id = ? AND c.state = 'pending' AND NOT "+jobThere, id, disk); err != nil {
+			return fmt.Errorf("pending copy: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4", id, same, c.ID, disk); err != nil {
+			return fmt.Errorf("copy on %q: %w", disk, err)
+		}
+	}
+	for i := range o.Follow {
+		if err := followRow(ctx, tx, id, &o.Follow[i]); err != nil {
+			return err
+		}
+	}
+	if same {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, setConflictSQL, nowNS, id); err != nil {
+		return fmt.Errorf("file %q: %w", o.Path, err)
 	}
 	return nil
 }

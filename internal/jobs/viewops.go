@@ -1298,7 +1298,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	for i := range open {
-		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) {
+		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -1347,6 +1347,24 @@ func (p *pass) foundWaits(v *catalog.ViewOp) bool {
 		return v.HeldOn(d.ID) && (slices.Contains(p.moves[d.ID], move) && slices.Contains(p.undue[d.ID], move.From) ||
 			slices.Contains(p.putOff[d.ID], move))
 	})
+}
+
+// leftWaits says that a folder's removal of the view, done, waits for a disk it keyed a folder on, of the pool and not
+// failed, that this pass did not look at: only a pass that looks at that disk takes away the folder the removal left
+// there (removeLeftAt), and taken in before, the removal left it there for good, which the view presented again
+// (specs.md §21.2; conformance/models/README.md, flaw 97, the maintainer's remedy of 2026-12-16, "left-waits"). A
+// folder's rename waits so for its holders (missedViewOps). A disk failed is never read again, and holds nothing back:
+// its entry goes with the removal (carryFolders).
+func (p *pass) leftWaits(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone {
+		return false
+	}
+	for _, disk := range slices.Sorted(maps.Keys(v.HolderKeys)) {
+		if v.HolderKeys[disk] != "" && !p.failed(disk) && p.configured(disk) && !p.looked(disk) {
+			return true
+		}
+	}
+	return false
 }
 
 // removeLeftFolders takes an empty folder the view removed, done, away from each disk this pass looked at where it was

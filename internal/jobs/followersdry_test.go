@@ -11,7 +11,8 @@ import (
 // whose copy on that disk waits elsewhere, pending, as its rename found its name taken, which reads moved and stays at
 // its path, decided on what that copy does (followers, hasMoved; specs.md §15.12). On t2, s.mkv moves out to
 // Other/s.mkv, which t1's own file holds, while t1 renames it to s2.mkv: t2's copy waits at Other/s.mkv. Then t2's
-// Shows/D goes to Shows/E; a first pass finds it, and the next decides it.
+// Shows/D goes to Shows/E; a first pass finds it, and the next decides it. Other/s.mkv is in conflict, so that it cannot
+// give way to the copy that waits at its name (flaw 99).
 func TestADryRunMatchesThePassAfterItBelowAFolderRenamedPastAPendingCopy(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
 	b.write("t1", "Shows/D/e1.mkv", "the episode")
@@ -20,6 +21,7 @@ func TestADryRunMatchesThePassAfterItBelowAFolderRenamedPastAPendingCopy(t *test
 	b.write("t2", "Shows/D/s.mkv", "s")
 	b.write("t1", "Other/s.mkv", "another s, longer")
 	b.scan(true)
+	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("Other/s.mkv"))
 	b.now += 60_000_000_000
 	b.mkdir("t2", "Other")
 	b.rename("t2", "Shows/D/s.mkv", "Other/s.mkv")

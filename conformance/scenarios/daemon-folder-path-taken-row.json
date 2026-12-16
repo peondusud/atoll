@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.10, \u00a715.12",
-  "description": "A folder renamed, with a copy moved to a name another file holds: that row cannot leave, so it holds nothing back. It says that the folder moved, what the folder holds on other disks follows, and what is new below it gets a row.",
+  "description": "A folder renamed, with a copy moved to a name another file holds, which has no copy on that disk: the copy joins it, in conflict (flaw 99), and what is left at its own path, never hashed, stays a file of its own, which follows the folder and finds that name taken, in a dry run as in the pass. That row holds nothing back: it says that the folder moved, what the folder holds on other disks follows, and what is new below it gets a row.",
   "disks": [
     {
       "id": "t1",
@@ -150,6 +150,15 @@
         "decisions": [
           {
             "path": "d/x",
+            "decision": "renamed",
+            "to": "e/x"
+          },
+          {
+            "path": "e/x",
+            "decision": "conflict"
+          },
+          {
+            "path": "d/x",
             "decision": "path-taken",
             "to": "e/x"
           },
@@ -208,6 +217,15 @@
         "decisions": [
           {
             "path": "d/x",
+            "decision": "renamed",
+            "to": "e/x"
+          },
+          {
+            "path": "e/x",
+            "decision": "conflict"
+          },
+          {
+            "path": "d/x",
             "decision": "path-taken",
             "to": "e/x"
           },
@@ -237,12 +255,12 @@
       "rows": [
         [
           "d/x",
-          "t1",
+          "t2",
           null
         ],
         [
-          "d/x",
-          "t2",
+          "e/x",
+          "t1",
           null
         ],
         [
@@ -318,13 +336,7 @@
             "walked": true
           }
         ],
-        "decisions": [
-          {
-            "path": "d/x",
-            "decision": "path-taken",
-            "to": "e/x"
-          }
-        ],
+        "decisions": [],
         "operations": [],
         "guards": [],
         "waiting": 0,

@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "Two targets, one of them held by another file: the file takes the free one and the output says of the other. The copy that could not follow keeps its old name in its row, as it is at neither, and a file at that new name is no copy of it.",
+  "description": "Two targets, one of them held by another file: the file takes the free one and the output says of the other. The copy that could not follow keeps its old name in its row, as it is at neither, and a file at that new name is no copy of it. The next pass, that file having no copy on that disk, has the copy join it, in conflict (flaw 99).",
   "disks": [
     {
       "id": "t1",
@@ -211,8 +211,12 @@
         "decisions": [
           {
             "path": "r",
-            "decision": "path-taken",
+            "decision": "renamed",
             "to": "q"
+          },
+          {
+            "path": "q",
+            "decision": "conflict"
           }
         ],
         "operations": [],
@@ -227,6 +231,30 @@
       "rows": [
         [
           0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "q",
+          "conflict",
+          "t1",
+          null
+        ],
+        [
+          "q",
+          "conflict",
+          "t3",
+          null
+        ],
+        [
+          "r",
+          "pending",
+          "t2",
+          null
         ]
       ]
     }

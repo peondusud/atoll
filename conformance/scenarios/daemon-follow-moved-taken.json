@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "Below a folder renamed on a disk with no copy of it, a file whose own copy moved to a name another file holds: it was decided on what its copy did, stays where it is, and the pass goes on.",
+  "description": "Below a folder renamed on a disk with no copy of it, a file whose own copy moved to a name another file holds, which has no copy on that disk: it was decided on what its copy did, its copy joins that file, in conflict (flaw 99), and the pass goes on. Its folder on that disk, empty, holds nothing the catalog places there, and stays as it is.",
   "disks": [
     {
       "id": "t1",
@@ -156,19 +156,15 @@
           },
           {
             "path": "d/x",
-            "decision": "path-taken",
+            "decision": "renamed",
             "to": "z"
-          }
-        ],
-        "operations": [
+          },
           {
-            "disk": "t2",
-            "kind": "folder",
-            "path": "d",
-            "to": "e",
-            "outcome": "renamed"
+            "path": "z",
+            "decision": "conflict"
           }
         ],
+        "operations": [],
         "guards": [],
         "waiting": 0,
         "next_due": null
@@ -193,7 +189,7 @@
           "text": "1"
         },
         {
-          "path": "media/e",
+          "path": "media/d",
           "kind": "dir"
         }
       ]
@@ -240,13 +236,7 @@
             "walked": true
           }
         ],
-        "decisions": [
-          {
-            "path": "d/x",
-            "decision": "path-taken",
-            "to": "z"
-          }
-        ],
+        "decisions": [],
         "operations": [],
         "guards": [],
         "waiting": 0,
@@ -258,13 +248,13 @@
       "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
       "rows": [
         [
-          "d/x",
-          "t2",
+          "e/g",
+          "t1",
           null
         ],
         [
-          "e/g",
-          "t1",
+          "z",
+          "t2",
           null
         ],
         [

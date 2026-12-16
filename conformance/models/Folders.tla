@@ -38,8 +38,9 @@
    the trash (a copy gone has its row go: Kept), refused names, NTFS's names and collisions (a disk outside ExDisks only
    lacks the exchange, and swaps through tmp/), folders below folders, a folder's mode (Rename.tla's), Atoll's own empty
    folders (Rename.tla's), the guards and the debounce (everything is due), the link variant of a move (Rename.tla's),
-   the making of tmp/ (it is there), a copy moved to two targets by two disks, more than two disks, and the time of
-   folders. *)
+   the making of tmp/ (it is there), a copy moved to two targets by two disks, two files moved to one name that no
+   file holds, each on its own disk (rivals, §15.12: one file in conflict there, and the trash; RivalsIn), more than
+   two disks, and the time of folders. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS
@@ -223,6 +224,27 @@ Init ==
    path, as of a file new on that disk, was told nothing: ... the next look finds it moved, as a user's rename would
    be"), and never one a user took back. *)
 
+(* Two files whose copies a user moved to one name that no file holds, each on its own disk, are rivals (§15.12,
+   Rivals; flaw 98 of README.md, the maintainer's remedy of 2026-12-16, "conflict at the name"): one file in conflict
+   at that name holds their versions, and what is left of each at its own path goes to the trash, both of which this
+   model leaves out. So no user's change makes them; DecideFiles gives a name two files want to the first by path, as
+   §15.12 does where they are no rivals. *)
+RivalsIn(os, rt) ==
+    \E d, e \in Disks, f, g \in FileIds, q \in Paths :
+        /\ d # e /\ f # g /\ cf[f].on /\ cf[g].on /\ Ok2(f, d) /\ Ok2(g, e)
+        /\ cf[f].path # q /\ cf[g].path # q /\ ~\E h \in FileIds : cf[h].on /\ cf[h].path = q
+        /\ rt[d][q[1]] # 0 /\ os[rt[d][q[1]]].kids[q[2]] = cc[f][d].obj
+        /\ rt[e][q[1]] # 0 /\ os[rt[e][q[1]]].kids[q[2]] = cc[g][e].obj
+
+(* A file whose copy a user moved to a name another file holds, on a disk where that file has no copy, or one behind,
+   joins it there when that file can give way (§15.12, Rivals; flaw 99 of README.md, the maintainer's remedies of
+   2026-12-16, "conflict at the name, too", and the same for no copy): one file in conflict holds both versions, and
+   the copies left go to the trash, which this model leaves out. It needs no guard: no pool of the instances reaches a
+   decision with such a move while the file holding the name has a copy there on a disk online, as givesWay wants,
+   which the probe NoHolderMoves (not kept) showed on 2026-12-16 in eight pools, the guards out; where its copy there
+   is gone or on a disk away, the code gives no way either, and reports the file that moved there path-taken, as
+   DecideFiles does. *)
+
 UserDoG(d, objs1, root1, gone, newv, moved, fm) ==
     LET objs2 == DiskSynced(objs1, d)
         droot2 == [droot EXCEPT ![d] = root1[d]]
@@ -230,7 +252,8 @@ UserDoG(d, objs1, root1, gone, newv, moved, fm) ==
                           LET fo == droot2[e][p[1]] IN
                           fo # 0 /\ objs2[fo].dkids[p[2]] # 0 /\ objs2[objs2[fo].dkids[p[2]]].dver = v
                    \/ \E x \in DOMAIN objs2 : objs2[x].kind = "file" /\ objs2[x].dpk # 0 /\ objs2[x].dver = v
-    IN /\ objs' = objs2 /\ root' = root1 /\ droot' = droot2
+    IN /\ ~RivalsIn(objs1, root1)
+       /\ objs' = objs2 /\ root' = root1 /\ droot' = droot2
        /\ nver' = IF newv = 0 THEN nver ELSE newv
        /\ cnt' = [cnt EXCEPT !.user = @ + 1]
        /\ ghost' = [ghost EXCEPT !.written = IF newv = 0 THEN @ ELSE @ \cup {newv},
@@ -556,7 +579,8 @@ WalkDone ==
 (* §15.12 step 4, the decisions about the files, in one step: a file with a copy moved takes its target, the target of
    its first moved copy by position but one caught up with its path (Tgt), by the greatest fixed point: start with
    every file with a copy moved, drop any whose target a file row outside the set holds, or a file of the set that
-   stays at its own path, or one first by path wants too, and repeat. Its copy moved there loses old_lpath and its
+   stays at its own path, or one first by path wants too, and repeat; rivals, which take none, no user makes here
+   (RivalsIn). Its copy moved there loses old_lpath and its
    clock, one caught up gets old_lpath where it sits and loses its clock, a copy gone has its row go, the others get
    old_lpath where they sit, a disk away included. A file left with no free target is path-taken: its
    moved copy keeps its clock. A copy gone of another file has its row go (Kept), and a file with no copy left goes.
