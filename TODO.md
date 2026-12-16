@@ -2,14 +2,16 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-15, about 23:40 UTC)
+## Where things stand (2026-12-16, about 01:40 UTC)
 
-- **Branches.** `origin/main` holds pull request #40; `origin/beta` holds pull request #41, ready for review, its CI passing on `3575c3f6`; the commits since (flaw 96, the mutants of `jobs` killed or argued) wait for lint, the scenarios and the race on the head before they are pushed.
+- **Branches.** `origin/main` holds pull request #40 (`c16e4ca5`); `origin/beta` holds pull request #41, ready for review, at `21d7fdf8` (flaw 96, the mutants of `jobs`, flaws 97 and 98 recorded), its CI passing but for one TLC part still running.
 - **The release** `v0.1.1`: published by the maintainer on 2026-12-13 at 08:37 UTC.
-- **Flaws 93 to 96**: each given the maintainer's remedy, built in the code, specs.md and the models; flaw 96's by-hand set of `ViewNames.tla` passed before its commit.
-- **Flaws 97 and 98**, found on 2026-12-15: recorded in the models' README with their candidate remedies, each shown by a test behind the build tag `flaws` (`internal/jobs/flaws_test.go`), flaw 97 by TLC too; waiting for the maintainer's remedy.
-- **Mutation of `jobs`**: about 30 survivors left to reach 98 %, most of them in `viewops.go`, whose run on flaw 96's code stopped on a test made steady since (`failedout_test.go`).
-- **Waiting for the maintainer**: flaws 97 and 98; the register's lines 169 to 201 (CONFIRM.md); whether to gate `alerts` and `view`.
+- **Flaw 97**, remedy "left-waits" (the maintainer, 2026-12-16): built in the code (`leftWaits`), specs.md §21.2 and `ViewNames.tla` (`RemovalsReach`), not committed; its 12 instances of the CI pass, and the two probes with it out fail. Its commit waits for the by-hand set of `ViewNames.tla` (55 instances, about 2 h 30), running since 01:19 UTC.
+- **Flaw 98**, remedy "conflict at the name" (the maintainer, 2026-12-16): built in the solver (`rivals`), the pass, the catalog (`joinRival`), fourteen vectors, a test and specs.md §15.12, `Folders.tla` and `Nested.tla` leaving rivals out (their 24 instances pass), not committed. The packages pass, but for `TestAChangedCopyThatMovedWhenItsReadFailedWaits/its_mode_changed`, which fails 1 run in 300 (a chmod in the tick of the look, as the test of `f09765d9`): to make steady first.
+- **Flaw 99**, found on 2026-12-16 beside flaw 98's remedy, shown by a test behind the build tag `flaws`: remedy "conflict at the name, too" (the maintainer, about 01:30 UTC), being built.
+- **The uncommitted work** is saved in `bin/resume/wip-flaws-97-98-99.patch`, with the new test files beside it.
+- **Mutation of `jobs`**: the run of `viewops.go` stopped when Docker broke at 01:13 UTC, past 218 of its mutants, 19 of which lived and 3 of which no test covers; to run again once flaws 97 to 99 are in.
+- **Waiting for the maintainer**: the register's lines 169 to 207 (CONFIRM.md); whether to gate `alerts` and `view`.
 
 ## Models (TLA+)
 
