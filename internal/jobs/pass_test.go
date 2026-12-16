@@ -982,9 +982,13 @@ func TestAParentThatCannotBeMade(t *testing.T) {
 	}
 }
 
-// deletes.direct changed while a job waits: nothing propagates any more, and that job goes too.
+// deletes.direct changed while a job waits: nothing propagates any more, and that job goes too. Another file renamed
+// meanwhile, found moved by the pass's looks, but to another name, is no file moved onto its name (overwrittenAt).
 func TestAJobWhenDeletesStopPropagating(t *testing.T) {
 	b := pool(t)
+	b.write("t1", "other", "y")
+	b.write("t2", "other", "y")
+	b.scan(true)
 	mount := b.dirs["t2"]
 	b.gone[mount] = true
 	b.remove("t1", "a")
@@ -994,6 +998,7 @@ func TestAJobWhenDeletesStopPropagating(t *testing.T) {
 	}
 	b.gone[mount] = false
 	b.config = reconfigured(t, b, "percent = \"100%\"\n[deletes]\ndirect = \"restore\"\n")
+	b.rename("t1", "other", "moved")
 	out := b.pass()
 	if got := outcomeOf(out, KindTrash, "a"); got != OutcomeCanceled {
 		t.Errorf("outcome %q (%+v)", got, out.Operations)

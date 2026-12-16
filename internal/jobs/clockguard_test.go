@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -249,28 +248,50 @@ func TestATransferWaitsWhileTheClockIsBehind(t *testing.T) {
 
 // While the clock guard stands an attribute set through Atoll's own view reaches no other copy: setting it changes that
 // copy's change time, which its row would keep, stamped by a clock behind. The view's operation waits, not taken in, and
-// the attribute goes to the others once the clock is there (flaw 93, specs.md §15.6, §21.2).
+// the attribute goes to the others once the clock is there (flaw 93, specs.md §15.6, §21.2). Each operation waits, of
+// two files, not the first alone: one waiting holds back only the later ones at its own path.
 func TestAnAttributeWaitsWhileTheClockIsBehind(t *testing.T) {
-	b, w, _, other := xattrPool(t, "")
+	b, w, _, _ := xattrPool(t, "")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Films/b.mkv", "b film")
+	}
+	b.scan(true)
+	// The disk of each file's copy the view does not present, which the attribute set through it reaches later.
+	other := map[string]string{}
+	for _, path := range []string{"Films/a.mkv", "Films/b.mkv"} {
+		n, err := w.Tree().Lookup(t.Context(), path)
+		if err != nil || n == nil {
+			t.Fatalf("%s presents %+v, %v", path, n, err)
+		}
+		other[path] = map[string]string{"t1": "t2", "t2": "t1"}[n.Disk]
+	}
 	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
+	setThroughView(b, w, "Films/b.mkv", "user.rating", "5")
 	newest := b.clockSetBack(time.Hour)
 	ops := b.settleAll(2)
 	if got := xattrOutcomes(ops); len(got) != 0 {
 		t.Fatalf("operations xattr under the guard: %v", got)
 	}
-	if open := b.openViewOps(); len(open) == 0 {
-		t.Error("the view's operation was taken in under the guard")
+	if open := b.openViewOps(); len(open) != 2 {
+		t.Errorf("%d operations of the view open under the guard, want both", len(open))
 	}
-	if got := b.xattrsOf(other, "media/Films/a.mkv"); len(got) != 0 {
-		t.Fatalf("%s holds %v under the guard", other, got)
+	for path, id := range other {
+		if got := b.xattrsOf(id, "media/"+path); len(got) != 0 {
+			t.Fatalf("%s on %s holds %v under the guard", path, id, got)
+		}
 	}
 	b.now = newest
 	ops = b.settleAll(2)
-	if got := strings.Join(xattrOutcomes(ops), " "); got != other+":applied" {
+	if got := xattrOutcomes(ops); len(got) != 2 {
 		t.Errorf("once the clock is there, operations xattr %q", got)
 	}
-	if got := b.xattrsOf(other, "media/Films/a.mkv"); got["user.DOSATTRIB"] != "0x20" {
-		t.Errorf("%s holds %v", other, got)
+	for _, id := range []string{"t1", "t2"} {
+		if got := b.xattrsOf(id, "media/Films/a.mkv"); got["user.DOSATTRIB"] != "0x20" {
+			t.Errorf("a.mkv on %s holds %v", id, got)
+		}
+		if got := b.xattrsOf(id, "media/Films/b.mkv"); got["user.rating"] != "5" {
+			t.Errorf("b.mkv on %s holds %v", id, got)
+		}
 	}
 }
 
