@@ -23,8 +23,11 @@ mutation ./internal/value 99 94
 # alerts, each night with the pure core (the maintainer, 2026-12-17, "Les deux"), at its measure rounded down and
 # lowered while that leaves fewer than two mutants of margin, as the others: test/ci/mutation.sh on a097e8ea, 4 workers,
 # 312 killed, 29 lived, 12 not covered, one timed out, 91.50 % and 96.60 %, as on 838f393b (2026-12-15). Its efficacy
-# at 90, as 91 would leave one mutant of margin, 90 leaving 5; its coverage at 96, leaving 2.
-mutation ./internal/alerts 90 96
+# at 90, as 91 would leave one mutant of margin, 90 leaving 5; its coverage at 96, leaving 2. Raised the same day by
+# tests, each mutant they kill checked by hand, and 6 named equivalents: 340 killed, none unnamed lived, 7 not covered
+# (constants and a case no address reaches), 100.00 % and 98.02 %. Its efficacy at 99, leaving 3, as 100 would leave
+# none; its coverage at 97, leaving 3, as 98 would leave none.
+mutation ./internal/alerts 99 97
 #
 # The packages that act on the disks, each week (.github/workflows/mutation-weekly.yml), each at its measure rounded down
 # to a whole percent, set on 2026-11-22 at 83 and 53, 82 and 90, 82 and 79, and raised the same day by tests, the

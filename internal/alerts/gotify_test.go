@@ -84,6 +84,12 @@ func TestGotifyFails(t *testing.T) {
 	if !errors.As(err, &answer) || !strings.Contains(answer.Text, "Unauthorized") {
 		t.Errorf("a refusal: %v", err)
 	}
+	// A server that cannot be reached: no answer, and the error quotes no address.
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	if err := (&Gotify{URL: gone.URL, TokenFile: token}).Send(t.Context(), m); err == nil || errors.As(err, &answer) || strings.Contains(err.Error(), gone.URL) {
+		t.Errorf("unreachable: %v", err)
+	}
 	if err := (&Gotify{URL: srv.URL}).Send(t.Context(), m); err == nil || !strings.Contains(err.Error(), "gotify_token_file") {
 		t.Errorf("no token file: %v", err)
 	}

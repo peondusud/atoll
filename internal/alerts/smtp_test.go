@@ -43,6 +43,8 @@ type fakeSMTP struct {
 	refusal string
 	// hangsUp makes it close the connection at QUIT with no answer, as a server that is done with a client does.
 	hangsUp bool
+	// refuseData makes it refuse a mail with 554 once it has it whole.
+	refuseData bool
 	// flood makes it answer EHLO with a line of that many bytes that never ends, then wait for the client to leave.
 	flood  int
 	config *tls.Config
@@ -165,6 +167,10 @@ func (f *fakeSMTP) serve(conn net.Conn, implicit bool) {
 					break
 				}
 				data.WriteString(l)
+			}
+			if f.refuseData {
+				say("554 rejected")
+				continue
 			}
 			m.data = data.String()
 			f.mu.Lock()
@@ -297,6 +303,32 @@ func TestSMTPRequiresTLSWhenAsked(t *testing.T) {
 	}
 }
 
+// The channels the configuration sets, in the order of specs.md §23, and none it leaves out.
+func TestChannelsAreThoseSet(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want []string
+	}{
+		{"", nil},
+		{"ntfy = \"https://ntfy.example/topic\"\n", []string{"alerts.ntfy"}},
+		{"gotify = \"https://gotify.example\"\n", []string{"alerts.gotify"}},
+		{"smtp = \"smtp://mail.example?from=a@example.org&to=b@example.org\"\ngotify = \"https://gotify.example\"\nntfy = \"https://ntfy.example/topic\"\n",
+			[]string{"alerts.ntfy", "alerts.gotify", "alerts.smtp"}},
+	} {
+		c, err := config.Parse([]byte("pool_id = \"p\"\n[view]\nmount = \"/srv/pool\"\n[alerts]\n" + tc.text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, ch := range Channels(c) {
+			got = append(got, ch.Name())
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
 // The channels take alerts.smtp_require_tls from the configuration, false when it is left out.
 func TestChannelsTakeRequireTLS(t *testing.T) {
 	for _, tc := range []struct {
@@ -313,7 +345,7 @@ func TestChannelsTakeRequireTLS(t *testing.T) {
 		}
 		list := Channels(c)
 		s, ok := list[len(list)-1].(*SMTP)
-		if !ok || s.RequireTLS != tc.want {
+		if len(list) != 1 || !ok || s.RequireTLS != tc.want {
 			t.Errorf("%q: %+v", tc.text, list)
 		}
 	}
@@ -345,6 +377,30 @@ func TestSMTPAMailTakenIsSent(t *testing.T) {
 	}
 	if got := f.mails(); len(got) != 1 {
 		t.Errorf("%d mails", len(got))
+	}
+}
+
+// A mail the server refuses once it has it whole is its answer: it did not go, and is tried again.
+func TestSMTPAMailRefusedAtItsEndIsNotSent(t *testing.T) {
+	f, trust := newFakeSMTP(t, false, true)
+	f.refuseData = true
+	s := &SMTP{URL: "smtp://" + f.addr + "?from=a@example.com&to=b@example.com", TLS: trust}
+	err := s.Send(t.Context(), urgent)
+	var answer *AnswerError
+	if !errors.As(err, &answer) || answer.Status != "554" || answer.Text != "rejected" {
+		t.Errorf("%v", err)
+	}
+}
+
+// What a server says within answerLimit is kept as it is, byte for byte; past it, cut to whole characters.
+func TestShortTextKeepsAShortAnswerWhole(t *testing.T) {
+	for _, text := range []string{"", "no such user", strings.Repeat("a", answerLimit-1) + "\xff"} {
+		if got := shortText(text); got != text {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+	if got := shortText(strings.Repeat("a", answerLimit-1) + "é"); got != strings.Repeat("a", answerLimit-1) {
+		t.Errorf("%d bytes", len(got))
 	}
 }
 
@@ -400,8 +456,11 @@ func TestSMTPAddress(t *testing.T) {
 		{"smtp://mail.example?from=a@x.example", nil},
 		{"smtp://mail.example?from=a@x.example&from=c@x.example&to=b@x.example", nil},
 		{"smtp://mail.example?from=a@x.example&to=Me%20%3Cb@x.example%3E", nil},
+		{"smtp://mail.example?from=a@x.example&to=%3Cb@x.example%3E", nil},
+		{"smtp://mail.example?from=a@x.example&to=not%20an%20address", nil},
 		{"smtp://mail.example?from=a@x.example&to=b@x.example&cc=c@x.example", nil},
 		{"smtp://mail.example/path?from=a@x.example&to=b@x.example", nil},
+		{"smtp://mail.example?from=a@x.example&to=b@x.example#part", nil},
 		{"http://mail.example?from=a@x.example&to=b@x.example", nil},
 		{"smtp://?from=a@x.example&to=b@x.example", nil},
 	} {

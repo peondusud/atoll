@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -144,6 +145,10 @@ func TestOpenFallsBackOnlyWhenTheCopyLookedUpLeftItsName(t *testing.T) {
 			case tc.want != nil:
 				if !errors.Is(err, tc.want) || f != nil {
 					t.Errorf("opened %v, %v, want %v", f != nil, err, tc.want)
+				}
+				// The open's own error alone: its row undone, nothing else to say (Open).
+				if err != nil && strings.Contains(err.Error(), "\n") {
+					t.Errorf("the open's error: %q, want its own alone", err)
 				}
 			case err != nil:
 				t.Fatalf("the open: %v", err)
