@@ -197,10 +197,10 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// What waits, or has nothing to decide, needs no look.
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
-		switch kind {
-		case solver.ModWait:
+		if kind == solver.ModWait {
 			p.unsettle(in)
-		case solver.ModNone:
+		}
+		if kind == solver.ModNone {
 			p.decidedFile(f.ID)
 		}
 		return err
@@ -361,9 +361,7 @@ func (p *pass) tookIn(f *catalog.FileRow, disk string, states map[string]solver.
 			if p.partial[disk] && !slices.ContainsFunc(p.names[disk], func(name string) bool { return isAtOrBelow(place, name) }) {
 				return false
 			}
-			switch p.verdictOf(f, c).Verdict {
-			case solver.VerdictThere, solver.VerdictEdited, solver.VerdictReplaced:
-			default:
+			if v := p.verdictOf(f, c).Verdict; v != solver.VerdictThere && v != solver.VerdictEdited && v != solver.VerdictReplaced {
 				return false
 			}
 		}
