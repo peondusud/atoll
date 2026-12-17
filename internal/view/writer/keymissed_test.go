@@ -2,8 +2,10 @@ package writer
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -31,6 +33,8 @@ func TestAHolderARenameMissedIsKeyedWithTheFolderItsCheckFound(t *testing.T) {
 			b := newBench(t, "ext4")
 			b.exec(`INSERT INTO view_ops(id, kind, disk_id, lpath, lpath2, folder, op_id, state, at_ns) VALUES (5, 'rename', 't1', CAST('Films' AS BLOB), CAST('Movies' AS BLOB), 1, NULL, 'planned', 1)`)
 			b.exec(`INSERT INTO view_holders(view_op_id, disk_id) VALUES (5, 't1'), (5, 't2')`)
+			var logged lockedBuffer
+			b.w.log = slog.New(slog.NewTextHandler(&logged, nil))
 			b.w.keyMissed(t.Context(), &catalog.ViewOp{ID: 5, Kind: catalog.ViewRename, Disk: "t1", Path: "Films", Path2: "Movies", Folder: true}, "t1", tc.seen)
 			var got string
 			if err := b.w.db.QueryRowContext(t.Context(), `SELECT COALESCE(folder_key, 'unkeyed') FROM view_holders WHERE view_op_id = 5 AND disk_id = 't1'`).Scan(&got); err != nil {
@@ -38,6 +42,10 @@ func TestAHolderARenameMissedIsKeyedWithTheFolderItsCheckFound(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Errorf("t1 keyed %q, want %q", got, tc.want)
+			}
+			// Keyed, or unkeyed as nothing gives a folder, nothing failed: the log says nothing.
+			if text := logged.String(); strings.Contains(text, "stays unkeyed") {
+				t.Errorf("the log:\n%s", text)
 			}
 		})
 	}

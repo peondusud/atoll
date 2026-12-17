@@ -2018,17 +2018,15 @@ func (w *Writer) fileHolders(ctx context.Context, path string, n *view.Node) ([]
 		return nil, err
 	}
 	set := map[string]bool{n.Disk: true}
-	if len(paths) > 0 {
-		rows, err := catalog.ViewRowsOf(ctx, w.db, paths)
-		if err != nil {
-			return nil, fmt.Errorf("%w", err)
-		}
-		for _, p := range paths {
-			if f := rows[p].File; f != nil {
-				for _, c := range f.Copies {
-					if c.State != string(solver.CopyPending) {
-						set[c.Disk] = true
-					}
+	rows, err := catalog.ViewRowsOf(ctx, w.db, paths)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	for _, p := range paths {
+		if f := rows[p].File; f != nil {
+			for _, c := range f.Copies {
+				if c.State != string(solver.CopyPending) {
+					set[c.Disk] = true
 				}
 			}
 		}
@@ -2044,16 +2042,14 @@ func (w *Writer) folderHolders(ctx context.Context, path string) ([]string, erro
 		return nil, err
 	}
 	set := map[string]bool{}
-	if len(paths) > 0 {
-		rows, err := catalog.ViewRowsOf(ctx, w.db, paths)
-		if err != nil {
-			return nil, fmt.Errorf("%w", err)
-		}
-		for _, p := range paths {
-			for _, e := range rows[p].Entries {
-				if e.Kind == string(solver.EntryDir) {
-					set[e.Disk] = true
-				}
+	rows, err := catalog.ViewRowsOf(ctx, w.db, paths)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	for _, p := range paths {
+		for _, e := range rows[p].Entries {
+			if e.Kind == string(solver.EntryDir) {
+				set[e.Disk] = true
 			}
 		}
 	}
