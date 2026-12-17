@@ -21,7 +21,7 @@
 # new on 2026-12-15, at 1.84 times its time here, as ViewMakeOnTheWayLive took on that run against here; and Clock,
 # new the same day, likewise, and FlawClockLater and FlawClockRebuild, of flaws 94 and 95, the same day, likewise, and
 # FlawViewFolderKeyedNewLive and its twin with the gate, of flaw 96, the same day, likewise, and FlawViewRmdirFilledLive,
-# of flaw 102, on 2026-12-17, likewise.
+# of flaw 102, on 2026-12-17, likewise, and FlawViewMvdirUndoneLive, of flaw 103, the same day, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -194,12 +194,13 @@
 79 FlawViewFolderUndoneRedone
 18 FlawViewLinkSaved
 686 FlawViewMakeSkippedLive
+20 FlawViewMvdirUndoneLive
 1 FlawViewReadEdited
 1 FlawViewReadTakenIn
 3 FlawViewRenameUndone
 2 FlawViewReplaceRestore
 3 FlawViewRepriseLinked
-1489 FlawViewRmdirFilledLive
+764 FlawViewRmdirFilledLive
 147 FlawViewRmdirLostMadePast
 273 FlawViewRmdirStoppedLive
 542 FlawViewSavedRestoreLive

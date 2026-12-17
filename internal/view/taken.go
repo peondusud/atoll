@@ -135,7 +135,8 @@ type unheld struct {
 // there; what that disk holds at its name since is presented again (flaw 101's second form, found by TLC, the
 // maintainer's remedy of 2026-12-17, "unkeyed-left": before, a folder a user made there directly while the view held no
 // handle on it kept the removal open for good). One under way, or that waits (jobs.leftWaits), has not reached its
-// holders yet, and keeps them.
+// holders yet, and keeps them. A removal done leaves out too a disk whose folder it keyed holds something a walk found
+// below its name (filledOn).
 func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld, error) {
 	var list []unheld
 	for i := range open {
@@ -149,12 +150,16 @@ func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld,
 			if err != nil {
 				return nil, fmt.Errorf("catalog: %w", err)
 			}
+			filled, err := filledOn(ctx, db, open[:i], v)
+			if err != nil {
+				return nil, err
+			}
 			holders = slices.DeleteFunc(holders, func(disk string) bool {
 				key := v.HolderKeys[disk]
 				if key == "" {
 					return v.State == catalog.OpDone
 				}
-				return slices.ContainsFunc(rows[v.Path].Entries, func(e catalog.ViewEntry) bool {
+				return slices.Contains(filled, disk) || slices.ContainsFunc(rows[v.Path].Entries, func(e catalog.ViewEntry) bool {
 					return e.Disk == disk && (e.Key != key || e.BornNS.Valid && e.BornNS.Int64 > v.AtNS)
 				})
 			})
@@ -167,6 +172,42 @@ func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld,
 		list = append(list, unheld{from: v.Path, holders: holders})
 	}
 	return list, nil
+}
+
+// filledOn gives the disks of a folder's removal of the view, done, whose folder it keyed holds something the catalog
+// records a walk found below its name there: a user's, put there directly before the removal reached that disk, which
+// refused it, not empty (catalog.FoundBelow). The removal's take-in leaves them out, and what they hold there is
+// presented again, the folder and what it holds, as a removal those disks refused; its folders the other disks held,
+// empty, go as before (specs.md §21.2; conformance/models/README.md, flaw 102, the maintainer's remedy of 2026-12-17,
+// "filled-kept": before, that folder never emptied, no pass took it away, the removal was never taken in, and the view
+// hid the folder, and the user's files in it, for good). None while an operation of the view before it is open below or
+// above its name, those given: what that one deleted or moved from below it, which a pass has yet to take away, is no
+// user's, and holds the removal back. One at its very name does not: the view's make of that folder, the user's
+// answering it, waits for the removal, which would wait for it, for good (TLC, FlawViewRmdirFilledLive, 2026-12-17).
+func filledOn(ctx context.Context, db *sql.DB, before []catalog.ViewOp, v *catalog.ViewOp) ([]string, error) {
+	if v.State != catalog.OpDone {
+		return nil, nil
+	}
+	near := func(p string) bool { return p != "" && p != v.Path && (at(p, v.Path) || at(v.Path, p)) }
+	for i := range before {
+		if w := &before[i]; near(w.Path) || near(w.Path2) {
+			return nil, nil
+		}
+	}
+	var filled []string
+	for _, disk := range v.Holders {
+		if v.HolderKeys[disk] == "" {
+			continue
+		}
+		found, err := catalog.FoundBelow(ctx, db, disk, v.Path)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if found {
+			filled = append(filled, disk)
+		}
+	}
+	return filled, nil
 }
 
 // dropUnheld leaves out of the catalog's rows at or below the old name of a folder's rename of the view what a disk

@@ -1713,7 +1713,13 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 	// nothing, none while that disk holds at the old name the folder its entry records there, which the rename left
 	// (conformance/models/README.md, flaw 96, the maintainer's remedy of 2026-12-15, "keyed-new": before, a folder a
 	// user made at the new name on one holder held the rename standing for good once the other renamed it back, the
-	// view presenting at the new name what no disk held, nothing at the old, and refusing a rename there).
+	// view presenting at the new name what no disk held, nothing at the old, and refusing a rename there). And that
+	// folder, on a holder other than the disk its journal names, only while the catalog places something of that disk
+	// below it, or may (catalog.PlacedBelow): one the copies of that disk left one by one, following a user's undoing
+	// of the rename, holds nothing the rename put there, and stays, empty, as an old folder whose copies followed one
+	// by one (conformance/models/README.md, flaw 103, the maintainer's remedy of 2026-12-17, "empty-new": before, it
+	// held the rename standing for good, the view presenting the folder's files at the new name and nothing at the old,
+	// where the disks held them).
 	gone := true
 	for _, disk := range slices.Sorted(maps.Keys(holders)) {
 		left, leftLooked := false, false
@@ -1731,7 +1737,11 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 				case disk == v.Disk && v.FileKey != "":
 					held = strconv.FormatUint(st.Ino, 10) == v.FileKey
 				case key != "":
-					held = isFolder(&st, key, v.AtNS) && !p.viewMadeAt(v, disk, place)
+					if held = isFolder(&st, key, v.AtNS) && !p.viewMadeAt(v, disk, place); held {
+						if held, err = catalog.PlacedBelow(ctx, p.db, disk, place); err != nil {
+							return false, fmt.Errorf("catalog: %w", err)
+						}
+					}
 				default:
 					if !leftLooked {
 						if left, err = p.leftAtOldName(ctx, v, disk); err != nil {

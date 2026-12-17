@@ -87,10 +87,32 @@ func TestWhenTheDisksUndoAFoldersRenameOfTheView(t *testing.T) {
 				b.mkdir("t3", "Shows/D")
 				return key, nil
 			}, nil, false},
+		// t3's walk found its copy gone from the old name, moved: what the catalog places there, or may.
 		{"renamed back on t2, t3 keyed, the folder it keyed at the new name", []string{"t2", "t3"},
 			func(b *bench) (string, []catalog.ViewOp) {
 				key := back(b)
 				b.rename("t3", "Shows/D", "Shows/E")
+				b.exec("UPDATE copies SET gone_ns = 1, gone_kind = 'moved' WHERE disk_id = 't3'")
+				return key, nil
+			}, func(b *bench) map[string]string { return map[string]string{"t3": ino(b, "t3", "Shows/E")} }, false},
+		// "empty-new" (conformance/models/README.md, flaw 103): t3's copy followed the undoing one by one, into a folder
+		// at the old name, and left the folder the rename keyed at the new name, which holds nothing the catalog places
+		// there; not while a copy of t3 has a clock running as moved, which may sit there.
+		{"renamed back on t2, t3 keyed, the folder it keyed at the new name, which t3's copy left", []string{"t2", "t3"},
+			func(b *bench) (string, []catalog.ViewOp) {
+				key := back(b)
+				b.rename("t3", "Shows/D", "Shows/E")
+				b.mkdir("t3", "Shows/D")
+				b.rename("t3", "Shows/E/e1.mkv", "Shows/D/e1.mkv")
+				return key, nil
+			}, func(b *bench) map[string]string { return map[string]string{"t3": ino(b, "t3", "Shows/E")} }, true},
+		{"renamed back on t2, t3 keyed, the folder it keyed at the new name, which t3's copy left, its clock running", []string{"t2", "t3"},
+			func(b *bench) (string, []catalog.ViewOp) {
+				key := back(b)
+				b.rename("t3", "Shows/D", "Shows/E")
+				b.mkdir("t3", "Shows/D")
+				b.rename("t3", "Shows/E/e1.mkv", "Shows/D/e1.mkv")
+				b.exec("UPDATE copies SET gone_ns = 1, gone_kind = 'moved' WHERE disk_id = 't3'")
 				return key, nil
 			}, func(b *bench) map[string]string { return map[string]string{"t3": ino(b, "t3", "Shows/E")} }, false},
 		{"renamed back on t2, t3 keyed, its folder at the old name and a user's at the new", []string{"t2", "t3"},

@@ -2083,7 +2083,23 @@ RemadeOn(v, F) == {e \in vops[v].h : /\ \E x \in vops[v].hk : x[1] = e
 UnkeyedOn(v) == IF /\ vops[v].st = "done"
                    /\ ~\E k \in vops[v].hk : ~Never(k[1]) /\ (~Up(k[1]) \/ ~\E w \in pc.wk : w[1] = k[1])
                 THEN {e \in vops[v].h : ~\E x \in vops[v].hk : x[1] = e} ELSE {}
-Kept(F, ds) == Disks \ UNION {Disks \ ((vops[v].h \ (IF vops[v].k = "rmdir" THEN RemadeOn(v, F) \cup UnkeyedOn(v) ELSE {})) \cup LaterOn(v, F, ds)) :
+(* A removal done leaves out too a disk whose folder it keyed holds what the catalog records a walk found below its
+   name there, a copy made, its clock not running, whatever its state, at its path or at an old one it has not left yet
+   (catalog.FoundBelow): a user's, put there directly before the removal reached that disk, which refused it, not empty;
+   that folder and what it holds are presented again, as a removal that disk refused (README.md, flaw 102, found by TLC
+   once the model took away first the folder a removal left, the maintainer's remedy of 2026-12-17, "filled-kept";
+   view.filledOn): before, it never emptied, no pass took it away, the removal was never taken in, and the view hid the
+   folder and the user's files in it for good. Not while an operation of the view before it is open below its name:
+   what that one moved from below it, which a pass has yet to take away, is no user's, and holds the removal back. One
+   at its very name does not: the view's make of that folder, which the user's answered, waits for the removal, which
+   would wait for it, for good (TLC, FlawViewRmdirFilledLive, 2026-12-17, the guard's first form). *)
+FilledOn(v, F, ds) ==
+    IF \/ vops[v].st # "done"
+       \/ \E w \in ds : w < v /\ ((vops[w].p[1] = F /\ vops[w].p[2] # 0) \/ (vops[w].q[1] = F /\ vops[w].q[2] # 0))
+    THEN {}
+    ELSE {e \in vops[v].h : /\ \E x \in vops[v].hk : x[1] = e
+                            /\ \E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F /\ ~ClockRuns(f, e)}
+Kept(F, ds) == Disks \ UNION {Disks \ ((vops[v].h \ (IF vops[v].k = "rmdir" THEN RemadeOn(v, F) \cup UnkeyedOn(v) \cup FilledOn(v, F, ds) ELSE {})) \cup LaterOn(v, F, ds)) :
                                   v \in {w \in ds : vops[w].k \in {"mvdir", "rmdir"} /\ vops[w].p[1] = F}}
 CatFilesK(q, ds) == {f \in FileIds : cf[f].on /\ cf[f].path = q /\ \E e \in Kept(q[1], ds) : InSync(f, e)}
 CatPathK(ps, ds) == LET with == {i \in 1..Len(ps) : CatFilesK(ps[i], ds) # {}} IN IF with = {} THEN None ELSE ps[Min(with)]
@@ -2160,6 +2176,15 @@ TMoot(i) ==
                             \/ \E k \in o.hk : k[1] = e /\ root[e][y[1]] # k[2]
                             \/ /\ ~\E k \in o.hk : k[1] = e
                                /\ ce[e][F] # 0 /\ root[e][F] = ce[e][F]
+                            \* "empty-new" (flaw 103, the maintainer's remedy of 2026-12-17; jobs.folderUndone,
+                            \* catalog.PlacedBelow): the folder it keyed there, below which the catalog places no copy
+                            \* of that disk, its clock not running, while no copy of that disk has a clock running as
+                            \* moved, which may sit there: the copies of that disk left it one by one, following a user's
+                            \* undoing of the rename, and it stays, empty
+                            \/ /\ \E k \in o.hk : k[1] = e /\ root[e][y[1]] = k[2]
+                               /\ ~\E f \in FileIds : /\ cc[f][e].st # "none"
+                                                     /\ \/ Place(f, e)[1] = y[1] /\ ~ClockRuns(f, e)
+                                                        \/ \E k \in vseen[e] : k[1] = f /\ k[2] = "moved"
         emptyHere(e) == ~\E f \in FileIds : cc[f][e].st \in {"ok", "del", "stale"} /\ Place(f, e)[1] = F
         \* the catalog's entry there recording that folder: while it records another, the folder the view renamed
         \* found moved from there and not yet decided, the rename waits for that decision, which its holders bound;
