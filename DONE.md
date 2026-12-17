@@ -2,6 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-17, at about 21:35 UTC
+
+Every line of `CONFIRM.md`, 169 to 232 (`git show 6d287dd0:CONFIRM.md`), each the recommended answer, in seven dialogs, and one decision:
+
+- **Lines 169 to 172** [data], flaws 87, 88 and 90 (a later deletion undoes nothing a user did; a file's rename or replacement alone holds its old name; the clock `moved` alone explained by a folder's rename; the guard counting every file row below the folder): "Confirmer".
+- **Line 176** [data], flaw 72's limit, the copy a view's move left on a full disk with no tmp/ making its file a conflict: "Confirmer".
+- **Lines 177, 179 and 180**, flaw 91 (an absent old catalog counted as unreadable; `ops_after` unchanged [contract]; an old catalog that answers read as it is): "Confirmer".
+- **Lines 182 and 183** [data], flaw 92 (an entry the clock guard held dated by the first purge that writes once the clock is right; the rebuild's limit of §15.6): "Confirmer".
+- **Line 188** [data], `TrashRenamed.tla` leaving the window between the purge's look and its removal uncounted, as `Trash.tla` does: "Confirmer".
+- **Lines 196 to 199** [data], flaw 94, `looked_ns` (kept through writes that are no look; the looks that record it; the kernel's coarse clock, a change in the look's tick a conflict; a walk's start): "Confirmer".
+- **Line 200** [contract], flaw 95, the event `rebuild` written by every rebuild: "Confirmer".
+- **Lines 202 to 206 and 208**, flaw 98's rivals ([data] and [contract]): "Confirmer".
+- **Lines 209 to 211 and 213**, flaw 99's give-way ([contract] and [data]): "Confirmer".
+- **Line 215** [data], the five scenarios rewritten for flaw 99: "Confirmer".
+- **Lines 173 to 175, 178, 181, 184 to 186, 189, 195, 201, 207, 212, 214, 216, 217, 219 to 227 and 229 to 232**, none of data or a contract: "Confirmer le bloc". `CONFIRM.md` is empty; its next line is 233.
+- **Mutation gates for `alerts` and `view`**: "Les deux". `alerts` each night at its measure rounded down (91.50 % and 96.60 % on 838f393b, so 91 and 96, lowered if that leaves fewer than two mutants of margin, as every gate); `view` each week, its run without `view/writer`, which has a gate of its own, at its next measure, once its lived mutants are worked as `view/writer`'s are. Both to build (TODO.md).
+
 ## A changed copy's read on a bad extent, break glass on three disks, a rivals' mutant argued, the renumbered entry covered, 2026-12-17
 
 - **The reads for the hashes of a changed copy, on a bad extent** (`TestAChangedCopyThatCannotBeReadOnEachDriver`, `test/loopdev/badextent_test.go`), on ext4 and XFS: the copy on v rewritten with other bytes of the same size and a later modification time, then one extent of it mapped to `error` under a mount that stays live. Nothing can hash it, so it is no modification, and its times moved, so it is not corrupt: the pass reads the chunk once more past the page cache and decides the file a conflict, `a.mkv conflict` alone, every version kept (specs.md §15.4, §16; the maintainer, 2026-12-10): v stays online, the copies read `k ok 1, v ok 0`, nothing goes to the trash, no corrupt event and no job, and the next pass decides nothing. With the scrub's and the copy's (2026-12-16), each read of a copy on a disk that confirms is now pinned on a real fault, not only through `internal/fsx`'s fault layer.
