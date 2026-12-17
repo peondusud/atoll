@@ -56,3 +56,40 @@ func TestAFolderTheViewRemovedOnADiskAwayWaitsForThatDisk(t *testing.T) {
 		})
 	}
 }
+
+// A removal's wait for the disks it keyed holds a removal alone, never the operations before it (leftWaits): the view
+// makes a folder at Shows/D on t1, with no handle on t2, then removes it, and t1 goes away before a pass. The make is
+// taken in at the first pass, the view presenting nothing there as the catalog does, and the removal alone waits for
+// t1, which it keyed; once t1 is back, it is taken in too.
+func TestAFolderTheViewMadeThenRemovedOnADiskAwayHoldsItsRemovalAlone(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/E/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	w, handles := b.viewAndHandles()
+	handles.Drop("t2")
+	if _, err := w.Mkdir(t.Context(), "Shows/D", 0o755, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rmdir(t.Context(), "Shows/D", viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.gone[b.dirs["t1"]] = true
+	b.passes(2)
+	if got := b.rows("SELECT kind AS x FROM view_ops WHERE taken_ns IS NULL ORDER BY id"); got != "rmdir" {
+		t.Errorf("operations of the view not taken in with t1 away: %q, want the removal alone", got)
+	}
+	delete(b.gone, b.dirs["t1"])
+	b.passes(2)
+	if got := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL"); got != 0 {
+		t.Errorf("%d operations of the view not taken in", got)
+	}
+	if got := b.presented("Shows/D"); got != "" {
+		t.Errorf("the view presents Shows/D from %s", got)
+	}
+	if b.exists("t1", "media/Shows/D") {
+		t.Error("t1 holds the folder the view removed")
+	}
+}
