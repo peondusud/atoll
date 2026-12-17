@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Lived mutants of `view` outside its writer, 2026-12-17
+
+Toward gating `view` each week without `view/writer` (the maintainer's choice, 2026-12-17): its 162 lived mutants outside `view/writer` in the measure of 838f393b, run again one at a time against `view`'s, `view/fusefs`'s or `view/readonly`'s whole tests on a copy of the tree.
+
+- **`taken.go`, all 30 killed**, each checked by applying it: `TestNodeOfStatPresentsWhatALookFound` (a look's time in nanoseconds), and `TestWhatAPassTakesInOfTheViewsOperations`, a table of what a pass takes in: a file made, held while planned or while the catalog does not hold it or holds another time, taken in when a user undid it, from a disk the catalog does not present it from once it holds that copy in sync; a file deleted, taken in when its copy is gone, held while a copy moved is undecided; held at a rename's new name or below a folder held; a folder made, renamed or removed, a user's folder at its name on a disk it did not hold left out, holders not journaled leaving none out, a file renamed into the old name since keeping its disk, one renamed elsewhere keeping none, each rename leaving out its own; a folder made leaving out no disk below it; a hard link's source compared with the catalog's rows at a renamed folder's old name first.
+
 ## `alerts` gated each night, 2026-12-17
 
 As the maintainer chose at about 21:35 UTC. `test/ci/mutation.sh nightly` mutates the pure core and `alerts`, which `.github/workflows/mutation.yml` runs when no package is named; with no argument the script still takes the pure core alone, as `make mutation` without `PKG`. Measured on a097e8ea, 4 workers, 3 min 33 s: 312 killed, 29 lived, 12 not covered, one timed out, 91.50 % and 96.60 %, as on 838f393b. The gate in `test/ci/gates.txt` is 90 and 96: 91 would leave one mutant of margin, 90 leaves 5, and 96 leaves 2. `test/ci/mutation-gate.sh` passes the measure's log against it. Written in specs.md §27.
