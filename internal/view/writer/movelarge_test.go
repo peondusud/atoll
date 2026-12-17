@@ -2,11 +2,13 @@ package writer
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 
+	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/integrity"
 )
 
@@ -72,4 +74,53 @@ func TestAWriteThatFailsButForRoomNeverMoves(t *testing.T) {
 	if got := b.moves(); len(got) != 0 {
 		t.Errorf("the moves: %v", got)
 	}
+}
+
+// A file is as a look found it while its inode, size, modification time and change time are all as found: any one
+// changed, it is not (sameAs).
+func TestAFileIsAsALookFoundItWhileNothingOfItChanged(t *testing.T) {
+	found := fsx.Stat{Ino: 7, Size: 100, Mtime: fsx.TimeOf(1_000), Ctime: fsx.TimeOf(2_000)}
+	for _, tc := range []struct {
+		name   string
+		change func(st *fsx.Stat)
+		same   bool
+	}{
+		{"nothing changed", func(*fsx.Stat) {}, true},
+		{"its inode", func(st *fsx.Stat) { st.Ino = 8 }, false},
+		{"its size", func(st *fsx.Stat) { st.Size = 101 }, false},
+		{"its modification time", func(st *fsx.Stat) { st.Mtime = fsx.TimeOf(1_001) }, false},
+		{"its change time", func(st *fsx.Stat) { st.Ctime = fsx.TimeOf(2_001) }, false},
+	} {
+		now := found
+		tc.change(&now)
+		if got := sameAs(&now, &found); got != tc.same {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.same)
+		}
+	}
+}
+
+// A file whose path on its disk holds another file than the one open, put there directly, no longer moves: its path
+// does not present it from there (mayMove, errNotPresented), which a change of the file it holds open would not say.
+func TestAFileReplacedOnItsDiskIsNotPresentedForAMove(t *testing.T) {
+	b := moveBench(t, "", 500, 400)
+	f := b.startNew()
+	st, err := f.WritableFile.Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(b.mount["t1"], "media", "Films", "new.mkv")
+	if err := os.Remove(at); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte(first), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	b.w.mu.Lock()
+	err = b.w.mayMove(t.Context(), f, &st)
+	b.w.mu.Unlock()
+	if !errors.Is(err, errNotPresented) {
+		t.Errorf("the move may go: %v, want %v", err, errNotPresented)
+	}
+	_ = f.Close()
+	b.w.Wait()
 }
