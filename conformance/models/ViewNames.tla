@@ -1845,10 +1845,15 @@ FolderJob(d) ==
            \* takes it (catalog.EntryKeyAt: no entry, no inode to compare)
            known == root[d][F] = ce[d][F] \/ ce[d][F] = 0
            \* "keyed-rename" (flaw 48)
-           \* "left-first": an empty folder the view removed, kept at the new name, taken away first (LeftOn)
-           left == root[d][G] # 0 /\ LeftOn(d, G)
-           ready == /\ root[d][F] # 0 /\ known /\ (root[d][G] = 0 \/ left) /\ ~ViewHoldsCarried(d, F, G)
-                    /\ \A v \in LastMv(F, G) : KeyedBy(v, d, F)
+           pre == root[d][F] # 0 /\ known /\ \A v \in LastMv(F, G) : KeyedBy(v, d, F)
+           \* "left-first": an empty folder the view removed, kept at the new name, taken away first (LeftOn), as
+           \* soon as the job comes to it (jobs.folderReady, leftGoesFirst), before anything of the view holds the job
+           \* back, which then goes, its copies following one by one (catalog.BeginHeldRename, ErrViewHolds). A
+           \* modelling mistake, found on 2026-12-17 by TLC on a wide probe (README.md, flaw 101): before, that folder
+           \* stayed while the view held the job, and the copies, following one by one, went into it, which no pass
+           \* took away then, and the removal waited for it for good.
+           left == pre /\ root[d][G] # 0 /\ LeftOn(d, G)
+           ready == pre /\ (root[d][G] = 0 \/ left) /\ ~ViewHoldsCarried(d, F, G)
        IN /\ fj' = [fj EXCEPT ![d] = @ \ {j}]
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
@@ -1863,6 +1868,10 @@ FolderJob(d) ==
                           ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
                   /\ ghost' = ClearUr(Flag(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])),
                                            "job-undid-user", ghost.ur[d] = <<root[d][F], G, F>>), d, root[d][F])
+             ELSE IF left
+             THEN /\ root' = [root EXCEPT ![d][G] = 0]
+                  /\ ce' = IF ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
+                  /\ UNCHANGED <<cc, ghost>>
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fseen, vseen, view, pc, cnt, nver>>
 Source(f, d) == {e \in Disks \ {d} : CopyAtPath(f, e) /\ Up(e) /\ At(e, cf[f].path) = cc[f][e].obj}

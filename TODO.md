@@ -17,6 +17,8 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 - **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: one left, `FlawViewFolderChainMoot` without `TUnder` (flaw 45), which passes from observation 1's commit `64d93689` on, held at the head by more than one part, none of that commit's alone (`conformance/models/README.md`, ViewNames' How sensitive it is). `GatedFlawViewFolderBackThenOnLive`, the CI's form of flaw 44's instance, does not find the flaw with the chain's following out, which the instance without the gate does, by hand only.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
+- **Flaw 102**, recorded on 2026-12-17 for the maintainer's remedy (`conformance/models/README.md`): `FlawViewRmdirFilledLive`, which expects `liveness`, then passes as its regression instance, and `TestFlaw102...` leaves `flaws_test.go`.
+- **The wider probe of flaw 101** (`FlawViewRmdirRemadeLive`'s pool with the view renaming folders too, three operations of the view, a disk lost once; not kept), to run again once flaw 102's remedy is in, with the fix of 2026-12-17 to `FolderJob` (about 1 h 30 before it).
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
