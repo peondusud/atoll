@@ -99,3 +99,24 @@ func TestTheTrashHoldsWhatAnOperationSentThereByItsInode(t *testing.T) {
 		})
 	}
 }
+
+// A folder's removal its reprise resolves undone, its folder still there, keys none of its holders: only one resolved
+// done keys those its run never reached (Reprise, keyUnreached; flaw 54, the maintainer's remedy of 2026-12-08).
+func TestARemovalResolvedUndoneKeysNoHolder(t *testing.T) {
+	b := newBench(t, "ext4")
+	b.exec(`INSERT INTO view_ops(id, kind, disk_id, lpath, lpath2, folder, op_id, state, at_ns) VALUES (5, 'rmdir', 't1', CAST('Films' AS BLOB), NULL, 1, NULL, 'planned', 1)`)
+	b.exec(`INSERT INTO view_holders(view_op_id, disk_id, folder_key) VALUES (5, 't1', NULL), (5, 't2', NULL)`)
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.viewStates("rmdir"); len(got) != 1 || got[0] != catalog.OpUndone {
+		t.Fatalf("the removal: %v, want it undone", got)
+	}
+	var keyed int
+	if err := b.w.db.QueryRowContext(t.Context(), `SELECT count(*) FROM view_holders WHERE view_op_id = 5 AND folder_key IS NOT NULL`).Scan(&keyed); err != nil {
+		t.Fatal(err)
+	}
+	if keyed != 0 {
+		t.Errorf("%d holders keyed by a removal undone", keyed)
+	}
+}

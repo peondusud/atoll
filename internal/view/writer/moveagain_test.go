@@ -2,6 +2,7 @@ package writer
 
 import (
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -190,5 +191,142 @@ func TestAMoveStoppedAtItsPurgeResolvesThePurge(t *testing.T) {
 	}
 	if !slices.Equal(held, []string{first}) {
 		t.Errorf("t1's trash holds %q", held)
+	}
+}
+
+// A move a reprise resolves says so in the log, and never that it stays planned (Reprise).
+func TestAMoveTheRepriseResolvesSaysSoInTheLog(t *testing.T) {
+	b := moveBench(t, "", 500, 400)
+	var logged lockedBuffer
+	b.w.log = slog.New(slog.NewTextHandler(&logged, nil))
+	f := b.startNew()
+	b.full("t1", "new.mkv", syscall.ENOSPC)
+	if !b.stopAt("move-placed", func() { _, _ = f.WriteAt([]byte(second), int64(len(first))) }) {
+		t.Fatal("no stop")
+	}
+	b.machine.setFail(b.mount["t1"], nil)
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	text := logged.String()
+	if !strings.Contains(text, "a file the view moved for room resolved after a stop") || strings.Contains(text, "a file the view moved for room stays planned") {
+		t.Errorf("the log:\n%s", text)
+	}
+}
+
+// Stopped once the trash of the copy a move left was journaled, a move whose reprise finds the trash with no room,
+// though the copy is gone from its path all the same in that moment, is not left planned for want of room: nothing of
+// it is at its path to wait there, and the table of §17.2 settles the trash (trashLeft, noRoomStays; specs.md §21.2).
+func TestARepriseWhoseTrashFailsWithTheCopyGoneSettlesIt(t *testing.T) {
+	b := moveBench(t, "", 500, 400)
+	f := b.startNew()
+	b.full("t1", "new.mkv", syscall.ENOSPC)
+	if !b.stopAt("move-trash-journaled", func() { _, _ = f.WriteAt([]byte(second), int64(len(first))) }) {
+		t.Fatal("no stop")
+	}
+	at := filepath.Join(b.mount["t1"], "media", "Films", "new.mkv")
+	fired := false
+	b.machine.setFail(b.mount["t1"], func(c, n string) error {
+		if c == "rename" && n == "new.mkv" && !fired {
+			fired = true
+			if err := os.Remove(at); err != nil {
+				t.Error(err)
+			}
+			return syscall.ENOSPC
+		}
+		return nil
+	})
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.machine.setFail(b.mount["t1"], nil)
+	if !fired {
+		t.Fatal("the trash never ran")
+	}
+	if got := b.moves(); !slices.Equal(got, []string{"t1>t2:done:trash:undone"}) || b.planned() != 0 {
+		t.Errorf("the moves: %v, %d operations left planned", got, b.planned())
+	}
+}
+
+// Stopped once the trash of the copy a move left was journaled, a move whose reprise cannot tell whether the trash holds
+// that copy, its look there failing with EIO, stays planned: an error is never an answer, and the next reprise resolves
+// it (trashLeft; specs.md §21.2).
+func TestARepriseThatCannotLookInTheTrashLeavesTheMovePlanned(t *testing.T) {
+	b := moveBench(t, "", 500, 400)
+	f := b.startNew()
+	b.full("t1", "new.mkv", syscall.ENOSPC)
+	if !b.stopAt("move-trash-journaled", func() { _, _ = f.WriteAt([]byte(second), int64(len(first))) }) {
+		t.Fatal("no stop")
+	}
+	fired := false
+	b.machine.setFail(b.mount["t1"], func(c, n string) error {
+		if c == "opendir" && n == "trash" && !fired {
+			fired = true
+			return syscall.EIO
+		}
+		return nil
+	})
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.machine.setFail(b.mount["t1"], nil)
+	if !fired {
+		t.Fatal("the look never ran")
+	}
+	if got := b.moves(); !slices.Equal(got, []string{"t1>t2:planned:trash:planned"}) || b.on("t1", "Films/new.mkv") != first {
+		t.Errorf("after the failed look: %v, t1 %q", got, b.on("t1", "Films/new.mkv"))
+	}
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.moves(); !slices.Equal(got, []string{"t1>t2:done:trash:done"}) || b.planned() != 0 {
+		t.Errorf("after the next reprise: %v, %d operations left planned", got, b.planned())
+	}
+}
+
+// Stopped once the trash of the copy a move left was journaled, a move whose reprise sends that copy to the trash, where
+// it is written to before the table of §17.2 looks at it, compares it with the look right before the move: no longer
+// the copy, it goes back where it was (trashLeft, ResolveTrashNow; specs.md §17.2, §21.2).
+func TestACopyEditedInTheTrashAtAReprisesGoesBack(t *testing.T) {
+	b := moveBench(t, "", 500, 400)
+	f := b.startNew()
+	b.full("t1", "new.mkv", syscall.ENOSPC)
+	if !b.stopAt("move-trash-journaled", func() { _, _ = f.WriteAt([]byte(second), int64(len(first))) }) {
+		t.Fatal("no stop")
+	}
+	top := filepath.Join(b.mount["t1"], "Atoll", "trash")
+	renamed, edited := false, false
+	b.machine.setFail(b.mount["t1"], func(c, n string) error {
+		switch {
+		case c == "rename" && n == "new.mkv":
+			renamed = true
+		case renamed && !edited:
+			_ = filepath.WalkDir(top, func(path string, e fs.DirEntry, err error) error {
+				if err != nil || e.IsDir() || e.Name() != "new.mkv" {
+					return err
+				}
+				edited = true
+				g, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return err
+				}
+				_, err = g.WriteString(" edited")
+				return errors.Join(err, g.Close())
+			})
+		}
+		return nil
+	})
+	if err := b.w.Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.machine.setFail(b.mount["t1"], nil)
+	if !edited {
+		t.Fatal("nothing was written in the trash")
+	}
+	if got := b.moves(); !slices.Equal(got, []string{"t1>t2:done:trash:undone"}) || b.planned() != 0 {
+		t.Errorf("the moves: %v, %d operations left planned", got, b.planned())
+	}
+	if got := b.on("t1", "Films/new.mkv"); got != first+" edited" || len(b.trashed("t1")) != 0 {
+		t.Errorf("t1 %q, its trash %v", got, b.trashed("t1"))
 	}
 }
