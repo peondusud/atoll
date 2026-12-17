@@ -2381,6 +2381,23 @@ The candidate remedies:
 - (b) **"undone-back"**: wider, the rename reads as undone once the disk its journal names holds at the old name the very folder it keyed, whatever the other disks hold; the copies left at the new name then follow the user's undoing.
 - (c) **limit written** (§21.2): the view presents the folder at the new name until the user empties or removes, directly, the folder left at the new name on the other disk.
 
+### Observation 23, 2026-12-17: a folder a removal of the view left at the new name of a rename a disk missed makes that rename's copies follow one by one
+
+Found on 2026-12-17 by a probe of the code, looking for a case of `work.go`'s `leftGoesFirst` in `folderReady` (its mutants 370:64 and 370:71 never killed), kept as `TestALeftFolderAtTheNewNameOfARenameADiskMissedGoesBeforeTheRenameOnTheSpot` (`internal/jobs/flaws_test.go`, build tag `flaws`):
+
+1. `Shows/A`, empty, and `Shows/B/x.mkv` on t1 and t2; a pass walks them.
+2. t2 away, the view holding no handle on it: the view removes `Shows/A`, then renames `Shows/B` to `Shows/A`, both made on t1 alone. The removal keys t2's empty `Shows/A` and leaves it there.
+3. t2 back, the passes ten minutes apart.
+
+The first pass that walks t2 finds its copy behind its file, its clock due. Flaw 23's rename on the spot, `Shows/B` to `Shows/A` on t2, finds its new name taken by the folder the removal left, and is not made (`jobs.backRenamesOn`, `BackRename` in `ViewNames.tla`, each asking the new name free): `leftGoesFirst` serves the folders' jobs alone (`folderReady`), and the rename never reaches it. The copy follows one by one into the left folder, the removal is taken in, then the rename; t2 keeps `Shows/B`, empty, which no pass removes, and the view presents it, though the user renamed it away through the view. Nothing is lost, and plain mergerfs presents the disks as they are; the empty folder is the one §15.12 leaves where copies followed one by one, as in observation 8 and flaw 103. With the passes on the bench's still clock, the copy's clock not due, the left folder goes at the end of the first pass and the rename the next, as one operation: the end depends on when the copy's clock falls due.
+
+The model's invariants do not see it: an empty folder holds no name of a file.
+
+The candidate remedies:
+
+- (a) **"left-first" for flaw 23's renames too**: the rename on the spot takes away first, as a folder's job does, the folder a removal of the view keyed and left at its new name, then goes as one operation, before the copies' renames of that disk (`backRenamesOn`; `BackRename` in the model). Tried on a copy of the code: the test passes, no empty folder left.
+- (b) **as it is**: the empty folder stays, as §15.12 leaves an old folder whose copies followed one by one; `work.go` 370:64 and 370:71 argued as equivalents, as nothing reaches `leftGoesFirst` with such a folder at a job's new name.
+
 ### Modelling mistakes, found by TLC and fixed
 
 - A folder's job held by an operation of the view at its new name kept the folder a removal of the view left there: the code takes that folder away as soon as the job comes to it, before anything of the view holds the job back, which then goes (`jobs.folderReady`, `leftGoesFirst`, then `catalog.BeginHeldRename`), the copies, following one by one, making the folder anew, born after the removal was journaled, which `keyed-gone` leaves out of the removal's take-in; and so does the model now (`FolderJob`). TLC found it on 2026-12-17 on the wider probe of flaw 101's second form, `unkeyed-left` in (`EventuallySettled`, 5,804,850 distinct states, 1 h 27 min), and on `FlawViewRmdirFilledLive` (716,039 states, 9 min 30 s): a user renames a folder onto a name directly on disk 1; the view makes a folder at that name on disk 2, which drops; back, with no handle on disk 2, the view removes that folder, left there and keyed; the pass takes the user's rename in, and disk 2's folder job is held by the view's make and removal at the name; the model kept the folder the removal left, the copies went into it, and the removal waited for it for good. A probe of the code showed it (not kept): the bench's disks give no creation time it can use, and in three runs of four the folder made anew took the inode of the one removed, which then read as it, the limit `keyed-gone` wrote (CONFIRM.md, 219); in the fourth it took another, and the removal was taken in. In another probe (not kept), a user's move of a file alone into a folder made at that name on another disk, the other way a copy reaches the folder a removal left, was decided only at the pass after the one that took that folder away and the removal in. With the fix, `FlawViewRmdirFilledLive` finds flaw 102 instead.
