@@ -6,11 +6,11 @@
    link in links/. Time is the commands': a tick between two of them, as the daemon's purge comes after its pass.
 
    What it keeps: each disk's objects, their inode and version, and their names; whether a disk is mounted, missing
-   or read-only; the catalog: each file's row and version, each copy's row (ok or surplus, its inode and version), the
-   journal (each operation's kind, state and inode, and for a move to the trash its reason, its expiry and the version
-   it was sent with) and the trash's rows; the pass's queue of trash and copy jobs. And Atoll: one process, as each
-   command takes the pool's lock, each starting with the reprise of what the journal holds planned on each disk it can
-   write to (§17.2), in the order of the operations:
+   or read-only; the catalog: each file's row and version, each copy's row (ok, surplus, stale or corrupt, its inode
+   and version), the journal (each operation's kind, state and inode, and for a move to the trash its reason, its
+   expiry and the version it was sent with) and the trash's rows; the pass's queue of trash and copy jobs; whether an
+   object's bytes rotted. And Atoll: one process, as each command takes the pool's lock, each starting with the
+   reprise of what the journal holds planned on each disk it can write to (§17.2), in the order of the operations:
    - a pass, simplified: each file decided from what its disks hold (a copy gone: a deletion, the other copy, unchanged
      since in sync, to the trash, deleted; a copy changed: a modification, the other copy refreshed through the
      trash, overwritten; a copy where the catalog has none: recorded, or its file made again), then its jobs (a move
@@ -47,14 +47,18 @@
    A user acts directly on a disk at any moment: deletes, replaces by an atomic save, edits in place or makes a copy;
    edits, removes or takes back by hand an entry of the trash, an edit moving its size or its modification time
    ("tedit") or keeping both ("tkeep", which nothing but its content tells); unmounts a disk or mounts it read-only;
-   and Atoll's process may be killed between any two steps.
+   and Atoll's process may be killed between any two steps. Between two commands, a copy's bytes may rot ("rot"),
+   which a scrub finds at once, the copy as its row says: its row corrupt, and its file with it (§16); a copy whose
+   bytes rotted holds no sound instance of its version, and the invariants count the sound ones alone (2026-12-17, a
+   gap the review of 2026-12-09 named).
 
    What it leaves out: the guards (Guards.tla's: a decision here never waits for one), renames and folders, the
    folders a restore makes among them (Rename.tla's, Folders.tla's, Nested.tla's), the steps of a copy, a move without
    RENAME_NOREPLACE, the power cut and Atoll's own view (Replication.tla's), the SSD cache's own rules and the view's
    move (Replication.tla's, ViewMove.tla's: here their purge at once alone, after its look), the size of each entry
-   and the order of a purge for room (conformance/vectors/trash_purge.json), a copy's verification and the state
-   corrupt (Scrub.tla's: a row ok with the entry's version stands here for a verified copy), the reason renamed and
+   and the order of a purge for room (conformance/vectors/trash_purge.json), a copy's verification (Scrub.tla's: a
+   row ok with the entry's version stands here for a verified copy), rot a scrub has not found yet and the repair of
+   a corrupt copy (Scrub.tla's: here it stays, corrupt, until its file changes), the reason renamed and
    the file found by its hash at another path, with the renames, the steps of restore --to's copy, the chunks of a
    repair, an
    entry a catalog rebuild renumbered, which a restore never takes for the newest of its path while one of that path is
@@ -82,7 +86,8 @@ CONSTANTS
     NFiles,     \* files, each with a copy on disk 1 and on disk 2 at the start
     Level,      \* 1: disk 1's copy is surplus at the start, disk 2's alone counts; 2: both count
     Guard,      \* trash.link_guard: TRUE, each copy with its link at the start
-    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock"
+    UserActs,   \* some of "del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock",
+                \*   "rot"
     MaxUser,    \* how many times a user acts
     AtollActs,  \* some of "pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"
     MaxTime,    \* how many ticks
@@ -103,7 +108,8 @@ FixNames == {}
 
 ASSUME /\ NFiles \in 1..2 /\ Level \in 1..2 /\ Guard \in BOOLEAN /\ MaxUser \in Nat /\ MaxTime \in Nat
        /\ Retention \in Nat /\ NIno >= NFiles /\ MaxOps \in Nat
-       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock"}
+       /\ UserActs \subseteq {"del", "rep", "edit", "new", "tedit", "tkeep", "trm", "tout", "lose", "ro", "stop", "clock",
+                                "rot"}
        /\ AtollActs \subseteq {"pass", "prune", "balance", "atonce", "inplace", "restore", "op", "to", "purge", "room", "older"}
        /\ Fixes \subseteq FixNames
 
@@ -116,10 +122,12 @@ RoomRsn == {"surplus", "rebalance", "overwritten"}
 LooksFirst(rsn) == rsn \in {"surplus", "rebalance"}
 
 VARIABLES
-    fs,     \* the disks: [obj |-> [Objs -> [d, ino, v, s |-> the version its size and modification time say]], root,
+    fs,     \* the disks: [obj |-> [Objs -> [d, ino, v, s |-> the version its size and modification time say,
+            \*   r |-> whether its bytes rotted]], root,
             \*   lk |-> [Disks -> [Files -> object or 0]],
             \*   tr |-> [OpIds -> object or 0]: what the trash path of each move holds, ds |-> [Disks -> state]]
-    cat,    \* the catalog: [cf |-> [Files -> [on, v, cfl]], cr |-> [Disks -> [Files -> [st, key, v]]],
+    cat,    \* the catalog: [cf |-> [Files -> [on, v, cfl]], cr |-> [Disks -> [Files -> [st, key, v]]], st one of none,
+            \*   ok, surplus, stale and corrupt,
             \*   ops |-> [OpIds -> operation], ent |-> [OpIds -> BOOLEAN]: a move's trash row, jobs |-> the queue,
             \*   newest |-> the newest time it saw, the wall clock's when it last journaled an operation]
     pc,     \* Atoll's process
@@ -135,7 +143,7 @@ vars == <<fs, cat, pc, w, ghost>>
 
 NoOp == [k |-> "", st |-> "", d |-> 0, f |-> 0, key |-> 0, src |-> "", rsn |-> "", exp |-> 0, v |-> 0, e |-> 0, o |-> 0, s |-> 0]
 NoRow == [st |-> "none", key |-> 0, v |-> 0]
-Dead == [d |-> 0, ino |-> 0, v |-> 0, s |-> 0]
+Dead == [d |-> 0, ino |-> 0, v |-> 0, s |-> 0, r |-> FALSE]
 Idle == [ph |-> "idle"]
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 
@@ -152,7 +160,8 @@ Expiry == IF Behind THEN HeldExp ELSE Wall + Retention
 (* At the start: file f has version f, its object 2f-1 on disk 1 and 2f on disk 2, inode f on each. *)
 Init ==
     /\ fs = [obj |-> [o \in Objs |-> IF o <= 2 * NFiles
-                                    THEN [d |-> 2 - (o % 2), ino |-> (o + 1) \div 2, v |-> (o + 1) \div 2, s |-> (o + 1) \div 2]
+                                    THEN [d |-> 2 - (o % 2), ino |-> (o + 1) \div 2, v |-> (o + 1) \div 2, s |-> (o + 1) \div 2,
+                                          r |-> FALSE]
                                     ELSE Dead],
              root |-> [d \in Disks |-> [f \in Files |-> 2 * f - 2 + d]],
              lk |-> [d \in Disks |-> [f \in Files |-> IF Guard THEN 2 * f - 2 + d ELSE 0]],
@@ -177,8 +186,10 @@ Names(F, o) == Cardinality({x \in Disks \X Files : F.root[x[1]][x[2]] = o})
 NameSet(F) == {<<"r", x[1], x[2], F.root[x[1]][x[2]]>> : x \in {y \in Disks \X Files : F.root[y[1]][y[2]] # 0}}
               \cup {<<"l", x[1], x[2], F.lk[x[1]][x[2]]>> : x \in {y \in Disks \X Files : F.lk[y[1]][y[2]] # 0}}
               \cup {<<"t", p, 0, F.tr[p]>> : p \in {q \in OpIds : F.tr[q] # 0}}
-(* what a step took the last of *)
-LostBy(F1, F2) == {F1.obj[o].v : o \in Refs(F1)} \ {F2.obj[o].v : o \in Refs(F2)}
+(* what a step took the last sound instance of: an object whose bytes rotted holds its version nowhere a read can
+   take it from (§16) *)
+Sound(F) == {o \in Refs(F) : ~F.obj[o].r}
+LostBy(F1, F2) == {F1.obj[o].v : o \in Sound(F1)} \ {F2.obj[o].v : o \in Sound(F2)}
 FreeInos(F, d) == {i \in Inos : ~\E o \in Refs(F) : F.obj[o].d = d /\ F.obj[o].ino = i}
 (* an object no name leads to is no state of the disk *)
 Canon(F) == [F EXCEPT !.obj = [o \in Objs |-> IF o \in Refs(F) THEN F.obj[o] ELSE Dead]]
@@ -201,7 +212,7 @@ RemovedAtOnce(d, f) == \E p \in OpIds : cat.ops[p].k = "rmroot" /\ cat.ops[p].st
    deleted around Atoll, as the guard then sends it to the trash, deleted (§17); not in a link whose data is an entry of
    the trash, Atoll's own move, nor in one whose copy a user replaced, an old version, which goes there overwritten:
    its disk's row names another inode, the replacement a pass saw, whatever became of that one since *)
-InPool(F, f, v) == \E o \in Refs(F) : F.obj[o].v = v
+InPool(F, f, v) == \E o \in Sound(F) : F.obj[o].v = v
                        /\ \E d \in Disks : (F.root[d][f] = o /\ ~RemovedAtOnce(d, f))
                                            \/ (F.lk[d][f] = o /\ F.root[d][f] = 0 /\ ~\E p \in OpIds : F.tr[p] = o
                                                /\ (cat.cr[d][f].st = "none" \/ cat.cr[d][f].key = F.obj[o].ino))
@@ -239,7 +250,7 @@ Blind(F, e, looked) ==
     LET f == cat.ops[e].f
         v == fs.obj[fs.tr[e]].v
     IN IF ~looked /\ LooksFirst(cat.ops[e].rsn) /\ ghost.uv[f] = v
-          /\ ~\E d \in Disks : F.ds[d] # "miss" /\ F.root[d][f] # 0 /\ F.obj[F.root[d][f]].v = v
+          /\ ~\E d \in Disks : F.ds[d] # "miss" /\ F.root[d][f] # 0 /\ F.obj[F.root[d][f]].v = v /\ ~F.obj[F.root[d][f]].r
        THEN {"blind"} ELSE {}
 
 NewOp(p, op) == cat' = [cat EXCEPT !.ops[p] = op, !.newest = Later]
@@ -273,16 +284,17 @@ UDel(d, f) ==
 UWrite(a, d, f) ==
     /\ UserStep(a) /\ Up(d) /\ w.no <= NObj /\ FreeInos(fs, d) # {}
     /\ IF a = "rep" THEN fs.root[d][f] # 0 ELSE fs.root[d][f] = 0
-    /\ LET F == [fs EXCEPT !.obj[w.no] = [d |-> d, ino |-> Min(FreeInos(fs, d)), v |-> w.nv, s |-> w.nv], !.root[d][f] = w.no]
+    /\ LET F == [fs EXCEPT !.obj[w.no] = [d |-> d, ino |-> Min(FreeInos(fs, d)), v |-> w.nv, s |-> w.nv, r |-> FALSE],
+                           !.root[d][f] = w.no]
        IN /\ fs' = Canon(F)
           /\ ghost' = UserGhost(F, [ghost.uv EXCEPT ![f] = w.nv])
           /\ w' = [w EXCEPT !.users = @ + 1, !.nv = @ + 1, !.no = @ + 1]
     /\ UNCHANGED <<cat, pc>>
 
-(* an edit in place: the same inode, a new version, its change time moved *)
+(* an edit in place: the same inode, a new version, its change time moved, the file written anew *)
 UEdit(d, f) ==
     /\ UserStep("edit") /\ Up(d) /\ fs.root[d][f] # 0
-    /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].v = w.nv, !.obj[fs.root[d][f]].s = w.nv]
+    /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].v = w.nv, !.obj[fs.root[d][f]].s = w.nv, !.obj[fs.root[d][f]].r = FALSE]
        IN /\ fs' = Canon(F)
           /\ ghost' = UserGhost(F, [ghost.uv EXCEPT ![f] = w.nv])
           /\ w' = [w EXCEPT !.users = @ + 1, !.nv = @ + 1]
@@ -295,16 +307,30 @@ UTrash(a, p) ==
     /\ LET o == fs.tr[p]
            d == fs.obj[o].d
            f == cat.ops[p].f
-           F == CASE a = "tedit" -> [fs EXCEPT !.obj[o].v = w.nv, !.obj[o].s = w.nv]
-                  [] a = "tkeep" -> [fs EXCEPT !.obj[o].v = w.nv]
+           F == CASE a = "tedit" -> [fs EXCEPT !.obj[o].v = w.nv, !.obj[o].s = w.nv, !.obj[o].r = FALSE]
+                  [] a = "tkeep" -> [fs EXCEPT !.obj[o].v = w.nv, !.obj[o].r = FALSE]
                   [] a = "trm" -> [fs EXCEPT !.tr[p] = 0]
                   [] a = "tout" -> [fs EXCEPT !.tr[p] = 0, !.root[d][f] = o]
            g == UserGhost(F, IF a = "tout" THEN [ghost.uv EXCEPT ![f] = fs.obj[o].v] ELSE ghost.uv)
-       IN /\ a = "tout" => fs.root[d][f] = 0
+       \* an entry whose bytes rotted, taken back by hand, which a pass takes for the file's, is left out (Scrub.tla's)
+       IN /\ a = "tout" => fs.root[d][f] = 0 /\ ~fs.obj[o].r
           /\ fs' = Canon(F)
           /\ ghost' = IF a = "tedit" /\ cat.ops[p].src = "root" THEN [g EXCEPT !.te = @ \cup {<<p, w.nv>>}] ELSE g
           /\ w' = [w EXCEPT !.users = @ + 1, !.nv = IF a \in {"tedit", "tkeep"} THEN @ + 1 ELSE @]
     /\ UNCHANGED <<cat, pc>>
+
+(* rot: a copy's bytes change on its disk, its size and times kept; a scrub finds it at once, between two commands as
+   it takes the pool's lock, the copy as its row says: its row corrupt, and its file with it (§16). Rot a scrub has
+   not found yet, and in a copy no longer as its row says, is Scrub.tla's. *)
+URot(d, f) ==
+    /\ UserStep("rot") /\ pc = Idle /\ Up(d) /\ fs.root[d][f] # 0 /\ ~fs.obj[fs.root[d][f]].r
+    /\ SameAsRow(d, f) /\ cat.cr[d][f].st \in {"ok", "surplus"}
+    /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].r = TRUE]
+       IN /\ fs' = F
+          /\ ghost' = UserGhost(F, ghost.uv)
+    /\ cat' = [cat EXCEPT !.cr[d][f].st = "corrupt"]
+    /\ w' = [w EXCEPT !.users = @ + 1]
+    /\ UNCHANGED pc
 
 (* a disk unmounted, its mount point empty, or mounted read-only; it comes back by itself (UBack) *)
 UDisk(a, d) ==
@@ -338,7 +364,7 @@ Tick ==
     /\ UNCHANGED <<fs, cat, pc, ghost>>
 
 World ==
-    \/ \E d \in Disks, f \in Files : UDel(d, f) \/ UWrite("rep", d, f) \/ UWrite("new", d, f) \/ UEdit(d, f)
+    \/ \E d \in Disks, f \in Files : UDel(d, f) \/ UWrite("rep", d, f) \/ UWrite("new", d, f) \/ UEdit(d, f) \/ URot(d, f)
     \/ \E p \in OpIds : UTrash("tedit", p) \/ UTrash("tkeep", p) \/ UTrash("trm", p) \/ UTrash("tout", p)
     \/ \E d \in Disks : UDisk("lose", d) \/ UDisk("ro", d) \/ UBack(d)
     \/ UStop \/ UClock \/ Tick
@@ -367,12 +393,12 @@ TrashedRows(op) ==
     IN [cf |-> IF op.rsn = "deleted" /\ \A e \in Disks : cr2[e][op.f].st = "none"
                THEN [cat.cf EXCEPT ![op.f].on = FALSE] ELSE cat.cf,
         cr |-> cr2]
-(* §17.4: a restored copy, a user copy, ok, as the move found it; the file made again when the catalog had none, a
-   conflict when it holds another version *)
-RestoredRows(op, ino, v) ==
+(* §17.4: a restored copy, a user copy, ok, as the move found it, or corrupt when its bytes rotted, as a scrub finds
+   it at once; the file made again when the catalog had none, a conflict when it holds another version *)
+RestoredRows(op, ino, v, r) ==
     [cf |-> IF ~cat.cf[op.f].on THEN [cat.cf EXCEPT ![op.f] = [on |-> TRUE, v |-> v, cfl |-> FALSE]]
             ELSE IF cat.cf[op.f].v # v THEN [cat.cf EXCEPT ![op.f].cfl = TRUE] ELSE cat.cf,
-     cr |-> [cat.cr EXCEPT ![op.d][op.f] = [st |-> "ok", key |-> ino, v |-> v]]]
+     cr |-> [cat.cr EXCEPT ![op.d][op.f] = [st |-> IF r THEN "corrupt" ELSE "ok", key |-> ino, v |-> v]]]
 
 RepStep ==
     /\ pc.ph = "rep" /\ RepTodo # {}
@@ -415,7 +441,7 @@ RepStep ==
                  /\ UNCHANGED <<fs, pc, ghost>>
             [] op.k = "restore" ->
                  LET T == fs.root[d][op.f]
-                     rows == RestoredRows(op, op.key, fs.obj[T].v)
+                     rows == RestoredRows(op, op.key, fs.obj[T].v, fs.obj[T].r)
                  \* the path alone holds the entry's inode: it finishes only with the entry's size and time, as a
                  \* file written there since is not the entry, and stays, as a path is anyone's
                  IN IF EntryIs(T, op.e) /\ Seen(fs.tr[op.e], op.key) # "same"
@@ -572,12 +598,14 @@ JobRun ==
                /\ pc' = [ph |-> "lgs"] /\ UNCHANGED <<fs, cat, w, ghost>>
           ELSE IF j.k = "trash" /\ cat.cr[j.d][j.f].st # "none"
           THEN TJournal(j.d, j.f, "root", j.rsn, pc) /\ UNCHANGED <<fs, w, ghost>>
-          ELSE IF j.k = "copy" /\ fs.root[j.d][j.f] = 0 /\ SameAsRow(j.from, j.f) /\ cat.cr[j.d][j.f].st = "none"
+          \* the source as its row says, not corrupt: a copy from a corrupt one fails its hashes (§16)
+          ELSE IF j.k = "copy" /\ fs.root[j.d][j.f] = 0 /\ SameAsRow(j.from, j.f) /\ cat.cr[j.from][j.f].st # "corrupt"
+                  /\ cat.cr[j.d][j.f].st = "none"
                   /\ w.no <= NObj /\ FreeInos(fs, j.d) # {}
           THEN LET o == w.no
                    i == Min(FreeInos(fs, j.d))
                    v == cat.cr[j.from][j.f].v
-               IN /\ AtollFs([fs EXCEPT !.obj[o] = [d |-> j.d, ino |-> i, v |-> v, s |-> fs.obj[fs.root[j.from][j.f]].s],
+               IN /\ AtollFs([fs EXCEPT !.obj[o] = [d |-> j.d, ino |-> i, v |-> v, s |-> fs.obj[fs.root[j.from][j.f]].s, r |-> FALSE],
                                      !.root[j.d][j.f] = o], 0)
                   /\ cat' = [cat EXCEPT !.cr[j.d][j.f] = [st |-> "ok", key |-> i, v |-> v], !.jobs = Tail(@)]
                   /\ w' = [w EXCEPT !.no = @ + 1]
@@ -745,7 +773,8 @@ RsMove ==
                   /\ ghost' = [ghost EXCEPT !.uv[op.f] = fs.obj[T].v,
                                             !.kept = {k \in @ : k[1] # op.f \/ fs.obj[T].v = ghost.uv[op.f]},
                                             !.flags = AtollFlags([fs EXCEPT !.tr[op.e] = 0, !.root[op.d][op.f] = T], q)]
-                  /\ pc' = [ph |-> "rc", p |-> q, o |-> T, ino |-> fs.obj[T].ino, v |-> fs.obj[T].v] /\ UNCHANGED cat
+                  /\ pc' = [ph |-> "rc", p |-> q, o |-> T, ino |-> fs.obj[T].ino, v |-> fs.obj[T].v, r |-> fs.obj[T].r]
+                  /\ UNCHANGED cat
              ELSE \* changed, or path-taken: undone, the entry stays
                   /\ cat' = [cat EXCEPT !.ops[q] = Undone(q)] /\ pc' = Idle /\ UNCHANGED <<fs, ghost>>
     /\ UNCHANGED w
@@ -753,7 +782,7 @@ RsCommit ==
     /\ pc.ph = "rc"
     /\ LET q == pc.p
            op == cat.ops[q]
-           rows == RestoredRows(op, pc.ino, pc.v)
+           rows == RestoredRows(op, pc.ino, pc.v, pc.r)
        IN /\ cat' = [cat EXCEPT !.ops[q] = Done(q), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr]
           /\ ghost' = [ghost EXCEPT !.flags = IF pc.o # cat.ops[op.e].o THEN @ \cup {"restore-other"} ELSE @]
     /\ pc' = Idle
@@ -781,13 +810,14 @@ TsCopy ==
            e == Other(op.d)
            T == fs.tr[p]
        IN /\ Writable(e)
-          /\ IF InTrash(p) /\ Readable(op.d) /\ EntryIs(T, p) /\ fs.root[e][op.f] = 0 /\ cat.cr[e][op.f].st = "none"
+          \* an entry whose bytes rotted fails the copy's check against its hash: nothing is made (trash.restoreTo)
+          /\ IF InTrash(p) /\ Readable(op.d) /\ EntryIs(T, p) /\ ~fs.obj[T].r /\ fs.root[e][op.f] = 0 /\ cat.cr[e][op.f].st = "none"
                 /\ w.no <= NObj /\ FreeInos(fs, e) # {}
              THEN LET o == w.no
                       i == Min(FreeInos(fs, e))
                       v == fs.obj[T].v
-                      F == [fs EXCEPT !.obj[o] = [d |-> e, ino |-> i, v |-> v, s |-> fs.obj[T].s], !.root[e][op.f] = o]
-                      rows == RestoredRows([op EXCEPT !.d = e], i, v)
+                      F == [fs EXCEPT !.obj[o] = [d |-> e, ino |-> i, v |-> v, s |-> fs.obj[T].s, r |-> FALSE], !.root[e][op.f] = o]
+                      rows == RestoredRows([op EXCEPT !.d = e], i, v, FALSE)
                   IN \* the user asked it back on that disk: the version a user has at the path once it is there
                      /\ fs' = F
                      /\ cat' = [cat EXCEPT !.cf = rows.cf, !.cr = rows.cr]
@@ -803,10 +833,11 @@ TsCopy ==
 (* §17, §17.4 A purge: what its mode reaches, each entry once, but none the reprise of the same run sent there. *)
 (* What the catalog says of the version a surplus or rebalance entry holds (trash.backings): its file still has it;
    and the other disk has a copy that vouches for it, ok, with that version, on a disk the session can read, the file
-   not in conflict, as prune asks of the copy that stays (§17.3). *)
+   neither in conflict nor corrupt, as prune asks of the copy that stays (§17.3; trash.vouchedFor). *)
 Live(op) == cat.cf[op.f].on /\ cat.cf[op.f].v = op.v
+Corrupt(f) == \E d \in Disks : cat.cr[d][f].st = "corrupt"
 Vouched(op) == LET e == Other(op.d) IN
-               Readable(e) /\ ~cat.cf[op.f].cfl /\ cat.cr[e][op.f].st = "ok" /\ cat.cr[e][op.f].v = op.v
+               Readable(e) /\ ~cat.cf[op.f].cfl /\ ~Corrupt(op.f) /\ cat.cr[e][op.f].st = "ok" /\ cat.cr[e][op.f].v = op.v
 (* an entry that waits, for every mode: its file is still there, and no copy vouches for it *)
 Waits(op) == LooksFirst(op.rsn) /\ Live(op) /\ ~Vouched(op)
 Reaches(mode, p) ==
@@ -921,6 +952,8 @@ TypeOK ==
     /\ w.back \in 0..w.now /\ cat.newest \in 0..MaxTime
     /\ \A p \in OpIds : cat.ops[p].st \in {"", "planned", "done", "undone"}
     /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost", "blind"}
+    /\ \A o \in Objs : fs.obj[o].r \in BOOLEAN
+    /\ \A d \in Disks, f \in Files : cat.cr[d][f].st \in {"none", "ok", "surplus", "stale", "corrupt"}
 
 (* §17, invariants 1 and 10: Atoll never takes the last of a version it must keep: the one a user has at a path; one
    a user deleted while the pool held it elsewhere, for the retention; an entry deleted, within its retention.
