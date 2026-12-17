@@ -61,6 +61,24 @@ func RestoredTo(ctx context.Context, db *sql.DB, disk, path, fileKey string) (bo
 	return is, nil
 }
 
+// restoredInPlaceSQL finds the operation through the index of the operations by disk and inode: a restore, which
+// only atoll trash restore journals, with its restore event in the same transaction.
+const restoredInPlaceSQL = `
+	SELECT EXISTS(SELECT 1 FROM ops o WHERE o.disk_id = ?1 AND o.file_key = ?2 AND o.kind = 'restore' AND o.state = 'done' AND o.path = ?3)`
+
+// RestoredInPlace says whether the copy a row records at a path of a disk, with that inode, is the one an atoll trash
+// restore put back in place there, as the journal tells: an operation restore of that disk, done, at that path, of
+// the entry with that inode (specs.md §17.4). Its user put that version there: set aside, it stands beside a change of
+// another copy as a change of theirs (specs.md §15.4; flaw 104 of conformance/models/README.md, the maintainer's
+// remedy restore-decided).
+func RestoredInPlace(ctx context.Context, db *sql.DB, disk, path, fileKey string) (bool, error) {
+	var is bool
+	if err := db.QueryRowContext(ctx, restoredInPlaceSQL, disk, fileKey, []byte(path)).Scan(&is); err != nil {
+		return false, fmt.Errorf("journal: %w", err)
+	}
+	return is, nil
+}
+
 // FinishRestoreTo says that a copy of a trash entry is at its path on another disk. It is recorded as a restored copy
 // is (FinishRestore), and the entry stays in its trash.
 func FinishRestoreTo(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewCopy, links *Links) error {

@@ -131,6 +131,9 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
 				return nil, nil, err
 			}
+			if mc.Restored, err = p.restoredInPlace(ctx, f, c); err != nil {
+				return nil, nil, err
+			}
 		}
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
@@ -169,6 +172,20 @@ func (p *pass) chosen(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRo
 		return true, nil
 	}
 	restored, err := catalog.RestoredTo(ctx, p.db, c.Disk, c.Place(f), c.FileKey.String)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return restored, nil
+}
+
+// restoredInPlace says that a copy set aside is the one atoll trash restore put back in place, whose row has the
+// inode of its entry, which its operation journaled (specs.md §17.4): beside a change of another copy, its own content
+// is a conflict (flaw 104 of conformance/models/README.md, the maintainer's remedy restore-decided).
+func (p *pass) restoredInPlace(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if !c.FileKey.Valid {
+		return false, nil
+	}
+	restored, err := catalog.RestoredInPlace(ctx, p.db, c.Disk, c.Place(f), c.FileKey.String)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}

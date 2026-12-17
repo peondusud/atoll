@@ -1453,7 +1453,8 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 	return summary, nil
 }
 
-// backing is what the catalog says of the version an entry surplus, rebalance or renamed holds (specs.md §17).
+// backing is what the catalog says of the version an entry holds (specs.md §17): any file that holds it for a
+// surplus, rebalance or renamed entry, the file at its path alone for another reason (flaw 105).
 type backing struct {
 	// files are the files that hold it, by id, each with a copy neither found gone nor still to make: the file at the
 	// entry's path when that file holds it, and that file alone; with no such file there, every file that does, as a
@@ -1522,8 +1523,11 @@ func vouchedFor(f *catalog.FileRow, disk string, present func(id string) bool) b
 
 // backings asks the catalog what backs each entry given, by its operation: the file at its path, through the index of
 // the paths, when that file holds its version, and that file alone, which backs it only while it counts (lives); and
-// with no such file at its path, the files that hold it, read once for all the entries together, as no index holds the
-// files by their hash. An entry with no hash holds a version nothing can be compared with, and no file backs it.
+// with no such file at its path, for a surplus, rebalance or renamed entry, the files that hold it, read once for all
+// the entries together, as no index holds the files by their hash. An entry of another reason has the file at its path
+// alone, which has its version again, as atoll trash restore --to makes it (flaw 105 of conformance/models/README.md,
+// the maintainer's remedy same-version-looked): what other files hold the same bytes says nothing of it. An entry with
+// no hash holds a version nothing can be compared with, and no file backs it.
 func backings(ctx context.Context, db *sql.DB, present func(id string) bool, entries []*catalog.TrashEntry) (map[int64]*backing, error) {
 	out := make(map[int64]*backing, len(entries))
 	var elsewhere []*catalog.TrashEntry
@@ -1544,6 +1548,9 @@ func backings(ctx context.Context, db *sql.DB, present func(id string) bool, ent
 			if lives(f) {
 				out[e.OpID] = &backing{files: []int64{f.ID}, vouched: vouchedFor(f, e.Disk, present)}
 			}
+			continue
+		}
+		if !solver.LooksFirst(e.Reason) {
 			continue
 		}
 		elsewhere = append(elsewhere, e)
@@ -1573,12 +1580,13 @@ func backings(ctx context.Context, db *sql.DB, present func(id string) bool, ent
 	return out, nil
 }
 
-// choosePurge makes the choice of what a purge reaches, then asks the catalog what backs each surplus, rebalance or
-// renamed entry it would take, whatever for: its time, an age or room. One whose file is still there with no copy that
-// vouches for it waits, and one whose file is gone never goes for room: the choice is made again without them, so that
-// another may go for room in their place. Each entry is asked once, and only an entry about to go is asked (specs.md
-// §17; conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked; the maintainer, 2026-12-09).
-// entryOf gives an entry by its operation. It gives what it asked, by operation.
+// choosePurge makes the choice of what a purge reaches, then asks the catalog what backs each entry it would take,
+// whatever for: its time, an age or room. One whose file is still there with no copy that vouches for it waits, and a
+// surplus, rebalance or renamed one whose file is gone never goes for room: the choice is made again without them, so
+// that another may go for room in their place. An entry of another reason waits only while the file at its path has its
+// version, and goes as before otherwise. Each entry is asked once, and only an entry about to go is asked (specs.md
+// §17; conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked; the maintainer, 2026-12-09; flaw
+// 105, his remedy same-version-looked). entryOf gives an entry by its operation. It gives what it asked, by operation.
 func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, in *solver.PurgeInput, entryOf func(op int64) (*catalog.TrashEntry, error)) (*solver.PurgeResult, map[int64]*backing, error) {
 	at := make(map[int64]int, len(in.Entries))
 	for i := range in.Entries {
@@ -1594,7 +1602,7 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 		again := false
 		for _, c := range choice.Purge {
 			i, ok := at[c.OpID]
-			if asked[c.OpID] != nil || !ok || !solver.LooksFirst(in.Entries[i].Reason) {
+			if asked[c.OpID] != nil || !ok {
 				continue
 			}
 			e, err := entryOf(c.OpID)
@@ -1604,7 +1612,7 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 			if e == nil {
 				// Gone since the list was read: nothing backs what is no longer there.
 				asked[c.OpID] = &backing{}
-				in.Entries[i].Unbacked, again = true, true
+				in.Entries[i].Unbacked, again = solver.LooksFirst(in.Entries[i].Reason), true
 				continue
 			}
 			ask = append(ask, e)
@@ -1616,8 +1624,9 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 		for _, e := range ask {
 			b, i := got[e.OpID], at[e.OpID]
 			asked[e.OpID] = b
-			in.Entries[i].Live, in.Entries[i].Unbacked = len(b.files) > 0, !b.vouched
-			again = again || !b.vouched
+			in.Entries[i].Live = len(b.files) > 0
+			in.Entries[i].Unbacked = !b.vouched && (in.Entries[i].Live || solver.LooksFirst(in.Entries[i].Reason))
+			again = again || in.Entries[i].Unbacked
 		}
 		if !again {
 			return choice, asked, nil
@@ -1639,14 +1648,15 @@ func (s *Session) tellWaiting(asked map[int64]*backing) {
 	}
 }
 
-// purgeFor purges an entry a purge reached, with what the catalog said backs it when it is surplus, rebalance or
-// renamed. One whose file is still there goes only once a look at the copies that vouch for it finds one that is what
+// purgeFor purges an entry a purge reached, with what the catalog said backs it. One whose file is still there, any
+// file that holds its version for a surplus, rebalance or renamed entry, the file at its path for another reason (flaw
+// 105), goes only once a look at the copies that vouch for it finds one that is what
 // its row says, right before, for each file that holds its version: the catalog's word may be a whole pass old, as a
 // user who deleted those copies directly since leaves it, and the entry is then the deleted file's last data, which
 // keeps it to its retention. It stays, changed, as the purge of the SSD cache's transfer leaves its copy (specs.md §17,
 // §19; conformance/models/README.md, flaw 28). The look wakes those disks, for an entry that goes by its age or
 // --older-than as for one that goes for room (the maintainer, 2026-12-10). An entry whose file is gone, and one of
-// another reason, go with no look.
+// another reason whose file at its path has another version, go with no look.
 func (s *Session) purgeFor(ctx context.Context, e *catalog.TrashEntry, b *backing) (string, error) {
 	if b != nil && len(b.files) > 0 && s.apply && s.writable(e.Disk) {
 		held, err := s.heldElsewhere(ctx, e, b)
@@ -1822,17 +1832,15 @@ type diskRoom struct {
 	id    string
 	rows  []int64
 	stays bool
-	// asked is what the catalog said backs each of those entries that is surplus, rebalance or renamed, by row.
+	// asked is what the catalog said backs each of those entries, by row.
 	asked map[int64]*backing
 }
 
-// pageBackings asks the catalog what backs each entry of a page that is surplus, rebalance or renamed, by operation.
+// pageBackings asks the catalog what backs each entry of a page, by operation.
 func pageBackings(ctx context.Context, db *sql.DB, present func(id string) bool, page []catalog.TrashEntry) (map[int64]*backing, error) {
-	var ask []*catalog.TrashEntry
+	ask := make([]*catalog.TrashEntry, len(page))
 	for i := range page {
-		if solver.LooksFirst(page[i].Reason) {
-			ask = append(ask, &page[i])
-		}
+		ask[i] = &page[i]
 	}
 	return backings(ctx, db, present, ask)
 }

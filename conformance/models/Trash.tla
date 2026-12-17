@@ -129,7 +129,8 @@ VARIABLES
     cat,    \* the catalog: [cf |-> [Files -> [on, v, cfl]], cr |-> [Disks -> [Files -> [st, key, v]]], st one of none,
             \*   ok, surplus, stale and corrupt,
             \*   ops |-> [OpIds -> operation], ent |-> [OpIds -> BOOLEAN]: a move's trash row, jobs |-> the queue,
-            \*   newest |-> the newest time it saw, the wall clock's when it last journaled an operation]
+            \*   newest |-> the newest time it saw, the wall clock's when it last journaled an operation,
+            \*   rsd |-> the copies a restore put back in place that no pass decided since, <<disk, file>>]
     pc,     \* Atoll's process
     w,      \* [now, users, nv |-> the next version, no |-> the next object, ses |-> [Disks -> state]: each disk as
             \*   the session of the command that runs found it at its start, missing once lost in it, back |-> how far
@@ -171,7 +172,7 @@ Init ==
               cr |-> [d \in Disks |-> [f \in Files |-> [st |-> IF d = 1 /\ Level = 1 THEN "surplus" ELSE "ok", key |-> f, v |-> f]]],
               ops |-> [p \in OpIds |-> NoOp],
               ent |-> [p \in OpIds |-> FALSE],
-              jobs |-> <<>>, newest |-> 0]
+              jobs |-> <<>>, newest |-> 0, rsd |-> {}]
     /\ pc = Idle
     /\ w = [now |-> 0, users |-> 0, nv |-> NFiles + 1, no |-> 2 * NFiles + 1, ses |-> [d \in Disks |-> "on"], back |-> 0]
     /\ ghost = [udest |-> {}, kept |-> {}, uv |-> [f \in Files |-> f], te |-> {}, flags |-> {}]
@@ -443,9 +444,12 @@ RepStep ==
                  LET T == fs.root[d][op.f]
                      rows == RestoredRows(op, op.key, fs.obj[T].v, fs.obj[T].r)
                  \* the path alone holds the entry's inode: it finishes only with the entry's size and time, as a
-                 \* file written there since is not the entry, and stays, as a path is anyone's
+                 \* file written there since is not the entry, and stays, as a path is anyone's; done, it is a restore
+                 \* as any other for the pass that first sees it (restore-decided: catalog.RestoredInPlace reads the
+                 \* operation done, whoever finished it)
                  IN IF EntryIs(T, op.e) /\ Seen(fs.tr[op.e], op.key) # "same"
-                    THEN /\ cat' = [cat EXCEPT !.ops[p] = Done(p), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr]
+                    THEN /\ cat' = [cat EXCEPT !.ops[p] = Done(p), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr,
+                                               !.rsd = @ \cup {<<d, op.f>>}]
                          /\ ghost' = [ghost EXCEPT
                                       !.flags = IF T # cat.ops[op.e].o /\ cat.ops[op.e].o \in Refs(fs) THEN @ \cup {"restore-other"} ELSE @]
                          /\ UNCHANGED <<fs, pc>>
@@ -476,6 +480,8 @@ RepEnd ==
     /\ UNCHANGED <<fs, w, ghost>>
 
 -----------------------------------------------------------------------------
+(* restore-decided (flaw 104): a pass's decision of a file takes in the copies a restore put back in place *)
+Undecided(f) == {x \in cat.rsd : x[2] # f}
 (* §15.12 A pass, simplified: each file decided from what its disks hold, both mounted (a disk away holds its
    decisions), then its jobs, then the link guard. *)
 Decide ==
@@ -483,6 +489,10 @@ Decide ==
     /\ LET f == Min(pc.todo)
            Stale == {d \in Rows(f) : cat.cr[d][f].st = "stale"}
            Changed == {d \in Rows(f) : fs.root[d][f] # 0 /\ ~SameAsRow(d, f)}
+           \* restore-decided, the maintainer's remedy of flaw 104 of README.md (2026-12-17): a copy a restore put back
+           \* in place that no pass decided since, as the restore left it, is a changed copy beside one changed that no
+           \* pass decided: another version than the restored one is a conflict, every version kept where it is
+           Restored == {d \in Rows(f) : <<d, f>> \in cat.rsd /\ fs.root[d][f] # 0 /\ SameAsRow(d, f)}
            Gone == {d \in Rows(f) : fs.root[d][f] = 0}
            New == {d \in Disks \ Rows(f) : fs.root[d][f] # 0}
            \* a new decision of the file: every queued job of it goes first, as what they were for no longer holds, but
@@ -494,13 +504,16 @@ Decide ==
        IN /\ pc' = [pc EXCEPT !.todo = @ \ {f}]
           /\ IF ~(Writable(1) /\ Writable(2)) \/ cat.cf[f].cfl THEN UNCHANGED cat
              ELSE CASE Changed # {} ->
-                       \* two changed, or a stale copy changed: a conflict, every version kept
-                       IF Cardinality(Changed) = 2 \/ Changed \cap Stale # {} THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE, !.jobs = rest]
+                       \* two changed, a stale copy changed, or one changed beside a copy a restore put back of
+                       \* another version: a conflict, every version kept
+                       IF \/ Cardinality(Changed) = 2 \/ Changed \cap Stale # {}
+                          \/ \E r \in Restored, c \in Changed : cat.cr[r][f].v # fs.obj[fs.root[c][f]].v
+                       THEN cat' = [cat EXCEPT !.rsd = Undecided(f), !.cf[f].cfl = TRUE, !.jobs = rest]
                        ELSE LET d == CHOOSE x \in Changed : TRUE
                                 e == Other(d)
                                 o == fs.root[d][f]
                             IN \* §15.4: the other copy stale, refreshed through the trash; a copy gone beside it made again
-                               cat' = [cat EXCEPT
+                               cat' = [cat EXCEPT !.rsd = Undecided(f),
                                  !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
                                  !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v],
                                  !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
@@ -510,16 +523,16 @@ Decide ==
                                           ELSE rest]
                   [] Gone \ Stale # {} ->
                        IF Gone = Rows(f)
-                       THEN cat' = [cat EXCEPT !.cr = [d \in Disks |-> [cat.cr[d] EXCEPT ![f] = NoRow]], !.cf[f].on = FALSE,
+                       THEN cat' = [cat EXCEPT !.rsd = Undecided(f), !.cr = [d \in Disks |-> [cat.cr[d] EXCEPT ![f] = NoRow]], !.cf[f].on = FALSE,
                                                !.jobs = rest]
                        ELSE LET d == CHOOSE x \in Gone \ Stale : TRUE
                             IN \* §15.5: the deletion reaches the other copy, unchanged since in sync, through the trash
-                               cat' = [cat EXCEPT !.cr[d][f] = NoRow,
+                               cat' = [cat EXCEPT !.rsd = Undecided(f), !.cr[d][f] = NoRow,
                                          !.jobs = rest \o <<[k |-> "trash", d |-> Other(d), f |-> f, rsn |-> "deleted", from |-> 0]>>]
                   [] Gone # {} ->
                        \* a stale copy gone is no deletion: it is made again from the current one
                        LET d == CHOOSE x \in Gone : TRUE
-                       IN cat' = [cat EXCEPT !.cr[d][f] = NoRow, !.jobs = rest \o copyTo(d, Other(d))]
+                       IN cat' = [cat EXCEPT !.rsd = Undecided(f), !.cr[d][f] = NoRow, !.jobs = rest \o copyTo(d, Other(d))]
                   [] New # {} ->
                        LET d == CHOOSE x \in New : TRUE
                            e == Other(d)
@@ -532,7 +545,7 @@ Decide ==
                            again == cat.cf[f].on /\ \E i \in 1..Len(cat.jobs) :
                                         cat.jobs[i].f = f /\ cat.jobs[i].k = "trash" /\ cat.jobs[i].rsn = "deleted"
                        IN IF again /\ cat.cf[f].v # fs.obj[o].v
-                          THEN cat' = [cat EXCEPT
+                          THEN cat' = [cat EXCEPT !.rsd = Undecided(f),
                                  !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
                                  !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v],
                                  !.cr[e][f] = IF e \notin Rows(f) THEN @ ELSE IF fs.root[e][f] = 0 THEN NoRow ELSE [@ EXCEPT !.st = "stale"],
@@ -541,11 +554,11 @@ Decide ==
                                           ELSE IF e \in Rows(f) \/ queuedTo(e) THEN rest \o copyTo(e, d)
                                           ELSE rest]
                           ELSE IF again
-                          THEN cat' = [cat EXCEPT !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v], !.jobs = rest]
-                          ELSE IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.cf[f].cfl = TRUE]
-                          ELSE cat' = [cat EXCEPT !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
+                          THEN cat' = [cat EXCEPT !.rsd = Undecided(f), !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v], !.jobs = rest]
+                          ELSE IF cat.cf[f].on /\ cat.cf[f].v # fs.obj[o].v THEN cat' = [cat EXCEPT !.rsd = Undecided(f), !.cf[f].cfl = TRUE]
+                          ELSE cat' = [cat EXCEPT !.rsd = Undecided(f), !.cf[f] = [on |-> TRUE, v |-> fs.obj[o].v, cfl |-> FALSE],
                                                   !.cr[d][f] = [st |-> "ok", key |-> fs.obj[o].ino, v |-> fs.obj[o].v]]
-                  [] OTHER -> UNCHANGED cat
+                  [] OTHER -> cat' = [cat EXCEPT !.rsd = Undecided(f)]
     /\ UNCHANGED <<fs, w, ghost>>
 DecEnd ==
     /\ pc.ph = "dec" /\ pc.todo = {}
@@ -783,7 +796,8 @@ RsCommit ==
     /\ LET q == pc.p
            op == cat.ops[q]
            rows == RestoredRows(op, pc.ino, pc.v, pc.r)
-       IN /\ cat' = [cat EXCEPT !.ops[q] = Done(q), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr]
+       IN /\ cat' = [cat EXCEPT !.ops[q] = Done(q), !.ent[op.e] = FALSE, !.cf = rows.cf, !.cr = rows.cr,
+                                 !.rsd = @ \cup {<<op.d, op.f>>}]
           /\ ghost' = [ghost EXCEPT !.flags = IF pc.o # cat.ops[op.e].o THEN @ \cup {"restore-other"} ELSE @]
     /\ pc' = Idle
     /\ UNCHANGED <<fs, w>>
@@ -831,15 +845,19 @@ TsCopy ==
 
 -----------------------------------------------------------------------------
 (* §17, §17.4 A purge: what its mode reaches, each entry once, but none the reprise of the same run sent there. *)
-(* What the catalog says of the version a surplus or rebalance entry holds (trash.backings): its file still has it;
+(* What the catalog says of the version an entry holds (trash.backings): its file still has it, at its path, which is
+   the one file here;
    and the other disk has a copy that vouches for it, ok, with that version, on a disk the session can read, the file
    neither in conflict nor corrupt, as prune asks of the copy that stays (§17.3; trash.vouchedFor). *)
 Live(op) == cat.cf[op.f].on /\ cat.cf[op.f].v = op.v
 Corrupt(f) == \E d \in Disks : cat.cr[d][f].st = "corrupt"
 Vouched(op) == LET e == Other(op.d) IN
                Readable(e) /\ ~cat.cf[op.f].cfl /\ ~Corrupt(op.f) /\ cat.cr[e][op.f].st = "ok" /\ cat.cr[e][op.f].v = op.v
-(* an entry that waits, for every mode: its file is still there, and no copy vouches for it *)
-Waits(op) == LooksFirst(op.rsn) /\ Live(op) /\ ~Vouched(op)
+(* an entry that waits, for every mode: its file is still there with its version, and no copy vouches for it; of any
+   reason since same-version-looked, the maintainer's remedy of flaw 105 of README.md (2026-12-17): an entry whose
+   file has its version again, as restore --to makes it, is that version's last verified data once its copies turn
+   corrupt *)
+Waits(op) == Live(op) /\ ~Vouched(op)
 Reaches(mode, p) ==
     LET op == cat.ops[p]
     IN /\ ~Waits(op)
@@ -856,8 +874,9 @@ PgPick ==
                    op == cat.ops[p]
                    L == OwnLinks(p)
                    \* surplus-looked, for every mode: a surplus or rebalance entry whose file is still there goes only
-                   \* once a look finds its version at the file's path on another disk, as that copy's row says
-                   looks == LooksFirst(op.rsn) /\ Live(op)
+                   \* once a look finds its version at the file's path on another disk, as that copy's row says; and
+                   \* since same-version-looked (flaw 105), an entry of any reason whose file has its version again
+                   looks == Live(op)
                IN pc' = [ph |-> IF looks THEN "pk" ELSE "pl", e |-> p, links |-> L, lkd |-> looks, ret |-> [pc EXCEPT !.seen = @ \cup {p}]]
     /\ UNCHANGED <<fs, cat, w, ghost>>
 PgLook ==
@@ -954,6 +973,7 @@ TypeOK ==
     /\ ghost.flags \subseteq {"lost", "restore-other", "unjournaled", "edit-lost", "blind"}
     /\ \A o \in Objs : fs.obj[o].r \in BOOLEAN
     /\ \A d \in Disks, f \in Files : cat.cr[d][f].st \in {"none", "ok", "surplus", "stale", "corrupt"}
+    /\ cat.rsd \subseteq Disks \X Files
 
 (* §17, invariants 1 and 10: Atoll never takes the last of a version it must keep: the one a user has at a path; one
    a user deleted while the pool held it elsewhere, for the retention; an entry deleted, within its retention.

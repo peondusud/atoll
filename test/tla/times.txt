@@ -22,7 +22,8 @@
 # new the same day, likewise, and FlawClockLater and FlawClockRebuild, of flaws 94 and 95, the same day, likewise, and
 # FlawViewFolderKeyedNewLive and its twin with the gate, of flaw 96, the same day, likewise, and FlawViewRmdirFilledLive,
 # of flaw 102, on 2026-12-17, likewise, and FlawViewMvdirUndoneLive, of flaw 103, the same day, likewise, and
-# TrashCorrupt and FlawTrashRestoreEdited and FlawTrashRotRoom, of flaws 104 and 105, the same day, likewise.
+# TrashCorrupt and FlawTrashRestoreEdited and FlawTrashRotRoom, of flaws 104 and 105, the same day, likewise, then
+# TrashCorrupt again with the restore in place, and FlawTrashRotConflict, of flaw 105's second form, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -152,6 +153,7 @@
 289 TrashClockKilled
 3 FlawTrashRebalanced
 4 FlawTrashRestoreEdited
+8 FlawTrashRotConflict
 6 FlawTrashRotRoom
 15 FlawTrashSurplusAtOnce
 3 FlawTrashSurplusPruned
@@ -373,7 +375,7 @@
 19 SwapDirs
 11 SwapDirsTmp
 45 TrashAtOnce
-74 TrashCorrupt
+193 TrashCorrupt
 85 TrashDisks
 31 TrashGuard
 64 TrashGuardLive

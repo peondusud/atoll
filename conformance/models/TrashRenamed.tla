@@ -351,11 +351,12 @@ TJob(f, e) ==
 LooksFirst(rsn) == rsn \in {"surplus", "rebalance", "renamed"}
 Reached(i, m) == ent[i].on /\ m \in PurgeModes /\ (m = "older" \/ now >= ent[i].exp)
 (* trash.backings: the file at its path when that file has its hash, that file alone, while it lives; with no such
-   file there, every file that lives with its hash *)
+   file there, every file that lives with its hash, for a renamed entry; none for another reason, whose version only
+   the file at its path backs (same-version-looked, the maintainer's remedy of flaw 105 of README.md, 2026-12-17) *)
 Backing(i) ==
     LET here == {f \in Files : cf[f].on /\ cf[f].p = ent[i].p /\ (cf[f].h = ent[i].h \/ "path-hash" \in Out)}
     IN IF here # {} THEN {f \in here : Lives(f)}
-       ELSE {f \in Files : cf[f].on /\ cf[f].h = ent[i].h /\ Lives(f)}
+       ELSE IF LooksFirst(ent[i].rsn) THEN {f \in Files : cf[f].on /\ cf[f].h = ent[i].h /\ Lives(f)} ELSE {}
 Vouches(f, d, i) == d # ent[i].d /\ cc[f][d].st = "ok" /\ cc[f][d].ver /\ cc[f][d].p = cf[f].p /\ Up(d)
 VouchedFor(f, i) == cf[f].st = "ok" /\ \E d \in Disks : Vouches(f, d, i)
 (* trash.heldElsewhere: each file read again, its hash unchanged since backings read it, here the same step, and a
@@ -380,7 +381,7 @@ Destroy(i, m, looked) ==
 
 PurgeStart(i, m) ==
     /\ AtollIdle /\ Reached(i, m) /\ Up(ent[i].d)
-    /\ IF ~LooksFirst(ent[i].rsn) \/ Backing(i) = {}
+    /\ IF Backing(i) = {}
        THEN Destroy(i, m, FALSE) /\ UNCHANGED pg
        ELSE /\ \A f \in Backing(i) : VouchedFor(f, i)
             /\ HeldElsewhere(i)
