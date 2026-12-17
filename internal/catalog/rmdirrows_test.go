@@ -90,10 +90,10 @@ func TestTheRowsOfAFolderARemovalReadsAndDrops(t *testing.T) {
 					t.Fatal(err)
 				}
 				var left, other int
-				if err := b.sql().QueryRow("SELECT count(*) FROM entries WHERE disk_id = 't1'").Scan(&left); err != nil {
+				if err := b.sql().QueryRowContext(t.Context(), "SELECT count(*) FROM entries WHERE disk_id = 't1'").Scan(&left); err != nil {
 					t.Fatal(err)
 				}
-				if err := b.sql().QueryRow("SELECT count(*) FROM entries WHERE disk_id = 't2'").Scan(&other); err != nil {
+				if err := b.sql().QueryRowContext(t.Context(), "SELECT count(*) FROM entries WHERE disk_id = 't2'").Scan(&other); err != nil {
 					t.Fatal(err)
 				}
 				if (left == 0) != tc.gone || other != 1 {
