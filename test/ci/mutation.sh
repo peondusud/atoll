@@ -9,6 +9,7 @@
 # fails the run. Run from the root of the repository, with Go:
 #
 #   bash test/ci/mutation.sh [PACKAGE ...]     # the pure core when no package is named
+#   bash test/ci/mutation.sh nightly           # the pure core and alerts, as .github/workflows/mutation.yml runs it
 #   make mutation PKG=./internal/glob
 #
 # WORKERS mutants are tested at once, the CPUs by default, each test run with one CPU. A package of by_test runs, for
@@ -28,6 +29,8 @@ set -u
 # coverage shows its clause's body ran, or a later clause's: v0.6.0 counted every such condition not covered.
 gremlins_version=v0.7.0
 pure_core="./internal/glob ./internal/value ./internal/names ./internal/rules ./internal/config ./internal/integrity ./internal/solver"
+# Each night, beside the pure core, the packages whose run takes minutes (the maintainer, 2026-12-17, for alerts).
+nightly="$pure_core ./internal/alerts"
 # Every operator gremlins has, those it leaves off by default included.
 operators="--invert-assignments --invert-bitwise --invert-bwassign --invert-logical --invert-loopctrl --remove-self-assignments"
 # gremlins stops a mutant's go test past this many times its first run of the package's tests, and counts it timed
@@ -50,6 +53,9 @@ if [ $# -eq 0 ]; then
 	# One package a word, split on purpose.
 	# shellcheck disable=SC2086
 	set -- $pure_core
+elif [ $# -eq 1 ] && [ "$1" = nightly ]; then
+	# shellcheck disable=SC2086
+	set -- $nightly
 fi
 if [ -n "${MUTATION_LINES:-}" ] && ! echo "$MUTATION_LINES" | grep -qxE '[1-9][0-9]*-([1-9][0-9]*)?'; then
 	echo "MUTATION_LINES: want <from>-<to> or <from>-, such as 645-965, not $MUTATION_LINES" >&2

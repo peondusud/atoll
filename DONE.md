@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## `alerts` gated each night, 2026-12-17
+
+As the maintainer chose at about 21:35 UTC. `test/ci/mutation.sh nightly` mutates the pure core and `alerts`, which `.github/workflows/mutation.yml` runs when no package is named; with no argument the script still takes the pure core alone, as `make mutation` without `PKG`. Measured on a097e8ea, 4 workers, 3 min 33 s: 312 killed, 29 lived, 12 not covered, one timed out, 91.50 % and 96.60 %, as on 838f393b. The gate in `test/ci/gates.txt` is 90 and 96: 91 would leave one mutant of margin, 90 leaves 5, and 96 leaves 2. `test/ci/mutation-gate.sh` passes the measure's log against it. Written in specs.md §27.
+
 ## The maintainer's answers of 2026-12-17, at about 21:35 UTC
 
 Every line of `CONFIRM.md`, 169 to 232 (`git show 6d287dd0:CONFIRM.md`), each the recommended answer, in seven dialogs, and one decision:
