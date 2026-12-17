@@ -1698,14 +1698,34 @@ ViewBackFile(f, d, P, Q) ==
              rows |-> [Behind(f, d, q) EXCEPT ![d] = IF here.st = "ok" THEN [here EXCEPT !.old = None] ELSE here]]
        ELSE [path |-> cf[f].path, rows |-> cc[f]]
 
+(* jobs.removeLeftFolders, before the take-in: an empty folder the view removed, done, which a disk it had no handle
+   on kept (writer.Rmdir), goes from each disk the pass walked; and a folder's job on that disk whose new name such a
+   folder holds takes it away first (the maintainer's remedy of 2026-12-07, "left-first"; jobs.folderReady,
+   removeLeftAt). Only the folder the removal keyed on that disk goes, and the entry with it only where it records that
+   folder (the maintainer's remedy of 2026-12-08, "keyed-left", flaw 54's form left and observation 13, README.md):
+   before, the one the disk's entry records there, which is not the view's own folder left there while the entry
+   records the folder a rename of the view took away from that name, and which a walk may record there after the
+   removal, a folder it never reached. Known so, it goes once empty, whatever the catalog holds of that disk below its
+   name, which a rename it missed leaves there, and whatever a later operation of the view named there: the folder the
+   removal keyed is no later operation's (before, each held it, as a walk takes in a folder the view made there since,
+   which keyed-left leaves aside; README.md, flaw 54). A modelling mistake, found on 2026-12-08 reading flaw 54's form
+   left: before, the model never took such a folder away. *)
+LeftOn(d, F) ==
+    /\ Up(d) /\ \E w \in pc.wk : w[1] = d
+    /\ root[d][F] # 0 /\ objs[root[d][F]].kids = NoKids
+    /\ \E v \in pc.dn : v < pc.top /\ ~vops[v].taken /\ vops[v].k = "rmdir" /\ vops[v].p[1] = F
+                       /\ <<d, root[d][F]>> \in vops[v].hk
+
 (* Flaw 23's remedy: a disk this pass walked that missed a rename standing, holding at its old name, and nothing at
    its new, the folder its entry records at either name, gets that rename, made by this pass (pc.bj), never queued
-   as a job that could outlive it. *)
+   as a job that could outlive it. Nothing at its new name, or an empty folder the view removed and left there, which
+   the rename takes away first, as a folder's job does (LeftOn; the maintainer's choice of 2026-12-17, observation 23
+   of README.md, "left-first" for these renames too; jobs.backRenamesOn). *)
 Missed(v, e) ==
     LET P == vops[v].p[1]
         c == PChain(v)
     IN /\ StandsV(v) /\ vops[v].d # e /\ e \in vops[v].h /\ \E w \in pc.wk : w[1] = e
-       /\ root[e][P] # 0 /\ root[e][c.end] = 0
+       /\ root[e][P] # 0 /\ (root[e][c.end] = 0 \/ LeftOn(e, c.end))
        \* nor one that holds at the old name a folder made there again, a user's (Made; observation 2 of 2026-12-05,
        \* "holder-keys" read on every holder; jobs.backRenamesOn)
        /\ e \notin Made(v)
@@ -1818,24 +1838,6 @@ BackCarried(d, F, G) ==
                                        /\ <<d, root[d][F]>> \in vops[v].hk
                                        /\ \E e \in Disks \ {d} : Up(e) /\ <<e, root[e][G]>> \in vops[v].hk}}
 ViewHoldsCarried(d, F, G) == \E v \in OpenOps \ BackCarried(d, F, G) : HoldsBy(v, <<F, 0>>, <<G, 0>>)
-(* jobs.removeLeftFolders, before the take-in: an empty folder the view removed, done, which a disk it had no handle
-   on kept (writer.Rmdir), goes from each disk the pass walked; and a folder's job on that disk whose new name such a
-   folder holds takes it away first (the maintainer's remedy of 2026-12-07, "left-first"; jobs.folderReady,
-   removeLeftAt). Only the folder the removal keyed on that disk goes, and the entry with it only where it records that
-   folder (the maintainer's remedy of 2026-12-08, "keyed-left", flaw 54's form left and observation 13, README.md):
-   before, the one the disk's entry records there, which is not the view's own folder left there while the entry
-   records the folder a rename of the view took away from that name, and which a walk may record there after the
-   removal, a folder it never reached. Known so, it goes once empty, whatever the catalog holds of that disk below its
-   name, which a rename it missed leaves there, and whatever a later operation of the view named there: the folder the
-   removal keyed is no later operation's (before, each held it, as a walk takes in a folder the view made there since,
-   which keyed-left leaves aside; README.md, flaw 54). A modelling mistake, found on 2026-12-08 reading flaw 54's form
-   left: before, the model never took such a folder away. *)
-LeftOn(d, F) ==
-    /\ Up(d) /\ \E w \in pc.wk : w[1] = d
-    /\ root[d][F] # 0 /\ objs[root[d][F]].kids = NoKids
-    /\ \E v \in pc.dn : v < pc.top /\ ~vops[v].taken /\ vops[v].k = "rmdir" /\ vops[v].p[1] = F
-                       /\ <<d, root[d][F]>> \in vops[v].hk
-
 FolderJob(d) ==
     /\ pc.ph = "follow" /\ pc.d <= NDisks /\ Workable(pc.d) /\ pc.d = d /\ fj[d] # {}
     /\ LET j == CHOOSE j \in fj[d] : TRUE
@@ -1983,11 +1985,15 @@ BackRename(d) ==
            \* the rename still standing, its chain ending at G, on the folder its entry records at the old name or at
            \* a name the chain passed
            \* and, "keyed-rename" (flaw 48), as a folder's job: on the folder the last rename from F to G keyed there
-           ready == /\ root[d][F] # 0 /\ root[d][G] = 0
-                    /\ \E v \in OpenOps : /\ StandsV(v) /\ vops[v].p[1] = F /\ PChain(v).end = G
-                                          /\ \E n \in PChain(v).names \cup {F} : root[d][F] = ce[d][n]
-                    /\ \A w \in LastMv(F, G) : KeyedBy(w, d, F)
-                    /\ ~ViewHoldsBack(F, G)
+           pre == /\ root[d][F] # 0
+                  /\ \E v \in OpenOps : /\ StandsV(v) /\ vops[v].p[1] = F /\ PChain(v).end = G
+                                        /\ \E n \in PChain(v).names \cup {F} : root[d][F] = ce[d][n]
+                  /\ \A w \in LastMv(F, G) : KeyedBy(w, d, F)
+           \* "left-first" for these renames too (the maintainer's choice of 2026-12-17, observation 23 of README.md):
+           \* an empty folder the view removed, kept at the new name, taken away first, as a folder's job does
+           \* (FolderJob; jobs.folderReady, leftGoesFirst), before anything of the view holds the rename back
+           left == pre /\ root[d][G] # 0 /\ LeftOn(d, G)
+           ready == pre /\ (root[d][G] = 0 \/ left) /\ ~ViewHoldsBack(F, G)
        IN /\ pc' = [pc EXCEPT !.bj[d] = @ \ {j}]
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
@@ -1998,7 +2004,12 @@ BackRename(d) ==
                               THEN [cc[f][d] EXCEPT !.old = IF cf[f].path = <<G, cc[f][d].old[2]>> THEN None
                                                             ELSE <<G, cc[f][d].old[2]>>]
                               ELSE cc[f][d]]]
-                  /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0] ELSE ce
+                  /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0]
+                          ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
+             ELSE IF left
+             THEN /\ root' = [root EXCEPT ![d][G] = 0]
+                  /\ ce' = IF ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
+                  /\ UNCHANGED <<cc, ghost>>
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fj, fseen, vseen, view, cnt, nver>>
 

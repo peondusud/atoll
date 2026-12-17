@@ -465,11 +465,16 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 		if !looked || !found || old.Kind != fsx.KindDir {
 			continue
 		}
-		_, taken, _, err := p.statLooked(ctx, d.ID, s.chain.End)
+		end, taken, _, err := p.statLooked(ctx, d.ID, s.chain.End)
 		if err != nil {
 			return nil, err
 		}
-		if taken {
+		// A folder a removal of the view keyed there and left does not hold the chain's end: the rename, a folder's
+		// job, takes it away first (folderReady, leftGoesFirst; the maintainer's choice of 2026-12-17, observation 23 of
+		// conformance/models/README.md, "left-first" for these renames too: before, the rename was not made while that
+		// folder held the name, and once the copies' clocks were due they followed one by one into it, leaving the old
+		// folder there empty, which the view presented).
+		if taken && p.leftRemovalAt(d.ID, s.chain.End, &end) == nil {
 			continue
 		}
 		records, err := p.recordsAny(ctx, d.ID, &old, append([]string{v.Path, s.chain.From}, s.chain.Names...))
@@ -1473,18 +1478,28 @@ func keyedSince(journal []catalog.ViewOp, v *catalog.ViewOp, disk, key string) b
 // view, done, keyed there and left (removeLeftAt): the job then takes that name, as one operation, where that folder,
 // the view's own made there while the disk's walk waited, refused it, and the copies, following one by one, went into
 // it (the maintainer's remedies of 2026-12-07, "left-first", and of 2026-12-08, "keyed-left"; conformance/models/
-// README.md, flaw 54). It says whether it went.
+// README.md, flaw 54); flaw 23's renames on the spot among those jobs (backRenamesOn; observation 23, 2026-12-17). It
+// says whether it went.
 func (p *pass) leftGoesFirst(ctx context.Context, disk, name string, st *fsx.Stat) (bool, error) {
+	if v := p.leftRemovalAt(disk, name, st); v != nil {
+		return p.removeLeftAt(ctx, v, disk)
+	}
+	return false, nil
+}
+
+// leftRemovalAt gives the removal of the view, done, that keyed on a disk the folder a look found at its name, which it
+// left there (leftGoesFirst), or nil.
+func (p *pass) leftRemovalAt(disk, name string, st *fsx.Stat) *catalog.ViewOp {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone || v.Path != name || v.HolderKeys[disk] == "" {
 			continue
 		}
 		if st.Kind == fsx.KindDir && isFolder(st, v.HolderKeys[disk], v.AtNS) {
-			return p.removeLeftAt(ctx, v, disk)
+			return v
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // mootViewOps gives the operations of the view done that a user undid directly on a disk this pass looked at, which it
