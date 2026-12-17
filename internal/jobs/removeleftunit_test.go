@@ -67,10 +67,11 @@ func TestTheFoldersTwoRemovalsOfTheViewLeftGoInOnePass(t *testing.T) {
 }
 
 // Before a folder's job takes a name on a disk, leftGoesFirst takes away the folder there that a removal of the view,
-// done, keyed on that disk and left, and says whether it went: past removals of other names. Not for a removal still
-// planned, a make of the view, a removal keyed nothing or another folder, nor while the folder holds something. A folder
-// a user put at the name as the removal ran stays, and the removal's own went (the maintainer's remedies of 2026-12-07,
-// "left-first", and 2026-12-08, "keyed-left"; flaw 54 of conformance/models/README.md).
+// done, keyed on that disk and left, and says whether it went: past removals of other names, and of that name that
+// keyed another folder there, one since gone, as the view removes a name, makes it again and removes it again. Not for
+// a removal still planned, a make of the view, a removal keyed nothing or another folder, nor while the folder holds
+// something. A folder a user put at the name as the removal ran stays, and the removal's own went (the maintainer's
+// remedies of 2026-12-07, "left-first", and 2026-12-08, "keyed-left"; flaw 54 of conformance/models/README.md).
 func TestTheFolderARemovalOfTheViewLeftGoesBeforeAJobTakesItsName(t *testing.T) {
 	op := func(id int64, kind, path, key, state string) catalog.ViewOp {
 		return catalog.ViewOp{ID: id, Kind: kind, Disk: "t1", Path: path, Folder: true, State: state, AtNS: math.MaxInt64,
@@ -88,6 +89,9 @@ func TestTheFolderARemovalOfTheViewLeftGoesBeforeAJobTakesItsName(t *testing.T) 
 		}, true},
 		{"past a removal of another name", false, false, func(key string) []catalog.ViewOp {
 			return []catalog.ViewOp{op(1, catalog.ViewRmdir, "Shows/B", key, catalog.OpDone), op(2, catalog.ViewRmdir, "Shows/A", key, catalog.OpDone)}
+		}, true},
+		{"past a removal of the name that keyed another folder", false, false, func(key string) []catalog.ViewOp {
+			return []catalog.ViewOp{op(1, catalog.ViewRmdir, "Shows/A", "1", catalog.OpDone), op(2, catalog.ViewRmdir, "Shows/A", key, catalog.OpDone)}
 		}, true},
 		{"a removal still planned", false, false, func(key string) []catalog.ViewOp {
 			return []catalog.ViewOp{op(1, catalog.ViewRmdir, "Shows/A", key, catalog.OpPlanned)}

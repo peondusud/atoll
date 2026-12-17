@@ -52,3 +52,47 @@ func TestAFolderAUserMadeAtTheNewNameOfAViewRenameUndoneHoldsNothingOfIt(t *test
 		t.Errorf("a rename at Shows/D: %v", err)
 	}
 }
+
+// The same, the user's folder at the new name on t1 holding a file of the user's, which the catalog places below it:
+// that folder, not the one the rename keyed on t1, holds nothing the rename put there whatever the catalog places
+// below it, which is the user's own (flaw 96, "keyed-new"; the catalog's look below the folder, flaw 103, "empty-new",
+// serves only the folder the rename keyed).
+func TestAFolderAUserMadeAtTheNewNameOfAViewRenameUndoneHoldsNothingOfItWithAFileOfTheUsers(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/D/x.mkv", "the episode")
+	}
+	b.scan(true)
+	b.now += 60_000_000_000
+	w, _ := b.viewAndHandles()
+	made := false
+	b.fail[b.dirs["t1"]] = func(call, _ string) error {
+		if call == "rename" && !made {
+			made = true
+			b.mkdir("t1", "Shows/E")
+			b.write("t1", "Shows/E/y.mkv", "the user's own episode")
+		}
+		return nil
+	}
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.fail[b.dirs["t1"]] = nil
+	if !made || !b.exists("t1", "media/Shows/D/x.mkv") || !b.exists("t2", "media/Shows/E/x.mkv") {
+		t.Fatalf("the rename is not on t2 alone, beside the user's Shows/E on t1: made %v", made)
+	}
+	b.rename("t2", "Shows/E", "Shows/D")
+	b.passes(8)
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("operations of the view not taken in: %+v", open)
+	}
+	if got := b.presented("Shows/D/x.mkv"); got == "" {
+		t.Error("the view presents nothing at Shows/D/x.mkv, which both disks hold")
+	}
+	if got := b.presented("Shows/E/x.mkv"); got != "" {
+		t.Errorf("the view presents Shows/E/x.mkv from %s, which no disk holds", got)
+	}
+	if got := b.presented("Shows/E/y.mkv"); got == "" {
+		t.Error("the view presents nothing at Shows/E/y.mkv, the user's file on t1")
+	}
+}
