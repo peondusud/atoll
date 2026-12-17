@@ -2066,7 +2066,15 @@ LaterOn(v, F, ds) == UNION {{vops[w].d} \cup vops[w].h : w \in {x \in ds : x > v
    disk with no creation time cannot tell apart, is the code's limit, specs.md §21.2). *)
 RemadeOn(v, F) == {e \in vops[v].h : /\ \E x \in vops[v].hk : x[1] = e
                                      /\ ce[e][F] # 0 /\ <<e, ce[e][F]>> \notin vops[v].hk}
-Kept(F, ds) == Disks \ UNION {Disks \ ((vops[v].h \ (IF vops[v].k = "rmdir" THEN RemadeOn(v, F) ELSE {})) \cup LaterOn(v, F, ds)) :
+(* A removal done leaves out too a holder it keyed nothing on, as one it never reached: it held no handle there and
+   knew no folder there (LeftKey), or found none; what that disk holds at its name is presented again (README.md, flaw
+   101's second form, found by TLC with keyed-gone, the maintainer's remedy of 2026-12-17, "unkeyed-left";
+   view.unheldOf). One under way, or that waits for a holder it keyed this pass did not walk (TAway's, below;
+   jobs.leftWaits, which the code marks planned for the take-in), keeps them. *)
+UnkeyedOn(v) == IF /\ vops[v].st = "done"
+                   /\ ~\E k \in vops[v].hk : ~Never(k[1]) /\ (~Up(k[1]) \/ ~\E w \in pc.wk : w[1] = k[1])
+                THEN {e \in vops[v].h : ~\E x \in vops[v].hk : x[1] = e} ELSE {}
+Kept(F, ds) == Disks \ UNION {Disks \ ((vops[v].h \ (IF vops[v].k = "rmdir" THEN RemadeOn(v, F) \cup UnkeyedOn(v) ELSE {})) \cup LaterOn(v, F, ds)) :
                                   v \in {w \in ds : vops[w].k \in {"mvdir", "rmdir"} /\ vops[w].p[1] = F}}
 CatFilesK(q, ds) == {f \in FileIds : cf[f].on /\ cf[f].path = q /\ \E e \in Kept(q[1], ds) : InSync(f, e)}
 CatPathK(ps, ds) == LET with == {i \in 1..Len(ps) : CatFilesK(ps[i], ds) # {}} IN IF with = {} THEN None ELSE ps[Min(with)]

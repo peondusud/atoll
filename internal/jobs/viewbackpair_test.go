@@ -60,6 +60,51 @@ func TestAFolderRenameBackThroughTheViewRefusedByADiskAUserTookItsNameOnIsTakenI
 	}
 }
 
+// back-pair reads past an operation of the view before the pair: flaw 38's case, with a folder made through the view on
+// t1 before the rename, which agrees once t1 is walked again. The first pass once t1 is back takes in that folder and
+// the pair together.
+func TestAFolderMadeBeforeARenameAndItsRefusedRenameBackLeavesThemPaired(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
+	b.realClock()
+	b.write("t1", "Shows/D/x.mkv", "the episode")
+	b.write("t2", "Other/k.mkv", "k")
+	b.write("t2", "Shows/D/f.mkv", "t2's own")
+	b.scan(true)
+	b.now += 60_000_000_000
+	w := b.viewOf()
+	if _, err := w.Mkdir(t.Context(), "Films", 0o755, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if open := b.openViewOps(); len(open) != 1 || open[0].Disk != "t1" {
+		t.Fatalf("the folder is not made on t1: %+v", open)
+	}
+	if err := w.Rename(t.Context(), "Shows/D", "Shows/E", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.write("t2", "Shows/D/g.mkv", "made again")
+	b.fail[b.dirs["t2"]] = func(string, string) error {
+		if b.exists("t1", "media/Shows/D") {
+			panic(errStopped) //nolint:forbidigo // what stands for kill -9
+		}
+		return nil
+	}
+	b.stopped(func() { _ = w.Rename(t.Context(), "Shows/E", "Shows/D", false, viewer) })
+	b.fail[b.dirs["t2"]] = nil
+	b.gone[b.dirs["t1"]] = true
+	b.passes(3)
+	if open := b.openViewOps(); len(open) != 3 {
+		t.Fatalf("operations taken in while t1 is away: %+v", open)
+	}
+	b.gone[b.dirs["t1"]] = false
+	if err := b.viewOf().Reprise(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.passes(1)
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("the first pass once t1 is back left these not taken in: %+v", open)
+	}
+}
+
 // Flaw 42 of conformance/models/README.md, found in the code on 2026-12-04 while flaw 38's code form was analyzed, and
 // confirmed by ViewNames.tla's EventuallySettled that day, fixed for these two cases with the maintainer's remedy of
 // that night, "back-pair": a folder renamed through the view and back, then made again directly at its new name on a

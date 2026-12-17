@@ -143,6 +143,25 @@ func TestWhenTheDisksUndoAFoldersRenameOfTheView(t *testing.T) {
 			return ino(b, "t2", "Shows/F"), []catalog.ViewOp{rename(2, "Shows/E", "Shows/D", catalog.OpDone),
 				rename(3, "Shows/D", "Shows/F", catalog.OpDone)}
 		}, nil, false},
+		// A file at a place of the trail holds nothing of the folder, on a holder the rename keyed nothing on too.
+		{"renamed back on t2, t3 unkeyed, its folder gone, a file at the new name", []string{"t2", "t3"},
+			func(b *bench) (string, []catalog.ViewOp) {
+				key := back(b)
+				gone(b, "t3", "Shows/D")
+				b.write("t3", "Shows/E", "a file")
+				return key, nil
+			}, func(*bench) map[string]string { return map[string]string{} }, true},
+		// Nor does a file at the old name undo the rename, even one the catalog's entry records there with no creation time.
+		{"a file at the old name on t2, the catalog's with no creation time", []string{"t2", "t3"},
+			func(b *bench) (string, []catalog.ViewOp) {
+				b.rename("t2", "Shows/D", "Shows/E")
+				key := ino(b, "t2", "Shows/E")
+				b.write("t2", "Shows/D", "a file")
+				gone(b, "t2", "Shows/E")
+				b.exec("UPDATE entries SET file_key = ?, btime_ns = NULL WHERE disk_id = 't2' AND lpath = CAST('Shows/D' AS BLOB)", ino(b, "t2", "Shows/D"))
+				b.rename("t3", "Shows/D", "Shows/E")
+				return key, nil
+			}, nil, false},
 		{"held at the new name, a later name unreadable", []string{"t2"}, func(b *bench) (string, []catalog.ViewOp) {
 			b.rename("t2", "Shows/D", "Shows/E")
 			eio(b, "t2", "F")

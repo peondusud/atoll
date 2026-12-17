@@ -99,18 +99,22 @@ func TestAFolderTheViewMakesAgainWhereItRenamedOneIsTakenIn(t *testing.T) {
 // the view removed, the take-in leaves out what a disk it keyed a folder on holds there once that disk's entry records
 // another folder, by its inode, or born after the removal was journaled: a user's, made there since, which the catalog
 // alone presents once the removal is taken in. The folder it keyed, still recorded there, holds it back, as one left
-// on a disk the view held no handle on, which a pass takes away first.
+// on a disk the view held no handle on, which a pass takes away first. A disk it keyed nothing on, as it held no handle
+// there and neither the journal nor the catalog knew a folder there, is left out as one it never reached: the folder
+// there is presented again (the maintainer's remedy of 2026-12-17 for flaw 101's second form, "unkeyed-left").
 func TestARemovalOfTheViewIsTakenInOnceTheFolderItKeyedIsGone(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		keyed string
 		key   string
 		born  any
 		taken bool
 	}{
-		{"another folder there", "8", nil, true},
-		{"its inode, born after the removal", "7", int64(20), true},
-		{"its folder still there", "7", int64(5), false},
-		{"its inode, no creation time", "7", nil, false},
+		{"another folder there", "7", "8", nil, true},
+		{"its inode, born after the removal", "7", "7", int64(20), true},
+		{"its folder still there", "7", "7", int64(5), false},
+		{"its inode, no creation time", "7", "7", nil, false},
+		{"a folder where it keyed nothing", "", "7", int64(5), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -125,14 +129,16 @@ func TestARemovalOfTheViewIsTakenInOnceTheFolderItKeyedIsGone(t *testing.T) {
 			if err := catalog.BeginViewOp(ctx, db, v); err != nil {
 				t.Fatal(err)
 			}
-			if err := catalog.KeyViewHolder(ctx, db, v.ID, "t1", "7"); err != nil {
-				t.Fatal(err)
+			if tc.keyed != "" {
+				if err := catalog.KeyViewHolder(ctx, db, v.ID, "t1", tc.keyed); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := catalog.FinishViewOp(ctx, db, v, catalog.OpDone, false, 13); err != nil {
 				t.Fatal(err)
 			}
 			open, err := catalog.OpenViewOps(ctx, db)
-			if err != nil || len(open) != 1 || open[0].HolderKeys["t1"] != "7" {
+			if err != nil || len(open) != 1 || open[0].HolderKeys["t1"] != tc.keyed {
 				t.Fatalf("the view's operations: %+v, %v", open, err)
 			}
 			look := func(_ context.Context, disk, path string) (*Node, bool, error) {

@@ -130,7 +130,12 @@ type unheld struct {
 // never takes, and which the catalog alone presents once it is taken in (conformance/models/README.md, flaw 101, the
 // maintainer's remedy of 2026-12-16, "keyed-gone": before, the removal never agreed, and the view hid that folder, and
 // every file below it, for good). The folder it keyed, left there, keeps that disk, and the removal waits for it as
-// before (jobs.removeLeftAt, jobs.leftWaits).
+// before (jobs.removeLeftAt, jobs.leftWaits). A removal done leaves out too a disk it keyed nothing on, as one it
+// never reached: it held no handle there and neither the journal nor the catalog knew a folder there, or it found none
+// there; what that disk holds at its name since is presented again (flaw 101's second form, found by TLC, the
+// maintainer's remedy of 2026-12-17, "unkeyed-left": before, a folder a user made there directly while the view held no
+// handle on it kept the removal open for good). One under way, or that waits (jobs.leftWaits), has not reached its
+// holders yet, and keeps them.
 func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld, error) {
 	var list []unheld
 	for i := range open {
@@ -146,7 +151,10 @@ func unheldOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) ([]unheld,
 			}
 			holders = slices.DeleteFunc(holders, func(disk string) bool {
 				key := v.HolderKeys[disk]
-				return key != "" && slices.ContainsFunc(rows[v.Path].Entries, func(e catalog.ViewEntry) bool {
+				if key == "" {
+					return v.State == catalog.OpDone
+				}
+				return slices.ContainsFunc(rows[v.Path].Entries, func(e catalog.ViewEntry) bool {
 					return e.Disk == disk && (e.Key != key || e.BornNS.Valid && e.BornNS.Int64 > v.AtNS)
 				})
 			})
