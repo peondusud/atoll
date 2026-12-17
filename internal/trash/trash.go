@@ -1454,7 +1454,8 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 }
 
 // backing is what the catalog says of the version an entry holds (specs.md §17): any file that holds it for a
-// surplus, rebalance or renamed entry, the file at its path alone for another reason (flaw 105).
+// surplus, rebalance or renamed entry, the file at its path alone for another reason (flaw 105), and that file whatever
+// the entry holds while it is a conflict (flaw 105's second form).
 type backing struct {
 	// files are the files that hold it, by id, each with a copy neither found gone nor still to make: the file at the
 	// entry's path when that file holds it, and that file alone; with no such file there, every file that does, as a
@@ -1527,19 +1528,26 @@ func vouchedFor(f *catalog.FileRow, disk string, present func(id string) bool) b
 // the entries together, as no index holds the files by their hash. An entry of another reason has the file at its path
 // alone, which has its version again, as atoll trash restore --to makes it (flaw 105 of conformance/models/README.md,
 // the maintainer's remedy same-version-looked): what other files hold the same bytes says nothing of it. An entry with
-// no hash holds a version nothing can be compared with, and no file backs it.
+// no hash holds a version nothing can be compared with, and no file backs it. But an entry, of whatever reason and hash,
+// whose file at its path is a conflict that still counts is backed by that file, which vouches for nothing: a copy of
+// the conflict may hold its version, which the catalog, with one hash for a file, cannot tell, and it waits while the
+// conflict stands (flaw 105's second form, the maintainer's remedy conflict-waits).
 func backings(ctx context.Context, db *sql.DB, present func(id string) bool, entries []*catalog.TrashEntry) (map[int64]*backing, error) {
 	out := make(map[int64]*backing, len(entries))
 	var elsewhere []*catalog.TrashEntry
 	var hashes [][]byte
 	for _, e := range entries {
 		out[e.OpID] = &backing{}
-		if len(e.Hash) == 0 {
-			continue
-		}
 		f, err := catalog.FileAt(ctx, db, e.Path)
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && f.State == string(solver.StateConflict) && lives(f) {
+			out[e.OpID].files = []int64{f.ID}
+			continue
+		}
+		if len(e.Hash) == 0 {
+			continue
 		}
 		if f != nil && bytes.Equal(f.Hash, e.Hash) {
 			// The file at its path holds it: the entry is that file's, and of no other. Once that file counts no more, each

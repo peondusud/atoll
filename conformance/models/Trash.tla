@@ -857,7 +857,11 @@ Vouched(op) == LET e == Other(op.d) IN
    reason since same-version-looked, the maintainer's remedy of flaw 105 of README.md (2026-12-17): an entry whose
    file has its version again, as restore --to makes it, is that version's last verified data once its copies turn
    corrupt *)
-Waits(op) == Live(op) /\ ~Vouched(op)
+(* conflict-waits, the maintainer's remedy of flaw 105's second form (2026-12-17): an entry whose file is a conflict
+   waits too, whatever its reason, as a copy of the conflict may hold its version, which the catalog, with one version
+   for a file, cannot tell: restore --to of a version before, beside another, makes one *)
+Conflicted(op) == cat.cf[op.f].on /\ cat.cf[op.f].cfl
+Waits(op) == (Live(op) /\ ~Vouched(op)) \/ Conflicted(op)
 Reaches(mode, p) ==
     LET op == cat.ops[p]
     IN /\ ~Waits(op)

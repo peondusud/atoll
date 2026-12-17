@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 105's second form fixed, 2026-12-17
+
+- **Fixed** with the maintainer's remedy (a), "conflict-waits": an entry whose file at its path is a conflict waits, whatever its reason and hash, for every purge, while the conflict stands, the purge for room taking another in its place (`trash.backings`; specs.md §17; `conformance/vectors/trash_purge.json`; `TestAnEntryOfAFileInConflictWaits`, moved out of the build tag `flaws`). `Trash.tla`: `Waits` holds an entry of a file in conflict; `FlawTrashRotConflict` passes (213,127 states), and `TrashCorrupt` takes `restore --to` back (13,159,942 states); every other instance of `Trash.tla` passes. CONFIRM.md 230.
+
 ## Flaws 104 and 105 fixed, and flaw 105's second form found, 2026-12-17
 
 - **Flaw 104 fixed** with the maintainer's remedy (a), "restore-decided": the copy `atoll trash restore` put back in place, set aside and unchanged, stands beside a change of another copy as a change of its user's, whichever came first; of another content, the file is a `conflict`, every version kept where it is (`solver.Modify`, `ModCopy.Restored`, `catalog.RestoredInPlace`, `jobs.pass.restoredInPlace`; specs.md §15.4 and §17.4; `conformance/vectors/modification.json`, twelve cases; two scenarios, `trash-restore-beside-a-write.json` and `trash-restore-then-a-write-beside.json`, failing before it; `TestARestoreInPlaceBesideAWriteNoPassDecidedIsAConflict`, with a restore the pass's reprise finishes). `FlawTrashRestoreEdited` passes (1,530 states). Its first model missed a restore the reprise finishes, which `TrashCorrupt` found (a modelling mistake, fixed). The code ends the mark at a read that verifies the copy (CONFIRM.md 228), which leaves a window before the first pass: put to the maintainer.
