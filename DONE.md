@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## An ignored file below a folder renamed is read at its old name, 2026-12-17
+
+Found by the tests of `internal/view/read.go`'s lived mutants: below a folder the view renamed, on a disk that missed the rename, an ignored file the view presents from its entry's disk answered that nothing was there, for the window of a pass, where a file is read at its old name (observation 4's remedy). Put to the maintainer at once; his remedy at about 23:11 UTC, "(a) Lire l'ignoré aussi": it is read there too, for reading alone, as `specs.md` §21.2 said of any file the view presents (`view.Tree.Open`). A new name that fails there, not empty, is no name the rename left: the copy in sync elsewhere is read. `TestAFileBelowAFolderRenamedIsReadAtItsOldNameOnADiskThatMissedTheRename`, seen failing first; §21.2 says it, its fingerprint renewed, no model holding ignored files; `conformance/models/README.md`, observation 4.
+
 ## Lived mutants of `view` outside its writer, 2026-12-17
 
 Toward gating `view` each week without `view/writer` (the maintainer's choice, 2026-12-17): its 162 lived mutants outside `view/writer` in the measure of 838f393b, run again one at a time against `view`'s, `view/fusefs`'s or `view/readonly`'s whole tests on a copy of the tree.

@@ -142,10 +142,12 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (*ReadFile, error
 			first = err
 		}
 	}
-	if fsx.IsAbsent(first) && n.Kind == NodeFile && !n.Ignored {
+	if fsx.IsAbsent(first) && n.Kind == NodeFile {
 		// Below a folder the view renamed, a disk that missed the rename, as one with no handle as it ran, holds the
 		// file at the old name until a pass takes the rename there: the same disk is read there, for reading alone
-		// (specs.md §21.2; conformance/models/README.md, observation 4, the maintainer's remedy, 2026-11-28).
+		// (specs.md §21.2; conformance/models/README.md, observation 4, the maintainer's remedy, 2026-11-28). So is an
+		// ignored file, which the view presents from its entry's disk: before, it answered that nothing was there for
+		// the window of a pass (the maintainer, 2026-12-17, "the ignored too").
 		old, err := t.oldNames(ctx, path)
 		if err != nil {
 			return nil, err
