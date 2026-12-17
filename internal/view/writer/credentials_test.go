@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/view"
@@ -53,6 +54,26 @@ func TestTheCredentialsOfACaller(t *testing.T) {
 		got := credentialsOf(tc.who)
 		if got.UID != tc.who.UID || got.GID != tc.who.GID || len(got.Groups) != 0 || got.Caps != 0 {
 			t.Errorf("%s: %+v", tc.name, got)
+		}
+	}
+}
+
+// A thread runs in the view's own user namespace where its uid_map reads as the view's, and never when the view's
+// cannot be read: only there are its capabilities its own (credentialsOf).
+func TestAThreadIsInTheViewsUserNamespaceWhereItsMapReadsTheSame(t *testing.T) {
+	const ours = "         0          0 4294967295\n"
+	for _, tc := range []struct {
+		theirs string
+		err    error
+		want   bool
+	}{
+		{ours, nil, true},
+		{"         0     100000      65536\n", nil, false},
+		{"", nil, false},
+		{ours, syscall.EACCES, false},
+	} {
+		if got := sameUserNamespace([]byte(tc.theirs), []byte(ours), tc.err); got != tc.want {
+			t.Errorf("%q, %v: %v, want %v", tc.theirs, tc.err, got, tc.want)
 		}
 	}
 }

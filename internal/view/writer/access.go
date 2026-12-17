@@ -137,10 +137,16 @@ func credentialsOf(who Caller) *view.Credentials {
 		return out
 	}
 	ours, err := fsx.ReadFile("/proc/self/uid_map")
-	if err == nil && bytes.Equal(theirs, ours) {
+	if sameUserNamespace(theirs, ours, err) {
 		out.Caps = st.CapEff
 	}
 	return out
+}
+
+// sameUserNamespace says whether a thread whose uid_map reads theirs runs in the view's own user namespace, whose own
+// reads ours, read with err: where its maps read the same, and never when the view's cannot be read.
+func sameUserNamespace(theirs, ours []byte, err error) bool {
+	return err == nil && bytes.Equal(theirs, ours)
 }
 
 // protectedHardlinks says whether fs.protected_hardlinks is on, as systemd sets it; on, too, when it cannot be read.

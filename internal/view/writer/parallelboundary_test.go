@@ -127,7 +127,9 @@ func TestTheTargetsOfAPartArePlannedWithTheRoomMeasuredNow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := parallelBench(t, "", tc.now)
-			b.exec("UPDATE disks SET free_bytes = ? WHERE id = 't2'", tc.recorded)
+			// Recorded with its capacity, as a pass records both, so that min_free takes its 50 bytes from what the
+			// catalog says it has free.
+			b.exec("UPDATE disks SET capacity_bytes = 1000, free_bytes = ? WHERE id = 't2'", tc.recorded)
 			f := b.writeNew("Films/new.mkv", "a new film, written once")
 			if err := f.Close(); err != nil {
 				t.Fatal(err)
