@@ -511,6 +511,9 @@ type CopyRow struct {
 	// a change of the copy not later than it is no user's; NULL for a row from before migration 0037 and for one no
 	// look gave its change time (specs.md §9, §15.4).
 	LookedNS sql.NullInt64
+	// Restored says that the copy is the one atoll trash restore put back in place that no pass has taken in since
+	// (migration 0038; specs.md §15.4, §17.4).
+	Restored bool
 	FileKey  sql.NullString
 	Nlink    sql.NullInt64
 	OldPath  *string
@@ -599,7 +602,7 @@ func (r *FileReader) NextUnhashed(ctx context.Context) ([]FileRow, error) {
 // fileColumns are what readFiles scans.
 const fileColumns = `f.id, f.lpath, f.size, f.mtime_ns, f.blake3, f.replicas_target, f.rule, f.mode, f.state, f.original_disk, f.first_seen_ns, f.conflict_held,
 	c.disk_id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.created_by, c.first_seen_ns, c.verified_ns, c.state, c.file_key,
-	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns, c.looked_ns`
+	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns, c.looked_ns, coalesce(c.restored, 0)`
 
 func (r *FileReader) page(ctx context.Context, files string) ([]FileRow, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+fileColumns+" FROM ("+files+") f LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.lpath, c.disk_id", r.after, filePageSize)
@@ -642,7 +645,7 @@ func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
 		f, c = FileRow{}, CopyRow{}
 		err := rows.Scan(&f.ID, &p, &f.Size, &f.MtimeNS, &f.Hash, &f.ReplicasTarget, &rule, &mode, &state, &original, &f.FirstSeenNS, &f.ConflictHeld,
 			&disk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BtimeNS, &createdBy, &firstSeen, &c.VerifiedNS, &copyState, &c.FileKey,
-			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS, &c.LookedNS)
+			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS, &c.LookedNS, &c.Restored)
 		if err != nil {
 			return nil, fmt.Errorf("files: %w", err)
 		}

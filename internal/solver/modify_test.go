@@ -150,11 +150,11 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 		}
-		// A copy atoll trash restore put back in place, set aside, there, goes stale only of the content read, the
-		// version its user put back being the one the change wrote (restore-decided).
+		// A copy atoll trash restore put back in place that no pass took in, there, goes stale only of the content read,
+		// the version its user put back being the one the change wrote, set aside or verified (restore-decided).
 		for i := range in.Copies {
 			c := &in.Copies[i]
-			if changed[c.Disk] == nil && c.Restored && c.Aside && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) &&
+			if changed[c.Disk] == nil && c.Restored && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) &&
 				(c.Hash == nil || string(c.Hash) != string(d.Hash)) {
 				t.Fatalf("a modification over a version its user put back: %+v: %+v", in, d)
 			}

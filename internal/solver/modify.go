@@ -30,11 +30,12 @@ type ModCopy struct {
 	// waits, a row with no file key (specs.md §15.10). A write into it is an edit, as for any copy. It says nothing of a
 	// copy that is not set aside.
 	Chosen bool
-	// Restored says of a copy set aside that did not change that atoll trash restore put it back in place, by its
-	// operation in ops (specs.md §17.4): its user put that version there. Beside a change of another copy that would be
-	// a modification, a content of its own makes the file a conflict, every version kept where it is, whichever came
-	// first, the restore or the write (flaw 104 of conformance/models/README.md, the maintainer's remedy
-	// restore-decided, 2026-12-17). It says nothing of a copy that is not set aside, nor of one that changed.
+	// Restored says of a copy that did not change that atoll trash restore put it back in place and that no pass has
+	// taken in since, as its row's mark tells (migration 0038; specs.md §15.4, §17.4): its user put that version there.
+	// Beside a change of another copy that would be a modification, a content of its own makes the file a conflict,
+	// every version kept where it is, whichever came first, the restore or the write, a read that verified it since
+	// changing nothing (flaw 104 of conformance/models/README.md, the maintainer's remedy restore-decided and its first
+	// pass, 2026-12-17). It says nothing of a copy that changed.
 	Restored bool
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
@@ -193,12 +194,12 @@ func referenceOf(others []*ModCopy) *ModCopy {
 	return aside
 }
 
-// restoredOf gives the copies that did not change that atoll trash restore put back in place, set aside: there, ok or
-// surplus (restore-decided).
+// restoredOf gives the copies that did not change that atoll trash restore put back in place, no pass having taken
+// them in since: there, ok or surplus (restore-decided).
 func restoredOf(others []*ModCopy) []*ModCopy {
 	var out []*ModCopy
 	for _, c := range others {
-		if c.Restored && c.Aside && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) {
+		if c.Restored && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) {
 			out = append(out, c)
 		}
 	}

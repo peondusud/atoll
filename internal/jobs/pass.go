@@ -229,6 +229,8 @@ type pass struct {
 	// added holds, by disk, the copies this pass's look recorded: the count of a disk's copies before it leaves them out.
 	added map[string]int64
 	names map[string][]string
+	// decidedFiles holds the files whose change this pass decided, or found nothing to decide of (decidedFile).
+	decidedFiles map[int64]bool
 	// only limits the plans of this pass to what may have changed, nil for every file; ran holds the files whose copy
 	// or transfer ran in it, which a plan after them takes too (specs.md §15.13).
 	only *watch.Only
@@ -437,7 +439,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	defer session.Close()
 	p.session = session
 	p.readClock()
-	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
+	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.takeInRestored, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}

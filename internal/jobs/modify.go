@@ -131,10 +131,10 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
 				return nil, nil, err
 			}
-			if mc.Restored, err = p.restoredInPlace(ctx, f, c); err != nil {
-				return nil, nil, err
-			}
 		}
+		// The copy atoll trash restore put back in place, until the first pass that walks its disk takes it in, a
+		// read that verifies it ending nothing (specs.md §15.4, §17.4; flaw 104 of conformance/models/README.md).
+		mc.Restored = c.Restored
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
 			mc.Verdict = solver.VerdictUncertain
@@ -178,20 +178,6 @@ func (p *pass) chosen(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRo
 	return restored, nil
 }
 
-// restoredInPlace says that a copy set aside is the one atoll trash restore put back in place, whose row has the
-// inode of its entry, which its operation journaled (specs.md §17.4): beside a change of another copy, its own content
-// is a conflict (flaw 104 of conformance/models/README.md, the maintainer's remedy restore-decided).
-func (p *pass) restoredInPlace(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
-	if !c.FileKey.Valid {
-		return false, nil
-	}
-	restored, err := catalog.RestoredInPlace(ctx, p.db, c.Disk, c.Place(f), c.FileKey.String)
-	if err != nil {
-		return false, fmt.Errorf("catalog: %w", err)
-	}
-	return restored, nil
-}
-
 func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id int64, positions map[string]int, states map[string]solver.DiskState) error {
 	f, err := finder.ByID(ctx, id)
 	if err != nil {
@@ -202,6 +188,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// Nothing changes for a file in conflict, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
+		p.decidedFile(f.ID)
 		return nil
 	}
 	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
@@ -210,8 +197,11 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// What waits, or has nothing to decide, needs no look.
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
-		if kind == solver.ModWait {
+		switch kind {
+		case solver.ModWait:
 			p.unsettle(in)
+		case solver.ModNone:
+			p.decidedFile(f.ID)
 		}
 		return err
 	}
@@ -244,6 +234,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
+		if touched {
+			p.decidedFile(f.ID)
+		}
 		return err
 	}
 	chunks := map[string][]byte{}
@@ -286,6 +279,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if d.Kind == solver.ModWait {
 		p.unsettle(in)
 	}
+	if d.Kind == solver.ModNone {
+		p.decidedFile(f.ID)
+	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
 	}
@@ -296,7 +292,89 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			return err
 		}
 	}
-	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+	if err := p.applyModification(ctx, f, in, &d, looks, chunks, answered); err != nil {
+		return err
+	}
+	p.decidedFile(f.ID)
+	return nil
+}
+
+// decidedFile records that this pass decided what a change of a file is, or found nothing to decide: which takes in
+// the copies a restore put back in place that it walked (takeInRestored).
+func (p *pass) decidedFile(id int64) {
+	if p.decidedFiles == nil {
+		p.decidedFiles = map[int64]bool{}
+	}
+	p.decidedFiles[id] = true
+}
+
+// takeInRestored ends the mark of each copy atoll trash restore put back in place that this pass took in: the first
+// pass that walks its disk, its look reaching the copy, ends it once it decided the file, every disk of the file's
+// copies looked at, as a change found decided, or none found; a pass that leaves the file waiting, held or to a slice
+// of reads ends nothing, nor does a read that verifies the copy (specs.md §15.4, §17.4; flaw 104 of
+// conformance/models/README.md, the maintainer's remedy restore-decided and its first pass, 2026-12-17).
+func (p *pass) takeInRestored(ctx context.Context) error {
+	if !p.apply {
+		return nil
+	}
+	marked, err := catalog.RestoredCopies(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if len(marked) == 0 {
+		return nil
+	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return err
+	}
+	changed := p.changedFiles()
+	var taken []catalog.RestoredCopy
+	for _, m := range marked {
+		if _, found := slices.BinarySearch(changed, m.FileID); found && !p.decidedFiles[m.FileID] {
+			continue
+		}
+		f, err := catalog.FileByID(ctx, p.db, m.FileID)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && p.tookIn(f, m.Disk, states) {
+			taken = append(taken, m)
+		}
+	}
+	if err := catalog.TakeInRestored(ctx, p.db, taken); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
+// tookIn says that this pass's look reached a file's copy on a disk, found it there or changed, and looked at every
+// disk of the file's copies but those that count for no modification (modInput).
+func (p *pass) tookIn(f *catalog.FileRow, disk string, states map[string]solver.DiskState) bool {
+	if !p.walked[disk] {
+		return false
+	}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Disk == disk {
+			place := c.Place(f)
+			if p.partial[disk] && !slices.ContainsFunc(p.names[disk], func(name string) bool { return isAtOrBelow(place, name) }) {
+				return false
+			}
+			switch p.verdictOf(f, c).Verdict {
+			case solver.VerdictThere, solver.VerdictEdited, solver.VerdictReplaced:
+			default:
+				return false
+			}
+		}
+		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+			continue
+		}
+		if !p.looked(c.Disk) {
+			return false
+		}
+	}
+	return true
 }
 
 // clockHolds counts the changed copies of a file the clock guard holds, each due, as waiting until the clock reaches

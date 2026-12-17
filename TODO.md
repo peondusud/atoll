@@ -11,7 +11,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   Then `viewops.go`: its mutation alone on `8e35872e` passes its gate, efficacy 99.57 % and coverage 98.23 % (98/93); the three lived no entry argued, 1317:4, 1483:29 and 1740:43, are killed since (DONE.md). Then `catalog`, whole, on `bd84b8c6`: efficacy 92.30 % and coverage 89.32 % (92.07 % and 88.89 % on `1edb60d`), its gate 91/88 passed; its 190 lived, within the gate, wait with the six packages gated at their measures (below).
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
 - **Waiting for the maintainer**: the register's lines 169 to 230 (CONFIRM.md); whether to gate `alerts` and `view`.
-- **Flaw 104's first pass**, the maintainer's remedy of 2026-12-17: migration 0038, `copies.restored`, set by the restore in place and its reprise, cleared by the first pass that walks the copy's disk once it decided the file; a read that verifies it ends nothing.
 
 ## Models (TLA+)
 

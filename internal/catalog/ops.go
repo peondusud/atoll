@@ -1256,6 +1256,11 @@ func FinishRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int64, c *NewC
 			if err := writeCopies(ctx, tx, op.Disk, nowNS, sql.NullInt64{}, []NewCopy{*c}, nil); err != nil {
 				return err
 			}
+			// The copy put back is its user's, which the first pass that walks its disk takes in (specs.md §15.4,
+			// §17.4; flaw 104 of conformance/models/README.md, the maintainer's remedy restore-decided).
+			if _, err := tx.ExecContext(ctx, restoredSQL, op.Disk, []byte(op.Path)); err != nil {
+				return fmt.Errorf("copy: %w", err)
+			}
 		}
 		return writeLinks(ctx, tx, op.Disk, links)
 	})
