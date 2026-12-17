@@ -73,3 +73,51 @@ func TestAFailedReplacementIsResolvedOnlyOnItsDisksOwnAnswer(t *testing.T) {
 		})
 	}
 }
+
+// A replacement through tmp/, on a driver with no RENAME_NOREPLACE, resolved at once as made after all, settles tmp/
+// first, as its reprise would: the file's old name there, which still holds it, goes, and nothing stays in tmp/
+// (renameMade; specs.md §17.1, §21.2). Looking at the new name alone would leave it there for good.
+func TestAFailedReplacementThroughTmpMadeAfterAllLeavesNothingInTmp(t *testing.T) {
+	b := newBench(t, "ext4")
+	at := filepath.Join(b.mount["t2"], "media", "Films", "a.mkv")
+	info, err := os.Stat(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := fmt.Sprintf("%d", info.Sys().(*syscall.Stat_t).Ino)
+	b.exec(`INSERT INTO ops(id, disk_id, kind, path, file_key, started_ns, state) VALUES (1, 't2', 'trash', CAST('Films/b.mkv' AS BLOB), '', 1, 'done')`)
+	b.exec(`INSERT INTO ops(id, disk_id, kind, path, path2, file_key, started_ns, state) VALUES (2, 't2', 'rename', CAST('Films/x.mkv' AS BLOB), CAST('Films/a.mkv' AS BLOB), ?, 1, 'planned')`, key)
+	b.exec(`INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, op_id, rename_op_id, state, at_ns, file_key) VALUES ('replace', 't2', CAST('Films/x.mkv' AS BLOB), CAST('Films/a.mkv' AS BLOB), 0, 1, 2, 'planned', 1, ?)`, key)
+	// The rename made, its old name still in tmp/ at its operation's name.
+	tmp := filepath.Join(b.mount["t2"], "Atoll", "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(at, filepath.Join(tmp, "2.part")); err != nil {
+		t.Fatal(err)
+	}
+	open, err := catalog.OpenViewOps(t.Context(), b.w.db)
+	if err != nil || len(open) != 1 || open[0].RenameOp != 2 {
+		t.Fatalf("%+v, %v", open, err)
+	}
+	var resolved bool
+	var answer error
+	if err := b.w.handles.Use("t2", func(d *ops.Disk) error {
+		resolved, answer = b.w.unmade(t.Context(), d, &open[0], ops.ErrGone)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !resolved || answer != nil {
+		t.Errorf("resolved %v, answered %v", resolved, answer)
+	}
+	if got := b.viewStates("replace"); len(got) != 1 || got[0] != "done" {
+		t.Errorf("the replacement's row: %v, want it done", got)
+	}
+	if got := b.inTmp("t2"); len(got) != 0 {
+		t.Errorf("tmp/ of t2 holds %v", got)
+	}
+	if b.on("t2", "Films/a.mkv") == "absent" {
+		t.Error("the new name holds nothing")
+	}
+}

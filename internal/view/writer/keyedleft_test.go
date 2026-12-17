@@ -2,9 +2,11 @@ package writer
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -69,8 +71,14 @@ func TestTheViewKeysTheFoldersItMakesAndRemoves(t *testing.T) {
 			}
 			want := map[string]string{"t1": keyOf("t1"), "t2": keyOf("t2")}
 			b.w.handles.Drop(tc.away)
+			var logged lockedBuffer
+			b.w.log = slog.New(slog.NewTextHandler(&logged, nil))
 			if err := b.w.Rmdir(ctx, "Series", root); err != nil {
 				t.Fatal(err)
+			}
+			// Keyed, it says nothing of a folder left unkeyed.
+			if text := logged.String(); strings.Contains(text, "stays unkeyed") {
+				t.Errorf("the log:\n%s", text)
 			}
 			for disk := range want {
 				there := true
