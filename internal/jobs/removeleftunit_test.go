@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
 )
 
 // What removeLeftAt does at a removal's name on a disk where a file now holds the inode the removal keyed there, given
@@ -145,5 +146,67 @@ func TestTheFolderARemovalOfTheViewLeftGoesBeforeAJobTakesItsName(t *testing.T) 
 				t.Errorf("t2 holds Shows/A: %v", there)
 			}
 		})
+	}
+}
+
+// reusedInodeDir gives a file at a name an inode, with no creation time to read, as a disk that exposes none hands the
+// inode of a folder gone from that name out again to a file made there next.
+type reusedInodeDir struct {
+	fsx.Dir
+	name string
+	ino  uint64
+}
+
+func (d *reusedInodeDir) Unwrap() fsx.Dir { return d.Dir }
+
+func (d *reusedInodeDir) Stat(name string) (fsx.Stat, error) {
+	st, err := d.Dir.Stat(name)
+	if err == nil && st.Kind == fsx.KindFile && name == d.name {
+		st.Ino, st.HasBirth = d.ino, false
+	}
+	return st, err //nolint:wrapcheck // a test double
+}
+
+func (d *reusedInodeDir) OpenDir(name string) (fsx.Dir, error) {
+	sub, err := d.Dir.OpenDir(name)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a test double
+	}
+	return &reusedInodeDir{Dir: sub, name: d.name, ino: d.ino}, nil
+}
+
+// The folder a removal of the view left went, though a file a user made at its name right after holds its very inode,
+// on a disk with no creation time to tell the two apart: what the look finds at the name after the removal is no folder,
+// whatever its inode (removeLeftAt).
+func TestTheFolderARemovalOfTheViewLeftWentThoughAFileTookItsInode(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "Shows/x.mkv", "x")
+	}
+	b.mkdir("t2", "Shows/A")
+	b.scan(true)
+	ino := b.inode("t2", "Shows/A")
+	at := filepath.Join(b.dirs["t2"], "media", "Shows", "A")
+	b.tops[b.dirs["t2"]] = func(top fsx.Dir) fsx.Dir { return &reusedInodeDir{Dir: top, name: "A", ino: ino} }
+	removed, made := false, false
+	b.fail[b.dirs["t2"]] = func(call, name string) error {
+		switch {
+		case call == "rmdir" && name == "A":
+			removed = true
+		case call == "stat" && name == "A" && removed && !made:
+			made = true
+			return os.WriteFile(at, []byte("a user's"), 0o644)
+		}
+		return nil
+	}
+	p := unitPass(t, b, nil)
+	v := catalog.ViewOp{ID: 1, Kind: catalog.ViewRmdir, Disk: "t1", Path: "Shows/A", Folder: true, State: catalog.OpDone,
+		Holders: []string{"t1", "t2"}, HolderKeys: map[string]string{"t2": strconv.FormatUint(ino, 10)}, AtNS: math.MaxInt64}
+	went, err := p.removeLeftAt(t.Context(), &v, "t2")
+	if err != nil || !went || !made {
+		t.Errorf("went %v (%v), the file made %v", went, err, made)
+	}
+	if got := b.readMedia("t2", "Shows/A"); got != "a user's" {
+		t.Errorf("t2 holds at Shows/A %q", got)
 	}
 }
