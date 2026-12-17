@@ -25,3 +25,14 @@ func TestTheTrashEntryOfTheViewExpiresAfterItsRetention(t *testing.T) {
 		}
 	}
 }
+
+// A birth time the copy's look did not give is NULL in the catalog, never 0; one it gave is that time.
+func TestABirthTimeUnknownIsNull(t *testing.T) {
+	if got := nullOf(nil); got.Valid {
+		t.Errorf("nothing: %+v", got)
+	}
+	v := int64(1_234)
+	if got := nullOf(&v); !got.Valid || got.Int64 != v {
+		t.Errorf("%d: %+v", v, got)
+	}
+}

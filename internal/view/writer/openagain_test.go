@@ -1,9 +1,13 @@
 package writer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // countedOpen gives how many rows of the view the writer counts handles open on.
@@ -92,5 +96,100 @@ func TestANewFileOpenedAgainAtAnotherDiskOpensItWhereItIs(t *testing.T) {
 		if err := f.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Open opens the copy the kernel looked up, and what the view presents now only when that copy left its name: replaced
+// at its name between the check and the open, it opens the copy the view presents, on t2; failing with EIO on t1, the
+// error is what the caller gets, never a write to another copy than the one it looked up (Open; flaws 9 and 10;
+// specs.md §21.2).
+func TestOpenFallsBackOnlyWhenTheCopyLookedUpLeftItsName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hook func(b *bench, at string) func(c, n string) error
+		disk string
+		want error
+	}{
+		{"replaced at its name", func(b *bench, at string) func(c, n string) error {
+			done := false
+			return func(c, n string) error {
+				if c == "openwrite" && n == "a.mkv" && !done {
+					done = true
+					// Made beside it, then renamed onto it, so that it has another inode than the copy.
+					mustWrite(b.t, at+".new", "another file")
+					if err := os.Rename(at+".new", at); err != nil {
+						b.t.Error(err)
+					}
+				}
+				return nil
+			}
+		}, "t2", nil},
+		{"EIO", func(*bench, string) func(c, n string) error {
+			return func(c, n string) error {
+				if c == "openwrite" && n == "a.mkv" {
+					return syscall.EIO
+				}
+				return nil
+			}
+		}, "", syscall.EIO},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "ext4")
+			stale := *b.lookup("Films/a.mkv")
+			stale.Disk = "t1"
+			b.machine.setFail(b.mount["t1"], tc.hook(b, filepath.Join(b.mount["t1"], "media", "Films", "a.mkv")))
+			f, err := b.w.Open(t.Context(), "Films/a.mkv", &stale, root)
+			b.machine.setFail(b.mount["t1"], nil)
+			switch {
+			case tc.want != nil:
+				if !errors.Is(err, tc.want) || f != nil {
+					t.Errorf("opened %v, %v, want %v", f != nil, err, tc.want)
+				}
+			case err != nil:
+				t.Fatalf("the open: %v", err)
+			default:
+				if f.Disk != tc.disk {
+					t.Errorf("opened on %s, want %s", f.Disk, tc.disk)
+				}
+				must(t, f.Close())
+			}
+			if tc.want == nil && b.on("t1", "Films/a.mkv") != "another file" {
+				t.Errorf("t1's Films/a.mkv: %q", b.on("t1", "Films/a.mkv"))
+			}
+		})
+	}
+}
+
+// An open to write that may wait no longer for a move of Atoll's own of its copy tries once more no more: with no wait
+// at all, it tries once, and fails with ErrBusy (Open; specs.md §21.2; flaw 10).
+func TestAnOpenThatMayWaitNoLongerTriesNoMore(t *testing.T) {
+	saved, savedTry := moveWait, moveTry
+	t.Cleanup(func() { moveWait, moveTry = saved, savedTry })
+	moveWait, moveTry = 0, time.Millisecond
+	b := newBench(t, "ext4")
+	b.planMove()
+	disk := b.lookup("Films/a.mkv").Disk
+	var mu sync.Mutex
+	looks := 0
+	b.machine.setFail(b.mount[disk], func(c, n string) error {
+		if c == "stat" && n == "a.mkv" {
+			mu.Lock()
+			looks++
+			mu.Unlock()
+		}
+		return nil
+	})
+	f, err := b.openToWrite()
+	b.machine.setFail(b.mount[disk], nil)
+	if f != nil {
+		_ = f.Close()
+	}
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("%v, want ErrBusy", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if looks != 1 {
+		t.Errorf("the copy looked at %d times, want once: one try", looks)
 	}
 }
