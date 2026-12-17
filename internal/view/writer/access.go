@@ -146,6 +146,12 @@ func credentialsOf(who Caller) *view.Credentials {
 // protectedHardlinks says whether fs.protected_hardlinks is on, as systemd sets it; on, too, when it cannot be read.
 func protectedHardlinks() bool {
 	data, err := fsx.ReadFile("/proc/sys/fs/protected_hardlinks")
+	return hardlinksProtected(data, err)
+}
+
+// hardlinksProtected reads what fs.protected_hardlinks holds: on, but where it reads 0, and on when it could not be
+// read.
+func hardlinksProtected(data []byte, err error) bool {
 	return err != nil || strings.TrimSpace(string(data)) != "0"
 }
 
@@ -193,7 +199,7 @@ func (w *Writer) presented(ctx context.Context, path string) (view.Attrs, error)
 // mayCreate checks the folder a new name is made in, on the disk it is made on, when that disk holds it: a folder it
 // lacks is made as the view presents it.
 func (w *Writer) mayCreate(ctx context.Context, a *asker, disk, path string) error {
-	dir, _ := split(path)
+	dir := parentOf(path)
 	folder, err := w.presented(ctx, dir)
 	if err != nil {
 		return err
@@ -210,7 +216,7 @@ func (w *Writer) mayCreate(ctx context.Context, a *asker, disk, path string) err
 
 // mayDelete checks the removal of a name from its folder on a disk that holds it, as a deletion or a rename asks it.
 func (w *Writer) mayDelete(ctx context.Context, a *asker, disk, path string, n *view.Node) error {
-	dir, _ := split(path)
+	dir := parentOf(path)
 	folder, err := w.presented(ctx, dir)
 	if err != nil {
 		return err
@@ -235,12 +241,13 @@ func (w *Writer) mayDelete(ctx context.Context, a *asker, disk, path string, n *
 func (w *Writer) mayLink(ctx context.Context, a *asker, h *ops.Disk, from string, n *view.Node, st *fsx.Stat, to string) error {
 	a.saw(h.ID, from, st, true)
 	source := &view.Access{Kind: view.AccessLink, Presented: view.AttrsOf(n), Disk: view.AttrsOf(view.NodeOfStat(h.ID, st, ""))}
-	if source.Differs() && protectedHardlinks() {
+	// allowed asks nothing where the disk holds the file as presented.
+	if protectedHardlinks() {
 		if _, err := w.allowed(a, h.ID, from, source); err != nil {
 			return err
 		}
 	}
-	dir, _ := split(to)
+	dir := parentOf(to)
 	folder, err := w.presented(ctx, dir)
 	if err != nil {
 		return err
@@ -256,8 +263,8 @@ func (w *Writer) mayLink(ctx context.Context, a *asker, h *ops.Disk, from string
 // mayRename checks a rename on each disk it reaches: the name removed from its folder; the new name made in its
 // folder, or, onto a name, that one removed from it; and a folder moved to another folder, which writes its own entry.
 func (w *Writer) mayRename(ctx context.Context, a *asker, acting []string, from, to string, n, t *view.Node) error {
-	fromDir, _ := split(from)
-	toDir, _ := split(to)
+	fromDir := parentOf(from)
+	toDir := parentOf(to)
 	for _, id := range acting {
 		err := w.mayDelete(ctx, a, id, from, n)
 		switch {

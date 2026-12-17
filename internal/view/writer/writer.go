@@ -219,11 +219,9 @@ func (w *Writer) disk(id string) *config.Disk {
 	return nil
 }
 
-func split(path string) (dir, name string) {
-	if i := strings.LastIndexByte(path, '/'); i >= 0 {
-		return path[:i], path[i+1:]
-	}
-	return "", path
+// parentOf gives the folder a path is in, "" for one at the root.
+func parentOf(path string) string {
+	return path[:max(strings.LastIndexByte(path, '/'), 0)]
 }
 
 // folder says that a path presents a folder, as what is made or moved there needs.
@@ -557,7 +555,7 @@ func (w *Writer) elsewhere(ctx context.Context, v *catalog.ViewOp, err error, av
 
 // free says that a path's folder presents a folder, and that nothing presents at the path, nor holds it (heldName).
 func (w *Writer) free(ctx context.Context, path string) error {
-	dir, _ := split(path)
+	dir := parentOf(path)
 	if dir != "" {
 		if err := w.folder(ctx, dir); err != nil {
 			return err
@@ -1286,7 +1284,7 @@ func (w *Writer) Unlink(ctx context.Context, path string, who Caller) error {
 // from it, to the trash, is removed from the folder the check let it be removed from, and from no other that holds a
 // name of the same file (scrutineer's finding 9, 2026-12-09).
 func folderHolds(d *ops.Disk, c ops.Checked, path string) error {
-	dir, _ := split(path)
+	dir := parentOf(path)
 	if _, looked := c[dir]; !looked {
 		return nil
 	}
@@ -1447,9 +1445,9 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 	if err := w.journal(ctx, v, who); err != nil {
 		return err
 	}
-	// went counts the holders the removal went on to, now or by a pass; changed, those that held at the name another
-	// folder than the check found.
-	went := 0
+	// went says whether the removal went on to a holder, now or by a pass; changed, the holders that held at the name
+	// another folder than the check found.
+	went := false
 	var changed error
 	for _, id := range holders {
 		// The journal keys each holder's folder before the view removes it there: a pass takes away from a disk the
@@ -1478,7 +1476,7 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 		})
 		switch {
 		case err == nil, errors.Is(err, ops.ErrNotEmpty):
-			went++
+			went = true
 		case errors.Is(err, ops.ErrChanged):
 			// Another account's folder, put at the name since the check, stays there (scrutineer's finding 9 and its
 			// review, 2026-12-09).
@@ -1490,13 +1488,13 @@ func (w *Writer) Rmdir(ctx context.Context, path string, who Caller) error {
 		case errors.Is(err, ErrNoHandle):
 			w.keyLeft(ctx, v, id)
 			w.log.Warn("a folder removed through the view stays on a disk it holds no handle on, for a pass", "disk", id, "path", path)
-			went++
+			went = true
 		default:
 			w.log.Warn("a folder removed through the view stays on a disk, for a pass", "disk", id, "path", path, "error", err)
-			went++
+			went = true
 		}
 	}
-	if went == 0 && changed != nil {
+	if !went && changed != nil {
 		// Removed nowhere, and another folder at the name since the check: the caller is told so, ESTALE, and the kernel
 		// looks the path up again and asks once more. Before, it was told the folder was removed, though it stayed.
 		return w.finish(ctx, v, changed)
@@ -1543,7 +1541,7 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	if n.Kind != view.NodeDir {
 		w.abandonAt(from, "renamed")
 	}
-	if dir, _ := split(to); dir != "" {
+	if dir := parentOf(to); dir != "" {
 		if err := w.folder(ctx, dir); err != nil {
 			return err
 		}
@@ -1881,7 +1879,8 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 	}
 	// Once the gate let the rename through, and not before: a rename held back drops no part.
 	w.abandonAt(from, "renamed")
-	moved := 0
+	// made: a holder made the rename.
+	made := false
 	var failed, unreached error
 	// lost and lostKey: the first holder lost during its rename once the journal named it, and its folder's inode there.
 	var lost, lostKey string
@@ -1915,7 +1914,7 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 			// Until a rename went through, the journal names the disk and the folder, by its inode, of the one about to
 			// run, before it runs: what the reprise looks for at the new name (specs.md §21.2; conformance/models/
 			// README.md, flaw 19, the maintainer's remedy, 2026-11-24).
-			if moved == 0 && (v.Disk != id || v.FileKey != key) {
+			if !made && (v.Disk != id || v.FileKey != key) {
 				if err := catalog.NameViewFolder(ctx, w.db, v.ID, id, key); err != nil {
 					return fmt.Errorf("%w", err)
 				}
@@ -1926,7 +1925,7 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		})
 		switch {
 		case err == nil:
-			moved++
+			made = true
 		case errors.Is(err, ops.ErrChanged):
 			// Another account's folder, put at the old name since the check, stays there: moved nowhere else, the caller
 			// is told so, ESTALE, and the kernel asks again (scrutineer's finding 9 and its review, 2026-12-09). Before,
@@ -1959,7 +1958,7 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 			failed = errors.Join(failed, err)
 		}
 	}
-	if moved == 0 && lost != "" && (v.Disk != lost || v.FileKey != lostKey) {
+	if !made && lost != "" && (v.Disk != lost || v.FileKey != lostKey) {
 		// A holder lost during its rename once the journal named it may have made it: no later holder having made it, the
 		// journal names that holder again, and the operation stays planned of it, resolved once it is back (specs.md
 		// §21.2; conformance/models/README.md, flaw 39's variant, the maintainer's remedy (a), 2026-12-04). Before, it
@@ -1969,14 +1968,14 @@ func (w *Writer) renameFolder(ctx context.Context, holders []string, from, to st
 		}
 		v.Disk, v.FileKey = lost, lostKey
 	}
-	if moved == 0 && failed == nil && unreached != nil {
+	if !made && failed == nil && unreached != nil {
 		// No holder could be looked at: nothing was tried, and the caller is told a disk is lost.
 		if err := w.finish(ctx, v, ErrNotFound); !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		return unreached
 	}
-	if moved == 0 {
+	if !made {
 		return w.finish(ctx, v, cmp.Or(failed, ErrNotFound))
 	}
 	return w.finish(ctx, v, nil)

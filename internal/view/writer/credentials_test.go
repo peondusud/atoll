@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/view"
 )
 
 // The credentials of a caller come from /proc for the thread that asks, when it is still the account the kernel named:
@@ -27,6 +29,18 @@ func TestTheCredentialsOfACaller(t *testing.T) {
 		if !slices.Contains(got.Groups, uint32(g)) {
 			t.Errorf("group %d missing from %v", g, got.Groups)
 		}
+	}
+	// In the view's own user namespace, the thread's own: its effective capabilities, as /proc says them.
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := view.ParseProcStatus(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Caps != st.CapEff {
+		t.Errorf("the thread that asks has capabilities %#x, want %#x", got.Caps, st.CapEff)
 	}
 	for _, tc := range []struct {
 		name string
