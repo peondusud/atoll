@@ -200,8 +200,8 @@ func TestARestoreInPlaceNoPassTookInStaysMarked(t *testing.T) {
 }
 
 // The mark ends with a pass whose look reached the copy alone: a dry run ends nothing, nor does a look that finds the
-// copy gone; a disk taken out, failed, which no pass walks again, holds no copy a modification counts, and keeps
-// nothing waiting (modInput).
+// copy gone; a disk taken out, failed or retired, which no pass walks again, holds no copy a modification counts, and
+// keeps nothing waiting, nor does a copy still to make on a disk away (modInput).
 func TestARestoreInPlaceMarkEndsWithItsLookAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -212,6 +212,12 @@ func TestARestoreInPlaceMarkEndsWithItsLookAlone(t *testing.T) {
 		{"a dry run", func(*bench) {}, func(b *bench) { b.dryPass() }, true},
 		{"t3's copy gone", func(b *bench) { b.remove("t3", "a") }, func(b *bench) { b.pass() }, true},
 		{"t2 failed", func(b *bench) { b.takeOut("t2", "failed") }, func(b *bench) { b.pass() }, false},
+		{"t2 retired", func(b *bench) { b.takeOut("t2", "retired") }, func(b *bench) { b.pass() }, false},
+		{"t2's copy to make, t2 away", func(b *bench) {
+			b.exec("UPDATE copies SET state = 'pending' WHERE disk_id = 't2'")
+			b.gone[b.dirs["t2"]] = true
+		}, func(b *bench) { b.pass() }, false},
+		{"t2 away", func(b *bench) { b.gone[b.dirs["t2"]] = true }, func(b *bench) { b.pass() }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := prunedAndRestored(t, restoreCase{unwritten: true})

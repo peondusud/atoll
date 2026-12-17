@@ -168,3 +168,64 @@ func TestACopyFromAChunkThatCannotBeReadOnEachDriver(t *testing.T) {
 		})
 	}
 }
+
+// TestAChangedCopyThatCannotBeReadOnEachDriver: a copy a user changed, to the same size, a chunk of which the device
+// then fails to read, the rest of the disk as before and the mount live: nothing can hash it, so it is no modification,
+// and its times moved, so it is not corrupt (specs.md §15.4, §16; the maintainer, 2026-12-10). The pass reads the chunk
+// once more past the page cache and, failing again on a disk that confirms, calls the file a conflict, every version
+// kept: the disk stays online, nothing goes to the trash, the other copy keeps its content, and the next pass reads
+// nothing again. Only the fault layer of internal/fsx made the read of a changed copy fail on a disk that confirms
+// (TestAChangedCopyThatCannotBeReadIsAConflict, internal/jobs).
+func TestAChangedCopyThatCannotBeReadOnEachDriver(t *testing.T) {
+	needRoot(t)
+	for _, tc := range badExtentDrivers {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMapped(t, tc.fs)
+			at := mountPoint(t)
+			mountVolume(t, m.volume, "", at)
+			b := newPassBench(t, m.volume, at)
+			content := threeChunks()
+			when := time.Unix(1500000000, 0)
+			for _, top := range []string{b.keep, at} {
+				writeBytes(t, top, "a.mkv", content, when)
+			}
+			b.scan(true)
+			edit := slices.Clone(content)
+			for i := range edit {
+				edit[i] ^= 0xff
+			}
+			writeBytes(t, at, "a.mkv", edit, when.Add(time.Hour))
+			path := filepath.Join(at, "media", "a.mkv")
+			m.badExtent(t, physicalOffset(t, path))
+			failsToRead(t, path)
+
+			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
+			out := b.pass()
+			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "a.mkv", Kind: "conflict"}}) || len(out.Operations) != 0 || out.Partial || out.FoundCorrupt {
+				t.Fatalf("%+v", out)
+			}
+			if got := b.text("SELECT state FROM disks WHERE id = 'v'"); got != "online" {
+				t.Errorf("the disk is %s after a chunk of a changed copy failed to read", got)
+			}
+			if got := b.text("SELECT state FROM files"); got != "conflict" {
+				t.Errorf("the file is %s", got)
+			}
+			if got := b.text("SELECT group_concat(x, ', ') FROM (SELECT disk_id || ' ' || state || ' ' || (verified_ns IS NOT NULL) AS x FROM copies ORDER BY disk_id)"); got != "k ok 1, v ok 0" {
+				t.Errorf("the copies: %s", got)
+			}
+			if got := b.text("SELECT (SELECT count(*) FROM trash) + (SELECT count(*) FROM events WHERE kind = 'corrupt') + (SELECT count(*) FROM jobs)"); got != "0" {
+				t.Errorf("%s entries of the trash, corrupt events and jobs", got)
+			}
+			if _, err := os.Lstat(path); err != nil {
+				t.Errorf("the changed copy: %v", err)
+			}
+			wantCopy(t, b.keep, "a.mkv", content, when)
+			if out := b.pass(); len(out.Decisions)+len(out.Operations) != 0 || out.Partial {
+				t.Errorf("then %+v", out)
+			}
+			if got := b.text("SELECT state FROM disks WHERE id = 'v'"); got != "online" {
+				t.Errorf("the disk is %s after the next pass", got)
+			}
+		})
+	}
+}

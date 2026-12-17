@@ -21,16 +21,25 @@ import (
 
 var breakGlassBin = flag.String("atoll.bin", atollBinary, "the atoll binary TestBreakGlassThroughTheBinary drives")
 
-// TestBreakGlassThroughTheBinary: TestBreakGlass with Atoll driven through its binary alone. Two ext4 disks on loop
-// devices, the library on them before Atoll, each file on one; a configuration written by hand; atoll init, scan and
-// daemon --until-idle until both disks hold the whole library; mergerfs mounted from the line atoll mergerfs-config
-// prints, and what a user does through it, taken in by daemon --until-idle; then Atoll stopped and removed, its catalog
-// and configuration gone, and plain mergerfs mounted again from that line at the same mount point: the same listing
-// and content, the library as the user left it, and no hidden name on either disk (CLAUDE.md, break glass; specs.md
-// G1, R-02, §21.1, §27). The pool has no stale copy and no conflict when Atoll goes, as §27 asks.
+// TestBreakGlassThroughTheBinary: TestBreakGlass with Atoll driven through its binary alone, on a pool of two ext4
+// disks on loop devices and on one of three. The library on them before Atoll, each file on one; a configuration
+// written by hand; atoll init, scan and daemon --until-idle until each file has its two copies, one replica as the
+// default policy says, on two disks of the pool; mergerfs mounted from the line atoll mergerfs-config prints, and what
+// a user does through it, taken in by daemon --until-idle; then Atoll stopped and removed, its catalog and
+// configuration gone, and plain mergerfs mounted again from that line at the same mount point: the same listing and
+// content, the library as the user left it, and no hidden name on any disk (CLAUDE.md, break glass; specs.md G1,
+// R-02, §21.1, §27). The pool has no stale copy and no conflict when Atoll goes, as §27 asks.
 func TestBreakGlassThroughTheBinary(t *testing.T) {
 	needRoot(t)
 	needMergerfs(t)
+	for _, ids := range [][]string{{"k", "v"}, {"k", "v", "w"}} {
+		t.Run(fmt.Sprintf("%d disks", len(ids)), func(t *testing.T) {
+			breakGlassThroughTheBinary(t, ids)
+		})
+	}
+}
+
+func breakGlassThroughTheBinary(t *testing.T, ids []string) {
 	bin := *breakGlassBin
 	if _, err := os.Stat(bin); err != nil {
 		lack(t, "no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", bin)
@@ -43,8 +52,9 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 		id, at string
 		v      *volume
 	}
-	disks := []disk{{id: "k"}, {id: "v"}}
+	disks := make([]disk, len(ids))
 	for i := range disks {
+		disks[i].id = ids[i]
 		disks[i].v = newVolume(t, ext4.fs)
 		disks[i].at = mountPoint(t)
 		mountVolume(t, disks[i].v, "", disks[i].at)
@@ -71,7 +81,8 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 		mustDo(t, err)
 		return string(out)
 	}
-	// Until both disks hold the whole library as want has it: the daemon's passes, and the copies they make once due.
+	// Until the disks hold the whole library as want has it, each file on two of them and nothing else on any: the
+	// daemon's passes, and the copies they make once due.
 	catchUpTo := func(want map[string]string) {
 		t.Helper()
 		for i := range 5 {
@@ -80,8 +91,18 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 			}
 			atoll("daemon", "--until-idle")
 			same := true
+			held := map[string]int{}
 			for _, d := range disks {
-				if got, _ := snapshot(t, filepath.Join(d.at, "media")); !maps.Equal(got, want) {
+				got, _ := snapshot(t, filepath.Join(d.at, "media"))
+				for name, content := range got {
+					if want[name] != content {
+						same = false
+					}
+					held[name]++
+				}
+			}
+			for name := range want {
+				if held[name] != 2 {
 					same = false
 				}
 			}
@@ -96,11 +117,15 @@ func TestBreakGlassThroughTheBinary(t *testing.T) {
 		t.Fatalf("the disks never held %v: %s", want, atoll("status"))
 	}
 
-	// The library as it was before Atoll, on both disks, each file on one.
+	// The library as it was before Atoll, on the first two disks, each file on one; a third disk holds its root alone,
+	// empty, made by its user as Atoll asks (it never makes one), as a disk added to the pool for room.
 	write(t, disks[0].at, "Films/A.mkv", "a")
 	write(t, disks[0].at, "Series/S01/e01.mkv", "e01")
 	write(t, disks[1].at, "Films/B.mkv", "b")
 	write(t, disks[1].at, "Music/x.flac", "x")
+	for _, d := range disks[2:] {
+		mustDo(t, os.Mkdir(filepath.Join(d.at, "media"), 0o755))
+	}
 	atoll("init")
 	atoll("scan")
 	catchUpTo(map[string]string{"Films/A.mkv": "a", "Series/S01/e01.mkv": "e01", "Films/B.mkv": "b", "Music/x.flac": "x"})
