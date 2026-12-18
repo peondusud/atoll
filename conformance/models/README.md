@@ -502,6 +502,39 @@ The remedy, (a), chosen by the maintainer on 2026-12-18 (about 17:05 UTC), in th
 
 Its second form, found on 2026-12-18 while the remedy was built, by a test of the code (`internal/jobs`), not by a model: a program saves the file whole through the view, a file of its own written beside it and renamed over it. The view sends the copy replaced, the file's last, corrupt, to the trash, and journals a `replace`, `done`, at its name; the new file holds what the program wrote. A pass decides nothing of a corrupt file, and the scrub took again only what the view wrote into the copy (`CONFIRM.md` line 238): the replacement waited for good, the file `corrupt`, though its name held a version of its own. A rename through the view of the corrupt copy itself, over another file or to a name of its own, is taken in by the passes, the copy keeping its state. The remedy, chosen by the maintainer on 2026-12-18 (about 17:37 UTC), **"replacement taken again"**: a scrub of its disk takes such a copy again too when the view's journal holds a `replace` done at its name and not taken in, and settles it as for a write: `verified` with the file's content, a `conflict` otherwise; the copy replaced stays in the trash, as the view put it. In the code (`catalog.ViewWroteInto`, its `replace` at `lpath2`); tests: `TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain`'s cases saved whole, failing first, and `TestViewWroteIntoCountsOnlyAWriteDoneThere` (`internal/catalog`). No model changes, for the reasons above.
 
+### Flaw 109: a dry run lists the rename a pass holds for an operation of the view
+
+Found on 2026-12-18 in the code, by a random test that compares each dry run with the pass right after it, not by a model: no model has a dry run. `TestFlaw109ADryRunListsARenameAPassHoldsForTheView` (`internal/jobs/flaws_test.go`, build tag `flaws`) shows it:
+
+1. `b.mkv` on t1 and t2. Through the view, `a.mkv` is renamed to `c.mkv` on t1, whose disk is lost during it: the operation stays planned until the view's reprise.
+2. A user renames `b.mkv` to `c.mkv` on t2, directly. A pass decides the rename, and t1's copy of it waits: a pass's rename waits while an operation of the view planned when the pass began is at either name (§15.12, On each writable disk, step 4).
+3. `atoll daemon --until-idle --dry-run` lists that rename on t1, `to-rename`; the pass right after it runs none, and so does each dry run and each pass until the view's operation ends.
+
+`catalog.ViewHoldsRename`, which a pass asks before such a rename, is not asked by a dry run (`listOn`), nor is it for a folder's job, which a pass drops there with no line. §15.12 (Output) says that a dry run lists what would run, and names what it does not work out; this is not among that. Nothing is lost: the pass waits as it must, the dry run alone says otherwise.
+
+The candidate remedies:
+
+- (a) **"view asked too"**, recommended: a dry run asks the view's journal as the pass does, for a copy's rename and a folder's job, and lists neither while it is held. It reads the catalog alone.
+- (b) **a limit written in §15.12** (Output), beside the others: a dry run does not work out what an operation of the view still planned holds.
+
+Two other differences the same test showed are limits §15.12 states already: a copy the dry run's own walk found new, which has no row, and a modification of a file a decision keeps, whose rows still hold what went.
+
+### Flaw 110: a file overwritten directly on one disk, its folder then renamed through Atoll's own view, never settles
+
+Found on 2026-12-18 in the code, by a scenario the random test written for two mutants of `pass.go` gave, reduced by hand; no model holds two files, a direct rename and the view's. `TestFlaw110AFolderRenamedThroughTheViewAboveAnOverwriteNeverSettles` (`internal/jobs/flaws_test.go`, build tag `flaws`) shows it, and that the same acts made directly on each disk settle:
+
+1. `g.mkv` and `B/g.mkv` on t1, t2 and t3.
+2. `g.mkv` is renamed onto `B/g.mkv` directly on t1, and no pass has decided it, or one only saw it. Then `B` is renamed to `C` through Atoll's own view, on each disk: `C/g.mkv` holds `g.mkv`'s version on t1, and `B/g.mkv`'s on t2 and t3.
+3. The pass gives `C/g.mkv` to `g.mkv`, the first by path. Its renames on t2 and t3 find that name taken, `path-taken`, and `B/g.mkv`, whose copies the view moved there, waits for that name, `path-taken`: every pass the same, for good, a full scan or a scrub changing nothing. With `g.mkv` on t1 alone, its copies to t2 and t3 end in `conflict` there at every pass instead.
+
+It is flaws 98 and 99's loop in the case their remedy leaves out: a file whose copies moved through the view is no rival (§15.12, "Rivals": "none through the view"; `solver.isRivalAt`), and "the first by path takes the name, as before". Made directly on each disk, as through mergerfs, the same acts end as a `conflict` of both versions at `C/g.mkv`, which `atoll conflicts resolve --keep` settles. Nothing is lost: each version is on a disk. But the view's rename is never taken in, `B/g.mkv` stays in the catalog though no disk holds it at that path, and `g.mkv`'s copies on t2 and t3 are never at their name.
+
+The candidate remedies:
+
+- (a) **"rivals through the view too"**, recommended: a file whose copies that moved all went to that name by renames of the view done, where the view presents it, is a rival like one moved directly: `C/g.mkv` becomes a `conflict` that holds both versions, what is left goes first, as for flaws 98 and 99, and the view's rename is taken in.
+- (b) **"the view's name first"**: the file the view presents at that name takes it, and the other goes back to a name of its own. The user's overwrite on t1 is undone.
+- (c) **a limit written in §15.12**: the two wait for a user to rename one of them, every pass reporting `path-taken`.
+
 ### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
 
 Found while the record of the folders looked at was put in `Rename.tla` (flaw 74, above), by reading the model and the code, not by TLC nor by a test: no property of the model says that such a folder goes. Until then the model's look took every folder Atoll made that held nothing, at each pass; the code looks only at the folders its own operations `trash` and `rename` left (§17.5: "for each folder a copy left in that run"; `Session.Left`, `catalog.LeftSince`), and the model now does the same. The maintainer chose (a) on 2026-12-11: the limit is written in §17.5, the code as it is, and `Rename.tla` is confirmed unchanged, its look being the code's already.
@@ -4128,6 +4161,21 @@ The user's write, on 2026-12-13, in a copy of the module not kept: the modificat
 ### What it leaves out
 
 One file at one path, into a copy of which a user writes one new version at most, the same everywhere: two different writes, a user setting a time, a `touch` (§15.4's limit, above), and so the modification's rows for another size; a change of the file through a view; renames, folders and names (`Rename.tla`'s, `Folders.tla`'s, `Collisions.tla`'s); `maintenance.window`, the reads coming at any time; the scrub's choice between a modification and corruption (`Scrub.tla`'s); the trash and its retention (`Trash.tla`'s); a disk that left the pool and comes back (`Disks.tla`'s); `catalog rebuild`, which loses `files.original_disk` (§7, `Rebuild.tla`'s); chunk hashes; the SSD cache, whose transfer's heir and purge skip a copy set aside (`Replication.tla`'s).
+
+### Observation 24, 2026-12-18: a copy set aside that nobody read goes to the trash when another copy of its file is replaced
+
+Found by the random test that found flaw 109, not by TLC. It is what §15.4 says ("every other copy becomes `stale`") and what `conformance/vectors/modification.json` pins ("a copy set aside that did not change is made stale by a modification, as any other"), so no flaw, but for the maintainer to know:
+
+1. `g.mkv` on t1 and t2, verified. An older version of it, of the very same size, is put at its path on t3, as a disk added brings it: its size says nothing, so it is recorded `ok`, never read, set aside (§7).
+2. Before anything reads it, a user replaces t1's copy. The pass decides `modified`, and sends t2's copy to the trash, `overwritten`, and t3's with it.
+
+t3's version, which no one ever read and which may be another than any the pool held, leaves the root with no conflict said. It is in the trash for its retention, or sooner when the trash is purged for room. Read before the replacement (`atoll scan --full`, a scrub, a pass's hashes), it would have made the file a `conflict`, every version kept. The same unread copy changed, used as the reference, or put back by `atoll trash restore` makes a `conflict` already (the maintainer, 2026-12-10 and 2026-12-17).
+
+The candidate remedies:
+
+- (a) **"unread-looked"**, recommended: where a modification would make a copy set aside `stale`, that copy is read first: the file's version before, it goes stale as any other; another content, the file is a `conflict`, every version kept. Of a file with no hash, nothing says what its version before was: a `conflict`.
+- (b) **"unread-conflict"**: the same with nothing read, the file a `conflict` whenever such a copy stands beside a modification: each replacement made before the pool's new copies are read would ask the user.
+- (c) **a limit written in §15.4**: such a copy goes to the trash with the others.
 
 ## The link guard's ids across a rebuild: LinkIds.tla
 
