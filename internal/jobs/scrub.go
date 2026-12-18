@@ -542,9 +542,10 @@ func (s *scrubber) mend(ctx context.Context, d *config.Disk, f *catalog.FileRow,
 // be read, and, in a scrub that writes, with no operation left planned at their name, which only a reprise resolves
 // (specs.md §17.2). A corrupt copy with nothing to mend it from stays as it is, marked and alerted, and is not taken
 // again; nor is one on a disk that may only be read, which nothing writes to. But a file's last copy, corrupt, no copy
-// ok or surplus of it left on any disk, that Atoll's own view presents and wrote into, its write done and not taken in,
-// is taken again, and settled as a corrupt copy that changed (conformance/models/README.md, flaw 108, the maintainer's
-// remedy of 2026-12-18, "journaled write taken again"): before, the view's write waited for good. It reads the catalog
+// ok or surplus of it left on any disk, that Atoll's own view presents and wrote into, or replaced with a file of its
+// own renamed over it, its operation done and not taken in, is taken again, and settled as a corrupt copy that changed
+// (conformance/models/README.md, flaw 108 and its second form, the maintainer's remedies of 2026-12-18, "journaled write
+// taken again" and "replacement taken again"): before, the view's operation waited for good. It reads the catalog
 // alone, so that no disk is opened for it.
 func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.CorruptCopy, error) {
 	if !s.session.Writable(disk) {
@@ -597,7 +598,7 @@ func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.Corru
 
 // viewWroteIntoLast says whether a corrupt copy at a place on a disk is its file's last copy, corrupt, no copy ok or
 // surplus of it left on any disk, so that Atoll's own view presents it (specs.md §21.2), and whether the view wrote
-// into it, its write done and not taken in (flaw 108).
+// into it, or replaced it with a file of its own, its operation done and not taken in (flaw 108 and its second form).
 func (s *scrubber) viewWroteIntoLast(ctx context.Context, f *catalog.FileRow, disk, place string) (bool, error) {
 	if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 		return c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus)

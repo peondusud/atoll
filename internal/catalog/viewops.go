@@ -318,14 +318,16 @@ func MovePlannedAt(ctx context.Context, db *sql.DB, disk, path string) (bool, er
 	return planned, err
 }
 
-// ViewWroteInto says whether the view wrote into the file at a path on a disk, its data or its attributes, an
-// operation done that no pass has taken in: a file's last copy, corrupt, there is then taken again by the scrub of its
-// disk (specs.md §16; conformance/models/README.md, flaw 108, the maintainer's remedy of 2026-12-18, "journaled write
-// taken again"). A write still open waits for its close.
+// ViewWroteInto says whether the view wrote into the file at a path on a disk, its data or its attributes, or replaced
+// it there with a file of its own renamed over it, as a program saves a file whole, an operation done that no pass has
+// taken in: a file's last copy, corrupt, there is then taken again by the scrub of its disk (specs.md §16;
+// conformance/models/README.md, flaw 108 and its second form, the maintainer's remedies of 2026-12-18, "journaled write
+// taken again" and "replacement taken again"). A write still open waits for its close.
 func ViewWroteInto(ctx context.Context, db *sql.DB, disk, path string) (bool, error) {
 	var n int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done'
-		AND kind IN ('write', 'xattr') AND folder = 0 AND disk_id = ? AND lpath = ?`, disk, []byte(path)).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done' AND folder = 0
+		AND disk_id = ? AND (kind IN ('write', 'xattr') AND lpath = ? OR kind = 'replace' AND lpath2 = ?)`,
+		disk, []byte(path), []byte(path)).Scan(&n)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}

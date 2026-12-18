@@ -11,14 +11,21 @@ import (
 // §16.1 settles a corrupt copy that changed: verified when it holds its file's content again, another version
 // otherwise, its file a conflict. The next pass then takes the view's write in (specs.md §16, §16.1, §21.2). Before,
 // no scrub took it again, as its file has no other copy, the view's write waited for good, and so did a rename through
-// the view of any folder above it, until atoll repair by hand.
+// the view of any folder above it, until atoll repair by hand. So for a program that saves the file whole again
+// through the view, a file of its own renamed over it: the replacement the view journaled at its name waited for good
+// too, the copy replaced in the trash, as the view put it (flaw 108's second form, the maintainer's remedy of
+// 2026-12-18, "replacement taken again").
 func TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain(t *testing.T) {
 	const another = "another cut, of its length"
 	for _, tc := range []struct {
 		name, write, kept, conflict, states string
+		// whole saves the file as a program saves it whole: a new file through the view, renamed over it.
+		whole bool
 	}{
-		{"put right", healthyFilm, "Films/a.mkv", "", "ok unprotected 1"},
-		{"another version", another, "", "Films/a.mkv", "ok conflict 0"},
+		{name: "put right", write: healthyFilm, kept: "Films/a.mkv", states: "ok unprotected 1"},
+		{name: "another version", write: another, conflict: "Films/a.mkv", states: "ok conflict 0"},
+		{name: "saved whole again", write: healthyFilm, kept: "Films/a.mkv", states: "ok unprotected 1", whole: true},
+		{name: "another version saved whole", write: another, conflict: "Films/a.mkv", states: "ok conflict 0", whole: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBenchWith(t, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n", "t1", "t2")
@@ -40,14 +47,33 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain(t *testing.T)
 			if err != nil || n == nil || n.Disk != "t1" {
 				t.Fatalf("the view presents %+v (%v), want the last copy, corrupt", n, err)
 			}
-			f, err := w.Open(t.Context(), "Films/a.mkv", n, viewer)
-			if err != nil {
-				t.Fatalf("open to write: %v", err)
+			if tc.whole {
+				f, _, err := w.Create(t.Context(), "Films/.a.mkv.part", 0o644, viewer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.WriteAt([]byte(tc.write), 0); err != nil {
+					t.Fatal(err)
+				}
+				_ = f.Close()
+				if err := w.Rename(t.Context(), "Films/.a.mkv.part", "Films/a.mkv", false, viewer); err != nil {
+					t.Fatalf("the save renamed over it: %v", err)
+				}
+			} else {
+				f, err := w.Open(t.Context(), "Films/a.mkv", n, viewer)
+				if err != nil {
+					t.Fatalf("open to write: %v", err)
+				}
+				if _, err := f.WriteAt([]byte(tc.write), 0); err != nil {
+					t.Fatal(err)
+				}
+				_ = f.Close()
 			}
-			if _, err := f.WriteAt([]byte(tc.write), 0); err != nil {
-				t.Fatal(err)
+			// The copy replaced goes to the trash, as the view puts it; one written into stays.
+			trashed := 0
+			if tc.whole {
+				trashed = 1
 			}
-			_ = f.Close()
 			if got := b.read("t1", "Films/a.mkv"); got != tc.write {
 				t.Fatalf("the copy holds %q", got)
 			}
@@ -57,7 +83,7 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain(t *testing.T)
 				t.Errorf("after a pass: %s", got)
 			}
 			if open := b.openViewOps(); len(open) != 1 {
-				t.Errorf("the view's operations waiting: %+v, want its write", open)
+				t.Errorf("the view's operations waiting: %+v, want its write or its replacement", open)
 			}
 
 			b.now += int64(month)
@@ -69,8 +95,8 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain(t *testing.T)
 			if got := states(); got != tc.states {
 				t.Errorf("after the scrub that takes it again: %s, want %s", got, tc.states)
 			}
-			if b.count("SELECT count(*) FROM trash") != 0 || b.read("t1", "Films/a.mkv") != tc.write {
-				t.Error("the version written through the view went")
+			if b.count("SELECT count(*) FROM trash") != trashed || b.read("t1", "Films/a.mkv") != tc.write {
+				t.Errorf("the version written through the view went, or another: %d in the trash", b.count("SELECT count(*) FROM trash"))
 			}
 			b.pass()
 			if open := b.openViewOps(); len(open) != 0 {
