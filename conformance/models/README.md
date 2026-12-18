@@ -480,6 +480,26 @@ The candidate remedies were:
 
 The remedy, (a), chosen by the maintainer on 2026-12-18 (about 10:15 UTC), in the code (`catalog.writeCopies`, its query `find`; `catalog.MadeAgain`): the copy is the file made again, its row of the version deleted, for the pass to decide a change of the file once due; the other copies, the version deleted, go to their trash, `overwritten`, and are made again from it, and both operations of the view are taken in. In the model, `WalkCommit`'s `again(f)` holds `ViewMadeAgain(f, d)` too: both instances pass, 2,034 states each.
 
+### Flaw 108: a write through the view into a file's last copy, corrupt, waits for good
+
+Found on 2026-12-18 by a loop-device test, `TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt` (`test/loopdev/viewcorrupt_test.go`), the same on ext4, XFS, btrfs, ntfs3, `ntfs`, ntfs-3g and lowntfs-3g, on Linux 6.12 and 7.3; no model holds a file's last copy, corrupt, before a view (DONE.md, the maintainer's decision 6 of 2026-12-09, left).
+
+1. A file of one copy, `replicas = 0`, or whose other copies are corrupt too: a chunk rots on the device. A scrub finds the copy `corrupt` with no healthy copy, and leaves it in the root (§16). Atoll's own view presents it, the file's last copy, corrupt, as mergerfs does (§21.2, the maintainer's decision 6 of 2026-12-09).
+2. A program writes through the view into it, as decision 6 has it: the chunk written back as the file held it, or another version saved over it. The view journals a `write`, `done`.
+3. A pass decides nothing of a corrupt file (§15.4), so the copy's row stays as it was, and the view's write is not taken in: the catalog alone does not present what the view does there.
+4. No scrub takes the copy again: §16 takes again a corrupt copy whose file has another copy `ok` on a disk that can be read, and "a file whose only copy is corrupt … stays as it is, marked and alerted, and no later scrub lists it". Decision 6 said that §16.1 makes a conflict of such a write; only `atoll repair`, run by hand, settles the copy (§16.1, a corrupt copy that changed): `verified` when it holds the file's content, a `conflict` otherwise, after which the next pass takes the view's write in.
+
+Nothing is lost: the copy holds what the program wrote, and the view presents it. But until someone runs `atoll repair`, the view's write waits for good, and the gate refuses with `EXDEV` a rename through the view of any folder above it (§21.2), as the test found for its folder; the file stays `corrupt`, and alerted, though the write may have put it right.
+
+The candidate remedies:
+
+- (a) **"journaled write taken again"**, recommended: a scrub of its disk also takes again a file's last copy, corrupt, at whose path the view journaled an operation not taken in, and settles it as §16.1 settles a corrupt copy that changed: `verified`, `conflict`, or `changed` while it changed less than `settle` ago. The catalog says which copies, so no disk is opened for nothing; the next pass then takes the view's operations in. A write through mergerfs or on the disk itself stays as §16 has it, for `atoll repair`.
+- (b) **"any change taken again"**: a scrub of its disk looks at each file's last copy, corrupt, there, and settles one that changed since its row, whoever wrote it: the view, mergerfs or a program on the disk. A disk with nothing due but such a copy is then opened at each scrub.
+- (c) **"read only"**: Atoll's own view opens a file's last copy, corrupt, for reading only; a write, a truncation, a change of its times, mode or attributes answers `EROFS`, a rename and a deletion still go. Decision 6's write into the copy is undone.
+- (d) **a limit written in §16 and §21.2**: `atoll repair` by hand settles it, and the alert says so.
+
+The remedy, (a), chosen by the maintainer on 2026-12-18 (about 17:05 UTC), to build.
+
 ### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
 
 Found while the record of the folders looked at was put in `Rename.tla` (flaw 74, above), by reading the model and the code, not by TLC nor by a test: no property of the model says that such a folder goes. Until then the model's look took every folder Atoll made that held nothing, at each pass; the code looks only at the folders its own operations `trash` and `rename` left (§17.5: "for each folder a copy left in that run"; `Session.Left`, `catalog.LeftSince`), and the model now does the same. The maintainer chose (a) on 2026-12-11: the limit is written in §17.5, the code as it is, and `Rename.tla` is confirmed unchanged, its look being the code's already.
