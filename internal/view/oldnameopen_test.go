@@ -77,3 +77,62 @@ func TestAFileBelowAFolderRenamedIsReadAtItsOldNameOnADiskThatMissedTheRename(t 
 		t.Errorf("the new name failing on t1: read %q, %v from %s", got, err, f.Disk())
 	}
 }
+
+// The copy presented may have just left its name, as a move of Atoll's own to the trash leaves it until its commit:
+// the next copy in sync is opened in its place (Open, nextCopies; specs.md §21.2; conformance/models/README.md, flaw 9,
+// the maintainer's remedy).
+func TestTheNextCopyInSyncIsOpenedWhenThePresentedOneLeftItsName(t *testing.T) {
+	tree, _, top := readBenchAt(t, [2]string{"online", "online"}, [2]string{})
+	n, err := tree.Lookup(t.Context(), "Films/a.mkv")
+	if err != nil || n == nil || n.Disk != "t1" {
+		t.Fatalf("presents %+v, %v", n, err)
+	}
+	if err := os.Remove(filepath.Join(top, "t1", "Films", "a.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := tree.Open(t.Context(), "Films/a.mkv", n)
+	if err != nil {
+		t.Fatalf("the copy presented gone from its name: %v, want the copy in sync on t2", err)
+	}
+	got, err := whole(f)
+	_ = f.Close()
+	if err != nil || got != "from t2" || f.Disk() != "t2" {
+		t.Errorf("read %q, %v from %s", got, err, f.Disk())
+	}
+}
+
+// The next copy in sync may sit on a disk that missed a folder's rename of the view: it is opened at its old name
+// there, as the disk presented is, and as a fall-over opens it (Open, nextCopies; specs.md §21.2). Before, the open
+// answered that nothing was there, for the window of a pass (the maintainer, 2026-12-18, "old names too").
+func TestTheNextCopyInSyncIsOpenedAtItsOldNameOnADiskThatMissedTheRename(t *testing.T) {
+	tree, _, top := readBenchAt(t, [2]string{"online", "online"}, [2]string{})
+	// The rename ran on t1 alone; t2, which held the folder too, still holds it at its old name.
+	if err := os.Rename(filepath.Join(top, "t1", "Films"), filepath.Join(top, "t1", "Movies")); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO view_ops(id, kind, disk_id, lpath, lpath2, folder, state, at_ns) VALUES (1, 'rename', 't1', CAST('Films' AS BLOB), CAST('Movies' AS BLOB), 1, 'done', 1)`,
+		`INSERT INTO view_holders(view_op_id, disk_id) VALUES (1, 't1'), (1, 't2')`,
+	} {
+		if _, err := tree.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := tree.Lookup(t.Context(), "Movies/a.mkv")
+	if err != nil || n == nil || n.Disk != "t1" {
+		t.Fatalf("Movies/a.mkv presents %+v, %v", n, err)
+	}
+	// The copy presented leaves its name, as a transfer's move to the trash leaves it until its commit.
+	if err := os.Remove(filepath.Join(top, "t1", "Movies", "a.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := tree.Open(t.Context(), "Movies/a.mkv", n)
+	if err != nil {
+		t.Fatalf("the copy presented gone from its name: %v, want the copy in sync on t2 at its old name", err)
+	}
+	got, err := whole(f)
+	_ = f.Close()
+	if err != nil || got != "from t2" || f.Disk() != "t2" {
+		t.Errorf("read %q, %v from %s", got, err, f.Disk())
+	}
+}
