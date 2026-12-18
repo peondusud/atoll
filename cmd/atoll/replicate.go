@@ -98,6 +98,9 @@ func runReplicate(configPath string, args []string, stdout, stderr io.Writer) in
 	if err == nil && summary.Disabled {
 		err = writeText(stderr, T("replicate: replication.enabled is false: nothing was queued or copied\n"))
 	}
+	if err == nil && summary.ClockHeld {
+		err = writeText(stderr, T("replicate: the clock is behind the newest time the catalog saw: the copies are queued, and made once it gets there\n"))
+	}
 	if err == nil {
 		if parsed.asJSON {
 			err = list.end(replicateEnd{Applied: summary.Applied, Bytes: summary.Bytes})
@@ -113,6 +116,10 @@ func runReplicate(configPath string, args []string, stdout, stderr io.Writer) in
 	}
 	if summary.Applied && (summary.Failed > 0 || summary.DiskLost) {
 		return exitPartial
+	}
+	// The clock guard held the copies (specs.md §15.6).
+	if summary.ClockHeld {
+		return exitConfirm
 	}
 	return exitOK
 }

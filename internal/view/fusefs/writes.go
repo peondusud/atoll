@@ -65,11 +65,11 @@ func errnoOf(what, p string, err error) syscall.Errno {
 	case errors.Is(err, writer.ErrRefused), errors.Is(err, ops.ErrNameRefused), errors.Is(err, writer.ErrInvalid):
 		return syscall.EINVAL
 	case errors.Is(err, writer.ErrCrossDisk), errors.Is(err, ops.ErrNoLink), errors.Is(err, writer.ErrWaits),
-		errors.Is(err, writer.ErrHolderAway):
+		errors.Is(err, writer.ErrHolderAway), errors.Is(err, writer.ErrNameLeftThere):
 		return syscall.EXDEV
 	case errors.Is(err, writer.ErrNoSpace):
 		return syscall.ENOSPC
-	case errors.Is(err, writer.ErrBusy):
+	case errors.Is(err, writer.ErrBusy), errors.Is(err, writer.ErrHeld):
 		return syscall.EBUSY
 	case errors.Is(err, writer.ErrNoHandle):
 		return syscall.EROFS

@@ -127,10 +127,12 @@ func TestACopyMadeAtTheOldNameSinceAMoveStaysThere(t *testing.T) {
 	}
 }
 
-// A file whose copy a user moved to a name another file holds, its copy before it in the file's order staying, waits as
-// path-taken: every copy found moved gives its target, past one that did not move (targetsOf; specs.md §15.12). a.mkv's
-// copy on t1 stays, its copy on t2 is moved to b.mkv, which g's copy on t3 holds.
-func TestAFileWhoseLaterCopyTookANameAnotherFileHoldsWaits(t *testing.T) {
+// A file whose copy a user moved to a name another file holds, its copy before it in the file's order staying, wants
+// that name: every copy found moved gives its target, past one that did not move (targetsOf; specs.md §15.12). a.mkv's
+// copy on t1 stays, its copy on t2 is moved to b.mkv, which g's copy on t3 holds, with no copy on t2: b.mkv gives way,
+// a.mkv's copy on t1 goes to the trash, and the copy moved joins b.mkv, in conflict (specs.md §15.12, Rivals; flaw 99,
+// the maintainer's remedy of 2026-12-16). Before that remedy, a.mkv waited, path-taken, for good.
+func TestAFileWhoseLaterCopyTookANameAnotherFileHoldsJoinsIt(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2", "t3")
 	b.write("t1", "D/a.mkv", "a")
 	b.write("t2", "D/a.mkv", "a")
@@ -139,10 +141,13 @@ func TestAFileWhoseLaterCopyTookANameAnotherFileHoldsWaits(t *testing.T) {
 	b.now += 60_000_000_000
 	b.rename("t2", "D/a.mkv", "D/b.mkv")
 	b.passes(3)
-	if got, want := b.filesOf(), "D/a.mkv, D/b.mkv"; got != want {
+	if got, want := b.filesOf(), "D/b.mkv"; got != want {
 		t.Errorf("the catalog holds %s, not %s", got, want)
 	}
-	if onA, onB := b.disksOf("D/a.mkv"), b.disksOf("D/b.mkv"); onA != "t1, t2" || onB != "t3" {
-		t.Errorf("D/a.mkv has copies on %q and D/b.mkv on %q", onA, onB)
+	if onB, state := b.disksOf("D/b.mkv"), b.text("SELECT state FROM files"); onB != "t2, t3" || state != "conflict" {
+		t.Errorf("D/b.mkv has copies on %q, %s", onB, state)
+	}
+	if b.read("t2", "D/b.mkv") != "a" || b.read("t3", "D/b.mkv") != "g" || b.exists("t1", "media/D/a.mkv") {
+		t.Error("each version is not where it should be")
 	}
 }

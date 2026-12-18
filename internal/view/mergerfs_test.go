@@ -158,6 +158,7 @@ func TestBranchPaths(t *testing.T) {
 		{branches: "/mnt/my disks/a/media=RW,1G:/mnt/b/media=RW,1G:/mnt/c/media=RW,1536K", want: []string{"/mnt/b/media", "/mnt/c/media", "/mnt/my disks/a/media"}},
 		{branches: "/mnt/a=b/media=NC:/mnt/c/media=RO,1G", want: []string{"/mnt/a=b/media", "/mnt/c/media"}},
 		{branches: "/mnt/a/media", want: []string{"/mnt/a/media"}},
+		{branches: "=RW:/mnt/a/media=RW", want: []string{"", "/mnt/a/media"}},
 	} {
 		got := slices.Sorted(maps.Keys(BranchPaths(tc.branches)))
 		if !slices.Equal(got, tc.want) {

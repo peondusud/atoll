@@ -296,6 +296,18 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+(* Liveness (2026-12-13): the passes and the jobs are fair, a user's acts are not, and a user acts MaxActs times at
+   most, so that a behaviour ends with the system alone. *)
+Sys ==
+    \/ PassWalk \/ PassPlan
+    \/ \E f \in FileIds : Replica(f) \/ RenameCopy(f)
+    \/ \E F, G \in FNames : FolderJob(F, G)
+FairSpec ==
+    /\ Spec
+    /\ WF_vars(PassWalk) /\ WF_vars(PassPlan)
+    /\ \A f \in FileIds : WF_vars(Replica(f)) /\ WF_vars(RenameCopy(f))
+    /\ \A F, G \in FNames : WF_vars(FolderJob(F, G))
+
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ \A f \in FileIds : cn[f].st \in {"none", "pending", "ok"}
@@ -313,4 +325,26 @@ NoAtollPair ==
 WritesNoCollision == "wrote-colliding" \notin ghost
 
 (* Invariant 6: a copy Atoll wrote on N is at its name, to the byte, where the catalog says it sits. *)
-CopiesAtTheirNames == \A f \in FileIds : cn[f].st = "ok" => nf[cn[f].at[1]][cn[f].at[2]].o = f=============================================================================
+CopiesAtTheirNames == \A f \in FileIds : cn[f].st = "ok" => nf[cn[f].at[1]][cn[f].at[2]].o = f
+
+-----------------------------------------------------------------------------
+(* Liveness, under FairSpec. *)
+
+(* The catalog follows S: each file S holds is at its path in the catalog, what the view made and a folder renamed on S
+   taken in by a walk. *)
+CatalogFollows == <>[](vnew = {} /\ smv = {} /\ \A f \in FileIds : sp[f] # None => cp[f] = sp[f])
+
+(* The jobs end, and nothing is left that a pass or a job would change: no plan that places, no copy behind whose
+   rename runs, no job queued. *)
+EventuallyQuiet == <>[](rq = {} /\ fjob = {} /\ ~ENABLED <<Sys>>_vars)
+
+(* A file free of every collision: no other file of the catalog, no copy N holds and no folder on N, whoever made it,
+   has its path or a name that collides with it (§15.7). Such a file ends with its copy on N at its name. *)
+Free(f) ==
+    /\ cp[f] # None /\ sp[f] # None
+    /\ ~\E g \in FileIds \ {f} :
+          \/ cp[g] # None /\ (cp[g] = cp[f] \/ CollidesPath(cp[f], cp[g]))
+          \/ cn[g].st # "none" /\ (cn[g].at = cp[f] \/ CollidesPath(cp[f], cn[g].at))
+    /\ ~\E G \in FNames : nd[G] # "none" /\ CollideF(G, cp[f][1])
+EventuallyAtNames == <>[](\A f \in FileIds : Free(f) => cn[f].st = "ok" /\ cn[f].at = cp[f])
+=============================================================================

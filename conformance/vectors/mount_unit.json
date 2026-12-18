@@ -17,6 +17,7 @@
     {"path": "/.hidden", "unit": "\\x2ehidden.mount", "note": "a unit's name never begins with '.'"},
     {"path": "/mnt/Vidéos", "unit": "mnt-Vid\\xc3\\xa9os.mount", "note": "each byte of a character past ASCII"},
     {"path": "/mnt/a:b_c.d", "unit": "mnt-a:b_c.d.mount", "note": "':', '_' and '.' kept"},
+    {"path": "/mnt/AZaz09", "unit": "mnt-AZaz09.mount", "note": "both ends of each range of letters and digits kept"},
     {"path": "/mnt/back\\slash", "unit": "mnt-back\\x5cslash.mount"},
     {"path": "/mnt/tab\there", "unit": "mnt-tab\\x09here.mount"},
     {"path": "/mnt/x-y", "unit": "mnt-x\\x2dy.mount"},

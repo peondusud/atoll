@@ -239,7 +239,7 @@ func warnClockBehind(ctx context.Context, db *sql.DB, stderr io.Writer) {
 	if err != nil || !behind {
 		return
 	}
-	report(stderr, fmt.Sprintf(T("warning: the clock (%s) is behind the newest time the catalog saw (%s): until it gets there, no changed copy is judged, nothing leaves the trash for its age, and what goes to the trash is dated that time. Check the clock: timedatectl"),
+	report(stderr, fmt.Sprintf(T("warning: the clock (%s) is behind the newest time the catalog saw (%s): until it gets there, no changed copy is judged, no copy is written, nothing leaves the trash for its age, and what goes to the trash is dated that time. Check the clock: timedatectl"),
 		time.Unix(0, now).UTC().Format(time.RFC3339), time.Unix(0, newest).UTC().Format(time.RFC3339)))
 }
 

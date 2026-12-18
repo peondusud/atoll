@@ -90,7 +90,7 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"ApplyModification modified", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(ApplyModification(ctx, db, 100, &Modification{
 				FileID: 1, Path: "A/a", Kind: ModModified, Src: "u1", Priority: 2, Hash: make([]byte, 32), Chunks: make([]byte, 32), Reference: "u1",
-				Changed: []ChangedCopy{{Disk: "u1", FileKey: "11", Nlink: 1, Size: 11, MtimeNS: 8, CtimeNS: 9, Mode: 420}},
+				Changed: []ChangedCopy{{Disk: "u1", FileKey: "11", Nlink: 1, Size: 11, MtimeNS: 8, CtimeNS: 9, Mode: 420, StampNS: 7}},
 				Stale:   []string{"u2", "c1"},
 			}))
 		}},
@@ -98,6 +98,12 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 			return none(ApplyModification(ctx, db, 100, &Modification{
 				FileID: 1, Path: "A/a", Kind: ModMetadata, Reference: "u1",
 				Changed: []ChangedCopy{{Disk: "u1", FileKey: "11", Nlink: 1, Size: 10, MtimeNS: 8, CtimeNS: 9, Mode: 384}, {Disk: "u2", FileKey: "21", Nlink: 1, Size: 10, MtimeNS: 8, CtimeNS: 9, Mode: 384}},
+			}))
+		}},
+		{"ApplyModification metadata unread", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(ApplyModification(ctx, db, 100, &Modification{
+				FileID: 1, Path: "A/a", Kind: ModMetadata, Unread: true,
+				Changed: []ChangedCopy{{Disk: "u1", FileKey: "11", Nlink: 1, Size: 10, MtimeNS: 8, CtimeNS: 9, Mode: 384, StampNS: 7}},
 			}))
 		}},
 		{"ApplyModification conflict", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
@@ -211,6 +217,12 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 				{ID: 5, Path: "E/e", Own: []OwnFile{{Path: "A/b", Disks: []string{"u2"}}}, DropFile: true},
 			}))
 		}},
+		// A rival's copy joins the file that holds its name, of another hash: one file in conflict (flaws 98 to 100).
+		{"ApplyDecisions rival", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(ApplyDecisions(ctx, db, 100, []FileChange{
+				{ID: 1, Path: "A/a", Own: []OwnFile{{Path: "B/c", Disks: []string{"c1"}, Rival: true, Follow: []RowChange{{Disk: "c1", FollowNlink: 1}}}}},
+			}))
+		}},
 		{"BeginRepair", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return BeginRepair(ctx, db, &RepairStart{Disk: "u1", Path: "E/e", FileKey: "15", Bad: []int64{0, 1}, Size: 9, MtimeNS: 5, NowNS: 100, ExpiresNS: 200})
 		}},
@@ -227,7 +239,7 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 			return none(ClearCorrupt(ctx, db, 5, "u1", 100, 90))
 		}},
 		{"SettleChanged", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
-			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, true, 100, 90))
+			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420, StampNS: 7}, true, 100, 90))
 		}},
 		{"SettleChanged not holding", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(SettleChanged(ctx, db, 5, &ChangedCopy{Disk: "u1", FileKey: "15", Nlink: 1, Size: 9, MtimeNS: 8, CtimeNS: 9, Mode: 420}, false, 100, 90))
@@ -369,12 +381,16 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"SetLinksUnnamed", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return none(SetLinksUnnamed(ctx, db, "u2", 2)) }},
 		{"WriteWalk", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return WriteWalk(ctx, db, "c1", 100, &Walk{
+				StampNS: 7,
 				Copies:  []NewCopy{{Path: "N/n", Size: 1, MtimeNS: 5, CtimeNS: 6, FileKey: "61", Nlink: 1, Mode: 420}, {Path: "E/e", Size: 9, MtimeNS: 5, CtimeNS: 7, FileKey: "65", Nlink: 1, Mode: 420}},
 				Entries: []EntryRow{{Path: "N", Kind: "dir", Mode: 493, MtimeNS: 5, FileKey: &key}},
 				Clocks:  []CopyClock{{FileID: 1, Kind: "gone"}, {FileID: 2}},
 				Modes:   []CopyMode{{FileID: 1, Mode: 384, UID: 1, GID: 1}},
 				Kept:    map[string]bool{"A": true},
 			})
+		}},
+		{"RecordRebuild", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return RecordRebuild(ctx, db, 100, sql.NullInt64{Int64: 200, Valid: true})
 		}},
 		{"ApplyPlan", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(ApplyPlan(ctx, db, 100,

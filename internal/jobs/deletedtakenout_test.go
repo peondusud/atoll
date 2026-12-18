@@ -132,3 +132,29 @@ func TestAFileDeletedWhileItsOtherDiskIsTakenOutGoes(t *testing.T) {
 		}
 	}
 }
+
+// A deletion queued on two disks away, one of which is then taken out: the copy of the disk taken out goes with its
+// job, whichever disk comes first, and the other's job waits for its disk.
+func TestADeletionQueuedOnADiskTakenOutGoesBesideOneThatWaits(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "Films/a.mkv", "x")
+	}
+	b.scan(true)
+	b.gone[b.dirs["t1"]] = true
+	b.gone[b.dirs["t2"]] = true
+	b.remove("t3", "Films/a.mkv")
+	b.settle()
+	b.now += settleNS + 60_000_000_000
+	if got := b.text("SELECT coalesce(group_concat(dst_disk, ' '), '') FROM (SELECT dst_disk FROM jobs WHERE kind = 'trash' ORDER BY dst_disk)"); got != "t1 t2" {
+		t.Fatalf("trash jobs on %q, want t1 t2", got)
+	}
+	b.takeOut("t2", "failed")
+	b.pass()
+	if got := b.text("SELECT coalesce(group_concat(dst_disk, ' '), '') FROM (SELECT dst_disk FROM jobs WHERE kind = 'trash' ORDER BY dst_disk)"); got != "t1" {
+		t.Errorf("trash jobs on %q, want t1", got)
+	}
+	if got := b.text("SELECT coalesce(group_concat(disk_id, ' '), '') FROM (SELECT disk_id FROM copies ORDER BY disk_id)"); got != "t1" {
+		t.Errorf("copies on %q, want t1", got)
+	}
+}

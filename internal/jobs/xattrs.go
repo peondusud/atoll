@@ -35,6 +35,12 @@ func (p *pass) giveXattrs(ctx context.Context) (map[int64]bool, error) {
 			// of conformance/models/README.md, the maintainer's remedy of 2026-12-12, "gone with its disk").
 			continue
 		}
+		// Setting an attribute changes the copy's change time, which its row then takes: it waits while the clock guard
+		// stands, the operation with it (flaw 93, specs.md §15.6).
+		if p.clockHoldsJob() {
+			waiting[v.ID] = true
+			continue
+		}
 		done, err := p.giveXattrsOf(ctx, v)
 		if err != nil {
 			return nil, err
@@ -137,7 +143,7 @@ func (p *pass) giveOwedXattrs(ctx context.Context) error {
 	}
 	for i := range owed {
 		o := &owed[i]
-		if !p.looked(o.Disk) || !p.session.Writable(o.Disk) {
+		if !p.looked(o.Disk) || !p.session.Writable(o.Disk) || p.clockHoldsJob() {
 			continue
 		}
 		if err := p.giveOwed(ctx, o); err != nil {

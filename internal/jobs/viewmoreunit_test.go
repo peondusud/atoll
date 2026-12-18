@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -223,6 +224,8 @@ func TestARenameOfTheViewStandsWhileItsDiskHoldsItAndNoJobThereTakesItBack(t *te
 	file := v
 	file.Path, file.Path2 = "Shows/D/e1.mkv", "Shows/E/e1.mkv"
 	file.FileKey = strconv.FormatUint(b.inodeOf("t1", "Shows/E/e1.mkv"), 10)
+	// Journaled after the file was made, so that its inode alone would name it.
+	file.AtNS = time.Now().Add(time.Hour).UnixNano()
 	if stands(p, &file) {
 		t.Error("the view's rename stands on a file at its new name")
 	}

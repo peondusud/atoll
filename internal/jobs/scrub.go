@@ -154,6 +154,13 @@ func Scrub(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, o
 	s := &scrubber{db: db, machine: m, session: session, opts: opts, now: now, due: now - every.Nanoseconds(),
 		deadline: now + opts.Budget.Nanoseconds(), buf: make([]byte, integrity.ChunkSize)}
 	s.repair, _ = effective["integrity.auto_repair"].(bool)
+	// While the clock guard stands no chunk is written back: its change time would be stamped by a clock behind, which
+	// the copy's row would keep. A corrupt copy another is healthy for goes to the trash instead, as invariant 14 wants
+	// it gone as soon as that copy allows, and the copy that takes its place waits for the clock (flaw 93 of
+	// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6, §16.1).
+	if _, behind := session.ClockBehind(); behind {
+		s.repair = false
+	}
 	s.mode, _ = effective["integrity.repair_mode"].(string)
 	// A repair writes with Quarantine alone, and what a look at a corrupt copy that changed finds is recorded unless
 	// the scrub records nothing (specs.md §16.1).
@@ -534,8 +541,12 @@ func (s *scrubber) mend(ctx context.Context, d *config.Disk, f *catalog.FileRow,
 // the copies due (specs.md §16): those whose disk can be written to, whose file has another copy ok on a disk that can
 // be read, and, in a scrub that writes, with no operation left planned at their name, which only a reprise resolves
 // (specs.md §17.2). A corrupt copy with nothing to mend it from stays as it is, marked and alerted, and is not taken
-// again; nor is one on a disk that may only be read, which nothing writes to. It reads the catalog alone, so that no
-// disk is opened for it.
+// again; nor is one on a disk that may only be read, which nothing writes to. But a file's last copy, corrupt, no copy
+// ok or surplus of it left on any disk, that Atoll's own view presents and wrote into, or replaced with a file of its
+// own renamed over it, its operation done and not taken in, is taken again, and settled as a corrupt copy that changed
+// (conformance/models/README.md, flaw 108 and its second form, the maintainer's remedies of 2026-12-18, "journaled write
+// taken again" and "replacement taken again"): before, the view's operation waited for good. It reads the catalog
+// alone, so that no disk is opened for it.
 func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.CorruptCopy, error) {
 	if !s.session.Writable(disk) {
 		return nil, nil
@@ -553,14 +564,23 @@ func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.Corru
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
-		if f == nil || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
-			return c.Disk != disk && c.State == string(solver.CopyOK) && s.session.Readable(c.Disk)
-		}) {
+		if f == nil {
 			continue
 		}
 		at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk })
 		if at < 0 {
 			continue
+		}
+		if !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+			return c.Disk != disk && c.State == string(solver.CopyOK) && s.session.Readable(c.Disk)
+		}) {
+			wrote, err := s.viewWroteIntoLast(ctx, f, disk, f.Copies[at].Place(f))
+			if err != nil {
+				return nil, err
+			}
+			if !wrote {
+				continue
+			}
 		}
 		if s.opts.Apply && s.opts.Quarantine {
 			planned, err := catalog.PlannedAt(ctx, s.db, disk, f.Copies[at].Place(f))
@@ -574,6 +594,22 @@ func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.Corru
 		left = append(left, cc)
 	}
 	return left, nil
+}
+
+// viewWroteIntoLast says whether a corrupt copy at a place on a disk is its file's last copy, corrupt, no copy ok or
+// surplus of it left on any disk, so that Atoll's own view presents it (specs.md §21.2), and whether the view wrote
+// into it, or replaced it with a file of its own, its operation done and not taken in (flaw 108 and its second form).
+func (s *scrubber) viewWroteIntoLast(ctx context.Context, f *catalog.FileRow, disk, place string) (bool, error) {
+	if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		return c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus)
+	}) {
+		return false, nil
+	}
+	wrote, err := catalog.ViewWroteInto(ctx, s.db, disk, place)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return wrote, nil
 }
 
 // takeAgain takes a corrupt copy an earlier scrub left in the root as this scrub takes one it finds corrupt, with no
@@ -608,6 +644,9 @@ func (s *scrubber) takeAgain(ctx context.Context, d *config.Disk, cc *catalog.Co
 	switch {
 	case changed && outcome == OutcomeConflict:
 		sd.Conflict = append(sd.Conflict, path)
+	case changed && outcome == trash.OutcomeGone:
+		// Its name holds it no more: taken again, and not kept where it is; the next pass drops its row.
+		slog.Info("a corrupt copy taken again is gone from its name", "disk", d.ID, "path", path)
 	case changed:
 		// It reads right after all, or is still being written, or could not be looked at: it stays where it is.
 		slog.Warn("a corrupt copy stays where it is", "disk", d.ID, "path", path, "outcome", outcome)
@@ -667,6 +706,10 @@ func (s *scrubber) repairOrNot(ctx context.Context, f *catalog.FileRow, c *catal
 	case OutcomeConflict:
 		// Another version by now, kept with the others: neither repaired nor moved.
 		sd.Conflict = append(sd.Conflict, path)
+		return true, nil
+	case trash.OutcomeGone:
+		// Gone from its name since the scrub read it: not kept where it is; the next pass drops its row.
+		slog.Info("a corrupt copy is gone from its name", "disk", c.Disk, "path", path)
 		return true, nil
 	default:
 		// It reads right after all, or changed, which is for the next pass; or nothing can be moved either, on a disk

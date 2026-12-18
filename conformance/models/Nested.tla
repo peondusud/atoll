@@ -21,9 +21,10 @@
 
    What it leaves out: the steps of each operation and their reprise (Folders.tla's and Rename.tla's), the power cut,
    content beyond a version, edits and conflicts (Replication.tla's), deletions and the guards, the debounce (every
-   change is due at the walk that finds it), swaps and cycles of files and their exchange (Folders.tla's), the plan
-   and the copies it makes, more than two disks and two levels of folders, a folder's mode, and Atoll's own folders
-   left empty. *)
+   change is due at the walk that finds it), swaps and cycles of files and their exchange (Folders.tla's), two files
+   moved to one name that no file holds, each on its own disk (rivals, §15.12: one file in conflict there, and the
+   trash; RivalsIn), the plan and the copies it makes, more than two disks and two levels of folders, a folder's mode,
+   and Atoll's own folders left empty. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS
@@ -142,6 +143,16 @@ Init ==
    each file object a user moved, directly or with its folder, with the path it went to. *)
 
 Allowed(a, d) == a \in UserActs /\ cnt.user < MaxUser /\ d \in UserDisks
+(* Two files whose copies a user moved to one name that no file holds, each on its own disk, are rivals (§15.12,
+   Rivals; flaw 98 of README.md, the maintainer's remedy of 2026-12-16, "conflict at the name"): one file in conflict
+   at that name holds their versions, and what is left of each at its own path goes to the trash, both of which this
+   model leaves out. So no user's change makes them, as in Folders.tla; the decisions give a name two files want to the
+   first by path, as §15.12 does where they are no rivals. *)
+RivalsIn(f1) ==
+    \E d, e \in Disks, f, g \in FileIds, q \in FPaths :
+        /\ d # e /\ f # g /\ cf[f].on /\ cf[g].on /\ Ok2(f, d) /\ Ok2(g, e)
+        /\ cf[f].path # q /\ cf[g].path # q /\ ~\E h \in FileIds : cf[h].on /\ cf[h].path = q
+        /\ f1[d][q] = cc[f][d].obj /\ f1[e][q] = cc[g][e].obj
 User(d) ==
     /\ cnt' = [cnt EXCEPT !.user = @ + 1]
     /\ UNCHANGED <<trash, dstat, cat, pc>>
@@ -150,6 +161,7 @@ UMvDir(d, P, Q) ==
     /\ Allowed("mvdir", d) /\ Up(d) /\ CanMoveDir(d, P, Q)
     /\ dirs' = [dirs EXCEPT ![d] = MovedMap(dirs[d], P, Q)]
     /\ fl' = [fl EXCEPT ![d] = MovedMap(fl[d], P, Q)]
+    /\ ~RivalsIn(fl')
     /\ ghost' = [ghost EXCEPT !.umoved = @ \cup {<<fl[d][q], Rewrite(q, P, Q)>> : q \in {r \in FPaths : AtOrBelow(r, P) /\ fl[d][r] # 0}}]
     /\ User(d) /\ UNCHANGED ov
 
@@ -162,6 +174,7 @@ UMkdir(d, P) ==
 UMv(d, p, q) ==
     /\ Allowed("mv", d) /\ Up(d) /\ p # q /\ fl[d][p] # 0 /\ dirs[d][q] # 0 /\ fl[d][q] = 0
     /\ fl' = [fl EXCEPT ![d][p] = 0, ![d][q] = fl[d][p]]
+    /\ ~RivalsIn(fl')
     /\ ghost' = [ghost EXCEPT !.umoved = @ \cup {<<fl[d][p], q>>}]
     /\ User(d) /\ UNCHANGED <<ov, dirs>>
 
@@ -243,7 +256,8 @@ WalkDisk ==
 (* §15.12 step 4, the decisions about the files, as Folders.tla's: a file with a copy moved takes its target, the
    target of its first moved copy but one caught up with its path, by the greatest fixed point; its moved copy loses
    old_lpath, one caught up gets it where it sits, a copy gone has its row go, the others get old_lpath where they sit.
-   A job above a copy whose old_lpath a rename back clears goes. *)
+   A job above a copy whose old_lpath a rename back clears goes. Rivals, which take none, no user makes here
+   (RivalsIn). *)
 
 MovedOn(f) == {d \in pc.walked : Ok2(f, d) /\ cc[f][d].v = "moved"}
 (* "caught-up-behind", flaw 49's remedy, the maintainer's of 2026-12-06 (README.md): a copy moved to its file's own

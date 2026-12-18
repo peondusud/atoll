@@ -36,7 +36,7 @@ func (p *pool) trashedWithTime(path string) catalog.TrashEntry {
 
 // An entry of the trash that records its file's size and modification time (migration 0031) knows it by them as well as
 // by its inode: a file at its place changed since, though of the same inode, or another file of the same size and time,
-// is not the entry, and neither a restore nor a purge touches it (specs.md §17.2).
+// is not the entry, and neither a restore, a restore --to's read of it, nor a purge touches it (specs.md §17.2, §17.4).
 func TestAnEntryKnowsItsFileByItsSizeAndTime(t *testing.T) {
 	const trashed = "Atoll/trash/2026-01-01/1/Films/a"
 	for _, tc := range []struct {
@@ -74,12 +74,25 @@ func TestAnEntryKnowsItsFileByItsSizeAndTime(t *testing.T) {
 			}
 		}, false},
 	} {
-		for _, kind := range []string{catalog.OpRestore, catalog.OpUnlink} {
+		for _, kind := range []string{catalog.OpRestore, catalog.OpUnlink, "restore --to"} {
 			t.Run(tc.name+", "+kind, func(t *testing.T) {
 				p := newPool(t, func(mount string) { put(t, mount, "media/Films/a", "film") })
 				entry := p.trashedWithTime("Films/a")
 				full := filepath.Join(p.mount, filepath.FromSlash(trashed))
 				tc.change(t, full, time.Unix(0, entry.MtimeNS.Int64))
+				if kind == "restore --to" {
+					f, _, err := p.disk(nil).OpenTrashSource(entry.TrashPath, entry.FileKey, entry.Size, entry.MtimeNS)
+					if f != nil {
+						_ = f.Close()
+					}
+					switch {
+					case tc.entry && err != nil:
+						t.Fatalf("the entry is refused: %v", err)
+					case !tc.entry && !errors.Is(err, ErrGone):
+						t.Fatalf("what is at the entry's place passes for it: %v", err)
+					}
+					return
+				}
 				op, err := catalog.BeginFromTrash(t.Context(), p.db, kind, &entry, repriseNow)
 				if err != nil {
 					t.Fatal(err)

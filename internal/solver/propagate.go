@@ -3,6 +3,7 @@ package solver
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/peondusud/atoll/internal/value"
@@ -187,6 +188,13 @@ const (
 	PropDeletion  PropKind = "deletion"
 	PropKept      PropKind = "kept"
 	PropGone      PropKind = "gone"
+	// PropRival: its copies moved to a name no file holds, as another file's did on other disks, or that a file holds
+	// with no copy on those disks; they join one file there, in conflict unless they hold one version (rivals).
+	PropRival PropKind = "rival"
+	// PropGiveWay: the file holds a name another file's copies moved to, on disks where its own copies are behind; those
+	// go to the trash, as renamed, its bytes at the name on its other disks, before the copies that moved join it there
+	// (rivals).
+	PropGiveWay PropKind = "give-way"
 )
 
 // PropAction says what happens to one copy.
@@ -219,8 +227,8 @@ type PropCopyAction struct {
 type PropDecision struct {
 	Path          string
 	Kind          PropKind
-	Target        string // of a rename, or what a path-taken wanted
-	Src           string // of a deletion: the disk the job says the copy went from
+	Target        string // of a rename or a rival, or what a path-taken wanted
+	Src           string // of a deletion or a rival: the disk the job says the copy went from
 	Copies        []PropCopyAction
 	DropHash      bool
 	ClearConflict bool
@@ -240,11 +248,16 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	}
 	slices.SortFunc(files, func(a, b PropFile) int { return cmp.Compare(a.Path, b.Path) })
 	handed := handovers(files, in.Direct)
-	targets := assignTargets(files, in.Taken)
+	rival := rivals(files, in.Taken, handed)
+	targets := assignTargets(files, in.Taken, rival)
 	out := make([]PropDecision, 0, len(files))
 	for i := range files {
 		f := &files[i]
 		if d, ok := handed[f.Path]; ok {
+			out = append(out, d)
+			continue
+		}
+		if d, ok := rival[f.Path]; ok {
 			out = append(out, d)
 			continue
 		}
@@ -334,13 +347,13 @@ type targetChoice struct {
 
 // assignTargets is a greatest fixed point: every candidate may leave its path, until one has no target
 // that is free or held by a file that leaves, and that one holds its path after all, which may stop
-// another. A target wanted twice goes to the first file by path.
-func assignTargets(files []PropFile, taken []string) targetChoice {
+// another. A target wanted twice goes to the first file by path, but to rivals, which take none and hold their paths.
+func assignTargets(files []PropFile, taken []string, rival map[string]PropDecision) targetChoice {
 	holder := make(map[string]*PropFile, len(files))
 	in := map[string]bool{}
 	for i := range files {
 		holder[files[i].Path] = &files[i]
-		if isRenameCandidate(&files[i]) {
+		if _, ok := rival[files[i].Path]; !ok && isRenameCandidate(&files[i]) {
 			in[files[i].Path] = true
 		}
 	}
@@ -688,6 +701,215 @@ func handovers(files []PropFile, direct string) map[string]PropDecision {
 }
 
 func isOverwrittenGone(c PropCopy) bool { return c.Verdict == VerdictGone && c.Overwritten }
+
+// rivals decides the files whose copies moved, each file's on disks of its own, to one name that no file holds and
+// nothing else took: none of them renames there, as the first by path would, the other then waiting path-taken while
+// the first's rename found the other's copy at that name on its disk, for good. Their copies there join one file, in
+// conflict unless they held one version (specs.md §15.12, Rivals; flaw 98 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-16, "conflict at the name"). So do those of one file or more moved to a name that a file
+// holds, on disks where that file's copies are behind, their rename to that name not made, or where it has none: they
+// join it (flaw 99, the maintainer's remedy of 2026-12-16, "conflict at the name, too"). They are decided once every
+// one of them is due: until then, one that is waits, as the first to be due would otherwise take the name alone, and
+// the loop come back. What is left first goes, as a handover's: each rival's copies at its own path that hold the
+// version that moved go to the trash, whatever deletes.direct says, as the copies left of a deletion do (isDeletion),
+// its copies that moved staying while they do, so that each pass decides that again until they are gone; and the
+// holder's copies behind on those disks go to the trash, as renamed, their bytes at the name on its other disks. The
+// copies that moved join once nothing is left to go; a copy left that changed stays, its file a file of its own there.
+// A file a handover settled is none; where one of the files that moved there could be no rival, or the holder could
+// not give way, the first by path takes the name, as before.
+func rivals(files []PropFile, taken []string, handed map[string]PropDecision) map[string]PropDecision {
+	holds := make(map[string]int, len(files))
+	for i := range files {
+		holds[files[i].Path] = i
+	}
+	by := map[string][]int{}
+	for i := range files {
+		if _, done := handed[files[i].Path]; done {
+			continue
+		}
+		for _, t := range movedTargets(&files[i]) {
+			if !slices.Contains(taken, t) {
+				by[t] = append(by[t], i)
+			}
+		}
+	}
+	out := map[string]PropDecision{}
+	for _, t := range slices.Sorted(maps.Keys(by)) {
+		list := by[t]
+		holder, held := holds[t]
+		need := 2
+		if held {
+			need = 1
+		}
+		if len(list) < need || slices.ContainsFunc(list, func(i int) bool { return !isRivalAt(&files[i], t) }) {
+			continue
+		}
+		var disks []string
+		for _, i := range list {
+			for _, c := range files[i].Copies {
+				if c.Verdict == VerdictMoved {
+					disks = append(disks, c.Disk)
+				}
+			}
+		}
+		if _, done := handed[t]; held && (done || slices.Contains(list, holder) || !givesWay(&files[holder], disks)) {
+			continue
+		}
+		if slices.ContainsFunc(list, func(i int) bool { return !isRenameCandidate(&files[i]) }) {
+			for _, i := range list {
+				if f := &files[i]; isRenameCandidate(f) {
+					out[f.Path] = PropDecision{Path: f.Path, Kind: PropWait, Copies: everyCopy(f, ActStay)}
+				}
+			}
+			continue
+		}
+		left := map[int]bool{}
+		for _, i := range list {
+			left[i] = leavesTheVersionThatMoved(&files[i])
+		}
+		behind := held && slices.ContainsFunc(files[holder].Copies, func(c PropCopy) bool { return c.OldPath != nil && slices.Contains(disks, c.Disk) })
+		if behind {
+			out[t] = giveWay(&files[holder], disks)
+		}
+		for _, i := range list {
+			f := &files[i]
+			switch {
+			case left[i]:
+				out[f.Path] = clearRival(f)
+			case behind || slices.ContainsFunc(list, func(j int) bool { return left[j] }):
+				out[f.Path] = PropDecision{Path: f.Path, Kind: PropWait, Copies: everyCopy(f, ActStay)}
+			default:
+				out[f.Path] = decideRival(f, t)
+			}
+		}
+	}
+	return out
+}
+
+// givesWay says that a file holding a name can take in the copies other files moved there on these disks: it is in no
+// conflict and not corrupt, follows no folder, no job of it runs, none of its copies moved or went (so the view presents
+// it nowhere else, a path it does going with a copy it moved), and one at the name is as its row says; on each of these disks it has no copy, or one behind, as its
+// row says, that a read verified and that is not stale. A copy behind goes to the trash only once a read verified one at
+// the name too, so that its bytes are there: until then, the files that moved there wait for the name, as before, a
+// copy a user moved there being read again first (flaw 99).
+func givesWay(h *PropFile, disks []string) bool {
+	if h.State == StateConflict || h.State == StateCorrupt || h.ConflictHeld || h.Follow != "" || h.Running {
+		return false
+	}
+	if slices.ContainsFunc(h.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved || goneLike(c.Verdict) }) {
+		return false
+	}
+	atName := func(verified bool) bool {
+		return slices.ContainsFunc(h.Copies, func(c PropCopy) bool {
+			return c.OldPath == nil && c.Verdict == VerdictThere && (c.Verified || !verified)
+		})
+	}
+	behind := slices.ContainsFunc(h.Copies, func(c PropCopy) bool { return slices.Contains(disks, c.Disk) })
+	if !atName(behind) {
+		return false
+	}
+	return !slices.ContainsFunc(h.Copies, func(c PropCopy) bool {
+		return slices.Contains(disks, c.Disk) && (c.OldPath == nil || c.Verdict != VerdictThere || !c.Verified || c.Stale)
+	})
+}
+
+// giveWay sends to the trash the copies of a file holding a name that are behind on the disks where other files' copies
+// moved to it.
+func giveWay(h *PropFile, disks []string) PropDecision {
+	d := PropDecision{Path: h.Path, Kind: PropGiveWay, Target: h.Path}
+	for _, c := range h.Copies {
+		action := ActStay
+		if c.OldPath != nil && slices.Contains(disks, c.Disk) {
+			action = ActTrash
+		}
+		d.Copies = append(d.Copies, PropCopyAction{Disk: c.Disk, Action: action})
+	}
+	return d
+}
+
+// leavesTheVersionThatMoved says that a rival has copies left at its own path that hold the version that moved, as a
+// deletion's left copies do, the copies that moved read as those that went: they go to the trash first.
+func leavesTheVersionThatMoved(f *PropFile) bool {
+	var went, left []*PropCopy
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		switch {
+		case c.Verdict == VerdictMoved:
+			as := *c
+			as.Verdict, as.Target = VerdictGone, ""
+			went = append(went, &as)
+		case !goneLike(c.Verdict):
+			left = append(left, c)
+		}
+	}
+	return len(left) > 0 && isDeletion(f, went, left)
+}
+
+// clearRival sends to the trash what a rival leaves at its own path, as a handover's deletion does: its copies that
+// moved stay, so that each pass decides it again until those are gone, and each gone has its row go.
+func clearRival(f *PropFile) PropDecision {
+	d := PropDecision{Path: f.Path, Kind: PropDeletion}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		action := ActTrash
+		switch {
+		case c.Verdict == VerdictMoved:
+			action = ActStay
+			if d.Src == "" {
+				d.Src = c.Disk
+			}
+		case goneLike(c.Verdict):
+			action = ActDrop
+		}
+		d.Copies = append(d.Copies, PropCopyAction{Disk: c.Disk, Action: action})
+	}
+	return d
+}
+
+// movedTargets gives the names a file's copies moved to, sorted.
+func movedTargets(f *PropFile) []string {
+	var list []string
+	for i := range f.Copies {
+		if c := &f.Copies[i]; c.Verdict == VerdictMoved && !slices.Contains(list, c.Target) {
+			list = append(list, c.Target)
+		}
+	}
+	slices.Sort(list)
+	return list
+}
+
+// isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none through
+// the view or where it put it, nor caught up with the file's own path; it is in no conflict and not corrupt, follows no
+// folder, and the view presents it nowhere else.
+func isRivalAt(f *PropFile, target string) bool {
+	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || f.ViewPath != "" {
+		return false
+	}
+	return !slices.ContainsFunc(f.Copies, func(c PropCopy) bool {
+		return c.Verdict == VerdictMoved && (c.Target != target || c.ThroughView || c.ViewMoved || c.PastView || caughtUp(f, &c))
+	})
+}
+
+// decideRival says what becomes of a rival's copies once nothing is left to go: each that moved joins the file at the
+// name, each gone has its row go, and each left at its own path, which changed, stays.
+func decideRival(f *PropFile, target string) PropDecision {
+	d := PropDecision{Path: f.Path, Kind: PropRival, Target: target}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		action := PropCopyAction{Disk: c.Disk, Action: ActStay}
+		switch {
+		case c.Verdict == VerdictMoved:
+			action.Action, action.Target = ActOtherTarget, target
+			if d.Src == "" {
+				d.Src = c.Disk
+			}
+		case goneLike(c.Verdict):
+			action.Action = ActDrop
+		}
+		d.Copies = append(d.Copies, action)
+	}
+	return d
+}
 
 // replacedByMove says that a file whose name an overwriting move took on a disk was replaced, a modification and never a
 // deletion (invariant 10), whatever made or verified its other copies: each of them, unchanged since its row, holds the

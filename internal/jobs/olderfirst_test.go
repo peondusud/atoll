@@ -91,3 +91,18 @@ func TestAPassLooksFirstAtNoDiskMissing(t *testing.T) {
 		t.Errorf("%d files recorded, want t1's", got)
 	}
 }
+
+// Only the disks told of are looked at first: another disk that names past the catalog too is not read before the one
+// told of, whose name the error gives (specs.md §9).
+func TestAPassLooksFirstAtTheDiskToldOfAlone(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		if err := os.MkdirAll(filepath.Join(b.dirs[id], "Atoll", "trash", "2026-12-10", "999999"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var older *watch.OlderError
+	if _, err := RunLaterOn(t.Context(), b.db, b.config, b, true, nil, nil, nil, nil, []string{"t2"}); !errors.As(err, &older) || older.Disk != "t2" {
+		t.Errorf("the pass: %v, want t2 named first", err)
+	}
+}

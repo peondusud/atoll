@@ -101,3 +101,21 @@ func TestWhetherTheOtherHoldersMovesAreDecided(t *testing.T) {
 		})
 	}
 }
+
+// A folder t1's catalog records at the old name with the key the rename journaled for t1 holds the take-in back while
+// it was born no later than the rename was journaled, the very nanosecond included; one born after is a user's, made
+// since, and holds nothing back (keyedDecided; flaw 47 of conformance/models/README.md, "born-after").
+func TestTheOtherHoldersMoveIsUndecidedForAFolderBornAsTheRenameWasJournaled(t *testing.T) {
+	const at = 1_000_000_000_000
+	for born, want := range map[int64]bool{at - 1: false, at: false, at + 1: true} {
+		b, p := keyedPool(t)
+		folder := strconv.FormatUint(b.inode("t1", "Shows/D"), 10)
+		b.exec("UPDATE entries SET btime_ns = ? WHERE disk_id = 't1' AND lpath = CAST('Shows/D' AS BLOB)", born)
+		v := catalog.ViewOp{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
+			State: catalog.OpDone, HolderKeys: map[string]string{"t1": folder, "t2": "1"}, AtNS: at}
+		decided, err := p.keyedDecided(t.Context(), &v, "t2")
+		if err != nil || decided != want {
+			t.Errorf("born %d: decided %v (%v), want %v", born-at, decided, err, want)
+		}
+	}
+}

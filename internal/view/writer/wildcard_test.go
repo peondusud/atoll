@@ -75,6 +75,10 @@ func TestTheViewLeavesAWildcardNameOnTheTypeNTFS(t *testing.T) {
 			if got := b.count("SELECT count(*) FROM ops") + b.count("SELECT count(*) FROM view_ops"); got != 0 {
 				t.Errorf("%d operations journaled", got)
 			}
+			// A change of its mode leaves the volume writable (measured): only one of its content's size is a write.
+			if _, err := b.w.Setattr(ctx, "Films/q?.mkv", b.lookup("Films/q?.mkv"), &ops.UserAttrs{Mode: ptr(uint32(0o600))}, Asked{Caller: root}); err != nil {
+				t.Errorf("a change of its mode: %v", err)
+			}
 		})
 	}
 }

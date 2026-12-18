@@ -47,6 +47,9 @@ func TestParseShown(t *testing.T) {
 	if got := parseShown([]byte("Job=42\n")); got.job != "42" || got.load != "" {
 		t.Errorf("%+v", got)
 	}
+	if got := parseShown([]byte("noise\nJob=42\n")); got.job != "42" {
+		t.Errorf("past a line with no property: %+v", got)
+	}
 }
 
 // systemdBench is a disk to remount at a mount point with a space, its fstab entry, and a systemd of the test's own:
@@ -233,6 +236,35 @@ func TestTheRemountMountsItselfWithoutAUnit(t *testing.T) {
 			said := b.log.String()
 			if n := strings.Count(said, tc.why); n != 1 {
 				t.Errorf("%q said %d times:\n%s", tc.why, n, said)
+			}
+			// Without systemd, or with a table it does not read, mounting by hand is the way the machine is set up; else
+			// it is a warning.
+			level := "level=WARN"
+			if tc.name == "no systemd" || tc.name == "another table" {
+				level = "level=INFO"
+			}
+			for line := range strings.SplitSeq(said, "\n") {
+				if strings.Contains(line, "mounts the disk itself") && !strings.Contains(line, level) {
+					t.Errorf("not at %s: %s", level, line)
+				}
+			}
+		})
+	}
+}
+
+// A unit whose source is no device path, as a network share, is started at once: only a device can be looked for
+// before the start (specs.md §15.13).
+func TestTheRemountStartsAUnitWhoseSourceIsNoDevice(t *testing.T) {
+	for _, what := range []string{"//nas/share", "nas:/export"} {
+		t.Run(what, func(t *testing.T) {
+			b := newSystemdBench(t)
+			b.set("what", what)
+			calls := b.remount()
+			if n := asked(calls, "systemctl --no-block --no-ask-password start -- "+benchUnit); n != 1 {
+				t.Errorf("the unit started %d times: %q", n, calls)
+			}
+			if said := b.log.String(); strings.Contains(said, "its device is not there") {
+				t.Errorf("the log:\n%s", said)
 			}
 		})
 	}

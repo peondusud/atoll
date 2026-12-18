@@ -465,11 +465,16 @@ func (p *pass) backRenamesOn(ctx context.Context, d *config.Disk) ([]catalog.Fol
 		if !looked || !found || old.Kind != fsx.KindDir {
 			continue
 		}
-		_, taken, _, err := p.statLooked(ctx, d.ID, s.chain.End)
+		end, taken, _, err := p.statLooked(ctx, d.ID, s.chain.End)
 		if err != nil {
 			return nil, err
 		}
-		if taken {
+		// A folder a removal of the view keyed there and left does not hold the chain's end: the rename, a folder's
+		// job, takes it away first (folderReady, leftGoesFirst; the maintainer's choice of 2026-12-17, observation 23 of
+		// conformance/models/README.md, "left-first" for these renames too: before, the rename was not made while that
+		// folder held the name, and once the copies' clocks were due they followed one by one into it, leaving the old
+		// folder there empty, which the view presented).
+		if taken && p.leftRemovalAt(d.ID, s.chain.End, &end) == nil {
 			continue
 		}
 		records, err := p.recordsAny(ctx, d.ID, &old, append([]string{v.Path, s.chain.From}, s.chain.Names...))
@@ -1298,7 +1303,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	for i := range open {
-		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) {
+		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -1347,6 +1352,24 @@ func (p *pass) foundWaits(v *catalog.ViewOp) bool {
 		return v.HeldOn(d.ID) && (slices.Contains(p.moves[d.ID], move) && slices.Contains(p.undue[d.ID], move.From) ||
 			slices.Contains(p.putOff[d.ID], move))
 	})
+}
+
+// leftWaits says that a folder's removal of the view, done, waits for a disk it keyed a folder on, of the pool and not
+// failed, that this pass did not look at: only a pass that looks at that disk takes away the folder the removal left
+// there (removeLeftAt), and taken in before, the removal left it there for good, which the view presented again
+// (specs.md §21.2; conformance/models/README.md, flaw 97, the maintainer's remedy of 2026-12-16, "left-waits"). A
+// folder's rename waits so for its holders (missedViewOps). A disk failed is never read again, and holds nothing back:
+// its entry goes with the removal (carryFolders).
+func (p *pass) leftWaits(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone {
+		return false
+	}
+	for _, disk := range slices.Sorted(maps.Keys(v.HolderKeys)) {
+		if v.HolderKeys[disk] != "" && !p.failed(disk) && p.configured(disk) && !p.looked(disk) {
+			return true
+		}
+	}
+	return false
 }
 
 // removeLeftFolders takes an empty folder the view removed, done, away from each disk this pass looked at where it was
@@ -1455,18 +1478,28 @@ func keyedSince(journal []catalog.ViewOp, v *catalog.ViewOp, disk, key string) b
 // view, done, keyed there and left (removeLeftAt): the job then takes that name, as one operation, where that folder,
 // the view's own made there while the disk's walk waited, refused it, and the copies, following one by one, went into
 // it (the maintainer's remedies of 2026-12-07, "left-first", and of 2026-12-08, "keyed-left"; conformance/models/
-// README.md, flaw 54). It says whether it went.
+// README.md, flaw 54); flaw 23's renames on the spot among those jobs (backRenamesOn; observation 23, 2026-12-17). It
+// says whether it went.
 func (p *pass) leftGoesFirst(ctx context.Context, disk, name string, st *fsx.Stat) (bool, error) {
+	if v := p.leftRemovalAt(disk, name, st); v != nil {
+		return p.removeLeftAt(ctx, v, disk)
+	}
+	return false, nil
+}
+
+// leftRemovalAt gives the removal of the view, done, that keyed on a disk the folder a look found at its name, which it
+// left there (leftGoesFirst), or nil.
+func (p *pass) leftRemovalAt(disk, name string, st *fsx.Stat) *catalog.ViewOp {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if v.Kind != catalog.ViewRmdir || v.State != catalog.OpDone || v.Path != name || v.HolderKeys[disk] == "" {
 			continue
 		}
 		if st.Kind == fsx.KindDir && isFolder(st, v.HolderKeys[disk], v.AtNS) {
-			return p.removeLeftAt(ctx, v, disk)
+			return v
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // mootViewOps gives the operations of the view done that a user undid directly on a disk this pass looked at, which it
@@ -1629,7 +1662,19 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	if v.FileKey == "" {
 		return false, nil
 	}
-	for _, place := range p.viewTrail(v.Path2, v.Disk, v.ID) {
+	trail := p.viewTrail(v.Path2, v.Disk, v.ID)
+	// A later replacement or deletion of the view, not undone, that sent to the trash of that disk the copy at a place
+	// the new name took undid nothing a user did: the view's own trash is no undoing, and the rename waits, compared as
+	// any, until the walks and the decisions bring the catalog to it (conformance/models/README.md, flaw 87, the
+	// maintainer's remedy of 2026-12-14: before, it was taken in while its copy's row still held the old name, which the
+	// view presented until the next walk). The journal as it stands now, as the trash may follow the pass's start.
+	if slices.ContainsFunc(p.viewNow, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.State != catalog.OpUndone && (w.Kind == catalog.ViewReplace || w.Kind == catalog.ViewUnlink) &&
+			w.TrashDisk() == v.Disk && slices.Contains(trail, w.Path2OrPath())
+	}) {
+		return false, nil
+	}
+	for _, place := range trail {
 		st, found, looked, err := p.statLooked(ctx, v.Disk, place)
 		if err != nil || !looked {
 			return false, err
@@ -1639,6 +1684,21 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		}
 	}
 	return true, nil
+}
+
+// leftAtOldName says that a disk holds at the old name of a folder's rename of the view the folder its catalog entry
+// records there: the folder the rename left, on a disk it keyed nothing on (folderUndone; flaw 96).
+func (p *pass) leftAtOldName(ctx context.Context, v *catalog.ViewOp, disk string) (bool, error) {
+	st, found, _, err := p.statLooked(ctx, disk, v.Path)
+	if err != nil || !found {
+		// A disk not looked at gives nothing found.
+		return false, err
+	}
+	if st.Kind != fsx.KindDir {
+		return false, nil
+	}
+	known, records, err := p.entryRecords(ctx, disk, v.Path, &st)
+	return known != "" && records, err
 }
 
 // folderUndone says that a folder's rename is undone directly on the disks: see mootViewOps.
@@ -1663,8 +1723,21 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 	// renamed ("made-past" read at the chain's places, conformance/models/README.md, flaw 46, 2026-12-05: before, a
 	// folder the view made at the new name of a rename it renamed back, on a disk other than the rename's, held the
 	// rename standing there, which its rename back, no longer moot, paired never, the operations never taken in).
+	// On a disk the rename keyed, only the folder it keyed there, born no later than the rename was journaled: one a user
+	// made at the new name, which the rename then found taken there, holds nothing it put there; and on one it keyed
+	// nothing, none while that disk holds at the old name the folder its entry records there, which the rename left
+	// (conformance/models/README.md, flaw 96, the maintainer's remedy of 2026-12-15, "keyed-new": before, a folder a
+	// user made at the new name on one holder held the rename standing for good once the other renamed it back, the
+	// view presenting at the new name what no disk held, nothing at the old, and refusing a rename there). And that
+	// folder, on a holder other than the disk its journal names, only while the catalog places something of that disk
+	// below it, or may (catalog.PlacedBelow): one the copies of that disk left one by one, following a user's undoing
+	// of the rename, holds nothing the rename put there, and stays, empty, as an old folder whose copies followed one
+	// by one (conformance/models/README.md, flaw 103, the maintainer's remedy of 2026-12-17, "empty-new": before, it
+	// held the rename standing for good, the view presenting the folder's files at the new name and nothing at the old,
+	// where the disks held them).
 	gone := true
 	for _, disk := range slices.Sorted(maps.Keys(holders)) {
+		left, leftLooked := false, false
 		for _, place := range folderTrail(p.viewNow, v.Path2, disk, v.ID) {
 			if place == v.Path {
 				continue
@@ -1675,10 +1748,23 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 			}
 			var held bool
 			if found && st.Kind == fsx.KindDir {
-				if disk == v.Disk && v.FileKey != "" {
+				switch key := v.HolderKeys[disk]; {
+				case disk == v.Disk && v.FileKey != "":
 					held = strconv.FormatUint(st.Ino, 10) == v.FileKey
-				} else {
-					held = !p.viewMadeAt(v, disk, place)
+				case key != "":
+					if held = isFolder(&st, key, v.AtNS) && !p.viewMadeAt(v, disk, place); held {
+						if held, err = catalog.PlacedBelow(ctx, p.db, disk, place); err != nil {
+							return false, fmt.Errorf("catalog: %w", err)
+						}
+					}
+				default:
+					if !leftLooked {
+						if left, err = p.leftAtOldName(ctx, v, disk); err != nil {
+							return false, err
+						}
+						leftLooked = true
+					}
+					held = !left && !p.viewMadeAt(v, disk, place)
 				}
 			}
 			if !looked || held {

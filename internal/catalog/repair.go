@@ -252,7 +252,8 @@ func ClearCorrupt(ctx context.Context, db *sql.DB, fileID int64, disk string, no
 const settleChangedSQL = `
 	UPDATE copies SET state = 'ok', file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, verified_ns = ?9,
 		verify_began_ns = CASE WHEN ?9 IS NULL THEN verify_began_ns ELSE ?15 END,
-		first_seen_ns = CASE WHEN ?10 THEN ?11 ELSE first_seen_ns END, mode = ?12, uid = ?13, gid = ?14, gone_ns = NULL, gone_kind = NULL
+		first_seen_ns = CASE WHEN ?10 THEN ?11 ELSE first_seen_ns END, mode = ?12, uid = ?13, gid = ?14, gone_ns = NULL, gone_kind = NULL,
+		looked_ns = coalesce(?16, looked_ns)
 	WHERE file_id = ?1 AND disk_id = ?2 AND state = 'corrupt'`
 
 // SettleChanged records what a repair found of a copy in state corrupt whose name no longer holds what its row says,
@@ -267,8 +268,12 @@ func SettleChanged(ctx context.Context, db *sql.DB, fileID int64, c *ChangedCopy
 		if holds {
 			verified = sql.NullInt64{Int64: nowNS, Valid: true}
 		}
+		looked, err := lookedTime(ctx, tx, nowNS, c.StampNS)
+		if err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, settleChangedSQL, fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verified,
-			c.Replaced, nowNS, c.Mode, c.UID, c.GID, beganNS)
+			c.Replaced, nowNS, c.Mode, c.UID, c.GID, beganNS, looked)
 		if err != nil {
 			return fmt.Errorf("copy: %w", err)
 		}

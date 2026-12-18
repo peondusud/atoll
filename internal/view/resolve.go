@@ -1,8 +1,11 @@
 package view
 
 import (
+	"maps"
 	"slices"
 	"strings"
+
+	"github.com/peondusud/atoll/internal/solver"
 )
 
 // The kinds of the view's own operations, as view_ops holds them (specs.md §9).
@@ -36,6 +39,9 @@ type Op struct {
 	// the operation the move names is still its create there (specs.md §21.2).
 	Disk2   string
 	Planned bool
+	// Holders are, for a folder's rename, the disks that held the folder when the view renamed it there
+	// (view_op_holders): it renamed it on each (specs.md §21.2).
+	Holders []string
 }
 
 // SourceKind says where what a path presents comes from.
@@ -57,6 +63,9 @@ type Source struct {
 	// renamed, the path below its old name, then below each later one, then the path itself, as a pass may have
 	// recorded the rename before taking it in; and last each old name where the view made something since (Resolve).
 	Paths []string
+	// Through are the disks of the folders' renames of the view that carried the path to a row's path but its own: the
+	// disks it renamed the folder on, each of which holds the path at the path itself (explained).
+	Through []string
 }
 
 // at says whether path is p or below it, by whole components.
@@ -84,6 +93,7 @@ func Resolve(ops []Op, path string) Source {
 	}
 	var later []name
 	chain := map[int]bool{}
+	through := map[string]bool{}
 	for i := len(ops) - 1; i >= 0; i-- {
 		o := &ops[i]
 		switch o.Kind {
@@ -102,6 +112,10 @@ func Resolve(ops []Op, path string) Source {
 		case OpRename, OpReplace:
 			switch {
 			case o.Folder && at(q, o.Path2):
+				through[o.Disk] = true
+				for _, h := range o.Holders {
+					through[h] = true
+				}
 				later = append(later, name{q, qMade})
 				q = o.Path + q[len(o.Path2):]
 				qMade = madeOver(ops, i, chain, o.Path, q)
@@ -138,7 +152,42 @@ func Resolve(ops []Op, path string) Source {
 			paths = append(paths, n.path)
 		}
 	}
-	return Source{Kind: FromCatalog, Paths: append(paths, last...)}
+	var disks []string
+	if len(later) > 0 {
+		disks = slices.Sorted(maps.Keys(through))
+	}
+	return Source{Kind: FromCatalog, Paths: append(paths, last...), Through: disks}
+}
+
+// explained gives the file at a row's path p for the path asked, its copies' clocks read as the view's renames explain
+// them: below a folder's rename of the view done on a disk and not taken in, a copy of that disk at a row's path other
+// than the path itself, whose clock is moved, a walk having found it at the place the rename put it, is in sync, and
+// the view presents it at the path, as it presents a file's rename of the view from its disk; the take-in still waits
+// for the decision of its move (moveUndecided). Before, the view presented nothing of it from that walk until a pass
+// decided the move, settle later, the folder empty, and a removal of it through the view then hid its files for good
+// (conformance/models/README.md, flaw 90, the maintainer's remedy of 2026-12-15, "the view's rename explains the
+// clock"; specs.md §21.2).
+func explained(file *File, s *Source, path, p string) *File {
+	if file == nil || p == path || len(s.Through) == 0 {
+		return file
+	}
+	var out *File
+	for i := range file.Copies {
+		c := &file.Copies[i]
+		if c.GoneKind != string(solver.VerdictMoved) || c.OldPath != "" || !slices.Contains(s.Through, c.Disk) {
+			continue
+		}
+		if out == nil {
+			clone := *file
+			clone.Copies = slices.Clone(file.Copies)
+			out = &clone
+		}
+		out.Copies[i].GoneKind = ""
+	}
+	if out == nil {
+		return file
+	}
+	return out
 }
 
 // madeOver says whether an operation of the view after the folder's rename at index i, but for the renames that carried

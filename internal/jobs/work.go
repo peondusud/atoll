@@ -696,6 +696,11 @@ func (p *pass) folderLike(ctx context.Context, skip, folder string, holders map[
 // runRenames renames what is behind on a disk, by old path, again and again until a round moves nothing,
 // as one may free another's target (specs.md §15.12). It gives what is refused.
 func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk) ([]catalog.RenameRow, error) {
+	// A rename changes its copy's change time, which the copy's row then takes: none runs while the clock guard stands,
+	// each counted as waiting (flaw 93, specs.md §15.6).
+	if p.clockBehind {
+		return nil, p.holdRenames(ctx, d.ID)
+	}
 	// A job still here failed for now, and holds what it will carry.
 	waiting, err := catalog.FolderJobs(ctx, p.db, d.ID)
 	if err != nil {
@@ -720,6 +725,16 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 			return refused, nil
 		}
 	}
+}
+
+// holdRenames counts each copy behind its file's name on a disk as waiting for the clock guard.
+func (p *pass) holdRenames(ctx context.Context, disk string) error {
+	return eachPending(ctx, p.db, disk, func(rows []catalog.RenameRow) error {
+		for range rows {
+			p.clockHoldsJob()
+		}
+		return nil
+	})
 }
 
 // renameRound goes over the copies behind once. What it could not do is only said once the last round
@@ -1185,6 +1200,8 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		if err != nil {
 			return false, err
 		}
+		// Or another file's copy moved to the file's path there, which joins it once this one is gone (flaw 99).
+		refused = refused || slices.Contains(p.givingWay[f.ID], d.ID)
 		return refused && !bad && c.VerifiedNS.Valid && p.goodAtTarget(f, d.ID), nil
 	}
 	// A copy no longer stale, a file whose versions are all kept, or one with nothing left to refresh it from: the
@@ -1194,6 +1211,10 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 			return o.State == string(solver.CopyOK) || o.State == string(solver.CopySurplus)
 		})
 		return c.State == string(solver.CopyStale) && !bad && source, nil
+	}
+	// The copy a handover or a rival keeps where it moved is no deletion's to send to the trash (flaws 76, 98, 99).
+	if p.handing[f.ID] && p.verdictOf(f, c).Verdict == solver.VerdictMoved {
+		return false, nil
 	}
 	covered, err := catalog.JobDisks(ctx, p.db, f.ID)
 	if err != nil {
@@ -1237,7 +1258,9 @@ func (p *pass) stillStands(ctx context.Context, d *config.Disk, job *catalog.Tra
 	if err != nil || stands {
 		return stands, err
 	}
-	if job.Reason == reasonRenamed || job.Reason == catalog.ReasonOverwritten {
+	// Only that job goes for a file a handover or rivals hand over, decided again each pass while they do: the jobs of
+	// what is left elsewhere stand (flaws 76, 98, 99).
+	if job.Reason == reasonRenamed || job.Reason == catalog.ReasonOverwritten || p.handing[f.ID] {
 		err = catalog.DropJob(ctx, p.db, job.ID)
 	} else {
 		err = catalog.DropFileJobs(ctx, p.db, f.ID)
@@ -1405,13 +1428,14 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 				FileID: f.ID, Place: c.Place(f), Target: d.Target, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, BtimeNS: c.BtimeNS, FileKey: c.FileKey, Verified: c.VerifiedNS,
 			})
 		case solver.ActTrash:
-			if c.OldPath != nil {
+			// A holder giving way sends its copy behind to the trash where it is: its rename finds the name taken (flaw 99).
+			if c.OldPath != nil && d.Kind != solver.PropGiveWay {
 				plan.renames = append(plan.renames, catalog.RenameRow{
 					FileID: f.ID, Place: *c.OldPath, Target: f.Path, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, BtimeNS: c.BtimeNS, FileKey: c.FileKey, Verified: c.VerifiedNS,
 				})
 			}
 			// A job queued for that deletion stands, with its source, as a real pass keeps it: the queued jobs list it.
-			queued, err := catalog.QueuedTrash(ctx, p.db, f.ID, a.Disk, reasonDeleted)
+			queued, err := catalog.QueuedTrash(ctx, p.db, f.ID, a.Disk, change.Reason)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
@@ -1420,11 +1444,15 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 			}
 			// A job queued for another reason stands beside this one, as in a real pass: the queued jobs list it too.
 			// A copy not as its row says is left there, as a queued job finds it.
-			outcome := p.trashOutcome(d.Src)
+			src := d.Src
+			if d.Kind == solver.PropGiveWay {
+				src = a.Disk
+			}
+			outcome := p.trashOutcome(src)
 			if outcome == OutcomeToTrash && !isAsItsRow(p.verdictOf(f, c)) {
 				outcome = trash.OutcomeChanged
 			}
-			plan.trashes = append(plan.trashes, Operation{Disk: a.Disk, Kind: KindTrash, Path: c.Place(f), Reason: reasonDeleted, Outcome: outcome})
+			plan.trashes = append(plan.trashes, Operation{Disk: a.Disk, Kind: KindTrash, Path: c.Place(f), Reason: change.Reason, Outcome: outcome})
 		case solver.ActDrop, solver.ActRestore:
 			plan.dropped[f.ID] = true
 			p.leftBelow(plan, a.Disk, c.Place(f))
@@ -1522,6 +1550,14 @@ func (p *pass) listWork(ctx context.Context, d *config.Disk) error {
 		return err
 	}
 	plan.trashes = append(waiting, plan.trashes...)
+	// As a real pass, a dry run counts the renames the clock guard holds as waiting, and lists none, each copy staying
+	// where it is (flaw 93).
+	if p.clockBehind {
+		for range plan.renames {
+			p.clockHoldsJob()
+		}
+		plan.renames = nil
+	}
 	// What a real pass renames at once on a disk that missed a folder's rename of the view (backRenames).
 	back, err := p.backRenamesOn(ctx, d)
 	if err != nil {

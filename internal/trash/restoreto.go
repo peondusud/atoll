@@ -80,7 +80,7 @@ func (s *Session) restoreTo(ctx context.Context, e *catalog.TrashEntry, to strin
 		}
 		return OutcomeNameCollision, nil
 	}
-	if !s.apply {
+	if !s.restores() {
 		return OutcomeToRestore, nil
 	}
 	op, err := catalog.BeginRestoreTo(ctx, s.db, to, e, s.now)

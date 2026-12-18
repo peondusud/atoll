@@ -521,11 +521,13 @@ func TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed(t *testing.T) {
 		// lose takes t2 away and gives it back, as the test says, once the deletion is planned.
 		lose func(b *runBench, t2 string)
 		want int
+		// quiet, the log never says that t2 does not confirm: a disk never lost is not asked to.
+		quiet bool
 	}{
 		{"failing while still mounted, never found lost", func(b *runBench, t2 string) {
 			b.machine.setFailing(t2, true)
 			b.checks()
-		}, 1},
+		}, 1, true},
 		{"found missing, back on a mount of its own, failing a read past the cache", func(b *runBench, t2 string) {
 			b.machine.setAway(t2, true)
 			b.waitSaid("a disk cannot be read")
@@ -534,14 +536,21 @@ func TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed(t *testing.T) {
 			b.machine.setAway(t2, false)
 			b.waitSaid("a disk can be read again")
 			b.checks()
-		}, 1},
+		}, 1, false},
 		{"found missing, its device gone, back on the same mount", func(b *runBench, t2 string) {
 			b.machine.setGone(t2, true)
 			b.waitSaid("a disk cannot be read")
 			b.machine.setGone(t2, false)
 			b.waitSaid("a disk can be read again")
 			b.checks()
-		}, 1},
+		}, 1, false},
+		{"found with nothing mounted at its path, back on the same mount, confirmed", func(b *runBench, t2 string) {
+			b.machine.setAway(t2, true)
+			b.waitSaid("a disk cannot be read")
+			b.machine.setAway(t2, false)
+			b.waitSaid("a disk can be read again")
+			b.checks()
+		}, 0, false},
 		{"found missing, back on a mount of its own, confirmed", func(b *runBench, t2 string) {
 			b.machine.setAway(t2, true)
 			b.waitSaid("a disk cannot be read")
@@ -549,11 +558,11 @@ func TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed(t *testing.T) {
 			b.machine.setAway(t2, false)
 			b.waitSaid("a disk can be read again")
 			b.checks()
-		}, 0},
+		}, 0, false},
 		{"on another mount between two checks, confirmed", func(b *runBench, t2 string) {
 			b.machine.remount(t2)
 			b.checks()
-		}, 0},
+		}, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newRunBench(t)
@@ -565,6 +574,9 @@ func TestTheViewsCheckResolvesOnlyADiskBackAndConfirmed(t *testing.T) {
 			tc.lose(b, t2)
 			if got := b.planned(); got != tc.want {
 				t.Errorf("%d operations of the view planned once its check ran, want %d:\n%s", got, tc.want, b.said())
+			}
+			if said := b.said(); strings.Contains(said, "is not resolved now") || tc.quiet && strings.Contains(said, "it does not confirm") {
+				t.Errorf("the log says what it should not:\n%s", said)
 			}
 			if _, err := os.Stat(filepath.Join(t2, "media", "Films", "a.mkv")); err != nil {
 				t.Errorf("the copy is not at its name on t2: %v", err)

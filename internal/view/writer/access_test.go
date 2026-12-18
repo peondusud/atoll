@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -96,6 +97,10 @@ func TestWriterChecksWhatTheDiskHolds(t *testing.T) {
 		{name: "opened to write by its owner, 0600 on its disk", file: 0o666, folder: 0o755, disk: func(b *bench) { b.chmod("t2", "Films/a.mkv", 0o600) },
 			do: func(b *bench) error {
 				return closed(b.w.Open(b.t.Context(), "Films/a.mkv", b.lookup("Films/a.mkv"), Caller{Owner: Owner{UID: me, GID: myGroup}, Creds: &view.Credentials{}}))
+			}},
+		{name: "opened to write by another account that may override, 0600 on its disk", file: 0o666, folder: 0o755, disk: func(b *bench) { b.chmod("t2", "Films/a.mkv", 0o600) },
+			do: func(b *bench) error {
+				return closed(b.w.Open(b.t.Context(), "Films/a.mkv", b.lookup("Films/a.mkv"), Caller{Owner: another.Owner, Creds: &view.Credentials{Caps: ^view.Caps(0)}}))
 			}},
 		{name: "setuid on its disk alone", file: 0o666, folder: 0o755, disk: func(b *bench) { b.chmod("t2", "Films/a.mkv", 0o666|os.ModeSetuid) },
 			do: func(b *bench) error {
@@ -265,7 +270,8 @@ func TestWriterChangesAsTheDiskAllows(t *testing.T) {
 // A hard link of a file that fs.protected_hardlinks would keep the caller from linking on its disk, 0600 of another
 // there, is refused, where the catalog presents it 0666 (specs.md §21.2).
 func TestWriterLinksAsTheDiskAllows(t *testing.T) {
-	if !protectedHardlinks() {
+	// Read here, not through protectedHardlinks, which the test checks.
+	if data, err := os.ReadFile("/proc/sys/fs/protected_hardlinks"); err == nil && strings.TrimSpace(string(data)) == "0" {
 		t.Skip("fs.protected_hardlinks is off here")
 	}
 	b := newBench(t, "ext4")
@@ -278,6 +284,25 @@ func TestWriterLinksAsTheDiskAllows(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(b.mount["t2"], "media", "Films", "b.mkv")); err == nil {
 		t.Error("the link was made")
+	}
+}
+
+// fs.protected_hardlinks is on but where it reads 0, and on when it cannot be read, as systemd sets it.
+func TestHardlinksAreProtectedButWhereTheSettingReadsZero(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		err  error
+		want bool
+	}{
+		{"1\n", nil, true},
+		{"0\n", nil, false},
+		{"0", nil, false},
+		{"", syscall.ENOENT, true},
+		{"0\n", syscall.EIO, true},
+	} {
+		if got := hardlinksProtected([]byte(tc.data), tc.err); got != tc.want {
+			t.Errorf("%q, %v: %v, want %v", tc.data, tc.err, got, tc.want)
+		}
 	}
 }
 

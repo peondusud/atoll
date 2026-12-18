@@ -1,0 +1,195 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §13.3, §15.6",
+  "description": "atoll balance --yes while the clock guard stands (flaw 93 of conformance/models/README.md, the maintainer's remedy \"the copies wait\", 2026-12-15): it says what it would move, as without --yes, moves nothing, and exits with 3. The copy a move makes would take a change time stamped by a clock behind, which its row would keep. Once the clock gets to the newest time the catalog saw, the move is made.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 9000000,
+      "tree": [
+        {
+          "path": "media/a.mkv",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 9000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        },
+        {
+          "path": "other/filler",
+          "size": 960000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\ndomain = \"one\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\ndomain = \"one\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\ndomain = \"two\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "a.mkv",
+        "--now",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "bytes": 1024,
+        "copies": [
+          {
+            "path": "a.mkv",
+            "disk": "t2",
+            "source": "t1",
+            "size": 1024,
+            "outcome": "replicated"
+          }
+        ]
+      }
+    },
+    {
+      "do": "delete",
+      "disk": "t3",
+      "path": "other/filler"
+    },
+    {
+      "do": "config",
+      "text": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[placement]\nspread_mode = \"strict\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\ndomain = \"one\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\ndomain = \"one\"\n[[disk]]\nid = \"t3\"\nuuid = \"4f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\ndomain = \"two\"\n"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "rewind",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "balance",
+        "--yes",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "moves": [
+          {
+            "path": "a.mkv",
+            "from": "t2",
+            "to": "t3",
+            "size": 1024,
+            "outcome": "to-move"
+          }
+        ],
+        "applied": false,
+        "bytes": 1024,
+        "originals": 0
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "user",
+          "ok"
+        ],
+        [
+          "t2",
+          "atoll",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "balance",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "moves": [
+          {
+            "path": "a.mkv",
+            "from": "t2",
+            "to": "t3",
+            "size": 1024,
+            "outcome": "moved"
+          }
+        ],
+        "applied": true,
+        "bytes": 1024,
+        "originals": 0
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "user",
+          "ok"
+        ],
+        [
+          "t3",
+          "atoll",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, reason FROM trash",
+      "rows": [
+        [
+          "t2",
+          "rebalance"
+        ]
+      ]
+    }
+  ]
+}

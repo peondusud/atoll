@@ -299,21 +299,41 @@ MSwap ==
     /\ To("swapped")
     /\ UNCHANGED <<disk, vsess, cat, cnt, nver, ghost>>
 
-(* Step 8: the copy left sent to its trash as §17.1 sends one, compared with what was copied right before the move (one
-   step with it): changed, it stays at its path beside the target's, the trash undone and the move done; or the trash
-   with no room for it, nothing moved, its removal at its path journaled instead, the trash undone (ViewMoveRemoveHere). *)
+(* Step 8: the copy left sent to its trash as §17.1 sends one (ops.Disk.ToTrash), each call a step (2026-12-13: the
+   review of 2026-12-09 found the look and the rename one step here, which hid observation 17's window on this path).
+   The look: the copy compared with what was copied, by its inode, size, times and change time; changed, it stays at
+   its path beside the target's, the trash undone and the move done; or the trash with no room for it, nothing moved,
+   its removal at its path journaled instead, the trash undone (ViewMoveRemoveHere). *)
 MTrash ==
     /\ S("swapped") /\ Ok(Full)
-    /\ LET o == vol[Full]["m"] IN
-       IF ~AsLooked(o)
+    /\ IF ~AsLooked(vol[Full]["m"])
        THEN /\ ops' = [ops EXCEPT ![mv.op].st = "undone"]
             /\ mv' = [mv EXCEPT !.st = "done"]
             /\ To("write")
-            /\ UNCHANGED <<objs, vol, dur, nextOp, ghost>>
-       ELSE /\ vol' = [vol EXCEPT ![Full]["m"] = 0, ![Full]["x"] = o]
-            /\ To("tmoved")
-            /\ UNCHANGED <<objs, dur, ops, mv, nextOp, ghost>>
-    /\ UNCHANGED <<dstat, mgen, vsess, vf, cnt, nver>>
+       ELSE /\ To("tlooked")
+            /\ UNCHANGED <<ops, mv>>
+    /\ UNCHANGED <<disk, vsess, vf, nextOp, cnt, nver, ghost>>
+
+(* The rename into the trash, of whatever the path holds when it runs, then what arrived there looked at by its inode,
+   size and modification time, as the rename moved its change time (ops.linked): another file, one saved at the path
+   since the look or the copy written into, goes back to the path, the trash undone and the move done, the code's
+   resolve of the operation, one step here; nothing at the path, the trash undone. A write into the copy that kept its
+   size and times, made between the look and the rename, is not seen, and goes with the copy purged from that trash at
+   once (§21.2's limit, the maintainer's of 2026-12-10, README.md, observation 17): ghost.unseen. *)
+MTrashMove ==
+    /\ S("tlooked") /\ Ok(Full)
+    /\ LET o == vol[Full]["m"]
+           copy == o # 0 /\ o = mv.obj /\ objs[o].sm = mv.sm
+       IN IF copy
+          THEN /\ vol' = [vol EXCEPT ![Full]["m"] = 0, ![Full]["x"] = o]
+               /\ ghost' = [ghost EXCEPT !.unseen = IF objs[o].cg # mv.cg THEN @ \cup {objs[o].ver} ELSE @]
+               /\ To("tmoved")
+               /\ UNCHANGED <<ops, mv>>
+          ELSE /\ ops' = [ops EXCEPT ![mv.op].st = "undone"]
+               /\ mv' = [mv EXCEPT !.st = "done"]
+               /\ To("write")
+               /\ UNCHANGED <<vol, ghost>>
+    /\ UNCHANGED <<objs, dur, dstat, mgen, vsess, vf, nextOp, cnt, nver>>
 
 MNoRoom ==
     /\ S("swapped") /\ Ok(Full) /\ NoRoom /\ nextOp <= MaxOps /\ AsLooked(vol[Full]["m"])
@@ -600,7 +620,7 @@ VCheck ==
 
 View ==
     \/ PWrite \/ PWriteFull \/ PClose
-    \/ MMake \/ MCopy \/ MPlace \/ MPlaceSync \/ MTrashJournal \/ MSwap \/ MTrash \/ MNoRoom \/ MTrashSync
+    \/ MMake \/ MCopy \/ MPlace \/ MPlaceSync \/ MTrashJournal \/ MSwap \/ MTrash \/ MTrashMove \/ MNoRoom \/ MTrashSync
     \/ MPurgeJournal \/ MPurge \/ MPurgeCommit \/ MRemoveLook \/ MRemoveTake \/ MRemoveSeen
     \/ MRemoveBack \/ MRemoveBackCommit \/ MRemoveCommit \/ MWrite \/ MLost
     \/ VStart \/ VCheck
@@ -644,5 +664,13 @@ TypeOK ==
 
 (* Liveness: no move stays planned. *)
 EventuallyResolved == <>[](mv.st # "planned")
+
+(* A removal through tmp/ whose path another file took meanwhile, a save at that name, waits, planned, while that file
+   holds the name: no start and no check ends it, as the maintainer decided on 2026-12-10 ("it waits", README.md, flaw
+   72; §21.2's limit). Under a user's saves and a power cut (ViewMoveCutLive, 2026-12-13), every move is resolved but
+   one that waits so. *)
+WaitsTaken == /\ mv.st = "planned" /\ ops[mv.op].k = "remove"
+              /\ vol[Full]["t"] # 0 /\ vol[Full]["m"] # 0 /\ vol[Full]["m"] # vol[Full]["t"]
+EventuallyResolvedOrWaits == <>[](mv.st # "planned" \/ WaitsTaken)
 
 =============================================================================

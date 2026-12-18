@@ -142,10 +142,12 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (*ReadFile, error
 			first = err
 		}
 	}
-	if fsx.IsAbsent(first) && n.Kind == NodeFile && !n.Ignored {
+	if fsx.IsAbsent(first) && n.Kind == NodeFile {
 		// Below a folder the view renamed, a disk that missed the rename, as one with no handle as it ran, holds the
 		// file at the old name until a pass takes the rename there: the same disk is read there, for reading alone
-		// (specs.md §21.2; conformance/models/README.md, observation 4, the maintainer's remedy, 2026-11-28).
+		// (specs.md §21.2; conformance/models/README.md, observation 4, the maintainer's remedy, 2026-11-28). So is an
+		// ignored file, which the view presents from its entry's disk: before, it answered that nothing was there for
+		// the window of a pass (the maintainer, 2026-12-17, "the ignored too").
 		old, err := t.oldNames(ctx, path)
 		if err != nil {
 			return nil, err
@@ -160,15 +162,18 @@ func (t *Tree) Open(ctx context.Context, path string, n *Node) (*ReadFile, error
 	}
 	// The copy presented may have just left its name, as a move of Atoll's own to the trash leaves it until its commit:
 	// the next copy in sync, in the order of §7, is opened in its place (specs.md §21.2; conformance/models/README.md,
-	// flaw 9, the maintainer's remedy).
+	// flaw 9, the maintainer's remedy), at its path, or at its old name on a disk that missed a folder's rename of the
+	// view, as a fall-over opens it (the maintainer, 2026-12-18, "old names too": before, such a copy was not opened).
 	if fsx.IsAbsent(first) && n.Kind == NodeFile && !n.Ignored {
-		next, err := t.nextCopies(ctx, path, n, order)
+		next, names, err := t.nextCopies(ctx, path, n, order)
 		if err != nil {
 			return nil, err
 		}
 		for _, disk := range next {
-			if f, err := t.openOn(disk, path); err == nil {
-				return t.reading(ctx, path, f, disk), nil
+			for _, name := range names {
+				if f, err := t.openOn(disk, name); err == nil {
+					return t.reading(ctx, path, f, disk), nil
+				}
 			}
 		}
 	}
@@ -208,33 +213,35 @@ func (t *Tree) oldNames(ctx context.Context, path string) ([]string, error) {
 }
 
 // nextCopies gives the disks of the other copies in sync that hold a file at its path, those Open did not try, in the
-// order of §7: the original among them, then the original of the rest, and so on. None when the path presents another
-// thing now, or what the view's own operations made, which no row holds; none of a file in conflict, whose copies hold
-// several versions; and never a corrupt copy, which holds its file's path only when the file has no copy in sync.
-func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []string) ([]string, error) {
+// order of §7: the original among them, then the original of the rest, and so on, with the names those copies may sit
+// at, the path first, then its old names below the folders the view renamed that no pass has taken in. None when the
+// path presents another thing now, or what the view's own operations made, which no row holds; none of a file in
+// conflict, whose copies hold several versions; and never a corrupt copy, which holds its file's path only when the
+// file has no copy in sync.
+func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []string) ([]string, []string, error) {
 	disks, err := t.disks(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ops, err := t.ops(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s := Resolve(ops, path)
 	if s.Kind != FromCatalog {
-		return nil, nil
+		return nil, nil, nil
 	}
 	rows, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
 	if err != nil {
-		return nil, fmt.Errorf("catalog: %w", err)
+		return nil, nil, fmt.Errorf("catalog: %w", err)
 	}
 	for _, p := range s.Paths {
-		file := fileOf(rows[p].File)
+		file := explained(fileOf(rows[p].File), &s, path, p)
 		if file == nil {
 			continue
 		}
 		if !oneVersion(file) {
-			return nil, nil
+			return nil, nil, nil
 		}
 		rest := *file
 		rest.Copies = slices.DeleteFunc(slices.Clone(file.Copies), func(c Copy) bool { return slices.Contains(tried, c.Disk) || !inSync(&c) })
@@ -242,7 +249,7 @@ func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []str
 		for len(rest.Copies) > 0 {
 			got, err := Present(disks, &rest, nil, t.self)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if got == nil || got.Kind != NodeFile || got.Ignored {
 				break
@@ -250,9 +257,9 @@ func (t *Tree) nextCopies(ctx context.Context, path string, n *Node, tried []str
 			out = append(out, got.Disk)
 			rest.Copies = slices.DeleteFunc(rest.Copies, func(c Copy) bool { return c.Disk == got.Disk })
 		}
-		return out, nil
+		return out, namesOf(&s, path), nil
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 // readOrder reads a file's rows again, and gives ReadOrder of them: the copy a node presents alone when the path
@@ -276,7 +283,7 @@ func (t *Tree) readOrder(ctx context.Context, path string, n *Node) ([]string, e
 	}
 	for _, p := range s.Paths {
 		at := rows[p]
-		file := fileOf(at.File)
+		file := explained(fileOf(at.File), &s, path, p)
 		got, err := Present(disks, file, entriesOf(at.Entries), t.self)
 		switch {
 		case err != nil:

@@ -139,6 +139,44 @@ func TestARenameBackUndoneWhereItWasMadeIsTakenIn(t *testing.T) {
 	}
 }
 
+// The same, past a rename through the view of another folder, journaled before the pair, that t2 missed and, read-only,
+// cannot follow: it waits, and the pair, the first rename held by the files the catalog holds below its old name alone,
+// is taken in with its rename back all the same (back-pair reads past it; conformance/models/README.md, flaws 38 and
+// 42, the maintainer's remedy, 2026-12-04).
+func TestARenameBackUndoneWhereItWasMadeIsTakenInPastAnotherRenameThatWaits(t *testing.T) {
+	b := renameBackOnEmptyT1(t, []string{"t1", "t2"}, func(b *bench, w *writer.Writer) {
+		for _, id := range []string{"t1", "t2"} {
+			b.write(id, "Music/A/s.flac", "a song")
+		}
+		b.scan(true)
+		b.fail[b.dirs["t2"]] = func(call, name string) error {
+			if call == "rename" && name == "B" {
+				return syscall.EIO
+			}
+			return nil
+		}
+		if err := w.Rename(t.Context(), "Music/A", "Music/B", false, viewer); err != nil {
+			t.Fatal(err)
+		}
+		b.fail[b.dirs["t2"]] = nil
+		if !b.exists("t1", "media/Music/B/s.flac") || !b.exists("t2", "media/Music/A/s.flac") {
+			t.Fatal("the rename of Music/A is not made on t1 alone")
+		}
+	}, "t2")
+	b.mkdir("t1", "Shows/new")
+	if err := os.Remove(filepath.Join(b.dirs["t1"], "media", "Shows", "D")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(b.dirs["t1"], "media", "Shows", "new"), filepath.Join(b.dirs["t1"], "media", "Shows", "D")); err != nil {
+		t.Fatal(err)
+	}
+	b.ro[b.dirs["t2"]] = true
+	b.pass()
+	if open := b.openViewOps(); len(open) != 1 || open[0].Path != "Music/A" {
+		t.Errorf("open: %+v", open)
+	}
+}
+
 // A disk failed holds back no folder's rename through the view, whatever its entries hold: it is never read again
 // (specs.md §21.2). Both renames, the first undone on the disks and the rename back missed by that disk alone, are taken
 // in.

@@ -9,6 +9,7 @@
 # fails the run. Run from the root of the repository, with Go:
 #
 #   bash test/ci/mutation.sh [PACKAGE ...]     # the pure core when no package is named
+#   bash test/ci/mutation.sh nightly           # the pure core and alerts, as .github/workflows/mutation.yml runs it
 #   make mutation PKG=./internal/glob
 #
 # WORKERS mutants are tested at once, the CPUs by default, each test run with one CPU. A package of by_test runs, for
@@ -19,8 +20,9 @@
 # large for one run, the last part of which takes every file no other names, a new one included. MUTATION_LINES,
 # "<from>-<to>" or "<from>-", leaves a package of by_test the mutants of those lines alone, those of the others said not
 # viable at once: a part of a file too large for one job, test/ci/mutation-merge.sh making one score of the parts
-# (.github/workflows/mutation-weekly.yml). The exit code is 0 when gremlins ran on every package and each met its gate, a
-# package with no gate only measured; 1 when gremlins failed on one or one fell under its gate; 2 for a wrong argument.
+# (.github/workflows/mutation-weekly.yml). A package below the one named that has a gate of its own is left to its own
+# run. The exit code is 0 when gremlins ran on every package and each met its gate, a package with no gate only
+# measured; 1 when gremlins failed on one or one fell under its gate; 2 for a wrong argument.
 set -u
 
 # Released 2026-12-01 (Apache-2.0), taken the next day as the maintainer chose, before the 14 days a new version waits;
@@ -28,6 +30,8 @@ set -u
 # coverage shows its clause's body ran, or a later clause's: v0.6.0 counted every such condition not covered.
 gremlins_version=v0.7.0
 pure_core="./internal/glob ./internal/value ./internal/names ./internal/rules ./internal/config ./internal/integrity ./internal/solver"
+# Each night, beside the pure core, the packages whose run takes minutes (the maintainer, 2026-12-17, for alerts).
+nightly="$pure_core ./internal/alerts"
 # Every operator gremlins has, those it leaves off by default included.
 operators="--invert-assignments --invert-bitwise --invert-bwassign --invert-logical --invert-loopctrl --remove-self-assignments"
 # gremlins stops a mutant's go test past this many times its first run of the package's tests, and counts it timed
@@ -50,6 +54,9 @@ if [ $# -eq 0 ]; then
 	# One package a word, split on purpose.
 	# shellcheck disable=SC2086
 	set -- $pure_core
+elif [ $# -eq 1 ] && [ "$1" = nightly ]; then
+	# shellcheck disable=SC2086
+	set -- $nightly
 fi
 if [ -n "${MUTATION_LINES:-}" ] && ! echo "$MUTATION_LINES" | grep -qxE '[1-9][0-9]*-([1-9][0-9]*)?'; then
 	echo "MUTATION_LINES: want <from>-<to> or <from>-, such as 645-965, not $MUTATION_LINES" >&2
@@ -129,6 +136,13 @@ for pkg in "$@"; do
 			excludes+=(-E "(^|/)$(basename "$f" | sed 's/\./\\./g')\$")
 		fi
 	done
+	# A package below this one with a gate of its own is measured by its own run, never here too: gremlins mutates every
+	# package below the one named, by paths from it, so view's run leaves view/writer's files out (test/ci/gates.txt).
+	while read -r _ gated _; do
+		case $gated in
+		"$pkg"/*) excludes+=(-E "^$(echo "${gated#"$pkg"/}" | sed 's/\./\\./g')/") ;;
+		esac
+	done < <(grep '^mutation ' test/ci/gates.txt)
 	echo "==== $pkg"
 	start=$(date +%s)
 	coefficient=$timeout_coefficient

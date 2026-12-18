@@ -255,11 +255,12 @@ func (w *Writer) openPart(ctx context.Context, d *config.Disk) bool {
 			return false
 		}
 		reserved, err := w.minFree.Reserved(capacity)
-		if err != nil || free <= reserved {
+		if err != nil {
 			return false
 		}
 		// The room a plan gave the pending copies of that disk is theirs: what they still have to write, each its size
-		// less what its part holds, comes off (specs.md §21.2; conformance/models/README.md, flaw 12).
+		// less what its part holds, comes off (specs.md §21.2; conformance/models/README.md, flaw 12). None past min_free
+		// is none for a part either.
 		held, err := w.pendingLeft(ctx, d.ID)
 		if err != nil || free-reserved <= held {
 			return false

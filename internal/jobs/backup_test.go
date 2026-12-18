@@ -130,30 +130,38 @@ func TestABackupGoesToNoDiskItsMarkerRefuses(t *testing.T) {
 // A catalog older than what a disk holds, as a backup put back is, writes nothing there, its own backup included: the
 // disk keeps the backup it holds, of a catalog that knew what it names, and the other disks take theirs (specs.md §9).
 func TestABackupGoesToNoDiskTheCatalogIsOlderThan(t *testing.T) {
-	b := newBenchWith(t, "[maintenance]\ncatalog_on_disks = true\n", "t1", "t2")
-	b.write("t1", "a", "x")
-	b.scan(false)
-	onDisk := func(id string) string { return filepath.Join(b.dirs[id], "Atoll", ops.CatalogFolder, ops.CatalogName) }
-	if err := os.MkdirAll(filepath.Dir(onDisk("t2")), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(onDisk("t2"), []byte("of a catalog that knew it"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(b.dirs["t2"], "Atoll", "trash", "2026-01-01", "7"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, err := BackupCatalog(t.Context(), b.db, b.config, b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Disks) != 2 || out.Disks[0].Err != nil || !errors.Is(out.Disks[1].Err, watch.ErrCatalogOlder) {
-		t.Fatalf("%+v", out.Disks)
-	}
-	if _, err := os.Stat(onDisk("t1")); err != nil {
-		t.Error(err)
-	}
-	if got, err := os.ReadFile(onDisk("t2")); err != nil || string(got) != "of a catalog that knew it" {
-		t.Errorf("the backup t2 held: %q, %v", got, err)
+	// The disk the catalog is older than comes first, then second: the other takes its backup either way.
+	for _, older := range []string{"t2", "t1"} {
+		other := map[string]string{"t1": "t2", "t2": "t1"}[older]
+		b := newBenchWith(t, "[maintenance]\ncatalog_on_disks = true\n", "t1", "t2")
+		b.write("t1", "a", "x")
+		b.scan(false)
+		onDisk := func(id string) string { return filepath.Join(b.dirs[id], "Atoll", ops.CatalogFolder, ops.CatalogName) }
+		if err := os.MkdirAll(filepath.Dir(onDisk(older)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(onDisk(older), []byte("of a catalog that knew it"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(b.dirs[older], "Atoll", "trash", "2026-01-01", "7"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := BackupCatalog(t.Context(), b.db, b.config, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]error{}
+		for _, d := range out.Disks {
+			byID[d.ID] = d.Err
+		}
+		if len(out.Disks) != 2 || byID[other] != nil || !errors.Is(byID[older], watch.ErrCatalogOlder) {
+			t.Fatalf("older %s: %+v", older, out.Disks)
+		}
+		if _, err := os.Stat(onDisk(other)); err != nil {
+			t.Errorf("older %s: %v", older, err)
+		}
+		if got, err := os.ReadFile(onDisk(older)); err != nil || string(got) != "of a catalog that knew it" {
+			t.Errorf("the backup %s held: %q, %v", older, got, err)
+		}
 	}
 }

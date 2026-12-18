@@ -19,14 +19,16 @@
     "Mergerfs.tla",
     "Modes.tla",
     "Adoption.tla",
-    "LinkIds.tla"
+    "LinkIds.tla",
+    "TrashRenamed.tla",
+    "Clock.tla"
   ],
   "normalisation": "specs.md read as UTF-8, CRLF as LF; each line without its trailing spaces and tabs; a section from its heading, one to six '#', a space and its number, to the line before the next heading of as many '#' or fewer, so that it holds its subsections, a heading inside a fenced code block (between lines that begin with ```) not counting; without its blank lines at the end; each line ended by LF; the SHA-256 of those bytes, in lowercase hexadecimal. conformance/models/fingerprints_test.go computes it.",
   "sections": [
     {
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
-      "sha256": "2dec1b05d758b5c4e74e5bbbd080ef4355c0558959496df8f88132d672fcd3d1"
+      "sha256": "e2d60655958246f8c51759c9763845820ac385709c819d25577a922a549fdd3b"
     },
     {
       "section": "7",
@@ -36,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "e914524a882d400574a7123aafb92cbaf3b181da040849b79c0c1e5acdcc6a1a"
+      "sha256": "efb9df14938e4f41757e74ab02d4c77678db14d4d96bcd739a137d65ee855cf6"
     },
     {
       "section": "10",
@@ -101,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "61a16ff00e17df947af0c6f86fe5bcab4b5924871831852ccfab7a7f81bba43b"
+      "sha256": "c8f733481cbb595fb7333bd0804949cb8037e2dd13793bb364629aa6fcc658ad"
     },
     {
       "section": "15.5",
@@ -111,7 +113,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "093c32696c184f19ef259e11135471c31fb3d46dfcfa84a41112e8f150d84186"
+      "sha256": "87cf4b1c90b44e4c9ebc4f7641f577a8cd847579cec870df55094632b4c05ba6"
     },
     {
       "section": "15.7",
@@ -126,22 +128,22 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "43730498b14a9b5815b7bfc369a8951b05ccbe1c6d1d2806399a822ac7a77ba8"
+      "sha256": "bac5bdef8d8b7dd4a3607ef95b5b195fb7d0ebd4d43bb97e47fea55d1e61802e"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "3ce66a08fc3eceec7b6a8b4a20b6f6e19f9fd38641f1dcd6ec3f3a1fcc359c89"
+      "sha256": "92f92fb475a138f7306813da1292bee077bd721f7a7e068dc8289e46d488b11b"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "ec462115648ce30cc7e11cca3b1540136688936391abed31a8232270716cf7de"
+      "sha256": "b817c0c9c8c16adc9d1a612399e26dcddffd25b297991ade8f1af393030aaf2a"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "396081b9b08dc4a41c5c1bab551b062c6abb7cea731d4d85467763f322ace263"
+      "sha256": "05174724ce747a078d5d526ae72171eb4b1d8e35decf897f7e31f8305173ea9a"
     },
     {
       "section": "16.1",
@@ -151,12 +153,12 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "cd565cca20ebd9b7a7e7073c3daf6994d3ef5aa2144e65b2c47a77d0d2bbd8fc"
+      "sha256": "d90f7bacd9bf54656d453752cf8d282f251c8b472ade2cb579c32c35f2b96541"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "ef49d3d74aa09e5e82ba258ee247c4199ca1f844e02c3bde811f423bc339cdd5"
+      "sha256": "2ed2ccdfdba547951954b177b295b3041a445ccf70dd2f856545dff17e526f0d"
     },
     {
       "section": "17.2",
@@ -171,7 +173,7 @@
     {
       "section": "17.4",
       "title": "### 17.4 `atoll trash`",
-      "sha256": "dd2a099abc1eef1cd6bef5f02a784ba7e75c80c44a6559b98d6ff16a5af1d15e"
+      "sha256": "9ac0220d91c441a7c46ee7bfe9be60c6f0cadba54a265fab65a15d404b817434"
     },
     {
       "section": "17.5",
@@ -201,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "4714ae9c8382fafe548e32ecc628353000dff5401c36f89e023b365348855c70"
+      "sha256": "38df5e33f02321d99f2b48a9cf9e5093ff4f2bea5c058657bdc828abc8c90b38"
     },
     {
       "section": "22",

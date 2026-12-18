@@ -8,13 +8,14 @@ import (
 )
 
 type resolveOpVector struct {
-	Kind    string `json:"kind"`
-	Disk    string `json:"disk"`
-	Path    string `json:"path"`
-	Path2   string `json:"path2"`
-	Folder  bool   `json:"folder"`
-	Disk2   string `json:"disk2"`
-	Planned bool   `json:"planned"`
+	Kind    string   `json:"kind"`
+	Disk    string   `json:"disk"`
+	Path    string   `json:"path"`
+	Path2   string   `json:"path2"`
+	Folder  bool     `json:"folder"`
+	Disk2   string   `json:"disk2"`
+	Planned bool     `json:"planned"`
+	Holders []string `json:"holders"`
 }
 
 type resolveVector struct {
@@ -24,6 +25,8 @@ type resolveVector struct {
 		Kind  SourceKind `json:"kind"`
 		Disk  string     `json:"disk"`
 		Paths []string   `json:"paths"`
+		// Through, when the vector gives it, the disks of the folders' renames that carried the path.
+		Through *[]string `json:"through"`
 	} `json:"source"`
 	Dir         *string  `json:"dir"`
 	CatalogDirs []string `json:"catalog_dirs"`
@@ -40,7 +43,8 @@ func TestResolveVectors(t *testing.T) {
 		switch {
 		case v.Path != nil:
 			got := Resolve(ops, *v.Path)
-			if got.Kind != v.Source.Kind || got.Disk != v.Source.Disk || !slices.Equal(got.Paths, v.Source.Paths) {
+			if got.Kind != v.Source.Kind || got.Disk != v.Source.Disk || !slices.Equal(got.Paths, v.Source.Paths) ||
+				(v.Source.Through != nil && !slices.Equal(got.Through, *v.Source.Through) && len(got.Through)+len(*v.Source.Through) > 0) {
 				t.Errorf("vector %d (%s): %+v, want %+v", i, v.Note, got, *v.Source)
 			}
 		case v.Dir != nil:

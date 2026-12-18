@@ -9,7 +9,8 @@ import (
 // 2026-12-05, the maintainer's remedy, one-per-name). A user renames one folder to two names on two disks: the pass
 // renames the third disk's folder once, to the first, and finds no folder there for the second. A user renames two
 // folders to one name on two disks: the pass renames the third disk's first folder, by name, and finds the name taken
-// for the second, whose copies follow one by one; whichever disk's rename the pass reads first.
+// for the second, whose copies follow one by one; whichever disk's rename the pass reads first. Each disk renames another folder too, which the pass
+// renames, and a dry run lists, past a rename it finds done or a name taken.
 func TestADryRunListsTheFoldersRenamesThePassMakes(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -22,7 +23,7 @@ func TestADryRunListsTheFoldersRenamesThePassMakes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t, "t1", "t2", "t3")
 			for _, id := range []string{"t1", "t2", "t3"} {
-				for _, folder := range []string{tc.t1[0], tc.t2[0]} {
+				for _, folder := range []string{tc.t1[0], tc.t2[0], "V", "Z"} {
 					if !b.exists(id, "media/Other/"+folder+"/"+folder+".mkv") {
 						b.write(id, "Other/"+folder+"/"+folder+".mkv", "film "+folder)
 					}
@@ -32,6 +33,8 @@ func TestADryRunListsTheFoldersRenamesThePassMakes(t *testing.T) {
 			b.now += 60_000_000_000
 			b.rename("t1", "Other/"+tc.t1[0], "Other/"+tc.t1[1])
 			b.rename("t2", "Other/"+tc.t2[0], "Other/"+tc.t2[1])
+			b.rename("t1", "Other/Z", "Other/W")
+			b.rename("t2", "Other/V", "Other/U")
 			b.pass()
 			b.now += 60_000_000_000
 			moves := func(out *Outcome) []string {

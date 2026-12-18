@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.10, \u00a715.12",
-  "description": "A folder renamed below itself, with its copy moved to a name another file holds, which holds nothing back: its followers would be read again without end. It is no folder renamed, and the pass ends.",
+  "description": "A folder renamed below itself, with its copy moved to a name another file holds, which has no copy on that disk: its followers would be read again without end. It is no folder renamed, and the pass ends: the copy moved joins the file at that name, in conflict (flaw 99), and what is left at its own path, never hashed, so not known to hold the version that moved, stays, a file of its own.",
   "disks": [
     {
       "id": "t1",
@@ -160,8 +160,12 @@
         "decisions": [
           {
             "path": "d/x",
-            "decision": "path-taken",
+            "decision": "renamed",
             "to": "d/sub/x"
+          },
+          {
+            "path": "d/sub/x",
+            "decision": "conflict"
           }
         ],
         "operations": [],
@@ -181,12 +185,12 @@
         ],
         [
           "d/sub/x",
-          "t3",
+          "t1",
           null
         ],
         [
-          "d/x",
-          "t1",
+          "d/sub/x",
+          "t3",
           null
         ],
         [
@@ -217,6 +221,16 @@
           "path": "media/d/a",
           "text": "1"
         }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files WHERE CAST(lpath AS TEXT) = 'd/sub/x'",
+      "rows": [
+        [
+          "d/sub/x",
+          "conflict"
+        ]
       ]
     }
   ]

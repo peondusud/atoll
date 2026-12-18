@@ -53,6 +53,8 @@ type bench struct {
 	precision map[string]int64
 	// tops dresses the top of a disk, by mount, as a driver answers for it: shortNames, for one.
 	tops map[string]func(fsx.Dir) fsx.Dir
+	// roots dresses the root a walk opens, by mount, as tops does a handle's top.
+	roots map[string]func(fsx.Dir) fsx.Dir
 	// types gives, by mount, the type an NTFS disk is mounted with, when it is not ntfs3: the type ntfs, for one.
 	types  map[string]string
 	points []string
@@ -159,6 +161,9 @@ func (b *bench) OpenRoot(mount, root string) (fsx.Dir, error) {
 	if fail := b.walkFail[mount]; fail != nil {
 		dir = fsx.Fault(dir, fail)
 	}
+	if dress := b.roots[mount]; dress != nil {
+		dir = dress(dir)
+	}
 	return &benchBirths{Dir: dir, b: b}, nil
 }
 
@@ -235,7 +240,8 @@ func benchIn(t *testing.T, top, more string, create bool, ids ...string) *bench 
 	var text strings.Builder
 	fmt.Fprintf(&text, "pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n", filepath.Join(top, "catalog.db"), filepath.Join(top, "pool"))
 	b := &bench{t: t, dirs: map[string]string{}, fail: map[string]func(string, string) error{}, walkFail: map[string]func(string, string) error{}, bare: map[string]string{}, pastCache: map[string]int{}, unread: map[string]bool{}, ro: map[string]bool{},
-		gone: map[string]bool{}, at: map[string]func(){}, precision: map[string]int64{}, tops: map[string]func(fsx.Dir) fsx.Dir{}, now: 1767225600000000000}
+		gone: map[string]bool{}, at: map[string]func(){}, precision: map[string]int64{}, tops: map[string]func(fsx.Dir) fsx.Dir{}, roots: map[string]func(fsx.Dir) fsx.Dir{},
+		now: 1767225600000000000}
 	for i, id := range ids {
 		dir := filepath.Join(top, id)
 		if err := os.MkdirAll(filepath.Join(dir, "media"), 0o755); err != nil {
@@ -275,8 +281,26 @@ func benchIn(t *testing.T, top, more string, create bool, ids ...string) *bench 
 	return b
 }
 
+// afterLooks waits until the kernel's clock is past every look the catalog recorded, so that what a test writes next is
+// stamped after them, as a user's write after a look is: one stamped in a look's own tick is no user's change, a conflict
+// (specs.md §15.4; flaw 94 of conformance/models/README.md). A look time far ahead, of the clock guard, is not waited for.
+func (b *bench) afterLooks() {
+	b.t.Helper()
+	var looked sql.NullInt64
+	if err := b.db.QueryRowContext(b.t.Context(), "SELECT max(looked_ns) FROM copies").Scan(&looked); err != nil || !looked.Valid {
+		return
+	}
+	for range 1000 {
+		if fsx.StampTime() > looked.Int64 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (b *bench) write(id, path, text string) {
 	b.t.Helper()
+	b.afterLooks()
 	full := filepath.Join(b.dirs[id], "media", path)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		b.t.Fatal(err)
@@ -958,9 +982,13 @@ func TestAParentThatCannotBeMade(t *testing.T) {
 	}
 }
 
-// deletes.direct changed while a job waits: nothing propagates any more, and that job goes too.
+// deletes.direct changed while a job waits: nothing propagates any more, and that job goes too. Another file renamed
+// meanwhile, found moved by the pass's looks, but to another name, is no file moved onto its name (overwrittenAt).
 func TestAJobWhenDeletesStopPropagating(t *testing.T) {
 	b := pool(t)
+	b.write("t1", "other", "y")
+	b.write("t2", "other", "y")
+	b.scan(true)
 	mount := b.dirs["t2"]
 	b.gone[mount] = true
 	b.remove("t1", "a")
@@ -970,6 +998,7 @@ func TestAJobWhenDeletesStopPropagating(t *testing.T) {
 	}
 	b.gone[mount] = false
 	b.config = reconfigured(t, b, "percent = \"100%\"\n[deletes]\ndirect = \"restore\"\n")
+	b.rename("t1", "other", "moved")
 	out := b.pass()
 	if got := outcomeOf(out, KindTrash, "a"); got != OutcomeCanceled {
 		t.Errorf("outcome %q (%+v)", got, out.Operations)
@@ -1717,7 +1746,8 @@ func TestAFileMovedBelowAPlannedName(t *testing.T) {
 	}
 }
 
-// A dry run reads a file it decided as still there when it did not leave, across its pages.
+// A dry run reads a file it decided as still there when it did not leave, across its pages. zz is in conflict, so that
+// it cannot give way to y0000 (flaw 99).
 func TestADryRunOfAFileThatStayed(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for i := range 1002 {
@@ -1727,6 +1757,7 @@ func TestADryRunOfAFileThatStayed(t *testing.T) {
 	}
 	b.write("t2", "zz", "other")
 	b.scan(false)
+	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("zz"))
 	b.rename("t1", "y0000", "zz")
 	b.rename("t1", "y1001", "y0000")
 	out, err := Run(t.Context(), b.db, b.config, b, false)
@@ -2097,7 +2128,8 @@ func TestAFolderRenamedDuringItsWalk(t *testing.T) {
 	}
 }
 
-// A file decided path-taken on one page, and wanted by a file on a later one: it stays, and is told of once.
+// A file decided path-taken on one page, and wanted by a file on a later one: it stays, and is told of once. zz is in
+// conflict, so that it cannot give way to y0000 (flaw 99).
 func TestAFileThatStayedIsToldOfOnce(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for i := range 1002 {
@@ -2107,6 +2139,7 @@ func TestAFileThatStayedIsToldOfOnce(t *testing.T) {
 	}
 	b.write("t2", "zz", "other")
 	b.scan(false)
+	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("zz"))
 	b.rename("t1", "y0000", "zz")
 	for i := 1; i < 1000; i++ {
 		b.rename("t1", fmt.Sprintf("y%04d", i), fmt.Sprintf("w%04d", i))

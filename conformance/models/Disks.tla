@@ -254,9 +254,11 @@ Decide(d, x) ==
               /\ cat' = [cat EXCEPT !.cur = 0, !.cp[d] = "none", !.cv[d] = 0]
               /\ ghost' = [ghost EXCEPT !.flags = @ \cup flag]
          [] st \in Kept ->
-              \* a modification: its version is current, the other copies are stale (§15.4)
+              \* a modification: its version is current, the other copies are stale (§15.4), but a copy on a failed
+              \* disk, or one taken out, no copy for a modification (flaw 85, the maintainer's remedy of 2026-12-13)
               /\ cat' = [cat EXCEPT !.cur = x, !.cv[d] = x,
-                                    !.cp = [e \in All |-> IF e = d THEN "ok" ELSE IF cat.cp[e] \in Kept THEN "stale"
+                                    !.cp = [e \in All |-> IF e = d THEN "ok"
+                                                          ELSE IF cat.cp[e] \in Kept /\ cat.cfg[e] \notin {"failed", "out"} THEN "stale"
                                                           ELSE cat.cp[e]]]
               /\ UNCHANGED ghost
          [] st = "stale" /\ x = v -> UNCHANGED <<cat, ghost>>

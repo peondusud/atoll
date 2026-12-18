@@ -65,6 +65,8 @@ type RepairSummary struct {
 	Items   []RepairItem
 	// Partial says that a disk could not be relied on.
 	Partial bool
+	// ClockHeld says that the clock guard stood: nothing was repaired, as without Apply (specs.md §15.6, flaw 93).
+	ClockHeld bool
 }
 
 // repairRun is what the repair of a copy takes from its run, atoll repair's or a scrub's (specs.md §16.1).
@@ -95,6 +97,12 @@ func Repair(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, 
 	}
 	r := &repairRun{db: db, config: c, machine: m, session: session, apply: opts.Apply, record: opts.Apply || opts.Record}
 	sum := &RepairSummary{Applied: opts.Apply, Items: []RepairItem{}}
+	// While the clock guard stands nothing is repaired, as without Apply, and what is found is still recorded: a chunk
+	// written back would take a change time stamped by a clock behind, which the copy's row would keep (flaw 93 of
+	// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6).
+	if _, behind := session.ClockBehind(); behind && opts.Apply {
+		r.apply, sum.Applied, sum.ClockHeld = false, false, true
+	}
 	var remake []string
 	// at says where the item of a copy is in the summary, and -1 for a copy that has none.
 	at := make([]int, len(list))
@@ -184,6 +192,10 @@ func (r *repairRun) repairOne(ctx context.Context, cc *catalog.CorruptCopy, mode
 	// A copy that changed since it was found corrupt is read as it is now, which takes no healthy copy.
 	if outcome, changed, err := r.changedCopy(ctx, f, c, chunks); err != nil || changed {
 		item.Outcome = outcome
+		if outcome == trash.OutcomeGone {
+			// A copy gone from its name changed, for the next pass, as a repair's outcomes say it.
+			item.Outcome = trash.OutcomeChanged
+		}
 		return item, err
 	}
 	healthy, err := findHealthy(ctx, r.session, f, c.Disk, chunks)
@@ -245,6 +257,8 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		return "", false, nil
 	}
 	place := c.Place(f)
+	// The look's time, before the look: a change after it is stamped at it or later (specs.md §9, §15.4).
+	stamp := fsx.StampTime()
 	st, there, err := handle.StatRoot(place)
 	switch {
 	case errors.Is(err, ops.ErrDiskLost):
@@ -253,8 +267,9 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		slog.Warn("a corrupt copy cannot be looked at", "disk", c.Disk, "path", place, "error", err)
 		return trash.OutcomeIOError, true, nil
 	case !there || st.Kind != fsx.KindFile:
-		// Its name holds no file any more: a deletion, or something else there, for the next pass.
-		return trash.OutcomeChanged, true, nil
+		// Its name holds no file any more: a deletion, or something else there, for the next pass. A repair says it
+		// changed; a scrub, that took it again, does not keep it where it is (the maintainer, 2026-12-18).
+		return trash.OutcomeGone, true, nil
 	}
 	found, err := watch.FileFrom(place, &st)
 	if err != nil {
@@ -302,6 +317,7 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		look := catalog.ChangedCopy{
 			Disk: c.Disk, FileKey: found.FileKey, Nlink: found.Nlink, Size: found.Size, MtimeNS: found.MtimeNS, CtimeNS: found.CtimeNS,
 			Mode: found.Mode, UID: found.UID, GID: found.GID, Replaced: !c.FileKey.Valid || c.FileKey.String != found.FileKey,
+			StampNS: stamp,
 		}
 		if found.BtimeNS != nil {
 			look.BtimeNS = sql.NullInt64{Int64: *found.BtimeNS, Valid: true}

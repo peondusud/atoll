@@ -316,8 +316,8 @@ func TestASymbolicLinkTheViewMakesIsDurable(t *testing.T) {
 }
 
 // The copy a move of the view left on a full disk is removed at its path only while it is what its row says, by its
-// inode and by what a look compares: edited in place since, or another file at its name, it stays, and ErrGone says so
-// (specs.md §17.1, step 4, §21.2).
+// inode and by what a look compares: edited in place since, or another file at its name, it stays, and ErrGone says so,
+// without being taken into tmp/ first (specs.md §17.1, step 4, §21.2).
 func TestACopyLeftIsRemovedOnlyAsItsRowSays(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -339,8 +339,16 @@ func TestACopyLeftIsRemovedOnlyAsItsRowSays(t *testing.T) {
 		row := rowAt(t, mount, "Series/e01")
 		op := &Op{ID: 6, Disk: "t1", Kind: catalog.OpUnlink, Path: "Series/e01", FileKey: row.FileKey.String}
 		tc.change(t, filepath.Join(mount, "media", "Series", "e01"))
-		if err := openAt(t, mount, nil).RemoveLeft(op, row, nil); !errors.Is(err, ErrGone) {
+		taken := false
+		took := func(call, _ string) error {
+			taken = taken || call == "plainrename"
+			return nil
+		}
+		if err := openAt(t, mount, took).RemoveLeft(op, row, nil); !errors.Is(err, ErrGone) {
 			t.Errorf("%s: %v", tc.name, err)
+		}
+		if taken {
+			t.Errorf("%s: taken into tmp/", tc.name)
 		}
 		if !holding(mount, "media/Series/e01", tc.text) {
 			t.Errorf("%s: the file went", tc.name)

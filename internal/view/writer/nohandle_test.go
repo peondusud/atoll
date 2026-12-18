@@ -44,3 +44,23 @@ func TestSomethingNewWithNoDiskTheViewMayWriteTo(t *testing.T) {
 		})
 	}
 }
+
+// A hard link is made on the disk of the copy the view presents, through its handle: with none on that disk now, it is
+// refused as one across disks, EXDEV, and nothing is journaled nor made (Link; specs.md §21.2).
+func TestALinkOnADiskWithNoHandleIsAcrossDisks(t *testing.T) {
+	b := newBench(t, "ext4")
+	n := b.lookup("Films/a.mkv")
+	if n == nil {
+		t.Fatal("not presented")
+	}
+	b.w.handles.Drop(n.Disk)
+	if _, err := b.w.Link(t.Context(), "Films/a.mkv", "Films/b.mkv", root); !errors.Is(err, ErrCrossDisk) {
+		t.Errorf("the link: %v, want %v", err, ErrCrossDisk)
+	}
+	if n := b.count("SELECT count(*) FROM view_ops"); n != 0 {
+		t.Errorf("%d operations journaled", n)
+	}
+	if b.on("t1", "Films/b.mkv") != "absent" || b.on("t2", "Films/b.mkv") != "absent" {
+		t.Error("a link made on a disk")
+	}
+}

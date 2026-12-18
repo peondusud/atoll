@@ -595,3 +595,31 @@ func TestACorruptCopyOfAFileHoldingAConflictJoinsIt(t *testing.T) {
 		t.Error("the copy kept is not the new version alone")
 	}
 }
+
+// The same with a third copy, on a disk failed that comes first: a copy on a disk failed holds nothing back, and the
+// repair looks at every other copy of the file past it (specs.md §15.7, §16.1, §18).
+func TestARepairWithNoHealthyCopyLeftPastADiskFailedCallsItsFileAConflict(t *testing.T) {
+	b := newBenchWith(t, "", "t1", "t2", "t3")
+	data := film()
+	for _, id := range []string{"t1", "t2", "t3"} {
+		b.write(id, "a.mkv", string(data))
+	}
+	b.scan(true)
+	b.exec("UPDATE copies SET verify_began_ns = ctime_ns + 3600000000000")
+	b.now += int64(month)
+	b.rotChunks("t2", "a.mkv", data, 1)
+	b.scrub(ScrubOptions{Apply: true})
+	if got := b.text("SELECT state FROM copies WHERE disk_id = 't2'"); got != "corrupt" {
+		t.Fatalf("the copy found %s", got)
+	}
+	b.config.Disks[0].State = config.DiskFailed
+	b.changeAgain("t3", "a.mkv", cutAgain)
+	b.now = b.ctimeOf("t3", "a.mkv") + settleNS
+	out := b.repair(RepairOptions{Apply: true})
+	if len(out.Items) != 1 || out.Items[0] != (RepairItem{Disk: "t2", Path: "a.mkv", Mode: RepairChunk, Outcome: OutcomeConflict}) {
+		t.Fatalf("%+v", out)
+	}
+	if got := b.text("SELECT state FROM files"); got != "conflict" {
+		t.Errorf("the file is %s", got)
+	}
+}

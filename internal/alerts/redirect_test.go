@@ -22,13 +22,18 @@ func TestAlertsDoNotFollowARedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
-		first := httptest.NewServer(http.RedirectHandler(other.URL+"/elsewhere", status))
+		// Its text names where it leads, as a server's may.
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", other.URL+"/elsewhere")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte("moved to " + other.URL + "/elsewhere"))
+		}))
 		for _, ch := range []Channel{&Ntfy{URL: first.URL + "/topic", TokenFile: token}, &Gotify{URL: first.URL, TokenFile: token}} {
 			err := ch.Send(t.Context(), &Message{Key: "k", Title: "a title", Body: "a body", Priority: 3})
 			if err == nil {
 				t.Errorf("%s, %d: an alert that went nowhere counts as sent", ch.Name(), status)
-			} else if strings.Contains(err.Error(), "elsewhere") {
-				t.Errorf("%s, %d: the error says where the redirect leads: %v", ch.Name(), status, err)
+			} else if strings.Contains(err.Error(), "elsewhere") || !strings.Contains(err.Error(), notFollowed) {
+				t.Errorf("%s, %d: the error says where the redirect leads, or not that it was not followed: %v", ch.Name(), status, err)
 			}
 		}
 		first.Close()

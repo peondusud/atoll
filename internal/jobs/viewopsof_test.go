@@ -174,6 +174,7 @@ func TestThePlacesAPathTakesThroughTheView(t *testing.T) {
 		{"a file's rename, past an earlier one at another name", "Films/c.mkv", "t1", 0, []string{"Films/c.mkv", "Films/a.mkv"}},
 		{"a file's renames from a name an earlier one left", "Films/a.mkv", "t1", 0, []string{"Films/a.mkv", "Films/b.mkv"}},
 		{"later than its own rename only", "Films/a.mkv", "t1", 2, []string{"Films/a.mkv"}},
+		{"later than a rename that takes the path itself", "Films/a.mkv", "t1", 1, []string{"Films/a.mkv"}},
 		{"a folder's rename, then a file's below it", "Shows/D/x.mkv", "t1", 0, []string{"Shows/D/x.mkv", "Shows/E/x.mkv", "Shows/E/y.mkv"}},
 		{"a folder's rename on another of its holders", "Shows/D/x.mkv", "t2", 0, []string{"Shows/D/x.mkv", "Shows/E/x.mkv"}},
 		{"a folder's rename on a disk that held none of it", "Shows/D/x.mkv", "t3", 0, []string{"Shows/D/x.mkv"}},

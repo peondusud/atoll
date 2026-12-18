@@ -333,7 +333,7 @@ func TestARunningJobKeepsItsPendingCopy(t *testing.T) {
 		for _, size := range []int64{1, 2} {
 			b, _ := running(t)
 			err := inTransaction(t.Context(), b.sql(), func(tx *sql.Tx) error {
-				return writeCopies(t.Context(), tx, "u2", 70, []NewCopy{{Path: "a", Size: size, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
+				return writeCopies(t.Context(), tx, "u2", 70, sql.NullInt64{}, []NewCopy{{Path: "a", Size: size, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -347,7 +347,7 @@ func TestARunningJobKeepsItsPendingCopy(t *testing.T) {
 		}
 		b, _ := running(t)
 		err := inTransaction(t.Context(), b.sql(), func(tx *sql.Tx) error {
-			return writeCopies(t.Context(), tx, "u3", 70, []NewCopy{{Path: "a", Size: 1, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
+			return writeCopies(t.Context(), tx, "u3", 70, sql.NullInt64{}, []NewCopy{{Path: "a", Size: 1, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -383,7 +383,7 @@ func TestAJobEnds(t *testing.T) {
 	}
 	b, _ = newReplicateDB(t)
 	err := inTransaction(t.Context(), b.sql(), func(tx *sql.Tx) error {
-		return writeCopies(t.Context(), tx, "u2", 70, []NewCopy{{Path: "a", Size: 1, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
+		return writeCopies(t.Context(), tx, "u2", 70, sql.NullInt64{}, []NewCopy{{Path: "a", Size: 1, MtimeNS: 1, CtimeNS: 1, FileKey: "5", Nlink: 1}}, nil)
 	})
 	if err != nil {
 		t.Fatal(err)

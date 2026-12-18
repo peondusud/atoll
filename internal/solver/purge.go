@@ -44,8 +44,10 @@ func roomRank(reason string) (rank int, room, ok bool) {
 // conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked). Live says, of one Unbacked, that the
 // catalog still has a file with its version: the entry may be that file's last verified data, and goes for no reason,
 // past its time and with an age too (invariant 1; the maintainer, 2026-12-09 and 2026-12-10). Unbacked alone, its file
-// deleted or replaced since, it goes at the end of its retention, as a deleted entry does. Neither says anything of
-// another reason, nor does Live alone.
+// deleted or replaced since, it goes at the end of its retention, as a deleted entry does. Of another reason, both say
+// the same of the file at its path, which has its version again, as atoll trash restore --to makes it: the entry goes
+// for no reason (flaw 105, the maintainer's remedy same-version-looked, 2026-12-17); Unbacked alone says nothing of it,
+// and Live alone says nothing.
 type TrashEntry struct {
 	Disk      string
 	OpID      int64
@@ -70,9 +72,9 @@ func LooksFirst(reason string) bool {
 }
 
 // waits says that an entry goes for no reason: the catalog still has a file with its version, and no verified copy of
-// it on another disk that can be read.
+// it on another disk that can be read, whatever its reason (flaw 105).
 func (e *TrashEntry) waits() bool {
-	return e.Unbacked && e.Live && LooksFirst(e.Reason)
+	return e.Unbacked && e.Live
 }
 
 // TrashDisk is one disk, with its capacity as the catalog last recorded it; HasCapacity is false when none was.
@@ -160,8 +162,8 @@ func roomCandidates(entries []TrashEntry, chosen map[int64]PurgeWhy) []*TrashEnt
 	var out []*TrashEntry
 	for i := range entries {
 		e := &entries[i]
-		if e.Unbacked && LooksFirst(e.Reason) {
-			continue // the deleted file's last data, as far as the caller knows: kept to its retention (flaw 28)
+		if e.Unbacked && (e.Live || LooksFirst(e.Reason)) {
+			continue // a file's last verified data, or the deleted file's last data, as far as the caller knows (flaws 28, 105)
 		}
 		if _, room, _ := roomRank(e.Reason); room && e.HasSize && !e.Held && chosen[e.OpID] == "" {
 			out = append(out, e)

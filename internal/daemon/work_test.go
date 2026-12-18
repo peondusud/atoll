@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,4 +133,48 @@ func TestAParkedDaemonTakesNoWork(t *testing.T) {
 		}
 		return ran
 	})
+}
+
+// What work of the local API gives its request: the work's own error while the request waits for it; nothing when the
+// work ran to its end, though the request went meanwhile; and, when the request's going ended the work, why it went
+// (specs.md §25.1).
+func TestTheAPIsWorkGivesWhatEndedIt(t *testing.T) {
+	mine, hungUp := errors.New("what the work returned"), errors.New("the client hung up")
+	for _, tc := range []struct {
+		name string
+		do   func(ctx context.Context, leave func()) error
+		want func(err error) bool
+	}{
+		{"failed", func(context.Context, func()) error { return mine }, func(err error) bool {
+			return errors.Is(err, mine) && !errors.Is(err, hungUp) && !strings.Contains(err.Error(), "%!")
+		}},
+		{"ran to its end", func(_ context.Context, leave func()) error {
+			leave()
+			return nil
+		}, func(err error) bool { return err == nil }},
+		{"ended by its request", func(ctx context.Context, leave func()) error {
+			leave()
+			<-ctx.Done()
+			return ctx.Err()
+		}, func(err error) bool { return errors.Is(err, context.Canceled) && errors.Is(err, hungUp) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, _ := tellLoop(t, true)
+			gone := make(chan struct{})
+			why := func() error {
+				select {
+				case <-gone:
+					return hungUp
+				default:
+					return nil
+				}
+			}
+			w := &CatalogWork{gone: gone, why: why, done: make(chan error, 1),
+				do: func(ctx context.Context, _ *sql.DB) error { return tc.do(ctx, func() { close(gone) }) }}
+			l.runWork(t.Context(), w)
+			if err := <-w.done; !tc.want(err) {
+				t.Errorf("the work gave %v", err)
+			}
+		})
+	}
 }

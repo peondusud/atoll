@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -337,5 +338,77 @@ func TestIDsGiven(t *testing.T) {
 	}
 	if _, err := IDsGiven(ctx, db); err == nil {
 		t.Error("a catalog closed gave its ids")
+	}
+}
+
+// A rebuild reads the ids the catalog it replaces gave, read-only, before it sets it aside, and starts past them; it
+// starts 2^32 past the disks' names when that catalog cannot be read, gone, damaged or no catalog: a backup of it, put
+// back, then names nothing the new one made (specs.md §9; flaw 91 of conformance/models/README.md).
+func TestARebuildStartsPastTheOldCatalog(t *testing.T) {
+	db, file := newPool(t)
+	ctx := t.Context()
+	if err := StartOpsAfter(ctx, db, 12); err != nil {
+		t.Fatal(err)
+	}
+	if err := StartFilesAfter(ctx, db, 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := Checkpoint(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := OldIDsGiven(ctx, file); err != nil || got != (Given{Op: 12, File: 30}) {
+		t.Errorf("the old catalog's ids: %+v, %v", got, err)
+	}
+	// Read-only: the catalog read is as it was, and its counters with it.
+	if got, err := IDsGiven(ctx, db); err != nil || got != (Given{Op: 12, File: 30}) {
+		t.Errorf("the catalog after the read: %+v, %v", got, err)
+	}
+	gone := filepath.Join(t.TempDir(), "catalog.db")
+	if _, err := OldIDsGiven(ctx, gone); err == nil {
+		t.Error("a catalog that is not there gave its ids")
+	}
+	damaged := filepath.Join(t.TempDir(), "catalog.db")
+	if err := os.WriteFile(damaged, []byte("not a catalog"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OldIDsGiven(ctx, damaged); err == nil {
+		t.Error("a file that is no catalog gave its ids")
+	}
+	if _, err := OldIDsGiven(ctx, filepath.Join(damaged, "catalog.db")); err == nil {
+		t.Error("a catalog below a file, which cannot be looked at, gave its ids")
+	}
+	// A catalog whose ids can be read and its newest time cannot, with no events.
+	noEvents := filepath.Join(t.TempDir(), "catalog.db")
+	old, err := sql.Open("sqlite", noEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, "CREATE TABLE ops(id INTEGER PRIMARY KEY AUTOINCREMENT); CREATE TABLE files(id INTEGER PRIMARY KEY AUTOINCREMENT)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OldIDsGiven(ctx, noEvents); err == nil {
+		t.Error("a catalog with no events gave its ids and its newest time")
+	}
+	for _, c := range []struct {
+		name  string
+		disks Given
+		old   Given
+		read  bool
+		want  Given
+	}{
+		{"the old catalog past the disks", Given{Op: 3, File: 1}, Given{Op: 12, File: 30}, true, Given{Op: 12, File: 30}},
+		{"the disks past the old catalog", Given{Op: 40, File: 50}, Given{Op: 12, File: 30}, true, Given{Op: 40, File: 50}},
+		{"each its own", Given{Op: 40, File: 1}, Given{Op: 12, File: 30}, true, Given{Op: 40, File: 30}},
+		{"an old catalog past the names", Given{}, Given{Op: MaxID, File: MaxID}, true, Given{Op: MaxNamedID, File: MaxNamedID}},
+		{"none read", Given{Op: 7, File: 2}, Given{}, false, Given{Op: 7 + PastUnread, File: 2 + PastUnread}},
+		{"none read, the disks naming none", Given{}, Given{}, false, Given{Op: PastUnread, File: PastUnread}},
+		{"none read, near the names' end", Given{Op: MaxNamedID - 1, File: MaxNamedID - PastUnread}, Given{}, false, Given{Op: MaxNamedID, File: MaxNamedID}},
+	} {
+		if got := StartPast(c.disks, c.old, c.read); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }

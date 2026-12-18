@@ -157,14 +157,15 @@ func TestTheViewsRenamesAWalkReadsAreItsFilesDoneOnThatDisk(t *testing.T) {
 // What the view sent to the trash, read from its operations no pass has taken in: the inode of a deletion's copy and of
 // the one a replacement found at its new name, on the disk of its trash; and, once the operation is done, that name on
 // that disk, whatever inode a copy's row there holds (flaw 75). A planned operation names no place, a walk waiting
-// there; nor does a move left on a full disk, nor an operation that journaled no trash.
+// there; nor does a move left on a full disk, nor an operation that journaled no trash, each read past to the
+// operations after it.
 func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 	open := []catalog.ViewOp{
-		{ID: 1, Kind: catalog.ViewUnlink, Disk: "t1", Path: "a", FileKey: "11", OpID: 1, State: catalog.OpDone},
-		{ID: 2, Kind: catalog.ViewUnlink, Disk: "t2", Path: "b", FileKey: "12", OpID: 2, State: catalog.OpPlanned},
-		{ID: 3, Kind: catalog.ViewReplace, Disk: "t1", Path: "c", Path2: "d", FileKey: "13", OpID: 3, OpKind: catalog.OpTrash, OpFileKey: "14", OpDisk: "t2", State: catalog.OpDone},
-		{ID: 4, Kind: catalog.ViewMove, Disk: "t1", Path: "e", FileKey: "15", OpID: 4, State: catalog.OpDone},
-		{ID: 5, Kind: catalog.ViewUnlink, Disk: "t1", Path: "f", FileKey: "16", State: catalog.OpDone},
+		{ID: 1, Kind: catalog.ViewMove, Disk: "t1", Path: "e", FileKey: "15", OpID: 1, State: catalog.OpDone},
+		{ID: 2, Kind: catalog.ViewUnlink, Disk: "t1", Path: "f", FileKey: "16", State: catalog.OpDone},
+		{ID: 3, Kind: catalog.ViewUnlink, Disk: "t1", Path: "a", FileKey: "11", OpID: 3, State: catalog.OpDone},
+		{ID: 4, Kind: catalog.ViewUnlink, Disk: "t2", Path: "b", FileKey: "12", OpID: 4, State: catalog.OpPlanned},
+		{ID: 5, Kind: catalog.ViewReplace, Disk: "t1", Path: "c", Path2: "d", FileKey: "13", OpID: 5, OpKind: catalog.OpTrash, OpFileKey: "14", OpDisk: "t2", State: catalog.OpDone},
 	}
 	byKey, byName := throughViewOf(open)
 	if want := map[string]bool{"t1\x0011": true, "t2\x0012": true, "t2\x0014": true}; !maps.Equal(byKey, want) {

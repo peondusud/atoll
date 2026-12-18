@@ -50,7 +50,7 @@ func (p *pass) copies(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		return p.listCopies(slices.DeleteFunc(lines, func(copyLine) bool { return p.batteryHolds() }))
+		return p.listCopies(slices.DeleteFunc(lines, func(copyLine) bool { return p.clockHoldsJob() || p.batteryHolds() }))
 	}
 	p.settled = true
 	r := &replicator{db: p.db, config: p.config, machine: p.machine, session: p.session, now: p.now, sum: &ReplicateSummary{Applied: true}}
@@ -60,7 +60,7 @@ func (p *pass) copies(ctx context.Context) error {
 	}
 	reader := catalog.NewDueReader(p.db, p.now)
 	skip := func(job *catalog.ReplicateJob) bool {
-		if p.batteryHolds() || p.waitsForWindow(job, schedule) {
+		if p.clockHoldsJob() || p.batteryHolds() || p.waitsForWindow(job, schedule) {
 			return true
 		}
 		// What a copy does, the files must be worked out again for.

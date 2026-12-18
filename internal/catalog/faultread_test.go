@@ -267,6 +267,7 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"FailedNeeded", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FailedNeeded(ctx, db, "d1", []string{"d2"}))
 		}},
+		{"FilePathsBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FilePathsBelow(ctx, db, "A")) }},
 		{"FilesBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FilesBelow(ctx, NewFileReader(db), "A"))
 		}},
@@ -347,6 +348,8 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		}},
 		{"FolderKey", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FolderKey(ctx, db, "u1", "A")) }},
 		{"NothingBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(NothingBelow(ctx, db, "u1", "C")) }},
+		{"FoundBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FoundBelow(ctx, db, "u2", "Z")) }},
+		{"PlacedBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(PlacedBelow(ctx, db, "u2", "Z")) }},
 		{"EachKnownCopy", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			var got []KnownCopy
 			if err := EachKnownCopy(ctx, db, "u2", func(c *KnownCopy) { got = append(got, *c) }); err != nil {

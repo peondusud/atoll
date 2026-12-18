@@ -120,9 +120,16 @@ func (m *flushDisks) times(mount string) int {
 type countedFlush struct {
 	fsx.Dir
 	flushed func()
+	// err, when set, is what the write-out answers, once its time is spent.
+	err func() error
 }
 
 func (d *countedFlush) SyncFS() error {
+	if d.err != nil {
+		err := d.err()
+		d.flushed()
+		return err
+	}
 	d.flushed()
 	return d.Dir.SyncFS()
 }

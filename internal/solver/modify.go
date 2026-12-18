@@ -30,6 +30,13 @@ type ModCopy struct {
 	// waits, a row with no file key (specs.md §15.10). A write into it is an edit, as for any copy. It says nothing of a
 	// copy that is not set aside.
 	Chosen bool
+	// Restored says of a copy that did not change that atoll trash restore put it back in place and that no pass has
+	// taken in since, as its row's mark tells (migration 0038; specs.md §15.4, §17.4): its user put that version there.
+	// Beside a change of another copy that would be a modification, a content of its own makes the file a conflict,
+	// every version kept where it is, whichever came first, the restore or the write, a read that verified it since
+	// changing nothing (flaw 104 of conformance/models/README.md, the maintainer's remedy restore-decided and its first
+	// pass, 2026-12-17). It says nothing of a copy that changed.
+	Restored bool
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
@@ -100,13 +107,16 @@ func Modify(in *ModInput) (ModDecision, error) {
 	// went over the pool's verified copies, theirs to the trash. One its user chose or made there is another matter: a
 	// write into it is an edit (keptAside).
 	aside := !slices.ContainsFunc(changed, func(c *ModCopy) bool { return !keptAside(c, in.Size) })
+	// A copy atoll trash restore put back in place stands beside the changed ones as a change of its user's: where the
+	// change would be a modification, which would make it stale, its own content is a conflict (restore-decided).
+	restored := restoredOf(others)
 	if changed[0].Size != in.Size {
 		// Another size is another content, with nothing read.
-		if aside {
+		if aside || slices.ContainsFunc(restored, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
 			d.Kind = ModConflict
 			return d, nil
 		}
-		if len(changed) == 1 {
+		if len(changed) == 1 && len(restored) == 0 {
 			d.Kind, d.Stale = ModModified, disksOf(others)
 			return d, nil
 		}
@@ -141,6 +151,17 @@ func Modify(in *ModInput) (ModDecision, error) {
 		}
 		return d, nil
 	}
+	// A copy put back in place, of another size than the content, or read and of another content, is a conflict.
+	if read := restoredToRead(restored, changed[0].Size); len(read) > 0 {
+		if slices.ContainsFunc(read, func(c *ModCopy) bool { return !c.Readable }) {
+			return ModDecision{Kind: ModWait}, nil
+		}
+		return ModDecision{Kind: ModRead, Read: disksOf(read)}, nil
+	}
+	if slices.ContainsFunc(restored, func(c *ModCopy) bool { return c.Size != changed[0].Size || !bytes.Equal(c.Hash, content) }) {
+		d.Kind = ModConflict
+		return d, nil
+	}
 	// Of the file's size and another content, read: the same conflict, where each changed copy is set aside. And where
 	// the reference is a copy set aside, of a file never read: nothing says that it ever held the file's version, so
 	// that another content than it is no modification, which would make it stale, and the pool's copies that this
@@ -171,6 +192,30 @@ func referenceOf(others []*ModCopy) *ModCopy {
 		}
 	}
 	return aside
+}
+
+// restoredOf gives the copies that did not change that atoll trash restore put back in place, no pass having taken
+// them in since: there, ok or surplus (restore-decided).
+func restoredOf(others []*ModCopy) []*ModCopy {
+	var out []*ModCopy
+	for _, c := range others {
+		if c.Restored && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// restoredToRead gives the copies put back in place that a content of that size is compared with and that are not
+// read yet: one of another size holds another content, with nothing read.
+func restoredToRead(restored []*ModCopy, size int64) []*ModCopy {
+	var out []*ModCopy
+	for _, c := range restored {
+		if c.Size == size && c.Hash == nil {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // keptAside says that a changed copy is one set aside whose change makes no content the file's: any change of one a

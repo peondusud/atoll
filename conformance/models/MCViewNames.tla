@@ -22,6 +22,13 @@ AloneOn == [f \in {1, 2} |-> IF f = 1 THEN {1, 2} ELSE {2}]
 ApartPath == [f \in {1, 2} |-> <<1, f>>]
 ApartOn == [f \in {1, 2} |-> IF f = 1 THEN {2} ELSE {1}]
 
+\* D/x on disk 2 alone, in D, which disk 2 alone holds, and E/y on disk 1 alone, in E, which disk 1 alone holds: a rename
+\* or a replacement of D/x onto a name in E is made on disk 2, which lacks E, the folder made on the way (MakeStep,
+\* 2026-12-13, for a gap the review of 2026-12-09 named).
+MakePath == [f \in {1, 2} |-> IF f = 1 THEN <<1, 1>> ELSE <<2, 2>>]
+MakeOn == [f \in {1, 2} |-> IF f = 1 THEN {2} ELSE {1}]
+MakeDirs == [d \in {1, 2} |-> IF d = 1 THEN {2} ELSE {1}]
+
 \* D/x on disk 1 alone, the folder D on disk 1 alone: a user making a folder at its old name on disk 2 once the view
 \* renamed it (the maintainer's remedy of 2026-12-04, "Journal the holders").
 BornPath == [f \in {1} |-> <<1, 1>>]

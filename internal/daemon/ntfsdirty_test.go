@@ -152,6 +152,19 @@ func TestWhatBringsAPassForAnAlert(t *testing.T) {
 			t.Errorf("%s: dirty %v, a pass due %v", tc.name, st.dirty, l.passDue)
 		}
 	}
+	// A pass due later is brought to now, 42; one due sooner stays.
+	for _, at := range []int64{10, 1000} {
+		l := &loop{opt: &Options{Machine: m, Apply: true, Config: &config.Config{Disks: []config.Disk{*d}}}, log: slog.New(slog.DiscardHandler),
+			set: &settings{channels: []alerts.Channel{silent{}}}}
+		st := &diskState{state: disks.Missing}
+		l.disks = map[string]*diskState{"n1": st}
+		due := at
+		l.passDue = &due
+		l.probeDirty(d, st)
+		if want := min(at, 42); *l.passDue != want {
+			t.Errorf("a pass due at %d: due at %d, want %d", at, *l.passDue, want)
+		}
+	}
 	l := &loop{}
 	l.remindAt(nil)
 	l.remindAt(&alerts.Due{})

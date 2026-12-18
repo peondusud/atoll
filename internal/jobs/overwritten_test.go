@@ -11,11 +11,16 @@ import (
 // old version goes to the trash and the rename is followed. Before, the file replaced was made again at a name the file
 // renamed held, for good.
 func TestARenameOntoAnotherFileUnderRestoreIsFollowed(t *testing.T) {
+	forPages(t, testARenameOntoAnotherFileUnderRestoreIsFollowed)
+}
+
+func testARenameOntoAnotherFileUnderRestoreIsFollowed(t *testing.T, apart bool) {
 	b := newBenchWith(t, "[deletes]\ndirect = \"restore\"\n", "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Films/a.mkv", "x")
 		b.write(id, "Films/b.mkv", "the other film")
 	}
+	b.pagedApart(apart)
 	b.scan(true)
 	b.rename("t1", "Films/b.mkv", "Films/a.mkv")
 	b.viewSettled(t, "Films/a.mkv", "Films/b.mkv")
@@ -103,11 +108,16 @@ func TestAReplacementThroughTheViewOntoACopyEditedDirectlyIsAConflict(t *testing
 // 2026-12-12, "the same remedy": one rule of the pass, whoever renamed. Before, the file replaced stayed pending and was
 // never replicated, and the file renamed waited at its target for good.
 func TestARenameOntoAFileEditedOnAnotherDiskIsAConflict(t *testing.T) {
+	forPages(t, testARenameOntoAFileEditedOnAnotherDiskIsAConflict)
+}
+
+func testARenameOntoAFileEditedOnAnotherDiskIsAConflict(t *testing.T, apart bool) {
 	b := newBenchWith(t, "", "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Films/a.mkv", "x")
 		b.write(id, "Films/b.mkv", "the other film")
 	}
+	b.pagedApart(apart)
 	b.scan(true)
 	b.changeAgain("t2", "Films/a.mkv", "a new version of a")
 	b.rename("t1", "Films/b.mkv", "Films/a.mkv")
@@ -137,11 +147,16 @@ func TestARenameOntoAFileEditedOnAnotherDiskIsAConflict(t *testing.T) {
 // the rename is followed. Before, the file was kept, as nothing verified said that copy held what went, the file renamed
 // waiting at its target for good.
 func TestARenameOntoAFileWhoseOtherCopyWasNeverVerifiedIsFollowed(t *testing.T) {
+	forPages(t, testARenameOntoAFileWhoseOtherCopyWasNeverVerifiedIsFollowed)
+}
+
+func testARenameOntoAFileWhoseOtherCopyWasNeverVerifiedIsFollowed(t *testing.T, apart bool) {
 	b := newBenchWith(t, "", "t1", "t2")
 	b.write("t1", "Films/a.mkv", "x")
 	for _, id := range []string{"t1", "t2"} {
 		b.write(id, "Films/b.mkv", "the other film")
 	}
+	b.pagedApart(apart)
 	b.scan(true)
 	b.write("t2", "Films/a.mkv", "x")
 	b.now += settleNS + 60_000_000_000
@@ -162,5 +177,28 @@ func TestARenameOntoAFileWhoseOtherCopyWasNeverVerifiedIsFollowed(t *testing.T) 
 	}
 	if n := b.count("SELECT count(*) FROM trash WHERE CAST(lpath AS TEXT) = 'Films/a.mkv' AND disk_id = 't2'"); n != 1 {
 		t.Errorf("%d entries of the old version in the trash of t2, want 1", n)
+	}
+}
+
+// forPages runs a test of a file renamed onto another's name with the two in one page of the files a pass decides, then
+// in pages of their own: what moved onto a name comes along with the file it overwrote, and that file with what moved
+// there, whichever page comes first (solver.Decide's handovers; flaw 76).
+func forPages(t *testing.T, test func(t *testing.T, apart bool)) {
+	t.Helper()
+	t.Run("one page", func(t *testing.T) { test(t, false) })
+	t.Run("pages apart", func(t *testing.T) { test(t, true) })
+}
+
+// pagedApart, when apart, puts a page of files between Films/a.mkv and Films/b.mkv in the order a pass reads its files
+// in, on t1 and t2, so that the two come in pages of their own (catalog.FileReader reads 1000 at a time).
+func (b *bench) pagedApart(apart bool) {
+	b.t.Helper()
+	if !apart {
+		return
+	}
+	for i := range 1000 {
+		for _, id := range []string{"t1", "t2"} {
+			b.write(id, fmt.Sprintf("Films/aa/%04d.mkv", i), "f")
+		}
 	}
 }

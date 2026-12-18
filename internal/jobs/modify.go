@@ -115,8 +115,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 	aside := watch.AsideDisksOfAChange(f, states)
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		// A pending copy is nothing on its disk yet (specs.md §14.1).
-		if c.State == string(solver.CopyPending) {
+		// A pending copy is nothing on its disk yet (specs.md §14.1). A copy on a failed or retired disk is no copy for
+		// a modification, as it is none for the original, the sources and the level: never the reference, nothing to
+		// wait for (specs.md §15.4; flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13,
+		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19).
+		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
 			continue
 		}
 		s := p.verdictOf(f, c)
@@ -129,6 +132,9 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 				return nil, nil, err
 			}
 		}
+		// The copy atoll trash restore put back in place, until the first pass that walks its disk takes it in, a
+		// read that verifies it ending nothing (specs.md §15.4, §17.4; flaw 104 of conformance/models/README.md).
+		mc.Restored = c.Restored
 		// A row that says it moved, which this look could not get to, is decided nothing of yet.
 		if p.isMovedOutOfReach(c, s.Verdict) {
 			mc.Verdict = solver.VerdictUncertain
@@ -138,8 +144,11 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			mc.Other = !s.Regular
 		}
 		if isChanged(&mc) {
-			// Any change moves the change time forward, and no program sets it back (specs.md §15.4).
-			mc.CtimeNotLater = c.CtimeNS.Valid && s.CtimeNS <= c.CtimeNS.Int64
+			// Any change moves the change time forward, and no program sets it back; and a change after the look that
+			// gave the row its change time is stamped after that look while the clock is right: one that is not came
+			// before it, as a copy of before put back does, whatever change time the row holds, which a clock that was
+			// behind may have stamped (specs.md §15.4; flaw 94 of conformance/models/README.md).
+			mc.CtimeNotLater = c.CtimeNS.Valid && s.CtimeNS <= c.CtimeNS.Int64 || c.LookedNS.Valid && s.CtimeNS <= c.LookedNS.Int64
 			ctimes[c.Disk] = s.CtimeNS
 			due := s.CtimeNS + settle
 			mc.Due = !p.apply || due <= p.now
@@ -179,6 +188,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	// Nothing changes for a file in conflict, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
+		p.decidedFile(f.ID)
 		return nil
 	}
 	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
@@ -189,6 +199,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
 		if kind == solver.ModWait {
 			p.unsettle(in)
+		}
+		if kind == solver.ModNone {
+			p.decidedFile(f.ID)
 		}
 		return err
 	}
@@ -221,6 +234,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
+		if touched {
+			p.decidedFile(f.ID)
+		}
 		return err
 	}
 	chunks := map[string][]byte{}
@@ -263,6 +279,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if d.Kind == solver.ModWait {
 		p.unsettle(in)
 	}
+	if d.Kind == solver.ModNone {
+		p.decidedFile(f.ID)
+	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
 	}
@@ -273,7 +292,87 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 			return err
 		}
 	}
-	return p.applyModification(ctx, f, in, &d, looks, chunks, answered)
+	if err := p.applyModification(ctx, f, in, &d, looks, chunks, answered); err != nil {
+		return err
+	}
+	p.decidedFile(f.ID)
+	return nil
+}
+
+// decidedFile records that this pass decided what a change of a file is, or found nothing to decide: which takes in
+// the copies a restore put back in place that it walked (takeInRestored).
+func (p *pass) decidedFile(id int64) {
+	if p.decidedFiles == nil {
+		p.decidedFiles = map[int64]bool{}
+	}
+	p.decidedFiles[id] = true
+}
+
+// takeInRestored ends the mark of each copy atoll trash restore put back in place that this pass took in: the first
+// pass that walks its disk, its look reaching the copy, ends it once it decided the file, every disk of the file's
+// copies looked at, as a change found decided, or none found; a pass that leaves the file waiting, held or to a slice
+// of reads ends nothing, nor does a read that verifies the copy (specs.md §15.4, §17.4; flaw 104 of
+// conformance/models/README.md, the maintainer's remedy restore-decided and its first pass, 2026-12-17).
+func (p *pass) takeInRestored(ctx context.Context) error {
+	if !p.apply {
+		return nil
+	}
+	marked, err := catalog.RestoredCopies(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if len(marked) == 0 {
+		return nil
+	}
+	states, err := p.diskStates(ctx)
+	if err != nil {
+		return err
+	}
+	changed := p.changedFiles()
+	var taken []catalog.RestoredCopy
+	for _, m := range marked {
+		if _, found := slices.BinarySearch(changed, m.FileID); found && !p.decidedFiles[m.FileID] {
+			continue
+		}
+		f, err := catalog.FileByID(ctx, p.db, m.FileID)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && p.tookIn(f, m.Disk, states) {
+			taken = append(taken, m)
+		}
+	}
+	if err := catalog.TakeInRestored(ctx, p.db, taken); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
+// tookIn says that this pass's look reached a file's copy on a disk, found it there or changed, and looked at every
+// disk of the file's copies but those that count for no modification (modInput).
+func (p *pass) tookIn(f *catalog.FileRow, disk string, states map[string]solver.DiskState) bool {
+	if !p.walked[disk] {
+		return false
+	}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Disk == disk {
+			place := c.Place(f)
+			if p.partial[disk] && !slices.ContainsFunc(p.names[disk], func(name string) bool { return isAtOrBelow(place, name) }) {
+				return false
+			}
+			if v := p.verdictOf(f, c).Verdict; v != solver.VerdictThere && v != solver.VerdictEdited && v != solver.VerdictReplaced {
+				return false
+			}
+		}
+		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+			continue
+		}
+		if !p.looked(c.Disk) {
+			return false
+		}
+	}
+	return true
 }
 
 // clockHolds counts the changed copies of a file the clock guard holds, each due, as waiting until the clock reaches
@@ -288,6 +387,24 @@ func (p *pass) clockHolds(in *solver.ModInput) {
 			p.out.Held = true
 		}
 	}
+}
+
+// clockHoldsJob says that the clock guard stands as a job that writes a copy is about to run, a copy, the one that
+// refreshes a stale copy among them, a transfer, a rename or the attributes given to a copy: none runs then, and each
+// counts as waiting, due at the newest time the catalog saw, as a changed copy does. A copy written then takes a change
+// time the kernel stamps from a clock that is behind, which its row keeps, and a copy of before put back later from an
+// image would pass it as a user's change (flaw 93 of conformance/models/README.md, the maintainer's remedy "the copies
+// wait", 2026-12-15; specs.md §15.6). A stale copy still goes to the trash, which writes no copy, as invariant 14 sends
+// it there as soon as it is found.
+func (p *pass) clockHoldsJob() bool {
+	if !p.clockBehind {
+		return false
+	}
+	p.clockWaiting++
+	p.copiesWaiting++
+	p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.newestSeen, Valid: true})
+	p.out.Held = true
+	return true
 }
 
 // unsettle records the disks of a changed file's copies there as their rows say, the change not decided by this pass:
@@ -317,6 +434,8 @@ func (p *pass) lookAgain(ctx context.Context, f *catalog.FileRow, c *catalog.Cop
 		return nil, false, err
 	}
 	place := c.Place(f)
+	// The look's time, before the look: a change after it is stamped at it or later (specs.md §9, §15.4).
+	stamp := fsx.StampTime()
 	st, there, err := handle.StatRoot(place)
 	switch {
 	case errors.Is(err, ops.ErrDiskLost):
@@ -331,6 +450,7 @@ func (p *pass) lookAgain(ctx context.Context, f *catalog.FileRow, c *catalog.Cop
 	if err != nil || found.CtimeNS != ctime {
 		return nil, false, nil //nolint:nilerr // a time no row can hold is a look that says nothing yet
 	}
+	found.StampNS = stamp
 	return &found, true, nil
 }
 
@@ -666,7 +786,7 @@ func replacedIn(in *solver.ModInput, changed []string) bool {
 func changedCopy(disk string, look *watch.FoundFile, replaced bool) catalog.ChangedCopy {
 	changed := catalog.ChangedCopy{
 		Disk: disk, FileKey: look.FileKey, Nlink: look.Nlink, Size: look.Size, MtimeNS: look.MtimeNS, CtimeNS: look.CtimeNS,
-		Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: replaced,
+		Mode: look.Mode, UID: look.UID, GID: look.GID, Replaced: replaced, StampNS: look.StampNS,
 	}
 	if look.BtimeNS != nil {
 		changed.BtimeNS = sql.NullInt64{Int64: *look.BtimeNS, Valid: true}

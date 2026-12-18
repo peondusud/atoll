@@ -84,6 +84,16 @@
    conflict its file holds (§16.1; the maintainer, 2026-12-11). A user may then also put a chunk right ("fix"), as
    from a backup, so that a corrupt copy that changed can be the healthy one.
 
+   The view's reads, under the act "view" alone (2026-12-13: the review of 2026-12-09 found the view's reads with a
+   disk that fails, and a file's last copy, corrupt, before a view, in no model), so that the instances without it keep
+   their states: a program opens the file through Atoll's own view, which presents the first copy ok on a disk that
+   answers, none while a copy ok is only on a disk lost, and the last copy, corrupt, when no copy ok is left (§21.2; the
+   maintainer, 2026-12-09, decision 6), and reads its two chunks in turn. A read that fails, its disk lost or its sector
+   unreadable, falls over to another copy ok, in sync, on a disk that answers, whose look is its row's, when the copy
+   read is, by its descriptor's look, as its row has it, ok or corrupt, and its file in no conflict (§21.2; the
+   maintainer, 2026-12-09, decision 7; view.Fallover); the program gets an error otherwise. No read that falls over gives
+   the program bytes of two versions (NoMixedRead).
+
    What it leaves out: a file with no hash yet, whose copy that cannot be read is corrupt whoever read it, a pass that
    compares a changed copy with it among them (§15.4: the tests' of internal/jobs); without the act "two", a corrupt
    copy that changed, settled into a conflict (Conflicts.tla's: there it waits), and a copy whose times cannot tell an
@@ -108,9 +118,10 @@ CONSTANTS
     WorldActs,   \* some of "rot", "sector", "flip", "lose"
     WorldDisks,  \* the disks the world acts on
     MaxWorld,
-    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read", "two"
+    AtollActs,   \* some of "scrub", "pass", "budget", "kill", "read", "two", "view", "hash"
     MaxKill,
-    Fixes        \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
+    Fixes,       \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
+    NoHash       \* the file has no hash yet at the start, never read whole (§15.10), its copies never verified
 
 Disks == 1..NDisks
 Chunks == {1, 2}
@@ -122,40 +133,52 @@ ASSUME /\ NDisks \in 2..3 /\ Coarse \subseteq Disks /\ Old \subseteq Disks /\ Un
        /\ Mode \in {"chunk", "file", "off"}
        /\ UserActs \subseteq {"edit", "keep", "fix"} /\ UserDisks \subseteq Disks /\ MaxUser \in Nat
        /\ WorldActs \subseteq {"rot", "sector", "flip", "lose"} /\ WorldDisks \subseteq Disks /\ MaxWorld \in Nat
-       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read", "two"} /\ MaxKill \in Nat
-       /\ Fixes \subseteq FixNames
+       /\ AtollActs \subseteq {"scrub", "pass", "budget", "kill", "read", "two", "view", "hash"} /\ MaxKill \in Nat
+       /\ Fixes \subseteq FixNames /\ NoHash \in BOOLEAN
 
 VARIABLES
     w,      \* the world: [up, at |-> the copy at its path, ch |-> its chunks, bad |-> the sectors that cannot be read,
             \*   flip |-> a read through the cache wrong once, mt, ct |-> its times as held, fresh |-> whether the clock
             \*   ticked since its last change, tr |-> what each trash holds: <<chunk, value>>, and <<0, value>> of each
-            \*   chunk of a whole copy, users, acts, kills]
+            \*   chunk of a whole copy, users, acts, kills, vr |-> a program's read of the file through Atoll's own view,
+            \*   a process apart from the daemon's, held with the world so that each step of the daemon leaves it: the
+            \*   copy it reads (0, none open), the chunk it reads next, the look its descriptor gave at the open, and
+            \*   what the program was given of the first chunk]
     cat,    \* the catalog: [want |-> the file's chunks, fst, held |-> the conflict a corrupt file holds (conflict_held),
             \*   cs |-> each copy's state, rmt, rct |-> each row's times,
             \*   ver |-> verified once, racy |-> what the start of the read that last verified it says of its times
             \*   (verify_began_ns): "old", a row from before migration 0030, which does not say; "racy", it began within
             \*   the tick of the copy's last change, or before it; "sound", once that tick had passed; op |-> the repair
             \*   left planned on each disk, cursor, its fr |-> whether the read of its copy began once the tick of the
-            \*   copy's last change had passed]
+            \*   copy's last change had passed, hashed |-> whether the file has its hash: with none, want is what its
+            \*   copies were made with, which nothing in the catalog says]
     pc,     \* Atoll's process: [ph, d |-> the copy, e |-> the healthy copy, i |-> the chunk, st |-> the times it
             \*   opened with, or its own last change left, bad |-> its bad chunks, seen, sec |-> each chunk, and the
             \*   sectors that could not be read, as the repair found them bad, fr |-> whether the scrub's read of the
-            \*   copy began once the tick of its last change had passed]
+            \*   copy began once the tick of its last change had passed, hr |-> what the read for the hashes of a file
+            \*   with none found of each copy: st, "none" (not read), "read" (read whole, unchanged) or "bad" (a part
+            \*   that cannot be read, on its disk there, unchanged), v its chunks as read, fr whether the run began
+            \*   once the tick of its last change had passed]
     ghost   \* [flags]
 
 vars == <<w, cat, pc, ghost>>
 
-Idle == [ph |-> "idle", d |-> 0, e |-> 0, i |-> 0, st |-> <<0, 0>>, bad |-> {}, seen |-> <<0, 0>>, sec |-> {}, fr |-> FALSE]
+NoHr == [st |-> "none", v |-> <<0, 0>>, fr |-> FALSE]
+Idle == [ph |-> "idle", d |-> 0, e |-> 0, i |-> 0, st |-> <<0, 0>>, bad |-> {}, seen |-> <<0, 0>>, sec |-> {}, fr |-> FALSE,
+         hr |-> [x \in Disks |-> NoHr]]
 NoOp == [on |-> FALSE, bad |-> {}, saved |-> {}, wrote |-> FALSE, sv |-> FALSE]
 NoCursor == [d |-> 0, i |-> 0, t |-> <<0, 0>>, fr |-> FALSE]
+NoGot == -9
+NoRead == [d |-> 0, i |-> 1, look |-> <<0, 0>>, got |-> NoGot]
 
 Init ==
     /\ w = [up |-> [d \in Disks |-> TRUE], at |-> [d \in Disks |-> TRUE], ch |-> [d \in Disks |-> [i \in Chunks |-> 0]],
             bad |-> [d \in Disks |-> {}], flip |-> [d \in Disks |-> {}],
             mt |-> [d \in Disks |-> 1], ct |-> [d \in Disks |-> 1], fresh |-> [d \in Disks |-> FALSE],
-            tr |-> [d \in Disks |-> {}], users |-> 0, acts |-> 0, kills |-> 0]
+            tr |-> [d \in Disks |-> {}], users |-> 0, acts |-> 0, kills |-> 0, vr |-> NoRead]
     /\ cat = [want |-> [i \in Chunks |-> 0], fst |-> "ok", held |-> FALSE, cs |-> [d \in Disks |-> "ok"],
-              rmt |-> [d \in Disks |-> 1], rct |-> [d \in Disks |-> 1], ver |-> [d \in Disks |-> d \notin Unverified],
+              rmt |-> [d \in Disks |-> 1], rct |-> [d \in Disks |-> 1], ver |-> [d \in Disks |-> d \notin Unverified /\ ~NoHash],
+              hashed |-> ~NoHash,
               \* verified in the tick of the copy's last change, for all anyone knows
               racy |-> [d \in Disks |-> IF d \in Old THEN "old" ELSE IF d \in Coarse THEN "racy" ELSE "sound"],
               op |-> [d \in Disks |-> NoOp], cursor |-> NoCursor]
@@ -175,7 +198,8 @@ Holds(d) == w.at[d] /\ \A i \in Chunks : w.ch[d][i] = cat.want[i] /\ i \notin w.
 Edited(d) == w.at[d] /\ \E i \in Chunks : w.ch[d][i] > 0 /\ w.ch[d][i] # cat.want[i]
 (* §16: a healthy copy: ok on a disk that can be read, read whole, every chunk the file's, its times its row's *)
 Healthy(e) == cat.cs[e] = "ok" /\ w.up[e] /\ Holds(e) /\ Times(e) = Row(e)
-HealthyOf(d) == {e \in Disks \ {d} : Healthy(e)}
+(* None while the file has no hash: no chunk hashes say what a copy holds (jobs.findHealthyOf, badChunks). *)
+HealthyOf(d) == IF cat.hashed THEN {e \in Disks \ {d} : Healthy(e)} ELSE {}
 (* §16.1 (the maintainer, 2026-12-10): another copy, ok on a disk that can be read, whose name holds a file that is no
    longer what its row says: someone changed it, nothing took the change in while the file is corrupt, and no repair
    reads from it. Its settle is not here: a change still young is the step below not taken yet. AtHand (the
@@ -233,6 +257,7 @@ Written(d, i, v) == [w EXCEPT !.ch[d][i] = v, !.bad[d] = @ \ {i}, !.mt[d] = @ + 
 ScrubStart(d) ==
     /\ "scrub" \in AtollActs /\ pc.ph = "idle"
     \* with the act "two", a copy ok of a file corrupt that holds no conflict, as the code's scrub reads one
+    /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ (cat.fst = "ok" \/ ("two" \in AtollActs /\ cat.fst = "corrupt" /\ ~cat.held)) /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
     /\ LET resumed == cat.cursor.d = d /\ cat.cursor.t = Row(d) IN
@@ -544,7 +569,7 @@ Says(d) ==
     ELSE /\ cat' = [cat EXCEPT !.cs[d] = "corrupt", !.fst = "corrupt"]
          /\ Flag((IF Edited(d) THEN {"edit-called-corrupt"} ELSE {}) \cup (IF Holds(d) THEN {"sound-corrupt"} ELSE {}))
 OtherRead(d, i) ==
-    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ "read" \in AtollActs /\ pc.ph = "idle" /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
     /\ i \in w.bad[d]
@@ -562,7 +587,7 @@ OtherRead(d, i) ==
    concluded. Whatever the first read gave, the second and the two looks decide: the copy starts this from any copy ok
    whose times are its row's. *)
 WholeStart(d) ==
-    /\ "read" \in AtollActs /\ pc.ph = "idle"
+    /\ "read" \in AtollActs /\ pc.ph = "idle" /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ cat.fst = "ok" /\ ~cat.op[d].on
     /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
     /\ pc' = [Idle EXCEPT !.ph = "whole", !.d = d, !.st = Times(d), !.i = 1]
@@ -601,7 +626,7 @@ WholeEnd ==
    other copy at its path sent to the trash, overwritten, and made again from it; a copy that went made again. It decides
    nothing of a file corrupt or in conflict. A guard may hold the change: the pass then waits, which is its not running. *)
 PassModify(d) ==
-    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
+    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok" /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] = {}
     /\ \A x \in Disks : ~cat.op[x].on
     /\ \A x \in Disks \ {d} : w.up[x]
@@ -629,7 +654,7 @@ PassModify(d) ==
    which is the case itself, nor the verification the copy loses, as nothing here reads a copy of a file in
    conflict: the tests of internal/jobs hold both (README.md). *)
 PassUnread(d) ==
-    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok"
+    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok" /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] # {}
     /\ \A x \in Disks : ~cat.op[x].on
     /\ cat' = [cat EXCEPT !.fst = "conflict", !.ver[d] = FALSE]
@@ -650,7 +675,7 @@ PassMake(d) ==
    (catalog.SettleChanged). Its row takes what the look found. A change younger than settle waits, which is this step
    not taken yet; a disk lost is read by nothing. *)
 SettleCorrupt(d) ==
-    /\ "two" \in AtollActs /\ pc.ph = "idle"
+    /\ "two" \in AtollActs /\ pc.ph = "idle" /\ cat.hashed
     /\ cat.cs[d] = "corrupt" /\ ~cat.op[d].on /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d)
     /\ LET cs == [cat.cs EXCEPT ![d] = "ok"] IN
        IF Holds(d)
@@ -710,13 +735,114 @@ Tick ==
     /\ UNCHANGED <<cat, pc, ghost>>
 
 -----------------------------------------------------------------------------
+(* The view's reads (the act "view"; §21.2). What Atoll's own view presents: the first copy ok on a disk that answers;
+   none while a copy ok is only on a disk lost, as "last" means no copy ok left in the catalog, on any disk (the
+   maintainer, 2026-12-09, decision 6); and with none ok, the last copy, corrupt, presented as mergerfs would. *)
+Presented ==
+    LET ok == {e \in Disks : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e]}
+        last == {e \in Disks : cat.cs[e] = "corrupt" /\ w.up[e] /\ w.at[e]}
+    IN IF ok # {} THEN First(ok)
+       ELSE IF (\E e \in Disks : cat.cs[e] = "ok") \/ last = {} THEN 0
+       ELSE First(last)
+VOpen ==
+    /\ "view" \in AtollActs /\ w.vr.d = 0 /\ Presented # 0
+    /\ LET d == Presented IN w' = [w EXCEPT !.vr = [d |-> d, i |-> 1, look |-> Times(d), got |-> NoGot]]
+    /\ UNCHANGED <<cat, pc, ghost>>
+(* A read of the next chunk. One that fails, its disk lost or its sector unreadable, falls over (view.Fallover) when
+   the file is in no conflict and the copy read is ok or corrupt, its descriptor's look its row's, to the first other
+   copy ok on a disk that answers, at its path, whose look is its row's and whose chunk reads: the read goes on from it.
+   Otherwise the program gets an error, and the read ends. A read that gives bytes takes its descriptor's look again:
+   the row must hold the last such look, or the open's, and the descriptor's look now, where its disk gives one, must
+   be the same; on a disk lost, the last look alone (§21.2; the maintainer's remedies of 2026-12-13 for flaw 86, "look
+   at each read" and "both looks"; before, the look now stood, and the open's on a disk lost, README.md). A read that
+   falls over after the first chunk was given gives the program that chunk and the rest of the copy it falls to: a
+   version that was, the latter's, only where the chunk given is the latter's first, rot aside on either side, which
+   no chunk can tell (mixed-read). *)
+VRead ==
+    /\ w.vr.d # 0
+    /\ LET d == w.vr.d
+           i == w.vr.i
+           fails == ~w.up[d] \/ ~w.at[d] \/ i \in w.bad[d]
+           look == IF ~(w.up[d] /\ w.at[d]) \/ Times(d) = w.vr.look THEN w.vr.look ELSE <<-1, -1>>
+           other == {e \in Disks \ {d} : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e] /\ Times(e) = Row(e) /\ i \notin w.bad[e]}
+           falls == /\ cat.fst # "conflict" /\ cat.cs[d] \in {"ok", "corrupt"} /\ look = Row(d) /\ other # {}
+           from == IF fails THEN First(other) ELSE d
+       IN IF fails /\ ~falls
+          THEN /\ w' = [w EXCEPT !.vr = NoRead]
+               /\ UNCHANGED ghost
+          ELSE /\ w' = [w EXCEPT !.vr = IF i = 2 THEN NoRead
+                                         ELSE [@ EXCEPT !.d = from, !.i = 2, !.got = w.ch[from][1], !.look = Times(from)]]
+               /\ Flag(IF from # d /\ i = 2 /\ w.vr.got # -1 /\ w.ch[from][1] # -1 /\ w.vr.got # w.ch[from][1]
+                          THEN {"mixed-read"} ELSE {})
+    /\ UNCHANGED <<cat, pc>>
+(* The program closes the file before it read it all. *)
+VClose ==
+    /\ w.vr.d # 0
+    /\ w' = [w EXCEPT !.vr = NoRead]
+    /\ UNCHANGED <<cat, pc, ghost>>
+
+-----------------------------------------------------------------------------
+(* The read for the hashes of a file with none (the act "hash"; §15.10, New files' hashes; watch.hashFile): the copies
+   in turn, by disk position, each read whole that is ok, its disk there, as its row says before a byte of it is read;
+   the others left, for the next pass to look at, or as a corrupt copy is never read again. Each read goes over its
+   chunks, the world acting between; a copy that moved since its look, once read, gives nothing; a disk that fails is
+   skipped. A part that cannot be read, on a disk that confirms, the copy as its row says, is the copy's: it is
+   corrupt (the maintainer, 2026-12-10: nothing but that read says what it holds). At the end, in one step as the code
+   records the file at once: the bad copies corrupt, their file with them; the first copy read is the reference,
+   standing for the file: its hash the file's, every copy read that holds it verified from the run's start, and one
+   that does not, never verified, a conflict, which the file holds when it is corrupt (setConflictSQL). Nothing is
+   recorded of a read a kill stops, and the file is read from its start. *)
+HashStart ==
+    /\ "hash" \in AtollActs /\ pc.ph = "idle" /\ ~cat.hashed
+    /\ pc' = [Idle EXCEPT !.ph = "hash", !.d = 1, !.hr = [x \in Disks |-> [NoHr EXCEPT !.fr = ~Racy(x)]]]
+    /\ UNCHANGED <<w, cat, ghost>>
+NextCopy(hr) == IF pc.d = NDisks THEN [pc EXCEPT !.ph = "hend", !.hr = hr] ELSE [pc EXCEPT !.ph = "hash", !.d = @ + 1, !.hr = hr]
+HashNext ==
+    /\ pc.ph = "hash"
+    /\ LET d == pc.d IN
+       IF cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d)
+       THEN pc' = [pc EXCEPT !.ph = "hread", !.i = 1, !.st = Times(d), !.seen = <<0, 0>>]
+       ELSE pc' = NextCopy(pc.hr)
+    /\ UNCHANGED <<w, cat, ghost>>
+HashChunk ==
+    /\ pc.ph = "hread"
+    /\ LET d == pc.d  i == pc.i  asLooked == Times(d) = pc.st IN
+       CASE ~w.up[d] -> pc' = NextCopy(pc.hr) /\ UNCHANGED ghost
+         [] i \in w.bad[d] ->
+              /\ pc' = NextCopy(IF asLooked THEN [pc.hr EXCEPT ![d].st = "bad"] ELSE pc.hr)
+              /\ Flag(IF asLooked /\ Edited(d) THEN {"edit-called-corrupt"} ELSE {})
+         [] i = 1 -> pc' = [pc EXCEPT !.i = 2, !.seen[1] = Cached(d, 1)] /\ UNCHANGED ghost
+         [] OTHER -> /\ pc' = NextCopy(IF asLooked THEN [pc.hr EXCEPT ![d].st = "read", ![d].v = <<pc.seen[1], Cached(d, 2)>>]
+                                       ELSE pc.hr)
+                    /\ UNCHANGED ghost
+    /\ UNCHANGED <<w, cat>>
+HashEnd ==
+    /\ pc.ph = "hend"
+    /\ LET bad == {d \in Disks : pc.hr[d].st = "bad"}
+           read == {d \in Disks : pc.hr[d].st = "read"}
+           ref == IF read = {} THEN cat.want ELSE pc.hr[First(read)].v
+           same == {d \in read : pc.hr[d].v = ref}
+           conflict == read \ same # {}
+           fst == IF bad # {} \/ cat.fst = "corrupt" THEN "corrupt" ELSE IF conflict THEN "conflict" ELSE cat.fst
+       IN cat' = [cat EXCEPT !.cs = [d \in Disks |-> IF d \in bad THEN "corrupt" ELSE cat.cs[d]],
+                             !.ver = [d \in Disks |-> IF d \in bad THEN FALSE ELSE IF d \in same THEN TRUE ELSE cat.ver[d]],
+                             !.racy = [d \in Disks |-> IF d \in same THEN (IF pc.hr[d].fr THEN "sound" ELSE "racy") ELSE cat.racy[d]],
+                             !.hashed = read # {},
+                             !.want = ref,
+                             !.fst = fst,
+                             !.held = cat.held \/ (conflict /\ fst = "corrupt")]
+    /\ pc' = Idle
+    /\ UNCHANGED <<w, ghost>>
+
+-----------------------------------------------------------------------------
 Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJournal \/ RSave \/ RLook \/ RWrite
-         \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd
+         \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd \/ HashNext \/ HashChunk \/ HashEnd
 Atoll == \/ Steps
          \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassMake(d)
                            \/ WholeStart(d) \/ SettleCorrupt(d)
          \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
-World == \/ Kill \/ RTear \/ Tick
+         \/ HashStart
+World == \/ Kill \/ RTear \/ Tick \/ VOpen \/ VRead \/ VClose
          \/ \E d \in Disks, i \in Chunks, keep \in BOOLEAN : Edit(d, i, keep)
          \/ \E d \in Disks, i \in Chunks : Fix(d, i)
          \/ \E d \in Disks, i \in Chunks : Rot(d, i) \/ Sector(d, i) \/ Flip(d, i)
@@ -730,6 +856,7 @@ Spec == Init /\ [][Next]_vars
 LiveSpec == /\ Spec /\ WF_vars(Steps)
             /\ \A d \in Disks : SF_vars(TakeAgain(d)) /\ SF_vars(Reprise(d)) /\ SF_vars(PassMake(d)) /\ WF_vars(Back(d))
                                /\ SF_vars(SettleCorrupt(d))
+            /\ SF_vars(HashStart)
 (* And a pass decides of a copy changed against its row once the lock lets it (§15.4). *)
 LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d))
 
@@ -738,11 +865,13 @@ TypeOK ==
     /\ \A d \in Disks : /\ cat.cs[d] \in {"ok", "corrupt", "none"}
                         /\ w.bad[d] \subseteq Chunks /\ w.flip[d] \subseteq Chunks
     /\ cat.fst \in {"ok", "corrupt", "conflict"} /\ cat.held \in BOOLEAN
+    /\ w.vr.d \in 0..NDisks /\ w.vr.i \in Chunks
     /\ \A d \in Disks : cat.racy[d] \in {"old", "racy", "sound"}
     /\ pc.ph \in {"idle", "read", "end", "heal", "move", "bad", "journal", "save", "look", "write", "times", "commit",
-                 "whole", "wend"}
+                 "whole", "wend", "hash", "hread", "hend"}
+    /\ cat.hashed \in BOOLEAN
     /\ ghost.flags \subseteq {"edit-called-corrupt", "edit-repaired", "unsaved", "bad-source", "verified-wrong", "last-moved",
-                              "sound-corrupt", "taken-torn", "conflict-beside-healthy"}
+                              "sound-corrupt", "taken-torn", "conflict-beside-healthy", "mixed-read"}
 
 (* Invariant 9, §16: no user's edit is called corrupt, nor repaired away, by a write over it or a move of its copy to
    the trash. *)
@@ -767,6 +896,11 @@ LastKept == "last-moved" \notin ghost.flags
 (* §16.1 (the maintainer, 2026-12-11): no conflict is said of a corrupt copy while another copy of its file, healthy,
    is only away: at its return the corrupt copy is mended from it. *)
 NoConflictBesideHealthy == "conflict-beside-healthy" \notin ghost.flags
+(* §21.2, the maintainer's decision 7 of 2026-12-09: no read of a file open through Atoll's own view that falls over
+   gives the program bytes of two versions, the first chunk of one and the rest of another, by falling over to a copy
+   that changed, or from a copy read that changed, since the catalog last looked at it ("never bytes of a copy one is
+   not sure of"). *)
+NoMixedRead == "mixed-read" \notin ghost.flags
 (* What this model leaves out of §16.1 without the act "two" rests on it: one copy at most is corrupt in the catalog. *)
 OneCorrupt == \A d, e \in Disks : cat.cs[d] = "corrupt" /\ cat.cs[e] = "corrupt" => d = e
 (* §4: a file is corrupt while, and only while, a copy of it is, but a copy found corrupt whose times cannot tell an
@@ -796,4 +930,9 @@ EventuallyDecided == <>[]Decided
    so: it is settled, ok and verified, or ok in its file's conflict. *)
 Settled == \A d \in Disks : cat.cs[d] = "corrupt" /\ w.up[d] /\ w.at[d] /\ ~cat.op[d].on => Times(d) = Row(d)
 EventuallySettled == <>[]Settled
+(* Liveness, with the act "hash" (§15.10): once the world is done, a file with no hash has one, unless no copy of it
+   can be read whole as its row says; and once it has one, its copy found corrupt by the read for the hashes is
+   repaired from a healthy one (EventuallyHealed; the maintainer's decision 3 of 2026-12-09). *)
+Hashed == cat.hashed \/ ~\E d \in Disks : cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) = Row(d) /\ w.bad[d] = {}
+EventuallyHashed == <>[]Hashed
 =============================================================================

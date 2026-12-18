@@ -328,6 +328,69 @@ func TestReadReplicasMarksAReplicaItCannotRead(t *testing.T) {
 	}
 }
 
+// remounted is a root that another mount now holds at its path, of the same device and folder: what a mount put back
+// at the same path shows.
+type remounted struct{ fsx.Dir }
+
+func (d remounted) Info() (fsx.Stat, error) {
+	st, err := d.Dir.Info()
+	st.MountID++
+	return st, err //nolint:wrapcheck // a test double
+}
+
+// A read that fails on a disk whose path now leads to another mount, though of the same device and the same folder, is
+// the disk's fault, never the copy's: the reader's handle is of the mount that was there (specs.md §10, §16).
+func TestAReadFailingOnAMountPutBackIsTheDisks(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.precision = 1
+	b.write("t1", "a", "x")
+	b.write("t2", "a", "x")
+	b.scan(Options{Full: true})
+	if _, err := b.db.ExecContext(t.Context(), "UPDATE copies SET created_by = 'atoll' WHERE disk_id = 't2'; UPDATE copies SET verify_began_ns = ctime_ns + 3600000000000"); err != nil {
+		t.Fatal(err)
+	}
+	bad := &badReads{disk: "t2", name: "a", times: -1}
+	opened := 0
+	b.wrap = func(id string, d fsx.Dir) fsx.Dir {
+		if id != "t2" {
+			return d
+		}
+		if opened++; opened > 1 {
+			return remounted{bad.wrap(id, d)}
+		}
+		return bad.wrap(id, d)
+	}
+	all := func(string) bool { return true }
+	_ = ReadReplicas(t.Context(), b.db, b.config, b, b.now+int64(time.Minute), all, all)
+	if got := b.copyStates("a"); got != "t1 ok,t2 ok" || b.corruptEvents() != "" {
+		t.Errorf("the copies: %s, the corrupt events %q", got, b.corruptEvents())
+	}
+}
+
+// atoll replicate --force reads every file's copies Atoll made, past the first file it reads (specs.md §14.3): b, the
+// second, is read and found corrupt on t2.
+func TestReadReplicasReadsEveryFile(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.precision = 1
+	for _, name := range []string{"a", "b"} {
+		b.write("t1", name, "x")
+		b.write("t2", name, "x")
+	}
+	b.scan(Options{Full: true})
+	if _, err := b.db.ExecContext(t.Context(), "UPDATE copies SET created_by = 'atoll' WHERE disk_id = 't2'; UPDATE copies SET verify_began_ns = ctime_ns + 3600000000000"); err != nil {
+		t.Fatal(err)
+	}
+	bad := &badReads{disk: "t2", name: "b", times: -1}
+	b.wrap = bad.wrap
+	all := func(string) bool { return true }
+	if err := ReadReplicas(t.Context(), b.db, b.config, b, b.now+int64(time.Minute), all, all); err != nil {
+		t.Fatal(err)
+	}
+	if a, second := b.copyStates("a"), b.copyStates("b"); a != "t1 ok,t2 ok" || second != "t1 ok,t2 corrupt" {
+		t.Errorf("the copies of a: %s, of b: %s", a, second)
+	}
+}
+
 // A copy already corrupt is not read by the hashes: it holds another content than its file's by what found it so, and
 // read as an unverified copy with another hash it made its file hold a conflict, which a repair then left it with, its
 // copies all alike (specs.md §15.10, §16.1).

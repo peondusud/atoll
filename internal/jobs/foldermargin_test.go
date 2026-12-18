@@ -53,7 +53,8 @@ func TestACopyMovedBelowTheOldNameOfAFolderThatWaitsWaitsWithIt(t *testing.T) {
 }
 
 // A folder renamed on its disk goes past a copy that moved out of it to a name another file holds, which no pass can
-// take from there and so holds it back for nothing: t2's folder follows (cannotLeave; specs.md §15.12).
+// take from there and so holds it back for nothing: t2's folder follows (cannotLeave; specs.md §15.12). The file holding
+// that name is in conflict, so that it cannot give way (flaw 99).
 func TestAFolderRenamedGoesPastACopyStuckOutOfIt(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
 	b.write("t1", "Shows/D/e1.mkv", "the episode")
@@ -61,6 +62,7 @@ func TestAFolderRenamedGoesPastACopyStuckOutOfIt(t *testing.T) {
 	b.write("t2", "Shows/D/e1.mkv", "the episode")
 	b.write("t2", "Other/s.mkv", "another s, longer")
 	b.scan(true)
+	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("Other/s.mkv"))
 	b.now += 60_000_000_000
 	b.rename("t1", "Shows/D", "Shows/E")
 	b.mkdir("t1", "Other")

@@ -32,6 +32,12 @@
    changed when its part is not the file's hash. With MaxEdit = 0 none of it moves, and every earlier instance explores
    the very states it did.
 
+   Since 2026-12-13, with MaxBad, a part that cannot be read back (§14.2; the maintainer, 2026-12-10, decision 3 of
+   2026-12-09, "as the scrub"; jobs.partUnread): a part of a copy under way, or one kept for its job, gets a chunk its
+   disk cannot read, the disk there; the copy's read back without cache fails on a disk that confirms, and the fault is
+   the part's: it is removed, its operation undone, and the job queued again to make it from nothing, the run going on.
+   A part resumed is the one there, its bad chunk with it, read back as any. With MaxBad = 0 none of it moves.
+
    What it leaves out: what a walk finds beyond a copy changed in place (no deletion, replacement or rename), the debounce
    and settle (a changed source waits for the next pass), folders and the lock of a disk's names (each step that makes or
    removes a name is one step here, which the lock makes it in the code), more than one part a file, the view's parts
@@ -58,6 +64,7 @@ CONSTANTS
     MaxDrop,    \* how many times a disk is lost
     MaxOps,     \* how many operations Atoll may journal
     MaxEdit,    \* how many times a user writes into a copy in place, a new content of the same size; 0 for none
+    MaxBad,     \* how many times a part gets a chunk its disk cannot read, the disk there; 0 for none
     Fixes       \* the remedies proposed for the flaws it found and still open, by name (README.md); {} is specs.md as it is
 
 Disks == 1..NDisks
@@ -146,7 +153,7 @@ PlannedOn(d) == {p \in OpIds : ops[p].st = "planned" /\ ops[p].d = d}
 Init ==
     /\ objs = [o \in 1..(NFiles * NDisks) |-> [d |-> ((o - 1) % NDisks) + 1, ver |-> ((o - 1) \div NDisks + 1) * 10,
                                                  size |-> Size[(o - 1) \div NDisks + 1], dsize |-> Size[(o - 1) \div NDisks + 1],
-                                                 atoll |-> FALSE]]
+                                                 atoll |-> FALSE, bad |-> FALSE]]
     /\ vol = [d \in Disks |-> [n \in Names |-> IF n \in Files /\ d \in Start[n] THEN (n - 1) * NDisks + d ELSE 0]]
     /\ dur = vol
     /\ dstat = [d \in Disks |-> "up"]
@@ -165,7 +172,7 @@ Init ==
     /\ pc = Idle
     /\ sess = NoSess
     /\ run = [f \in Files |-> [d \in Disks |-> NoRun]]
-    /\ cnt = [user |-> 0, view |-> 0, crash |-> 0, cut |-> 0, drop |-> 0, edit |-> 0]
+    /\ cnt = [user |-> 0, view |-> 0, crash |-> 0, cut |-> 0, drop |-> 0, edit |-> 0, bad |-> 0]
     /\ ghost = [flags |-> {}, filled |-> {}, edited |-> {}, latest |-> [f \in Files |-> f * 10]]
 
 -----------------------------------------------------------------------------
@@ -241,8 +248,19 @@ UserEdit(f, d) ==
     /\ cnt' = [cnt EXCEPT !.edit = @ + 1]
     /\ UNCHANGED <<vol, dstat, mgen, ufill, vfill, cat, pc, sess, run>>
 
+(* A part gets a chunk its disk cannot read, the disk there and staying there: a sector the drive gave up on (§14.2,
+   the maintainer's decision 3 of 2026-12-09). Only a part not yet read back: one whose chunk goes bad once read back,
+   or once placed, is the scrub's (Scrub.tla). *)
+PartBad(d, q) ==
+    /\ cnt.bad < MaxBad /\ Up(d) /\ vol[d][T(q)] # 0 /\ ~objs[vol[d][T(q)]].bad
+    /\ ~\E f \in Files : run[f][d].s = "verified" /\ run[f][d].o = vol[d][T(q)]
+    /\ objs' = [objs EXCEPT ![vol[d][T(q)]].bad = TRUE]
+    /\ cnt' = [cnt EXCEPT !.bad = @ + 1]
+    /\ UNCHANGED <<vol, dur, dstat, mgen, ufill, vfill, cat, pc, sess, run, ghost>>
+
 World ==
     \/ \E d \in Disks : UserFill(d) \/ ViewWrite(d) \/ Drop(d) \/ Return(d)
+    \/ \E d \in Disks, q \in OpIds : PartBad(d, q)
     \/ \E f \in Files, d \in Disks : UserEdit(f, d)
     \/ Crash \/ PowerCut
 
@@ -549,7 +567,7 @@ CopyStep(f, d) ==
                     THEN /\ run' = [run EXCEPT ![f][d] = [r EXCEPT !.s = "made", !.o = vol[d][T(q)]]]
                          /\ ops' = [ops EXCEPT ![p].key = vol[d][T(q)]]
                          /\ UNCHANGED <<objs, vol, dur>>
-                    ELSE /\ objs' = Append(objs, [d |-> d, ver |-> 0, size |-> 0, dsize |-> 0, atoll |-> TRUE])
+                    ELSE /\ objs' = Append(objs, [d |-> d, ver |-> 0, size |-> 0, dsize |-> 0, atoll |-> TRUE, bad |-> FALSE])
                          /\ vol' = [vol EXCEPT ![d][T(q)] = n]
                          /\ dur' = [dur EXCEPT ![d][T(q)] = n]
                          /\ run' = [run EXCEPT ![f][d] = [r EXCEPT !.s = "made", !.o = n]]
@@ -579,13 +597,24 @@ CopyStep(f, d) ==
                  \* began, or a part that is not the file's hash, drops the copy as changed, its part gone, undone, the
                  \* job queued again to wait for its source's settle (§14.2). A part that is not the file's hash is here
                  \* that of a source that moved, in every instance (an assertion, 2026-12-11), nothing rotting and no read
-                 \* going wrong: a source that did not move is asked what the scrub asks, Scrub.tla's whole read
-                 IF MaxEdit > 0 /\ ~(Ok(src) /\ vol[src][M(f)] = s.obj /\ objs[s.obj].ver = r.sv /\ objs[r.o].ver = fver[f].hash)
+                 \* going wrong: a source that did not move is asked what the scrub asks, Scrub.tla's whole read. With
+                 \* MaxBad, a part with a chunk its disk cannot read, its disk confirmed (Ok(d)), is removed, its operation
+                 \* undone and its job queued again, its part made again from nothing (jobs.partUnread)
+                 LET moved == MaxEdit > 0 /\ ~(Ok(src) /\ vol[src][M(f)] = s.obj /\ objs[s.obj].ver = r.sv)
+                 IN
+                 IF moved \/ (MaxEdit > 0 /\ ~objs[r.o].bad /\ objs[r.o].ver # fver[f].hash)
                  THEN /\ Ok(src)
                       /\ vol' = [vol EXCEPT ![d][T(q)] = 0]
                       /\ dur' = [dur EXCEPT ![d][T(q)] = 0]
                       /\ ops' = [ops EXCEPT ![p].st = "undone"]
                       /\ rjob' = [rjob EXCEPT ![f][d] = [@ EXCEPT !.running = FALSE, !.part = 0, !.wait = TRUE]]
+                      /\ run' = [run EXCEPT ![f][d] = NoRun]
+                      /\ UNCHANGED <<objs, crow, ghost>>
+                 ELSE IF objs[r.o].bad
+                 THEN /\ vol' = [vol EXCEPT ![d][T(q)] = 0]
+                      /\ dur' = [dur EXCEPT ![d][T(q)] = 0]
+                      /\ ops' = [ops EXCEPT ![p].st = "undone"]
+                      /\ rjob' = [rjob EXCEPT ![f][d] = [@ EXCEPT !.running = FALSE, !.part = 0]]
                       /\ run' = [run EXCEPT ![f][d] = NoRun]
                       /\ UNCHANGED <<objs, crow, ghost>>
                  ELSE /\ objs' = [objs EXCEPT ![r.o].dsize = objs[r.o].size]
@@ -659,6 +688,11 @@ Inv7_PipelineOrder ==
     /\ \A d \in Disks, f \in Files : LET o == vol[d][M(f)] IN
          (o # 0 /\ objs[o].atoll) => (objs[o].dsize = Size[f] /\ FileOf(objs[o].ver) = f)
     /\ "inv7" \notin ghost.flags
+
+(* §14.2, with MaxBad: no copy Atoll made sits in the library with a chunk its disk could not read when its part was
+   read back: a part that cannot be read back is made again, never placed (the maintainer, 2026-12-10). *)
+NoUnreadPartPlaced ==
+    \A d \in Disks, f \in Files : LET o == vol[d][M(f)] IN (o # 0 /\ objs[o].atoll) => ~objs[o].bad
 
 (* 11: no copy Atoll made sits in the library unknown to the catalog, unless its operation is still planned. *)
 Inv11_OwnOpsNotUsers ==

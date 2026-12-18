@@ -20,6 +20,15 @@ mutation ./internal/rules 99 99
 mutation ./internal/solver 99 98
 mutation ./internal/value 99 94
 #
+# alerts, each night with the pure core (the maintainer, 2026-12-17, "Les deux"), at its measure rounded down and
+# lowered while that leaves fewer than two mutants of margin, as the others: test/ci/mutation.sh on a097e8ea, 4 workers,
+# 312 killed, 29 lived, 12 not covered, one timed out, 91.50 % and 96.60 %, as on 838f393b (2026-12-15). Its efficacy
+# at 90, as 91 would leave one mutant of margin, 90 leaving 5; its coverage at 96, leaving 2. Raised the same day by
+# tests, each mutant they kill checked by hand, and 6 named equivalents: 340 killed, none unnamed lived, 7 not covered
+# (constants and a case no address reaches), 100.00 % and 98.02 %. Its efficacy at 99, leaving 3, as 100 would leave
+# none; its coverage at 97, leaving 3, as 98 would leave none.
+mutation ./internal/alerts 99 97
+#
 # The packages that act on the disks, each week (.github/workflows/mutation-weekly.yml), each at its measure rounded down
 # to a whole percent, set on 2026-11-22 at 83 and 53, 82 and 90, 82 and 79, and raised the same day by tests, the
 # maintainer away, to confirm (DONE.md): ops 94.94 and 76.93, trash 93.89 and 91.25, watch 94.19 and 80.47, the named
@@ -88,12 +97,23 @@ mutation ./internal/jobs 98 93
 # (2,217, 191, 301), margins 28 and 27; daemon, view/writer and cmd/atoll on 94a7e94: daemon 77.14 % and 93.06 %
 # (641, 190, 62), margins 12 and 10; view/writer 75.08 % and 89.64 % (669, 222, 103), its efficacy at 74, as 75
 # would leave one mutant of margin, 74 leaving 13, and the coverage 7; cmd/atoll 85.75 % and 92.64 % (1,468, 244,
-# 136), margins 15 and 12. A run took locally 3 min (disks) to 2 h 40 (catalog and cmd/atoll).
+# 136), margins 15 and 12. A run took locally 3 min (disks) to 2 h 40 (catalog and cmd/atoll). view/writer raised on
+# 9af8d0cb (2026-12-17), its measured lived mutants killed or named: 96.85 % and 91.06 % (861 killed, 28 unnamed lived,
+# 17 named, 89 not covered, 2 timed out), margins 7 and 10, as 97 and 91 would leave none; raised again on e6a54993
+# (2026-12-18), 99.44 % and 91.52 % (893 killed, 5 unnamed lived, 19 named, 85 not covered, 2 timed out), margins 3
+# and 5; its 5 unnamed lived are killed or named since. view, gated so too since 2026-12-18 (the maintainer,
+# 2026-12-17, "Les deux"), its run leaving out view/writer, which has its own gate (test/ci/mutation.sh): measured on
+# ae602a46, 10 workers, 1 h 02, 98.89 % and 94.31 % (980 killed, 11 unnamed lived, 20 named, 61 not covered, 3 timed
+# out), margins 9 and 3; its 11 unnamed lived are killed or named since, and 20 of its not covered reached.
+# daemon raised on 17fcb3a8 (2026-12-18), the lived mutants of the weekly run of 2026-12-13 killed or named: 10
+# workers, 38 min, 99.76 % and 93.51 % (822 killed, 2 unnamed lived, 12 named, 58 not covered), margins 6 and 4; its 2
+# unnamed lived are killed since.
 mutation ./internal/fsx 89 88
 mutation ./internal/disks 81 94
 mutation ./internal/catalog 91 88
-mutation ./internal/daemon 76 92
-mutation ./internal/view/writer 74 89
+mutation ./internal/daemon 99 93
+mutation ./internal/view 98 94
+mutation ./internal/view/writer 99 91
 mutation ./cmd/atoll 85 92
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that

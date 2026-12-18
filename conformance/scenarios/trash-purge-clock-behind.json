@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "spec": "specs.md §15.6, §17, §17.1",
-  "description": "The clock guard and the trash: once the clock is set back, earlier than the newest time the catalog saw, no entry leaves the trash for its age, its retention over by that clock or --older-than, and a purge that writes exits with 3. A copy sent to the trash meanwhile is dated that newest time, in its row and in its name, not the clock's, so its retention is not over once the clock is right. When the clock has passed that time, the purge takes what has reached its time.",
+  "spec": "specs.md \u00a715.6, \u00a717, \u00a717.1",
+  "description": "The clock guard and the trash: once the clock is set back, earlier than the newest time the catalog saw, no entry leaves the trash for its age, its retention over by that clock or --older-than, and a purge that writes exits with 3. A copy sent to the trash meanwhile is dated that newest time, in its row and in its name, not the clock's, and its expiry is the largest time the catalog holds: nothing tells how long after that time it went, so that its retention starts once the clock is right, the first purge that finds it so giving it its retention from then. Before, it expired its retention after that newest time, and the first purge once the clock was right could take it at once (flaw 92 of conformance/models/README.md, the maintainer's remedy (a), 2026-12-15). When the clock has passed that time, the purge takes what has reached its time.",
   "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
@@ -363,7 +363,7 @@
           "c",
           "deleted",
           1894320000000000000,
-          1894406400000000000,
+          9223372036854775807,
           "2030-01-11"
         ]
       ]
@@ -427,7 +427,39 @@
             "size": 1,
             "why": "expired",
             "outcome": "purged"
-          },
+          }
+        ],
+        "applied": true,
+        "bytes": 2,
+        "full": []
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), reason, deleted_ns, expires_ns FROM trash ORDER BY lpath",
+      "rows": [
+        [
+          "c",
+          "deleted",
+          1894320000000000000,
+          1894496400000000000
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1d"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "trash",
+        "purge",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "entries": [
           {
             "path": "c",
             "disk": "t2",
@@ -438,7 +470,7 @@
           }
         ],
         "applied": true,
-        "bytes": 3,
+        "bytes": 1,
         "full": []
       }
     }

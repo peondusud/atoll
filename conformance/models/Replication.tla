@@ -176,6 +176,14 @@ Copies(f) == {d \in Disks : HoldsFile(f, d)}
 ViewNamed(p) == \E v \in VIds : vops[v].k \in {"part", "unlink"} /\ vops[v].p = p
 ViewPlannedAt(d, f) == \E v \in VIds : vops[v].st = "planned" /\ vops[v].d = d /\ vops[v].f = f /\ vops[v].k # "part"
 ViewTrashName(d, n) == \E v \in VIds : vops[v].k = "unlink" /\ vops[v].d = d /\ n = X(vops[v].p)
+(* §21.2 What is new: the view's journal holds a deletion of f, done, that no pass took in, then the creation of f on d,
+   made, that no pass took in either: what d holds at f's path, where it has no row, is that file made again, before a
+   pass decided the deletion (the view's journal, the maintainer's remedy of 2026-12-18 for flaw 107, README.md;
+   catalog.writeCopies). *)
+ViewMadeAgain(f, d) ==
+    \E u, c \in VIds :
+        /\ vops[u].k = "unlink" /\ vops[u].f = f /\ vops[u].st = "done" /\ ~vops[u].taken
+        /\ vops[c].k = "create" /\ vops[c].f = f /\ vops[c].d = d /\ vops[c].st = "done" /\ ~vops[c].taken /\ c > u
 PlannedOn(d) == {p \in OpIds : ops[p].st = "planned" /\ ops[p].d = d /\ ~ViewNamed(p)}
 (* What a walk waits at: an operation planned at the file's path, but for one of the link guard, which leaves the root
    as it is (jobs.plannedOn, §15.12), or one of the view's. *)
@@ -709,13 +717,16 @@ Verdict(f, d, s, own) ==
    no row, at the path of a file in no conflict whose deletion is decided and waits for a trash job, is the file made
    again: a change of that file, as an atomic save is, never a conflict by its size. Its row is the version deleted,
    which no object holds, so that a look finds it replaced, and its look is recorded, for ModifyFile to decide
-   (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68, README.md; catalog.writeCopies). *)
+   (made-again-replaces, the maintainer's remedy of 2026-12-08 for flaw 68, README.md; catalog.writeCopies). So is one
+   the view's journal says the view made there after it deleted the file, before a pass decided the deletion
+   (ViewMadeAgain, the view's journal, the maintainer's remedy of 2026-12-18 for flaw 107). *)
 WalkCommit(d) ==
     LET s == pc.snap
         own == pc.own
         isNew(f) == crow[f][d].st = "none" /\ s[f].obj # 0 /\ ~PlannedAt(d, f)
         again(f) == /\ isNew(f) /\ cfile[f].on /\ ~cfile[f].conflict
-                    /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+                    /\ \/ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+                       \/ ViewMadeAgain(f, d)
         anyNew == \E f \in Files : isNew(f)
         newRow(f) == [st |-> "ok", obj |-> s[f].obj, gen |-> s[f].gen, cg |-> s[f].cg, gver |-> objs[s[f].obj].ver,
                       verified |-> FALSE, by |-> "user", gone |-> "no", seen |-> tick + 1, doubt |-> FALSE]
@@ -746,8 +757,10 @@ WalkCommit(d) ==
 FalseConflict(d) ==
     \E f \in Files :
         /\ ~cfile[f].conflict /\ cfile'[f].conflict
-        /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
-        /\ \A e \in Disks \ {d} : vol[e][M(f)] # 0 => tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+        /\ \/ /\ \E e \in Disks : tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+              /\ \A e \in Disks \ {d} : vol[e][M(f)] # 0 => tjob[f][e].on /\ tjob[f][e].reason = "deleted"
+           \* Flaw 107's: the file the view deleted and then made again on d, where d had no row of it.
+           \/ crow[f][d].st = "none" /\ ViewMadeAgain(f, d)
 
 WalkEnd ==
     /\ pc.ph = "walkend"
@@ -2102,8 +2115,9 @@ VRepriseEnd ==
 
 (* §21.2 What is new: a file made at its logical path on a data disk the view can write to, where it presents
    nothing; journaled, then made, as a user's file, then done (writer.Create). The model takes make and done as one
-   step, the reprise finding the file made done either way. A name taken there is EEXIST, undone; a disk that cannot
-   be relied on leaves it planned. With Parallel, and no file of the catalog at its path, its part comes next. *)
+   step, the reprise finding the file made done either way. A name taken there is undone, and the view tries another
+   disk, as VCreate may pick any (elsewhere, the maintainer's remedy of 2026-12-18 for flaw 106, README.md); a disk
+   that cannot be relied on leaves it planned. With Parallel, and no file of the catalog at its path, its part comes next. *)
 PartTargets(f, a) ==
     LET c == {e \in Disks : e # a /\ Phys[e] # Phys[a] /\ cdisk[e] = "online" /\ VOk(e) /\ vpart[e].st = "none"}
     IN IF Level < 2 \/ c = {} THEN {} ELSE {Min(c)}
@@ -2563,6 +2577,12 @@ Inv12_JournalFirst ==
     \* and every link of the guard, by an operation link of that disk and file
     /\ \A d \in Disks, f \in Files : Guard # "none" =>
         ((vol[d][Ln(f)] # 0 \/ dur[d][Ln(f)] # 0) => \E p \in OpIds : ops[p].k = "link" /\ ops[p].d = d /\ ops[p].f = f)
+
+(* §17.1, Without RENAME_NOREPLACE (2026-12-13: the review of 2026-12-09 found no invariant on it): a move to the trash
+   through tmp/ resolved, done or undone, leaves no name of its own in tmp/, visible or durable, so that no second name
+   of a copy, the trash's or the path's, outlives the operation there, where no reprise would look for it. *)
+TmpLetGo == \A d \in Disks, p \in OpIds :
+    ops[p].k = "trash" /\ ops[p].d = d /\ ops[p].st \in {"done", "undone"} => vol[d][T(p)] = 0 /\ dur[d][T(p)] = 0
 
 (* 13. Never two copies of a file on one physical disk: no plan queues one where a disk on the same physical disk
    holds a copy of it. *)

@@ -46,9 +46,10 @@ func TestACommandSaysThatTheClockIsBehind(t *testing.T) {
 }
 
 // A clock once ahead left events dated ahead: set right, it is behind them, and the clock guard stands until it gets
-// there, a year later here. atoll catalog rebuild makes a catalog that holds no such time, the only way out but to
-// wait (specs.md §15.6): the commands no longer say that the clock is behind, and what the trash held is still there,
-// dated as its folder says.
+// there, a year later here. atoll catalog rebuild keeps that time, as nothing tells a clock that was ahead from one set
+// back, and the guard stands after it (flaw 95 of conformance/models/README.md); with --clock-was-ahead, the user's
+// word, it makes a catalog that holds no such time, the only way out but to wait (specs.md §15.6): the commands no
+// longer say that the clock is behind, and what the trash held is still there, dated as its folder says.
 func TestARebuildEndsTheGuardOfAClockOnceAhead(t *testing.T) {
 	b := newCopiedPool(t, "", "[deletes.mass_guard]\npercent = \"100%\"\n")
 	const year = 365 * 24 * time.Hour
@@ -72,6 +73,12 @@ func TestARebuildEndsTheGuardOfAClockOnceAhead(t *testing.T) {
 	}
 	if out := b.json(exitOK, "catalog", "rebuild", "--yes"); out["done"] != true || out["trash_listed"] != float64(1) {
 		t.Fatalf("rebuild: %v", out)
+	}
+	if code, _, stderr := b.atoll("trash", "purge", "--yes", "--json"); code != exitOK || strings.Count(stderr, said) != 1 {
+		t.Fatalf("rebuilt without --clock-was-ahead: exit %d, standard error %q", code, stderr)
+	}
+	if out := b.json(exitOK, "catalog", "rebuild", "--yes", "--clock-was-ahead"); out["done"] != true || out["trash_listed"] != float64(1) {
+		t.Fatalf("rebuild --clock-was-ahead: %v", out)
 	}
 	code, stdout, stderr := b.atoll("trash", "purge", "--yes", "--json")
 	if code != exitOK || strings.Contains(stderr, said) || !strings.Contains(stdout, `"entries": []`) {

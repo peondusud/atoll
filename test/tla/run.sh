@@ -18,7 +18,7 @@
 # machine to whatever else runs there. Each instance's log goes to bin/tla/<name>.log. The exit code is 0 when every
 # instance gave what it expects, 1 otherwise, and 2 when nothing could run.
 #
-# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's six parts run them at once, or with --by-hand
+# TLA_PART=K/N runs the Kth of N parts of every instance, as the CI's eight parts run them at once, or with --by-hand
 # of those by hand, as models-weekly.yml's three: the slowest first,
 # by the time test/tla/times.txt gives each on GitHub's runner, a minute for one it does not name, each instance goes
 # to the part that takes the least so far, so that the parts take about as long. With instances named, it changes

@@ -64,6 +64,9 @@ type ReplicateSummary struct {
 	DiskLost bool
 	// Disabled says that replication.enabled is false, so that nothing was queued or copied.
 	Disabled bool
+	// ClockHeld says that the clock guard stood: with Now or Force, the copies were queued and none made (specs.md
+	// §15.6, flaw 93).
+	ClockHeld bool
 }
 
 // Replicate queues the copies the plan wants of the files at or below a path, and with Now or Force runs
@@ -108,11 +111,18 @@ func Replicate(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 	if err := watch.SettleFor(ctx, db, c, r.now, rep, session.LeavesWildcards); err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
+	_, behind := session.ClockBehind()
 	switch {
 	case !apply:
 		err = r.listPlanned(ctx, opts.Path, planned)
 	case !opts.Now && !opts.Force:
 		err = r.list(plannedItems(planned, OutcomeQueued))
+	case behind:
+		// While the clock guard stands no copy is made, as its change time would be stamped by a clock behind, which
+		// its row would keep: the jobs wait in the queue, listed as such (flaw 93 of conformance/models/README.md, the
+		// maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6).
+		sum.ClockHeld = true
+		err = r.listQueued(ctx, opts.Path)
 	default:
 		err = r.runJobs(ctx, opts.Path)
 	}
@@ -229,6 +239,19 @@ func (r *replicator) listPlanned(ctx context.Context, path string, planned []wat
 	items := plannedItems(planned, OutcomeToReplicate)
 	for i := range queued {
 		items = append(items, ReplicateItem{Path: queued[i].Path, Disk: queued[i].Dst, Source: queued[i].Src, Size: queued[i].Size, Outcome: OutcomeToReplicate})
+	}
+	return r.list(items)
+}
+
+// listQueued lists every job of the files below the path as queued.
+func (r *replicator) listQueued(ctx context.Context, path string) error {
+	queued, err := catalog.ReplicateJobs(ctx, r.db, path)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	items := make([]ReplicateItem, 0, len(queued))
+	for i := range queued {
+		items = append(items, ReplicateItem{Path: queued[i].Path, Disk: queued[i].Dst, Source: queued[i].Src, Size: queued[i].Size, Outcome: OutcomeQueued})
 	}
 	return r.list(items)
 }

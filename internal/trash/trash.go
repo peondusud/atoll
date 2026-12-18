@@ -120,6 +120,16 @@ func OpenToRead(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	return openSession(ctx, db, c, m, true, false, true)
 }
 
+// retentionOf reads [trash].retention.
+func retentionOf(c *config.Config) (time.Duration, error) {
+	text, _ := c.Effective()["trash.retention"].(string)
+	retention, err := value.ParseDuration(text)
+	if err != nil {
+		return 0, fmt.Errorf("trash.retention: %w", err)
+	}
+	return retention, nil
+}
+
 // openSession is Open, with whether the session may write to the disks: only one that may runs the reprise; and
 // whether it records what its mount check finds of the disks.
 func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, apply, writes, records bool) (*Session, error) {
@@ -127,10 +137,9 @@ func openSession(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		db: db, config: c, machine: m, apply: apply, writes: writes, now: m.Now(), slots: map[string]*slot{},
 		reprised: map[string]int64{}, repriseTrashed: map[int64]bool{}, emptied: map[string]map[string]bool{}, full: map[string]bool{},
 	}
-	text, _ := c.Effective()["trash.retention"].(string)
-	retention, err := value.ParseDuration(text)
+	retention, err := retentionOf(c)
 	if err != nil {
-		return nil, fmt.Errorf("trash.retention: %w", err)
+		return nil, err
 	}
 	s.retention = retention
 	if s.newest, s.behind, err = catalog.ClockBehind(ctx, db, s.now); err != nil {
@@ -1141,7 +1150,7 @@ func (s *Session) RestoreOp(ctx context.Context, opID int64, to string, each fun
 	case len(entries) == 0:
 		return nil, fmt.Errorf("operation %d: %w", opID, ErrNoEntry)
 	}
-	summary := &Summary{Applied: s.apply}
+	summary := &Summary{Applied: s.restores()}
 	for i := range entries {
 		e := &entries[i]
 		one := s.restoreEntry
@@ -1154,6 +1163,14 @@ func (s *Session) RestoreOp(ctx context.Context, opID int64, to string, each fun
 	}
 	summary.DiskLost = s.lost
 	return summary, nil
+}
+
+// restores says whether a restore of this session puts an entry back: not while the clock guard stands, as the copy put
+// back would take a change time stamped by a clock behind, which its row would keep; it says what it would put back, as
+// without --yes (flaw 93 of conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15;
+// specs.md §15.6, §17.4).
+func (s *Session) restores() bool {
+	return s.apply && !s.behind
 }
 
 // settleRestore gives one entry to the function that puts it back, counts its outcome and reports it.
@@ -1177,7 +1194,7 @@ func (s *Session) settleRestore(ctx context.Context, summary *Summary, e *catalo
 
 // restore gives one function each newest entry at or below under, as Restore says.
 func (s *Session) restore(ctx context.Context, under string, one func(context.Context, *catalog.TrashEntry) (string, error), each func(*EntryItem) error) (*Summary, error) {
-	summary := &Summary{Applied: s.apply}
+	summary := &Summary{Applied: s.restores()}
 	settle := func(e *catalog.TrashEntry) error {
 		if e.OpID < s.reprised[e.Path] {
 			return nil
@@ -1268,7 +1285,7 @@ func (s *Session) restoreEntry(ctx context.Context, e *catalog.TrashEntry) (stri
 	if collides {
 		return OutcomeNameCollision, nil
 	}
-	if !s.apply {
+	if !s.restores() {
 		return OutcomeToRestore, nil
 	}
 	op, err := catalog.BeginFromTrash(ctx, s.db, catalog.OpRestore, e, s.now)
@@ -1367,6 +1384,9 @@ func (s *Session) makeFolder(ctx context.Context, handle *ops.Disk, e *catalog.T
 // counts in its disk's trash. The summary's Full lists the disks whose trash still holds more once what was purged,
 // or would be, is gone.
 func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func(*EntryItem) error) (*Summary, error) {
+	if err := s.restartHeld(ctx); err != nil {
+		return nil, err
+	}
 	entries, err := catalog.TrashEntries(ctx, s.db)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
@@ -1433,7 +1453,9 @@ func (s *Session) Purge(ctx context.Context, olderThan *time.Duration, each func
 	return summary, nil
 }
 
-// backing is what the catalog says of the version an entry surplus, rebalance or renamed holds (specs.md §17).
+// backing is what the catalog says of the version an entry holds (specs.md §17): any file that holds it for a
+// surplus, rebalance or renamed entry, the file at its path alone for another reason (flaw 105), and that file whatever
+// the entry holds while it is a conflict (flaw 105's second form).
 type backing struct {
 	// files are the files that hold it, by id, each with a copy neither found gone nor still to make: the file at the
 	// entry's path when that file holds it, and that file alone; with no such file there, every file that does, as a
@@ -1502,20 +1524,30 @@ func vouchedFor(f *catalog.FileRow, disk string, present func(id string) bool) b
 
 // backings asks the catalog what backs each entry given, by its operation: the file at its path, through the index of
 // the paths, when that file holds its version, and that file alone, which backs it only while it counts (lives); and
-// with no such file at its path, the files that hold it, read once for all the entries together, as no index holds the
-// files by their hash. An entry with no hash holds a version nothing can be compared with, and no file backs it.
+// with no such file at its path, for a surplus, rebalance or renamed entry, the files that hold it, read once for all
+// the entries together, as no index holds the files by their hash. An entry of another reason has the file at its path
+// alone, which has its version again, as atoll trash restore --to makes it (flaw 105 of conformance/models/README.md,
+// the maintainer's remedy same-version-looked): what other files hold the same bytes says nothing of it. An entry with
+// no hash holds a version nothing can be compared with, and no file backs it. But an entry, of whatever reason and hash,
+// whose file at its path is a conflict that still counts is backed by that file, which vouches for nothing: a copy of
+// the conflict may hold its version, which the catalog, with one hash for a file, cannot tell, and it waits while the
+// conflict stands (flaw 105's second form, the maintainer's remedy conflict-waits).
 func backings(ctx context.Context, db *sql.DB, present func(id string) bool, entries []*catalog.TrashEntry) (map[int64]*backing, error) {
 	out := make(map[int64]*backing, len(entries))
 	var elsewhere []*catalog.TrashEntry
 	var hashes [][]byte
 	for _, e := range entries {
 		out[e.OpID] = &backing{}
-		if len(e.Hash) == 0 {
-			continue
-		}
 		f, err := catalog.FileAt(ctx, db, e.Path)
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && f.State == string(solver.StateConflict) && lives(f) {
+			out[e.OpID].files = []int64{f.ID}
+			continue
+		}
+		if len(e.Hash) == 0 {
+			continue
 		}
 		if f != nil && bytes.Equal(f.Hash, e.Hash) {
 			// The file at its path holds it: the entry is that file's, and of no other. Once that file counts no more, each
@@ -1524,6 +1556,9 @@ func backings(ctx context.Context, db *sql.DB, present func(id string) bool, ent
 			if lives(f) {
 				out[e.OpID] = &backing{files: []int64{f.ID}, vouched: vouchedFor(f, e.Disk, present)}
 			}
+			continue
+		}
+		if !solver.LooksFirst(e.Reason) {
 			continue
 		}
 		elsewhere = append(elsewhere, e)
@@ -1553,12 +1588,13 @@ func backings(ctx context.Context, db *sql.DB, present func(id string) bool, ent
 	return out, nil
 }
 
-// choosePurge makes the choice of what a purge reaches, then asks the catalog what backs each surplus, rebalance or
-// renamed entry it would take, whatever for: its time, an age or room. One whose file is still there with no copy that
-// vouches for it waits, and one whose file is gone never goes for room: the choice is made again without them, so that
-// another may go for room in their place. Each entry is asked once, and only an entry about to go is asked (specs.md
-// §17; conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked; the maintainer, 2026-12-09).
-// entryOf gives an entry by its operation. It gives what it asked, by operation.
+// choosePurge makes the choice of what a purge reaches, then asks the catalog what backs each entry it would take,
+// whatever for: its time, an age or room. One whose file is still there with no copy that vouches for it waits, and a
+// surplus, rebalance or renamed one whose file is gone never goes for room: the choice is made again without them, so
+// that another may go for room in their place. An entry of another reason waits only while the file at its path has its
+// version, and goes as before otherwise. Each entry is asked once, and only an entry about to go is asked (specs.md
+// §17; conformance/models/README.md, flaw 28, the maintainer's remedy surplus-looked; the maintainer, 2026-12-09; flaw
+// 105, his remedy same-version-looked). entryOf gives an entry by its operation. It gives what it asked, by operation.
 func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, in *solver.PurgeInput, entryOf func(op int64) (*catalog.TrashEntry, error)) (*solver.PurgeResult, map[int64]*backing, error) {
 	at := make(map[int64]int, len(in.Entries))
 	for i := range in.Entries {
@@ -1574,7 +1610,7 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 		again := false
 		for _, c := range choice.Purge {
 			i, ok := at[c.OpID]
-			if asked[c.OpID] != nil || !ok || !solver.LooksFirst(in.Entries[i].Reason) {
+			if asked[c.OpID] != nil || !ok {
 				continue
 			}
 			e, err := entryOf(c.OpID)
@@ -1584,7 +1620,7 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 			if e == nil {
 				// Gone since the list was read: nothing backs what is no longer there.
 				asked[c.OpID] = &backing{}
-				in.Entries[i].Unbacked, again = true, true
+				in.Entries[i].Unbacked, again = solver.LooksFirst(in.Entries[i].Reason), true
 				continue
 			}
 			ask = append(ask, e)
@@ -1596,8 +1632,9 @@ func choosePurge(ctx context.Context, db *sql.DB, present func(id string) bool, 
 		for _, e := range ask {
 			b, i := got[e.OpID], at[e.OpID]
 			asked[e.OpID] = b
-			in.Entries[i].Live, in.Entries[i].Unbacked = len(b.files) > 0, !b.vouched
-			again = again || !b.vouched
+			in.Entries[i].Live = len(b.files) > 0
+			in.Entries[i].Unbacked = !b.vouched && (in.Entries[i].Live || solver.LooksFirst(in.Entries[i].Reason))
+			again = again || in.Entries[i].Unbacked
 		}
 		if !again {
 			return choice, asked, nil
@@ -1619,14 +1656,15 @@ func (s *Session) tellWaiting(asked map[int64]*backing) {
 	}
 }
 
-// purgeFor purges an entry a purge reached, with what the catalog said backs it when it is surplus, rebalance or
-// renamed. One whose file is still there goes only once a look at the copies that vouch for it finds one that is what
+// purgeFor purges an entry a purge reached, with what the catalog said backs it. One whose file is still there, any
+// file that holds its version for a surplus, rebalance or renamed entry, the file at its path for another reason (flaw
+// 105), goes only once a look at the copies that vouch for it finds one that is what
 // its row says, right before, for each file that holds its version: the catalog's word may be a whole pass old, as a
 // user who deleted those copies directly since leaves it, and the entry is then the deleted file's last data, which
 // keeps it to its retention. It stays, changed, as the purge of the SSD cache's transfer leaves its copy (specs.md §17,
 // §19; conformance/models/README.md, flaw 28). The look wakes those disks, for an entry that goes by its age or
 // --older-than as for one that goes for room (the maintainer, 2026-12-10). An entry whose file is gone, and one of
-// another reason, go with no look.
+// another reason whose file at its path has another version, go with no look.
 func (s *Session) purgeFor(ctx context.Context, e *catalog.TrashEntry, b *backing) (string, error) {
 	if b != nil && len(b.files) > 0 && s.apply && s.writable(e.Disk) {
 		held, err := s.heldElsewhere(ctx, e, b)
@@ -1724,6 +1762,20 @@ func purgeInput(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64, 
 	return in, nil
 }
 
+// restartHeld gives the entries the clock guard held their retention from the session's time, once a purge that
+// writes finds the clock no longer behind (specs.md §15.6; flaw 92 of conformance/models/README.md): while it stood,
+// each was dated the newest time the catalog saw and kept at the largest time, as nothing tells how long after that
+// time it went. A dry run changes nothing.
+func (s *Session) restartHeld(ctx context.Context) error {
+	if s.behind || !s.apply {
+		return nil
+	}
+	if _, err := catalog.RestartHeld(ctx, s.db, s.now, s.retention); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	return nil
+}
+
 // PurgeDue says whether a purge would reach anything now, reading the catalog only: the daemon looks before it checks
 // a disk (specs.md §15.13). It is asked after each pass, whatever the trash holds, so it lists no entry it need not:
 // it asks the index of the expiries whether one has reached its time, then each disk's sum, and looks at the entries
@@ -1738,6 +1790,15 @@ func PurgeDue(ctx context.Context, db *sql.DB, c *config.Config, nowNS int64) (b
 	}
 	due := false
 	if !behind {
+		// An entry the clock guard held waits for its retention, which a purge gives (specs.md §15.6).
+		retention, err := retentionOf(c)
+		if err != nil {
+			return false, err
+		}
+		held, err := catalog.TrashHeldByClock(ctx, db, retention)
+		if err != nil || held {
+			return held, err
+		}
 		if due, err = catalog.TrashDue(ctx, db, nowNS); err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
@@ -1779,17 +1840,15 @@ type diskRoom struct {
 	id    string
 	rows  []int64
 	stays bool
-	// asked is what the catalog said backs each of those entries that is surplus, rebalance or renamed, by row.
+	// asked is what the catalog said backs each of those entries, by row.
 	asked map[int64]*backing
 }
 
-// pageBackings asks the catalog what backs each entry of a page that is surplus, rebalance or renamed, by operation.
+// pageBackings asks the catalog what backs each entry of a page, by operation.
 func pageBackings(ctx context.Context, db *sql.DB, present func(id string) bool, page []catalog.TrashEntry) (map[int64]*backing, error) {
-	var ask []*catalog.TrashEntry
+	ask := make([]*catalog.TrashEntry, len(page))
 	for i := range page {
-		if solver.LooksFirst(page[i].Reason) {
-			ask = append(ask, &page[i])
-		}
+		ask[i] = &page[i]
 	}
 	return backings(ctx, db, present, ask)
 }
@@ -1919,6 +1978,9 @@ func clockHeld(in *solver.PurgeInput, chosen *solver.PurgeResult) (int, error) {
 // is one operation, journaled before it runs, as in Purge. An entry that waits for a verified copy of its file is
 // passed, and is none left.
 func (s *Session) PurgeUntil(ctx context.Context, until int64, each func(*EntryItem) error) (*Summary, bool, error) {
+	if err := s.restartHeld(ctx); err != nil {
+		return nil, false, err
+	}
 	summary := &Summary{Applied: s.apply}
 	settle := func(e *catalog.TrashEntry, why solver.PurgeWhy, b *backing) error {
 		outcome, err := s.purgeFor(ctx, e, b)

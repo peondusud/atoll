@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 )
@@ -13,7 +15,8 @@ import (
 // (specs.md §21.2; flaw 44, the maintainer's remedy of 2026-12-05, "wait then follow"): a holder missed it when it
 // holds a folder at the old name, nothing at the new one, and its catalog records that folder there, whatever a holder
 // before it in the order of their names holds. A chain a later operation of the view breaks, a rename of its new name
-// still planned, says nothing; nor does a file at the old name, though its number is the one the catalog records there.
+// still planned, says nothing; nor does a file at the old name, though its number is the one the catalog records there,
+// nor a file at the new name on the rename's own disk, though its number is the one the journal records.
 func TestWhetherAHolderMissedTheViewsRename(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -40,9 +43,14 @@ func TestWhetherAHolderMissedTheViewsRename(t *testing.T) {
 					b.t.Fatal(err)
 				}
 				b.write(id, "Shows/D", "a file")
-				b.exec("UPDATE entries SET file_key = ? WHERE disk_id = ? AND lpath = CAST('Shows/D' AS BLOB)",
+				b.exec("UPDATE entries SET file_key = ?, btime_ns = NULL WHERE disk_id = ? AND lpath = CAST('Shows/D' AS BLOB)",
 					strconv.FormatUint(b.inode(id, "Shows/D"), 10), id)
 			}
+		}, nil, false},
+		{"a file at the new name on t1, of the number the journal records, journaled after it was made", func(b *bench) {
+			b.t.Helper()
+			b.rename("t1", "Shows/E", "Shows/G")
+			b.write("t1", "Shows/E", "a file")
 		}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,6 +65,10 @@ func TestWhetherAHolderMissedTheViewsRename(t *testing.T) {
 			p.made = map[int64]map[string]bool{}
 			v := catalog.ViewOp{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Shows/D", Path2: "Shows/E", Folder: true,
 				FileKey: strconv.FormatUint(b.inode("t1", "Shows/E"), 10), State: catalog.OpDone, Holders: []string{"t1", "t2", "t3"}}
+			if strings.HasPrefix(tc.name, "a file at the new name") {
+				// Its number alone names it: journaled after the file was made, as a number used again would be.
+				v.FileKey, v.AtNS = strconv.FormatUint(b.inode("t1", "Shows/E"), 10), time.Now().Add(time.Hour).UnixNano()
+			}
 			open := append([]catalog.ViewOp{v}, tc.later...)
 			got, err := p.missedOn(t.Context(), open, &open[0], v.Holders)
 			if err != nil {

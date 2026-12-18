@@ -52,6 +52,8 @@ func TestHoldings(t *testing.T) {
 			// What a walk that did not end found says nothing.
 			{ID: "t8", Verdict: disks.Verdict{State: disks.Online}, Refused: 5, TooLong: 2},
 			{ID: "t9", Verdict: disks.Verdict{State: disks.Online}, Walked: true},
+			// A walk that ended with nothing out of reach says nothing either.
+			{ID: "t0", Verdict: disks.Verdict{State: disks.Online}, Walked: true},
 		},
 		// The files a read could not open count with the names a walk could not reach, on a disk that was walked.
 		Unopened: map[string][]string{"t3": {"r", "s", "t"}, "t8": {"z"}, "t9": {"y"}},
@@ -252,6 +254,14 @@ func TestListFits(t *testing.T) {
 	if got := list("first line", []string{"a", "b"}, 2); got != "first line\na\nb" {
 		t.Errorf("%q", got)
 	}
+	// To the byte: a path that leaves 100 bytes is named, one a byte longer is not.
+	fits := strings.Repeat("x", maxBody-100-len("first line")-1)
+	if got := list("first line", []string{fits}, 1); got != "first line\n"+fits {
+		t.Errorf("%d bytes: %.40q…", len(got), got)
+	}
+	if got := list("first line", []string{fits + "x"}, 1); got != "first line\nand 1 more" {
+		t.Errorf("%d bytes: %.40q…", len(got), got)
+	}
 }
 
 // An alert writes a path as the human output does (specs.md §23, §25): in base64 when it is not UTF-8, or holds a
@@ -298,13 +308,16 @@ func TestDescribe(t *testing.T) {
 		Used:     95,
 		Capacity: 100,
 		SeenByNS: 10, ManualAfter: "7d",
-		Shared:  []SharedDevice{{ID: "t2", Disks: []SharedDisk{{"t2", "sda"}, {"t3", "sda,sdb"}, {"t4", "sdb"}}}},
+		UPSUnreachable: "eaton@localhost",
+		Shared: []SharedDevice{{ID: "t2", Disks: []SharedDisk{{"t2", "sda"}, {"t3", "sda,sdb"}, {"t4", "sdb"}}},
+			{ID: "t6", Disks: []SharedDisk{{"t6", "sdc"}, {"t7", "sdc"}}}},
 		MaxSize: "5%", Retention: "30d",
 		Versions: []VersionsPurged{{ID: "t3", Paths: Refused{Count: 12, First: []string{"Films/a.mkv", "Films/b\xff.mkv"}}}, {ID: "t4", Paths: Refused{Count: 1, First: []string{"x"}}}},
 		Smart: []SmartLine{
 			{ID: "t3", SmartRecord: disks.SmartRecord{Smart: disks.Smart{Failing: true, Reallocated: 8, Pending: 2, Uncorrectable: 1, Temperature: 52}}},
 			{ID: "t4", SmartRecord: disks.SmartRecord{Smart: disks.Smart{Reallocated: 3}}},
 			{ID: "t5", SmartRecord: disks.SmartRecord{Smart: disks.Smart{Failing: true}}},
+			{ID: "t8", SmartRecord: disks.SmartRecord{Smart: disks.Smart{Pending: 1}}},
 		},
 	}
 	for _, tc := range []struct {
@@ -336,6 +349,8 @@ func TestDescribe(t *testing.T) {
 		{"smart-sectors:t4", 3, "Atoll: disk t4 has 3 bad sectors", 3, []string{"the disk t4 moved 3 sectors, waits to move 0 and could not read 0. A count",
 			"atoll disk remove t4 --evacuate --dry-run"}},
 		{"smart-sectors:t4", 1, "Atoll: disk t4 has 1 bad sector", 3, nil},
+		// A sector waiting to move alone is a disk losing data now, as one it could not read.
+		{"smart-sectors:t8", 1, "Atoll: disk t8 has 1 bad sector", 4, []string{"waits to move 1 and could not read 0"}},
 		{"ntfs-dirty:t6", 1, "Atoll: the NTFS volume of disk t6 is marked dirty", 4, []string{"The disk t6 is missing", "chkdsk /f on Windows"}},
 		// A volume whose names and records disagree, as ntfs3 leaves it when a device fails during a move (specs.md §17.2).
 		{"ntfs-names:t2", 2, "Atoll: the NTFS volume of disk t2 needs a repair", 4, []string{"2 operations on disk t2 stay planned",
@@ -345,6 +360,8 @@ func TestDescribe(t *testing.T) {
 		// Disks a start found on one physical disk (specs.md §10, R-06).
 		{"shared-device:t2", 1, "Atoll: disks t2, t3 and t4 share a physical disk", 4, []string{"The disks t2 (sda), t3 (sda, sdb) and t4 (sdb) live on one",
 			"goes on writing", "atoll disk remove t4 --evacuate --dry-run"}},
+		{"shared-device:t6", 1, "Atoll: disks t6 and t7 share a physical disk", 4, []string{"The disks t6 (sdc) and t7 (sdc) live on one",
+			"atoll disk remove t7 --evacuate --dry-run"}},
 		{"no-access:t2", 12, "Atoll: 12 names of disk t2 refuse the account Atoll runs as", 3, []string{"\nalice\nbob/mnt\nand 10 more",
 			"nothing there is copied or verified"}},
 		{"no-access:t2", 1, "Atoll: 1 name of disk t2 refuses the account Atoll runs as", 3, nil},
@@ -358,6 +375,9 @@ func TestDescribe(t *testing.T) {
 		{"versions-purged:t3", 12, "Atoll: the trash of disk t3 purged 12 versions of files before their time", 4, []string{
 			"trash.max_size (5%)", "before their 30d", "those versions are lost", "\nFilms/a.mkv\n(base64) RmlsbXMvYv8ubWt2\nand 10 more"}},
 		{"versions-purged:t4", 1, "Atoll: the trash of disk t4 purged 1 version of a file before its time", 4, []string{"\nx"}},
+		// The UPS the daemon reads, silent for 15 s or more (specs.md §20, §23).
+		{"ups-unreachable", 1, "Atoll: the UPS cannot be read", 3, []string{"NUT has said nothing of the UPS eaton@localhost for 15 s or more",
+			"upsc eaton@localhost ups.status"}},
 		{"workdir-owner:t2", 1, "Atoll: a folder Atoll works in on disk t2 belongs to another account", 3, []string{
 			"The folder /mnt/t2/Atoll/links, which Atoll works in on disk t2, belongs to the account 1000", "chown -R 997 /mnt/t2/Atoll/links"}},
 	} {

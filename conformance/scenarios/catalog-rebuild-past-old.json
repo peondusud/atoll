@@ -1,0 +1,183 @@
+{
+  "format_version": 1,
+  "spec": "specs.md \u00a79, \u00a725",
+  "description": "catalog rebuild starts the new catalog's operations and files past the highest ids the catalog it replaces ever gave, as well as past the names the disks hold, read from that catalog before it is set aside; and 2^32 past the disks' names when that catalog cannot be read, so that a backup of it put back after the rebuild names nothing the new one made: before, a copy whose names leave nothing on the disks gave ids the rebuilt catalog gave again, and a backup put back took a part the new one left in tmp/, the user's file when that part was a swap's, for one of its own, and removed it (flaw 91 of conformance/models/README.md, the maintainer's remedy (a), 2026-12-15).",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "y",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "b",
+        "--now"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "x"
+        },
+        {
+          "path": "media/b",
+          "text": "y"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT name, seq FROM sqlite_sequence WHERE name IN ('files', 'ops') ORDER BY name",
+      "rows": [
+        [
+          "files",
+          2
+        ],
+        [
+          "ops",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT name, seq FROM sqlite_sequence WHERE name IN ('files', 'ops') ORDER BY name",
+      "rows": [
+        [
+          "files",
+          4
+        ],
+        [
+          "ops",
+          1
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, CAST(lpath AS TEXT) FROM files ORDER BY id",
+      "rows": [
+        [
+          3,
+          "a"
+        ],
+        [
+          4,
+          "b"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "write_system",
+      "name": "catalog.db",
+      "text": "not a catalog"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT name, seq FROM sqlite_sequence WHERE name IN ('files', 'ops') ORDER BY name",
+      "rows": [
+        [
+          "files",
+          4294967298
+        ],
+        [
+          "ops",
+          4294967296
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT id, CAST(lpath AS TEXT) FROM files ORDER BY id",
+      "rows": [
+        [
+          4294967297,
+          "a"
+        ],
+        [
+          4294967298,
+          "b"
+        ]
+      ]
+    },
+    {
+      "do": "expect_system",
+      "files": [
+        {
+          "name": "catalog.db.old-20260101T010000Z",
+          "text": "not a catalog"
+        }
+      ]
+    }
+  ]
+}

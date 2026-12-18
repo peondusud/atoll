@@ -1,0 +1,184 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §9, §15.6, §25",
+  "description": "atoll catalog rebuild while the clock guard stands keeps the newest time the old catalog saw, in its event rebuild (flaw 95 of conformance/models/README.md, the maintainer's remedy \"keep the time\", 2026-12-15): the guard stands after it as before, and atoll replicate --now queues a copy, makes none and exits with 3. Before, the rebuilt catalog had no event of before, and so no guard: the copy was made at once, its change time stamped by a clock behind. atoll catalog rebuild --clock-was-ahead, the user's word that the old catalog's time came from a clock that was ahead, keeps nothing of it: the guard is gone, and the copy is made.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "b",
+        "--now"
+      ]
+    },
+    {
+      "do": "rewind",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM events WHERE kind = 'rebuild' AND ts_ns = json_extract(data, '$.old_newest_ns')",
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "a",
+        "--now",
+        "--json"
+      ],
+      "exit": 3,
+      "stdout_json": {
+        "applied": true,
+        "bytes": 1024,
+        "copies": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "source": "t1",
+            "size": 1024,
+            "outcome": "queued"
+          }
+        ]
+      }
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/b",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "rebuild",
+        "--yes",
+        "--clock-was-ahead"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*), sum(json_extract(data, '$.old_newest_ns') IS NULL) FROM events WHERE kind = 'rebuild'",
+      "rows": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "replicate",
+        "a",
+        "--now",
+        "--json"
+      ],
+      "stdout_json": {
+        "applied": true,
+        "bytes": 1024,
+        "copies": [
+          {
+            "path": "a",
+            "disk": "t2",
+            "source": "t1",
+            "size": 1024,
+            "outcome": "replicated"
+          }
+        ]
+      }
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "size": 1024,
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    }
+  ]
+}

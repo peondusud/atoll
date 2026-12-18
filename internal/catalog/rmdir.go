@@ -54,6 +54,51 @@ func NothingBelow(ctx context.Context, db *sql.DB, disk, folder string) (bool, e
 	return !entry, nil
 }
 
+// FoundBelow says whether the catalog records something of a disk below a folder that its last walk found there: a
+// copy made, its clock not running, at its file's path or at an old one it has not left yet, whatever its state, or an
+// entry, an ignored file's included. A folder of the view's removal that the disk refused, not empty, holds it: the
+// removal's take-in leaves that disk out, and its folder is presented again (conformance/models/README.md, flaw 102,
+// the maintainer's remedy of 2026-12-17, "filled-kept").
+func FoundBelow(ctx context.Context, db *sql.DB, disk, folder string) (bool, error) {
+	lo, hi := folderRange(folder)
+	var found bool
+	if err := db.QueryRowContext(ctx, foundBelowSQL, disk, lo, hi).Scan(&found); err != nil {
+		return false, fmt.Errorf("%q: %w", folder, err)
+	}
+	return found, nil
+}
+
+// foundBelowSQL: ?1 the disk, ?2 and ?3 the bounds of what sits below the folder. A copy yet to make is not there,
+// and has no old path.
+const foundBelowSQL = `
+	SELECT EXISTS(SELECT 1 FROM files f CROSS JOIN copies c ON c.file_id = f.id
+			WHERE c.disk_id = ?1 AND c.state <> 'pending' AND c.gone_ns IS NULL AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
+		OR EXISTS(SELECT 1 FROM copies WHERE disk_id = ?1 AND gone_ns IS NULL AND old_lpath >= ?2 AND old_lpath < ?3)
+		OR EXISTS(SELECT 1 FROM entries WHERE disk_id = ?1 AND lpath >= ?2 AND lpath < ?3)`
+
+// PlacedBelow says whether the catalog places something of a disk below a folder, or may: a copy, made or yet to make,
+// its clock not running, at its file's path or at an old one it has not left yet, an entry, an ignored file's included,
+// or a copy of that disk anywhere whose clock runs as `moved` or `uncertain`, which may sit there, as no decision took
+// its place yet. A folder of the view's rename that it keyed at the new name on a holder, which the copies of that
+// holder left one by one, following a user's undoing of the rename, holds nothing the rename put there: the rename
+// reads as undone there (conformance/models/README.md, flaw 103, the maintainer's remedy of 2026-12-17, "empty-new").
+func PlacedBelow(ctx context.Context, db *sql.DB, disk, folder string) (bool, error) {
+	lo, hi := folderRange(folder)
+	var placed bool
+	if err := db.QueryRowContext(ctx, placedBelowSQL, disk, lo, hi).Scan(&placed); err != nil {
+		return false, fmt.Errorf("%q: %w", folder, err)
+	}
+	return placed, nil
+}
+
+// placedBelowSQL: ?1 the disk, ?2 and ?3 the bounds of what sits below the folder.
+const placedBelowSQL = `
+	SELECT EXISTS(SELECT 1 FROM files f CROSS JOIN copies c ON c.file_id = f.id
+			WHERE c.disk_id = ?1 AND c.gone_ns IS NULL AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3)
+		OR EXISTS(SELECT 1 FROM copies WHERE disk_id = ?1 AND gone_ns IS NULL AND old_lpath >= ?2 AND old_lpath < ?3)
+		OR EXISTS(SELECT 1 FROM entries WHERE disk_id = ?1 AND lpath >= ?2 AND lpath < ?3)
+		OR EXISTS(SELECT 1 FROM copies WHERE disk_id = ?1 AND gone_ns IS NOT NULL AND gone_kind IN ('moved', 'uncertain'))`
+
 // BeginRmdir journals the removal of a folder Atoll made, with its event, before it runs.
 func BeginRmdir(ctx context.Context, db *sql.DB, disk, folder, fileKey string, nowNS int64) (*Op, error) {
 	op := &Op{Disk: disk, Kind: OpRmdir, Path: folder, FileKey: fileKey}

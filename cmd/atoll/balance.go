@@ -82,6 +82,9 @@ func runBalance(configPath string, args []string, stdout, stderr io.Writer) int 
 	if err == nil && summary.Disabled {
 		err = writeText(stderr, T("balance: replication.enabled is false: nothing was copied or moved\n"))
 	}
+	if err == nil && summary.ClockHeld {
+		err = writeText(stderr, T("balance: the clock is behind the newest time the catalog saw: nothing moves until it gets there\n"))
+	}
 	if err == nil {
 		if flags.asJSON {
 			err = list.end(balanceEnd{Applied: summary.Applied, Bytes: summary.Bytes, Originals: users})

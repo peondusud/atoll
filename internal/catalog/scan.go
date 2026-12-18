@@ -171,12 +171,17 @@ type Walk struct {
 	Names []string
 	// Xattrs is what the look read of the attributes, with view.xattrs_from_catalog; nil with that key off (§21.2).
 	Xattrs *XattrLook
+	// StampNS is when the walk began, the kernel's time then (fsx.StampTime): each copy new to its disk records it, or
+	// the newest time the catalog saw while the clock is behind it, as looked_ns (lookedTime; specs.md §9, §15.4).
+	StampNS int64
 }
 
 // MadeAgain is a copy a walk found where its disk had no row, at the path of a file in no conflict and not corrupt
 // whose deletion is decided and waits for a trash job deleted, queued or running: the file made again, a change of that
 // file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
-// the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). Its row holds what
+// the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). So is one whose
+// file Atoll's own view deleted and then made again on that disk, the view's journal saying so, before a pass decided
+// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2). Its row holds what
 // the walk found but its file key and its change time, NULL: every look finds it replaced, and no read takes it for
 // the file's (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the
 // walk found, the look of a copy replaced that the pass decides on.
@@ -193,7 +198,11 @@ type MadeAgain struct {
 func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) ([]MadeAgain, error) {
 	var again []MadeAgain
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
-		if err := writeCopies(ctx, tx, disk, nowNS, w.Copies, &again); err != nil {
+		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
+		if err != nil {
+			return err
+		}
+		if err := writeCopies(ctx, tx, disk, nowNS, looked, w.Copies, &again); err != nil {
 			return err
 		}
 		if err := writeClocks(ctx, tx, disk, nowNS, w.Clocks); err != nil {
@@ -297,11 +306,17 @@ func writeModes(ctx context.Context, tx *sql.Tx, disk string, modes []CopyMode) 
 
 // writeCopies records copies new to their disk. Given again, a walk's, it takes the file made again for a change of it,
 // which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
-func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copies []NewCopy, again *[]MadeAgain) error {
+func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, again *[]MadeAgain) error {
 	// The file's state says whether it is in conflict, or corrupt, which holds the conflict (specs.md §4), and the jobs
-	// whether its deletion is decided and waits for a trash job (made-again-replaces).
-	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND EXISTS(SELECT 1 FROM jobs j
+	// whether its deletion is decided and waits for a trash job (made-again-replaces); or the view's journal, whether it
+	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
+	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
+	// (the view's journal, flaw 107).
+	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
+		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.lpath = u.lpath AND c.id > u.id
+		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
+			AND c.kind = 'create' AND c.disk_id = ? AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
 		FROM files f WHERE f.lpath = ?`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
@@ -323,8 +338,9 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 	}
 	defer func() { _ = addFile.Close() }()
 	addCopy, err := tx.PrepareContext(ctx, `
-		INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, btime_ns, created_by, first_seen_ns, state, mode, uid, gid)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, 'ok', ?, ?, ?)`)
+		INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, btime_ns, created_by, first_seen_ns, state, mode, uid, gid,
+			looked_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, 'ok', ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -362,7 +378,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 		c := &copies[i]
 		var id, size int64
 		var leaving, made bool
-		err := find.QueryRowContext(ctx, []byte(c.Path)).Scan(&id, &size, &leaving)
+		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &leaving)
 		switch {
 		case err == nil:
 			var running bool
@@ -404,7 +420,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, copi
 			*again = append(*again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
 			continue
 		}
-		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID); err != nil {
+		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID, looked); err != nil {
 			return fmt.Errorf("%q: copy: %w", c.Path, err)
 		}
 	}
@@ -499,11 +515,18 @@ type CopyRow struct {
 	// VerifyBeganNS is when the read that last verified the copy began, at most; NULL for a row from before migration
 	// 0030 (specs.md §16).
 	VerifyBeganNS sql.NullInt64
-	FileKey       sql.NullString
-	Nlink         sql.NullInt64
-	OldPath       *string
-	GoneNS        sql.NullInt64
-	GoneKind      sql.NullString
+	// LookedNS is when the look that gave the row its change time began, the time the kernel stamped changes with then:
+	// a change of the copy not later than it is no user's; NULL for a row from before migration 0037 and for one no
+	// look gave its change time (specs.md §9, §15.4).
+	LookedNS sql.NullInt64
+	// Restored says that the copy is the one atoll trash restore put back in place that no pass has taken in since
+	// (migration 0038; specs.md §15.4, §17.4).
+	Restored bool
+	FileKey  sql.NullString
+	Nlink    sql.NullInt64
+	OldPath  *string
+	GoneNS   sql.NullInt64
+	GoneKind sql.NullString
 	// Mode is NULL for a row recorded before modes were, and UID and GID for one recorded before owners were (specs.md
 	// §9).
 	Mode     sql.NullInt64
@@ -587,7 +610,7 @@ func (r *FileReader) NextUnhashed(ctx context.Context) ([]FileRow, error) {
 // fileColumns are what readFiles scans.
 const fileColumns = `f.id, f.lpath, f.size, f.mtime_ns, f.blake3, f.replicas_target, f.rule, f.mode, f.state, f.original_disk, f.first_seen_ns, f.conflict_held,
 	c.disk_id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.created_by, c.first_seen_ns, c.verified_ns, c.state, c.file_key,
-	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns`
+	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns, c.looked_ns, coalesce(c.restored, 0)`
 
 func (r *FileReader) page(ctx context.Context, files string) ([]FileRow, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+fileColumns+" FROM ("+files+") f LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.lpath, c.disk_id", r.after, filePageSize)
@@ -630,7 +653,7 @@ func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
 		f, c = FileRow{}, CopyRow{}
 		err := rows.Scan(&f.ID, &p, &f.Size, &f.MtimeNS, &f.Hash, &f.ReplicasTarget, &rule, &mode, &state, &original, &f.FirstSeenNS, &f.ConflictHeld,
 			&disk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BtimeNS, &createdBy, &firstSeen, &c.VerifiedNS, &copyState, &c.FileKey,
-			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS)
+			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS, &c.LookedNS, &c.Restored)
 		if err != nil {
 			return nil, fmt.Errorf("files: %w", err)
 		}

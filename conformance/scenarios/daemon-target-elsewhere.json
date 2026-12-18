@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.12",
-  "description": "A rename onto a path another disk holds as another file: nothing moves, nothing is sent away, and it is reported.",
+  "description": "A rename onto a path another disk holds as another file, which has no copy on the disk of the rename: the copy moved joins it, in conflict, until atoll conflicts resolve (flaw 99, the maintainer's remedy of 2026-12-16); what is left at its own path, never hashed, so not known to hold the version that moved, stays, a file of its own. Nothing moves and nothing is sent away.",
   "disks": [
     {
       "id": "t1",
@@ -99,8 +99,12 @@
         "decisions": [
           {
             "path": "a",
-            "decision": "path-taken",
+            "decision": "renamed",
             "to": "b"
+          },
+          {
+            "path": "b",
+            "decision": "conflict"
           }
         ],
         "operations": [],
@@ -139,6 +143,27 @@
       "rows": [
         [
           0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "a",
+          "pending",
+          "t2"
+        ],
+        [
+          "b",
+          "conflict",
+          "t1"
+        ],
+        [
+          "b",
+          "conflict",
+          "t2"
         ]
       ]
     }

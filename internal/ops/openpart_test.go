@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -18,6 +19,8 @@ import (
 // ErrGone, for the copy to make it again.
 func TestOnlyThePartItselfIsOpenedToResume(t *testing.T) {
 	none := []uint32{1<<32 - 2} // an account that is none of the test's
+	// What the error tells of a part another account may write to: its mode.
+	says := map[string]string{"a part the others can write to": "mode 0606", "a part its group can write to": "mode 0620"}
 	for _, tc := range []struct {
 		what string
 		// change changes tmp/ and the part, 0600 in a tmp/ of 0700, and gives the key the operation recorded and the
@@ -100,6 +103,8 @@ func TestOnlyThePartItselfIsOpenedToResume(t *testing.T) {
 				t.Fatalf("%v, want %v", err, tc.want)
 			case tc.want != nil && part != nil:
 				t.Fatal("a part given with an error")
+			case says[tc.what] != "" && !strings.Contains(err.Error(), says[tc.what]):
+				t.Errorf("%v, want it to say %s", err, says[tc.what])
 			}
 		})
 	}

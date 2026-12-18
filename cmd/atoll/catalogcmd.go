@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -58,7 +59,7 @@ func runCatalog(configPath string, args []string, stdout, stderr io.Writer) int 
 		return usage(stderr, T("catalog: want backup, verify or rebuild"))
 	}
 	sub := args[0]
-	allowed := map[string][]string{"backup": {"--json"}, "verify": {"--json"}, "rebuild": {"--json", "--dry-run", "--yes"}}
+	allowed := map[string][]string{"backup": {"--json"}, "verify": {"--json"}, "rebuild": {"--json", "--dry-run", "--yes", "--clock-was-ahead"}}
 	if allowed[sub] == nil {
 		return usage(stderr, fmt.Sprintf(T("catalog: unknown command %q"), sub))
 	}
@@ -275,7 +276,7 @@ func catalogRebuild(ctx context.Context, c *config.Config, flags map[string]bool
 		return failure(stderr, fmt.Errorf("catalog rebuild: %w", err))
 	}
 	defer releaseFresh()
-	outcome, err := rebuildInto(ctx, c, m, fresh, &out, stderr)
+	outcome, err := rebuildInto(ctx, c, m, file, fresh, flags["--clock-was-ahead"], &out, stderr)
 	if err != nil {
 		return failure(stderr, fmt.Errorf("catalog rebuild: %w", err))
 	}
@@ -348,8 +349,9 @@ func notInPlace(fresh string, err error) error {
 }
 
 // rebuildInto fills the new catalog: its operations past the highest id the disks' trash and tmp/ name, and its files
-// past the highest id their links folders name, then a full scan, which reads every copy whole.
-func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, fresh string, out *catalogRebuildOutput, stderr io.Writer) (outcome *watch.Outcome, err error) {
+// past the highest id their links folders name, both past those the old catalog gave, or 2^32 past the disks' when it
+// cannot be read, then a full scan, which reads every copy whole. out.OpsAfter stays the disks' alone, as --json says.
+func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, old, fresh string, clockWasAhead bool, out *catalogRebuildOutput, stderr io.Writer) (outcome *watch.Outcome, err error) {
 	db, err := catalog.OpenPool(ctx, fresh, c.PoolID)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
@@ -369,11 +371,34 @@ func rebuildInto(ctx context.Context, c *config.Config, m disks.Machine, fresh s
 		out.OpsAfter = max(out.OpsAfter, highest)
 		filesAfter = max(filesAfter, files)
 	}
-	if err := catalog.StartOpsAfter(ctx, db, out.OpsAfter); err != nil {
+	// A backup of the old catalog, put back after this rebuild, must name nothing the new one makes (specs.md §9; flaw
+	// 91 of conformance/models/README.md).
+	given, readErr := catalog.OldIDsGiven(ctx, old)
+	if err := readErr; err != nil {
+		report(stderr, fmt.Sprintf(T("warning: the catalog this rebuild replaces cannot be read (%v): the new one's ids start 2^32 past those the disks name, so that a backup of the old one, put back, names none of them"), err))
+	}
+	start := catalog.StartPast(catalog.Given{Op: out.OpsAfter, File: filesAfter}, given, readErr == nil)
+	if err := catalog.StartOpsAfter(ctx, db, start.Op); err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	if err := catalog.StartFilesAfter(ctx, db, filesAfter); err != nil {
+	if err := catalog.StartFilesAfter(ctx, db, start.File); err != nil {
 		return nil, fmt.Errorf("%w", err)
+	}
+	// The newest time the old catalog saw stays the new one's, before any walk: the clock guard stands after the
+	// rebuild as it did before, and the walks' looks take that time (specs.md §9, §15.6; flaw 95 of
+	// conformance/models/README.md). --clock-was-ahead is the user's word that it came from a clock that was ahead.
+	var oldNewest sql.NullInt64
+	if readErr == nil && !clockWasAhead {
+		oldNewest = given.Newest
+	}
+	now := m.Now()
+	behind, err := catalog.RecordRebuild(ctx, db, now, oldNewest)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	if behind {
+		report(stderr, fmt.Sprintf(T("warning: the clock (%s) is behind the newest time the catalog this rebuild replaces saw (%s), which the new one keeps: the clock guard stands after the rebuild as it did before. Give --clock-was-ahead if that time came from a clock that was ahead"),
+			time.Unix(0, now).UTC().Format(time.RFC3339), time.Unix(0, oldNewest.Int64).UTC().Format(time.RFC3339)))
 	}
 	// Before the scan: a copy it finds gone is looked for in the journal, which knows the trash from here on.
 	if out.TrashListed, err = listTrashAgain(ctx, c, m, db, stderr); err != nil {

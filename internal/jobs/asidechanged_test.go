@@ -23,6 +23,9 @@ func broughtOnADiskAdded(t *testing.T, text string) *bench {
 	b.scan(true)
 	b.reconfigure("")
 	b.scan(false)
+	// A change in the tick the walk looked in is no user's, as its time says nothing of which came first (flaw 94, the
+	// look's time): what a test changes next comes a tick later.
+	pastTick()
 	if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state || ':' || (verified_ns IS NOT NULL) AS c FROM copies ORDER BY disk_id)"); got != "t1:ok:1 t2:ok:0" {
 		t.Fatalf("copies %s, want t1's verified and t2's ok, never read", got)
 	}
@@ -107,6 +110,9 @@ func neverReadBesideADiskAdded(t *testing.T, text string, more bool) *bench {
 	b.scan(false)
 	b.reconfigure("")
 	b.scan(false)
+	// A change in the tick the walk looked in is no user's, as its time says nothing of which came first (flaw 94, the
+	// look's time): what a test changes next comes a tick later.
+	pastTick()
 	if got := b.text("SELECT group_concat(c, ' ') FROM (SELECT disk_id || ':' || state || ':' || (verified_ns IS NOT NULL) AS c FROM copies ORDER BY disk_id)"); got != want {
 		t.Fatalf("copies %s, want %s, none ever read", got, want)
 	}

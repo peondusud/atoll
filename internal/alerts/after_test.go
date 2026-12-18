@@ -57,6 +57,10 @@ func TestPrepareAndRecord(t *testing.T) {
 	if !slices.Equal(keys(due), []string{"disk-missing:t1"}) || !strings.Contains(due.Messages[0].Body, "This has lasted since") {
 		t.Errorf("a day later: %q", keys(due))
 	}
+	// The reminder says what the alert said, then how long it has lasted.
+	if said := mustDescribe(t, db, missing("t1"), "disk-missing:t1", 1).Body; !strings.HasPrefix(due.Messages[0].Body, said+"\nThis has lasted since ") {
+		t.Errorf("the reminder: %q, want %q first", due.Messages[0].Body, said)
+	}
 	// A dry run records nothing, not even what ended.
 	if due, _ = Prepare(ctx, db, missing(), 1000+25*hour, false); len(due.Messages) != 0 {
 		t.Errorf("all ended: %q", keys(due))
@@ -105,6 +109,12 @@ func TestSendAll(t *testing.T) {
 	if !slices.Equal(sent, []string{"1"}) || !slices.Equal(a.got, []string{"1", "2"}) || !slices.Equal(b.got, []string{"1", "2"}) ||
 		!slices.Equal(failures, []string{"b:1", "a:2", "b:2"}) {
 		t.Errorf("sent %q, a got %q, b got %q, failures %q", sent, a.got, b.got, failures)
+	}
+	// The channels after one that cannot be reached are still tried.
+	c, d := &channel{name: "c", fail: map[string]string{"1": "down"}}, &channel{name: "d"}
+	sent = SendAll(t.Context(), []Channel{c, d}, []*Message{{Key: "1"}, {Key: "2"}}, func(*Message, Channel, error) {})
+	if !slices.Equal(sent, []string{"1", "2"}) || !slices.Equal(c.got, []string{"1"}) || !slices.Equal(d.got, []string{"1", "2"}) {
+		t.Errorf("sent %q, c got %q, d got %q", sent, c.got, d.got)
 	}
 }
 

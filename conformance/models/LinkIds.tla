@@ -24,8 +24,10 @@
    names, and holds its name; then each copy without its link gets one, journaled.
 
    atoll catalog rebuild --yes (§9, §25): a new catalog, its files started past the highest file id the links of the
-   disks mounted name (rebuildInto, highestOpID), each path a disk mounted holds a new file, in the order of the
-   paths, with a row for each copy there; no journal, no event, no deletion sent on: what the catalog before knew is
+   disks mounted name (rebuildInto, highestOpID), and with PastOld past the highest the catalog it replaces gave
+   (catalog.OldIDsGiven, flaw 91's remedy of 2026-12-15, which the code does: an instance without it keeps flaw 84's
+   ids given again reachable, and checks that the journaled links alone keep the data at its path), each path a disk
+   mounted holds a new file, in the order of the paths, with a row for each copy there; no journal, no event, no deletion sent on: what the catalog before knew is
    lost with it. The user writes a new file at a path no disk holds, or deletes a copy directly on a disk; the world
    loses a disk and brings it back.
 
@@ -51,6 +53,7 @@ CONSTANTS
     MaxUser,     \* the user's acts: writes and deletions
     MaxDrop,     \* the disks lost
     MaxRebuild,  \* the rebuilds
+    PastOld,     \* a rebuild starts past the ids the catalog it replaces gave (flaw 91's remedy), as the code does
     None         \* no object, path or version
 
 VARIABLES
@@ -228,7 +231,8 @@ Guard(d) ==
 (* ---------------------------------- the rebuild ---------------------------------- *)
 
 Rebuild ==
-    LET start == MaxOf({0} \cup {i \in Ids : \E d \in Disks : up[d] /\ links[d][i] # None})
+    LET start == MaxOf({0} \cup {i \in Ids : \E d \in Disks : up[d] /\ links[d][i] # None}
+                           \cup (IF PastOld THEN {given} ELSE {}))
         held == {p \in Paths : \E d \in Disks : up[d] /\ root[d][p] # None}
         idOf(p) == start + Cardinality({q \in held : q <= p})
         at(i) == {p \in held : idOf(p) = i}

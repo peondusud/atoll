@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/disks"
+	"github.com/peondusud/atoll/internal/fsx"
 )
 
 // Flaw 54 of conformance/models/README.md, the maintainer's remedy of 2026-12-07, "put-off-waits": a walk that reads a
@@ -45,5 +46,29 @@ func TestAWalkReportsTheFolderMovesItPutsOff(t *testing.T) {
 	}
 	if !slices.Contains(r.FolderMoves, FolderMove{From: "d", To: "e"}) {
 		t.Errorf("folder moves once d no longer waits: %+v", r.FolderMoves)
+	}
+}
+
+// Only a name that waits, of an operation left planned, puts a folder's move off: a folder row the walk does not reach
+// for another reason, another mount now at its name, puts off nothing, and its folder found at another name is no move
+// put off (specs.md §15.12; flaw 53, "waited-move").
+func TestAFolderRowOutOfReachPutsNoMoveOff(t *testing.T) {
+	b := newBench(t, "t1")
+	b.write("t1", "d/x", "x")
+	b.scan(Options{})
+	media := filepath.Join(b.dirs["t1"], "media")
+	if err := os.Rename(filepath.Join(media, "d"), filepath.Join(media, "e")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(media, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.wrap = func(_ string, d fsx.Dir) fsx.Dir { return &otherMount{Dir: d, t: t, name: "d"} }
+	r, err := LookAtDisk(t.Context(), b.db, b.config, b, &b.config.Disks[0], disks.Verdict{State: disks.Online}, b.now, &Look{Write: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.OtherMounts, []string{"d"}) || len(r.PutOff) != 0 {
+		t.Errorf("other mounts %q, moves put off %+v", r.OtherMounts, r.PutOff)
 	}
 }

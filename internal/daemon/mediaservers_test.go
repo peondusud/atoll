@@ -61,9 +61,16 @@ type fakeServer struct {
 	told    [][]string
 	failing bool
 	part    int
+	// name, when set, is its name in place of notify.fake.
+	name string
 }
 
-func (s *fakeServer) Name() string { return "notify.fake" }
+func (s *fakeServer) Name() string {
+	if s.name != "" {
+		return s.name
+	}
+	return "notify.fake"
+}
 
 func (s *fakeServer) Scan(_ context.Context, folders []string) ([]string, error) {
 	if s.failing {

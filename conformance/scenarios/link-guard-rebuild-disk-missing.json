@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a79, \u00a717",
-  "description": "Flaw 84, fixed with the maintainer's remedy \"journaled links\" (conformance/models/README.md): a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file. a on t1 and t2, b on t2 alone, the guard on: links/1 (a) on both disks, links/2 (b) on t2. b is deleted on t2 around Atoll, its data left in links/2 alone; t2 is unmounted and the catalog rebuilt, a given the id 2 as t1's links name 1 alone; t2 is mounted again. links/2 is no link this catalog made: it stays, counted as one nothing names, and a's copy there gets no link while it holds the name; nothing goes to the trash. Once the user removes it, the next pass links a's copy there.",
+  "description": "Flaw 84, fixed with the maintainer's remedy \"journaled links\" (conformance/models/README.md): a link of the guard on a disk missing at a catalog rebuild, named by an id the new catalog gives another file. a on t1 and t2, b on t2 alone, the guard on: links/1 (a) on both disks, links/2 (b) on t2. b is deleted on t2 around Atoll, its data left in links/2 alone; t2 is unmounted, a backup of the catalog made before the scan put back, and the catalog rebuilt, a given the id 2 as t1's links name 1 alone and the catalog it replaces gave none (a rebuild starts past the ids of the catalog it replaces too, flaw 91: from the catalog of the scan, a takes 3 and nothing collides; the journaled links stay the defense where that catalog is older than the disks); t2 is mounted again. links/2 is no link this catalog made: it stays, counted as one nothing names, and a's copy there gets no link while it holds the name; nothing goes to the trash. Once the user removes it, the next pass links a's copy there.",
   "disks": [
     {
       "id": "t1",
@@ -41,6 +41,17 @@
       "do": "atoll",
       "args": [
         "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "catalog",
+        "backup",
+        "--json"
+      ],
+      "stdout_has": [
+        "catalog-20260101T000000Z.db"
       ]
     },
     {
@@ -106,6 +117,10 @@
     {
       "do": "unmount",
       "disk": "t2"
+    },
+    {
+      "do": "put_back",
+      "name": "catalog-20260101T000000Z.db"
     },
     {
       "do": "atoll",

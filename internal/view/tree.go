@@ -84,7 +84,7 @@ func (t *Tree) present(disks []Disk, s Source, path string, rows map[string]cata
 	}
 	for _, p := range s.Paths {
 		at := rows[p]
-		n, err := Present(disks, fileOf(at.File), entriesOf(at.Entries), t.self)
+		n, err := Present(disks, explained(fileOf(at.File), &s, path, p), entriesOf(at.Entries), t.self)
 		if err != nil || n != nil {
 			return n, err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -154,6 +155,31 @@ func FileIDsAt(ctx context.Context, db *sql.DB, names []string) ([]int64, error)
 			out = append(out, id)
 		}
 	}
+	return out, nil
+}
+
+// FilePathsBelow gives the paths of the files at or below a name, sorted.
+func FilePathsBelow(ctx context.Context, db *sql.DB, name string) ([]string, error) {
+	var out []string
+	err := atOrBelow("SELECT lpath FROM files WHERE <cond>", "lpath", 1, name, nil, func(query string, args []any) error {
+		rows, err := db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var p []byte
+			if err := rows.Scan(&p); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			out = append(out, string(p))
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("files: %w", err)
+	}
+	slices.Sort(out)
 	return out, nil
 }
 

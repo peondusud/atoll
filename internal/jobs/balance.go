@@ -48,6 +48,9 @@ type BalanceSummary struct {
 	Disabled bool
 	// Left says that the run stopped at its time with files still to move.
 	Left bool
+	// ClockHeld says that the clock guard stood: nothing moved, what would have is listed as without --yes (specs.md
+	// §15.6, flaw 93).
+	ClockHeld bool
 }
 
 // BalanceMeasure is what balance.trigger compares (specs.md §13.3): the bytes of every file, those of the files
@@ -189,6 +192,12 @@ func balance(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		if b.disks, err = catalog.Disks(ctx, db); err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
+	}
+	// While the clock guard stands nothing moves, as a move makes a copy whose change time would be stamped by a clock
+	// behind, which its row would keep: what would move is listed, as without --yes (flaw 93 of
+	// conformance/models/README.md, the maintainer's remedy "the copies wait", 2026-12-15; specs.md §15.6).
+	if _, behind := session.ClockBehind(); behind && apply {
+		apply, sum.Applied, sum.ClockHeld = false, false, true
 	}
 	if !apply {
 		for _, path := range paths {

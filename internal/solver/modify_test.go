@@ -27,6 +27,7 @@ type modVector struct {
 		Readable bool         `json:"readable"`
 		Aside    bool         `json:"aside"`
 		Chosen   bool         `json:"chosen"`
+		Restored bool         `json:"restored"`
 		Moved    bool         `json:"mtime_moved"`
 		Unread   bool         `json:"unreadable"`
 		Hash     *string      `json:"hash"`
@@ -61,7 +62,7 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		}
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
-			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, MtimeMoved: c.Moved, Unreadable: c.Unread,
+			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, Restored: c.Restored, MtimeMoved: c.Moved, Unreadable: c.Unread,
 			Hash: hashOf(c.Hash),
 		})
 	}
@@ -115,7 +116,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			in.Copies = append(in.Copies, ModCopy{
 				Disk: string(rune('a' + p)), Position: p, Verdict: v, Other: v == VerdictReplaced && next(5) == 0,
 				State: states[next(len(states))], Size: int64(next(3)), Due: next(5) != 0, Readable: next(5) != 0, Hash: hashes[next(3)],
-				Aside: next(3) == 0, Chosen: next(3) == 0, MtimeMoved: next(3) == 0,
+				Aside: next(3) == 0, Chosen: next(3) == 0, Restored: next(3) == 0, MtimeMoved: next(3) == 0,
 			})
 		}
 		d, err := Modify(in)
@@ -147,6 +148,15 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		for _, s := range d.Stale {
 			if changed[s] != nil {
 				t.Fatalf("%+v: %+v", in, d)
+			}
+		}
+		// A copy atoll trash restore put back in place that no pass took in, there, goes stale only of the content read,
+		// the version its user put back being the one the change wrote, set aside or verified (restore-decided).
+		for i := range in.Copies {
+			c := &in.Copies[i]
+			if changed[c.Disk] == nil && c.Restored && c.Verdict == VerdictThere && (c.State == CopyOK || c.State == CopySurplus) &&
+				(c.Hash == nil || string(c.Hash) != string(d.Hash)) {
+				t.Fatalf("a modification over a version its user put back: %+v: %+v", in, d)
 			}
 		}
 		// A file never read is modified against a reference that is not set aside: one set aside may hold an older
