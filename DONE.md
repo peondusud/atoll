@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 110's remedy, 2026-12-18
+
+- Found by the random test that plays one scenario on the code and on two mutants of `pass.go`: a file overwritten directly on one disk, its folder then renamed through Atoll's own view before a pass decided it, left two files waiting for one name at every pass. The maintainer's remedy (a), "rivals through the view too" (about 22:46 UTC): a file whose copies the view moved to a name, where it presents it, is a rival there as one a user moved (`solver.isRivalAt`); the name becomes a conflict that holds both versions, and the view's rename is taken in.
+- Three vectors of `conformance/vectors/propagation.json`, two failing first, and `TestAFolderRenamedThroughTheViewAboveAnOverwriteMakesAConflict` (`internal/jobs/rivals_test.go`), directly and through the view. Of 1,200 random scenarios made directly and through the view, 28 never settled before, 6 since, no version lost in either.
+- `specs.md` §15.12 (Rivals) says it; its fingerprint renewed, the models that cite the section reread and unchanged: those with rivals hold no view, the view's hold one file.
+
 ## Flaw 109's remedy, 2026-12-18
 
 - Found by a random test that compares each dry run with the pass right after it: `atoll daemon --until-idle --dry-run` said `to-rename` of a copy a pass holds while an operation of Atoll's own view is planned at its names. The maintainer's remedy (a), "view asked too" (about 22:46 UTC): `jobs.pass.viewHolds` asks the view's journal as a pass does, for a copy's rename, the two of a swap and a folder's job, which a dry run then lists copy by copy.

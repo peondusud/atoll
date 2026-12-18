@@ -878,15 +878,17 @@ func movedTargets(f *PropFile) []string {
 	return list
 }
 
-// isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none through
-// the view or where it put it, nor caught up with the file's own path; it is in no conflict and not corrupt, follows no
-// folder, and the view presents it nowhere else.
+// isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none of them one
+// the view sent to the trash, one a user moved on past where the view put it, nor one caught up with the file's own
+// path; it is in no conflict and not corrupt, and follows no folder. One the view moved is a rival as one a user moved
+// does, where the view presents its file (flaw 110 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-18, "rivals through the view too").
 func isRivalAt(f *PropFile, target string) bool {
-	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || f.ViewPath != "" {
+	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || (f.ViewPath != "" && f.ViewPath != target) {
 		return false
 	}
 	return !slices.ContainsFunc(f.Copies, func(c PropCopy) bool {
-		return c.Verdict == VerdictMoved && (c.Target != target || c.ThroughView || c.ViewMoved || c.PastView || caughtUp(f, &c))
+		return c.Verdict == VerdictMoved && (c.Target != target || c.ThroughView || c.PastView || caughtUp(f, &c))
 	})
 }
 

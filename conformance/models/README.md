@@ -523,7 +523,7 @@ Two other differences the same test showed are limits §15.12 states already: a 
 
 ### Flaw 110: a file overwritten directly on one disk, its folder then renamed through Atoll's own view, never settles
 
-Found on 2026-12-18 in the code, by a scenario the random test written for two mutants of `pass.go` gave, reduced by hand; no model holds two files, a direct rename and the view's. `TestFlaw110AFolderRenamedThroughTheViewAboveAnOverwriteNeverSettles` (`internal/jobs/flaws_test.go`, build tag `flaws`) shows it, and that the same acts made directly on each disk settle:
+Found on 2026-12-18 in the code, by a scenario the random test written for two mutants of `pass.go` gave, reduced by hand; no model holds two files, a direct rename and the view's. `TestAFolderRenamedThroughTheViewAboveAnOverwriteMakesAConflict` (`internal/jobs/rivals_test.go`, behind the build tag `flaws` until the remedy) shows it, and that the same acts made directly on each disk settle:
 
 1. `g.mkv` and `B/g.mkv` on t1, t2 and t3.
 2. `g.mkv` is renamed onto `B/g.mkv` directly on t1, and no pass has decided it, or one only saw it. Then `B` is renamed to `C` through Atoll's own view, on each disk: `C/g.mkv` holds `g.mkv`'s version on t1, and `B/g.mkv`'s on t2 and t3.
@@ -536,6 +536,8 @@ The candidate remedies:
 - (a) **"rivals through the view too"**, recommended: a file whose copies that moved all went to that name by renames of the view done, where the view presents it, is a rival like one moved directly: `C/g.mkv` becomes a `conflict` that holds both versions, what is left goes first, as for flaws 98 and 99, and the view's rename is taken in.
 - (b) **"the view's name first"**: the file the view presents at that name takes it, and the other goes back to a name of its own. The user's overwrite on t1 is undone.
 - (c) **a limit written in §15.12**: the two wait for a user to rename one of them, every pass reporting `path-taken`.
+
+The remedy, (a), chosen by the maintainer on 2026-12-18 (about 22:46 UTC), in the code (`solver.isRivalAt`): a file whose copies that moved all went to one name is a rival there whether a user or the view moved them, where the view presents it at that name; one it presents at another goes there, as before, and so does one whose copy the view sent to the trash, or whose folder a user renamed on past where the view put it. Three vectors of `conformance/vectors/propagation.json`, two of which fail on the code before, and the test above. Of 1,200 random scenarios of renames, saves and deletions, made directly and through the view, 28 never settled before and 6 do not since, none losing a version. No model changes: `Folders.tla` and `Nested.tla` hold rivals (`RivalsIn`) and no view, and `ViewNames.tla` one file.
 
 ### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
 
