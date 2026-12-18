@@ -20,8 +20,9 @@
 # large for one run, the last part of which takes every file no other names, a new one included. MUTATION_LINES,
 # "<from>-<to>" or "<from>-", leaves a package of by_test the mutants of those lines alone, those of the others said not
 # viable at once: a part of a file too large for one job, test/ci/mutation-merge.sh making one score of the parts
-# (.github/workflows/mutation-weekly.yml). The exit code is 0 when gremlins ran on every package and each met its gate, a
-# package with no gate only measured; 1 when gremlins failed on one or one fell under its gate; 2 for a wrong argument.
+# (.github/workflows/mutation-weekly.yml). A package below the one named that has a gate of its own is left to its own
+# run. The exit code is 0 when gremlins ran on every package and each met its gate, a package with no gate only
+# measured; 1 when gremlins failed on one or one fell under its gate; 2 for a wrong argument.
 set -u
 
 # Released 2026-12-01 (Apache-2.0), taken the next day as the maintainer chose, before the 14 days a new version waits;
@@ -135,6 +136,13 @@ for pkg in "$@"; do
 			excludes+=(-E "(^|/)$(basename "$f" | sed 's/\./\\./g')\$")
 		fi
 	done
+	# A package below this one with a gate of its own is measured by its own run, never here too: gremlins mutates every
+	# package below the one named, by paths from it, so view's run leaves view/writer's files out (test/ci/gates.txt).
+	while read -r _ gated _; do
+		case $gated in
+		"$pkg"/*) excludes+=(-E "^$(echo "${gated#"$pkg"/}" | sed 's/\./\\./g')/") ;;
+		esac
+	done < <(grep '^mutation ' test/ci/gates.txt)
 	echo "==== $pkg"
 	start=$(date +%s)
 	coefficient=$timeout_coefficient
