@@ -2,6 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Lived mutants of the daemon's run.go, 2026-12-18
+
+The 124 lived mutants of `internal/daemon/run.go` in the weekly run of 2026-12-13 (job 151202135846, on 94a7e94), each killed by a test (117) or argued in `test/ci/mutation-equivalents.txt` (7), each checked by running the test on the mutant. Commits `69339ce2`, `c58b30f1` and the commit that adds this item.
+
+- **Settings, reloads and the loop's steps** (`runedge_test.go`): what the settings leave out is filled, no service manager is nothing to say, the folders changed kept for the media servers alone, a step that fails ends the loop, a reload drops only the disks it drops, an event taken is said nothing of, the last lines kept past a disk spared, a shadow daemon neither backs up nor scrubs, a read after a pass ends its turn, the read of changed copies says what it decided, and a change that settles brings a pass.
+- **Remount, commands and passes** (`runmore_test.go`): no remount when turned off or in shadow mode, what each command of the remount did, the remount's wait, a command past its time killed with what it started, a command's output and error, a watch of a disk not known or not configured, the scope of a pass in shadow mode, what a pass walks and how long it took, and a disk gone missing said once.
+- **Purge and alerts** (`runpurge_test.go`): the purge says what it purged and records its look at the folders (`FoldersTidiedThrough` up to the highest op), says when the trash cannot be read, a trash that a purge under way brings under its limit is not full, and an alert not sent is said and nothing recorded.
+- **Scrub, hashes and backup** (`runscrub_test.go`): a scrub says what it read and counts its time against its budget, a scrub that repaired a copy brings a pass, a hash or backup that fails says so; what could not be opened is kept once, up to `unopenedKept` names a disk, told of again past each disk left, and what a scrub could not open is kept as the hashes' is.
+- **Branches** (`runbranches_test.go`): the versions purged told of past each disk forgotten, mergerfs's branches left alone in shadow mode or under Atoll's own view, a disk withheld said once, what a failed disk's branch needs read from the branches there, the disks present those walked, and only a disk not mounted from a device known asked where it went.
+- **Argued**: 1037:16 (a disk a pass did not walk is missing), 1178:45 and 1298:36 (equal values at a boundary), 1333:17 (`ReadChanged` runs no copy), 1341:62 (equal time), 1489:21 (an empty refused list keeps nothing) and 1832:5 (`break` in a `switch` that is the loop's whole body goes on to the next disk, as `continue`).
+- Checked with `go test` of the package, 57 s.
+
 ## Lived mutants of the daemon's small files, 2026-12-18
 
 The 68 lived mutants of `daemon`'s files but `run.go` in the weekly run of 2026-12-13 (job 151202135846, on 94a7e94), file by file, each killed by a test or argued in `test/ci/mutation-equivalents.txt`.
