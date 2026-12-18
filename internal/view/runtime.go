@@ -62,6 +62,11 @@ const mergerfsType = "fuse.mergerfs"
 // whatever a link there led to, or to a file of that name in a folder that no mergerfs serves. ErrNoMergerfs when
 // nothing is there, or no mergerfs.
 func controlFile(mount string) (string, func(), error) {
+	return controlFileOf(mount, fsx.ReadMountTable)
+}
+
+// controlFileOf is controlFile, with the mount table that table reads.
+func controlFileOf(mount string, table func() ([]byte, error)) (string, func(), error) {
 	fd, err := unix.Open(mount, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	switch {
 	case errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP):
@@ -70,15 +75,15 @@ func controlFile(mount string) (string, func(), error) {
 		return "", nil, fmt.Errorf("open the view's mount point: %w", err)
 	}
 	release := func() { _ = unix.Close(fd) }
-	if err := isMergerfs(fd); err != nil {
+	if err := isMergerfs(fd, table); err != nil {
 		release()
 		return "", nil, err
 	}
 	return "/proc/self/fd/" + strconv.Itoa(fd) + "/.mergerfs", release, nil
 }
 
-// isMergerfs says whether a handle on a folder is the top of a mount of mergerfs, as the mount table gives it.
-func isMergerfs(fd int) error {
+// isMergerfs says whether a handle on a folder is the top of a mount of mergerfs, as the mount table table reads gives it.
+func isMergerfs(fd int, table func() ([]byte, error)) error {
 	var st unix.Statx_t
 	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_TYPE|unix.STATX_MNT_ID, &st); err != nil {
 		return fmt.Errorf("look at the view's mount point: %w", err)
@@ -91,7 +96,7 @@ func isMergerfs(fd int) error {
 	case st.Attributes_mask&unix.STATX_ATTR_MOUNT_ROOT != 0 && st.Attributes&unix.STATX_ATTR_MOUNT_ROOT == 0:
 		return ErrNoMergerfs
 	}
-	data, err := fsx.ReadMountTable()
+	data, err := table()
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
