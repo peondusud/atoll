@@ -82,6 +82,35 @@ func TestAScrubSaysWhatItReadAndCountsItsTime(t *testing.T) {
 	}
 }
 
+// A scrub that fails, its catalog not there, says so and goes on later, a slice of its stretch's budget spent; one
+// stopped as the daemon stops says nothing and spends nothing more (specs.md §15.13).
+func TestAScrubThatFailsSaysSoAndSpendsASlice(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stopped bool
+	}{
+		{"failed", false},
+		{"stopped", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var said syncBuffer
+			l, _, _ := scrubbedBench(t, &said)
+			l.set.catalog = filepath.Join(t.TempDir(), "none", "atoll.db")
+			ctx, cancel := context.WithCancel(t.Context())
+			if tc.stopped {
+				cancel()
+			}
+			defer cancel()
+			l.scrubOpened = 1
+			l.scrub(ctx, 1)
+			failed := strings.Contains(said.String(), "the scrub failed")
+			if failed == tc.stopped || (l.scrubSpent >= hashSlice) == tc.stopped {
+				t.Errorf("spent %v, the log:\n%s", l.scrubSpent, said.String())
+			}
+		})
+	}
+}
+
 // A copy the scrub found corrupt and repaired brings a pass, which sends its alert, whichever disk it is on (specs.md
 // §15.13, §16).
 func TestAScrubThatRepairedACopyBringsAPass(t *testing.T) {

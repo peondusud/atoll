@@ -105,10 +105,13 @@ mutation ./internal/jobs 98 93
 # 2026-12-17, "Les deux"), its run leaving out view/writer, which has its own gate (test/ci/mutation.sh): measured on
 # ae602a46, 10 workers, 1 h 02, 98.89 % and 94.31 % (980 killed, 11 unnamed lived, 20 named, 61 not covered, 3 timed
 # out), margins 9 and 3; its 11 unnamed lived are killed or named since, and 20 of its not covered reached.
+# daemon raised on 17fcb3a8 (2026-12-18), the lived mutants of the weekly run of 2026-12-13 killed or named: 10
+# workers, 38 min, 99.76 % and 93.51 % (822 killed, 2 unnamed lived, 12 named, 58 not covered), margins 6 and 4; its 2
+# unnamed lived are killed since.
 mutation ./internal/fsx 89 88
 mutation ./internal/disks 81 94
 mutation ./internal/catalog 91 88
-mutation ./internal/daemon 76 92
+mutation ./internal/daemon 99 93
 mutation ./internal/view 98 94
 mutation ./internal/view/writer 99 91
 mutation ./cmd/atoll 85 92

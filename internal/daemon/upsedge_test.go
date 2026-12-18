@@ -207,6 +207,15 @@ func TestALowBatteryWritesOutEachDiskFound(t *testing.T) {
 			}
 		})
 	}
+	t.Run("t1 missing, before t2", func(t *testing.T) {
+		var said syncBuffer
+		l, m, c := flushLoop(t, &diskState{state: disks.Online}, time.Second, func(string) error { return nil }, &said)
+		l.disks["t1"] = &diskState{state: disks.Missing}
+		l.flush()
+		if m.times(c.Disks[0].Mount) != 0 || m.times(c.Disks[1].Mount) != 1 {
+			t.Errorf("written out: t1 %d, t2 %d times", m.times(c.Disks[0].Mount), m.times(c.Disks[1].Mount))
+		}
+	})
 	t.Run("slow, no wait given", func(t *testing.T) {
 		var said syncBuffer
 		l, m, c := flushLoop(t, &diskState{state: disks.Online}, 0, func(string) error {

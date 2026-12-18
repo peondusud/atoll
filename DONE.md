@@ -29,6 +29,11 @@ The 68 lived mutants of `daemon`'s files but `run.go` in the weekly run of 2026-
 - **`fstab.go`** (2) and **`ntfsdirty.go`** (2): an escape cut short at a field's end kept, a line of two fields read (16, 30); a pass due later brought to now on a dirty volume (35's negation). Argued: 35's boundary.
 - The five argued are each the same kind: at equality a pointer is made to point at an equal time, or a slice cut at 0 is the empty string either way. Checked with `go test` of the package, 51 s.
 
+## The daemon measured again, its floor raised, 2026-12-18
+
+- **Measured on `17fcb3a8`** (`test/ci/mutation.sh`, 10 workers, 38 min), once the lived mutants of the weekly run of 2026-12-13 (run 49152423674) were killed or argued: 822 killed, 14 lived, 12 of them named, 58 not covered: efficacy 99.76 % and coverage 93.51 %. Its floor in `test/ci/gates.txt` raised from 76/92 to 99/93, margins 6 and 4 mutants.
+- **Its 2 unnamed lived**, killed since: `ups.go` 286:4, a low battery's flush skipping a missing first disk and writing out the next (`TestALowBatteryWritesOutEachDiskFound`, "t1 missing, before t2"); `run.go` 1468:16, a scrub that fails says so and spends a slice of its stretch, one stopped as the daemon stops neither (`TestAScrubThatFailsSaysSoAndSpendsASlice`).
+
 ## Gate `view`, 2026-12-18
 
 - **Its run** (the maintainer, 2026-12-17, "Les deux"): `test/ci/mutation.sh` leaves out of a package's run each package below it that `test/ci/gates.txt` gates (`ae602a46`), so `view`'s leaves `view/writer`, which has its own gate and job, out.
