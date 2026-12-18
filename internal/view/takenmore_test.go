@@ -115,3 +115,65 @@ func TestAMakeOfTheViewWhoseFileIsGoneEverywhereIsTakenIn(t *testing.T) {
 		})
 	}
 }
+
+// A make of the view taken in once the catalog alone presents what a look finds at its name: a file at its size and
+// time, a link to the same target; never another kind of node, nor a link to another target (agrees; specs.md §21.2).
+func TestAMakeOfTheViewIsTakenInOnceTheCatalogHoldsWhatALookFinds(t *testing.T) {
+	file := &Node{Kind: NodeFile, Disk: "t1", Size: 10, MtimeNS: 9, Nlink: 1}
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		found *Node
+		taken int
+	}{
+		{"a file, as the catalog holds it", catalog.ViewCreate, file, 1},
+		{"a folder where the catalog holds a file", catalog.ViewCreate, &Node{Kind: NodeDir, Disk: "t1", Mode: 493, Nlink: 1}, 0},
+		{"a link to the target the catalog holds", catalog.ViewSymlink, &Node{Kind: NodeSymlink, Disk: "t1", Target: "b.mkv", Size: 5}, 1},
+		{"a link to another target", catalog.ViewSymlink, &Node{Kind: NodeSymlink, Disk: "t1", Target: "c.mkv", Size: 5}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := takenCatalog(t)
+			queries := []string{`INSERT INTO entries(lpath, disk_id, kind, mode, mtime_ns, created_by)
+				VALUES (CAST('Films' AS BLOB), 't1', 'dir', 493, 5, 'user')`}
+			if tc.kind == catalog.ViewSymlink {
+				queries = append(queries, `INSERT INTO entries(lpath, disk_id, kind, mode, mtime_ns, created_by, target)
+					VALUES (CAST('Films/a.mkv' AS BLOB), 't1', 'symlink', 511, 5, 'user', CAST('b.mkv' AS BLOB))`)
+			} else {
+				queries = append(queries, `INSERT INTO files(id, lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns)
+						VALUES (1, CAST('Films/a.mkv' AS BLOB), 10, 9, 1, 'immediate', 'ok', 300, 300)`,
+					`INSERT INTO copies(file_id, disk_id, size, mtime_ns, created_by, first_seen_ns, btime_ns, state, mode, uid, gid, nlink)
+						VALUES (1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)`)
+			}
+			for _, q := range queries {
+				if _, err := db.ExecContext(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := &catalog.ViewOp{Kind: tc.kind, Disk: "t1", Path: "Films/a.mkv", AtNS: 10}
+			if err := catalog.BeginViewOp(ctx, db, v); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.FinishViewOp(ctx, db, v, catalog.OpDone, false, 11); err != nil {
+				t.Fatal(err)
+			}
+			open, err := catalog.OpenViewOps(ctx, db)
+			if err != nil || len(open) != 1 {
+				t.Fatalf("the view's operations: %+v, %v", open, err)
+			}
+			look := func(_ context.Context, disk, path string) (*Node, bool, error) {
+				if path == "Films" {
+					return &Node{Kind: NodeDir, Disk: disk, Mode: 493, Nlink: 1}, true, nil
+				}
+				return tc.found, true, nil
+			}
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(taken) != tc.taken {
+				t.Errorf("taken in: %v, want %d", taken, tc.taken)
+			}
+		})
+	}
+}
