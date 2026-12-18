@@ -35,6 +35,14 @@ func TestFstabHas(t *testing.T) {
 	if got := fstabUnescape(`a\040b\134c\011d\0`); got != "a b\\c\td\\0" {
 		t.Errorf("%q", got)
 	}
+	// An escape cut short at the end of a field is kept as it is written; a line of a device and a mount point alone
+	// names that mount point.
+	if got := fstabUnescape(`a\04`); got != `a\04` {
+		t.Errorf("%q", got)
+	}
+	if !fstabHas([]byte("UUID=4 /mnt/t4\n"), "/mnt/t4") {
+		t.Error("a line of two fields")
+	}
 }
 
 func TestSdNotify(t *testing.T) {

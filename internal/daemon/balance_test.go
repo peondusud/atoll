@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,5 +121,48 @@ func TestBalanceChecksAnHour(t *testing.T) {
 	}
 	if due := l.balanceDue(l.opt.Machine.Now()); due == nil || *due != l.balanceNext {
 		t.Errorf("due %v", due)
+	}
+}
+
+// With a window, balance.trigger is checked at the first check of each stretch: once at the stretch where nothing was
+// left to move, and again at a new stretch though copies were left from the one before, its budget whole again
+// (specs.md §13.3).
+func TestBalanceChecksAtEachStretch(t *testing.T) {
+	h := time.Now().UTC().Hour()
+	window, err := value.ParseWindow(fmt.Sprintf("%02d:00-%02d:00", (h+23)%24, (h+2)%24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ratio, err := value.ParsePercent("90%")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		work   bool
+		before time.Duration
+	}{
+		{"the stretch's first check", false, 0},
+		{"copies left the night before", true, 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, _ := tellLoop(t, true)
+			end := int64(1)
+			l.lastEnd = &end
+			var said syncBuffer
+			l.log = slog.New(slog.NewTextHandler(&said, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			l.set.balanceSchedule, l.set.balanceWindow, l.set.location = window.String(), window, time.UTC
+			l.set.balanceBudget, l.set.balanceRatio, l.set.balanceMore = time.Hour, ratio, 1<<40
+			now := l.opt.Machine.Now()
+			l.balanceStretch = window.Opened(time.Unix(0, now).UTC()).UnixNano() - tc.before.Nanoseconds()
+			l.balanceWork, l.balanceSpent = tc.work, 30*time.Minute
+			l.balance(t.Context())
+			if s := said.String(); !strings.Contains(s, "balanced enough") || strings.Contains(s, "could not be measured") {
+				t.Errorf("the log:\n%s", s)
+			}
+			if l.balanceWork || l.balanceSpent != 0 || l.balanceNext < now+balanceEvery.Nanoseconds() {
+				t.Errorf("work %v, spent %v, next %d", l.balanceWork, l.balanceSpent, l.balanceNext)
+			}
+		})
 	}
 }

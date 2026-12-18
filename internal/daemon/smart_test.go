@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/disks"
@@ -150,10 +152,12 @@ func TestReadSmartRecords(t *testing.T) {
 	if l.passDue != nil {
 		t.Error("a pass for nothing new")
 	}
-	// The disk that was asleep wakes up failing: recorded, and a pass.
+	// The disk that was asleep wakes up failing: recorded, and a pass at once, one due later brought to now.
 	m.outputs["/dev/sdb"] = smartFailing
+	later := l.opt.Machine.Now() + time.Hour.Nanoseconds()
+	l.passDue = &later
 	l.readSmart(t.Context())
-	if got := recorded(t, l); l.passDue == nil || got["t2"] == "" || got["t1"] == "" {
+	if got := recorded(t, l); l.passDue == nil || *l.passDue >= later || got["t2"] == "" || got["t1"] == "" {
 		t.Errorf("%v, %q", l.passDue, got)
 	}
 	// No smartctl: nothing read until the configuration is read again.
@@ -175,6 +179,26 @@ func TestReadSmartShadowAndSilent(t *testing.T) {
 	l.readSmart(t.Context())
 	if got := recorded(t, l); l.passDue != nil || got["t1"] == "" {
 		t.Errorf("no channel: %v, %q", l.passDue, got)
+	}
+}
+
+// A disk the last check did not find is passed over, and the disks after it are read and recorded; in shadow mode,
+// every disk whose reading tells of more trouble is said so in the log, though none is recorded (specs.md §23).
+func TestReadSmartGoesOnPastADiskItSkips(t *testing.T) {
+	l, m := smartLoop(t, true, true)
+	l.disks["t1"] = &diskState{state: disks.Missing}
+	m.outputs["/dev/sdb"] = smartMoved
+	l.readSmart(t.Context())
+	if got := recorded(t, l); !slices.Equal(m.ran, []string{"/dev/sdb"}) || got["t1"] != "" || got["t2"] == "" {
+		t.Errorf("read %q, recorded %q", m.ran, got)
+	}
+	var said syncBuffer
+	l, m = smartLoop(t, false, true)
+	l.log = slog.New(slog.NewTextHandler(&said, nil))
+	m.outputs["/dev/sdb"] = smartFailing
+	l.readSmart(t.Context())
+	if s := said.String(); strings.Count(s, "SMART tells of trouble") != 2 || !strings.Contains(s, "disk=t1") || !strings.Contains(s, "disk=t2") {
+		t.Errorf("the log:\n%s", s)
 	}
 }
 
