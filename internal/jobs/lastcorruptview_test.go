@@ -131,6 +131,71 @@ func TestAFilesLastCopyCorruptWithNothingOfTheViewWaitingIsNotTakenAgain(t *test
 	}
 }
 
+// A file's last copy, corrupt, that a program saves whole through the view from another disk, what it saves made where
+// the view makes new files and renamed over it: the view sends the copy replaced to the trash, and the passes take the
+// replacement in as any, the file then the version saved on the other disk, its corrupt copy's row gone, with no scrub
+// (specs.md §21.2; flaw 108's second form, where the file saved is made on the copy's own disk). A scrub between the
+// two passes takes the corrupt copy again, as its file has a copy ok now, and finds it gone: it lists it as taken
+// again, and not as kept where it is, which it is not (the maintainer, 2026-12-18); the next pass drops its row.
+func TestAFilesLastCopyCorruptSavedWholeFromAnotherDiskIsTakenIn(t *testing.T) {
+	for _, scrub := range []bool{false, true} {
+		t.Run(map[bool]string{false: "passes alone", true: "a scrub between"}[scrub], func(t *testing.T) {
+			savedFromAnotherDisk(t, scrub)
+		})
+	}
+}
+
+func savedFromAnotherDisk(t *testing.T, scrub bool) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n[placement]\nnew_files = \"most-free\"\n", "t1", "t2")
+	b.spaces = map[string][2]int64{b.dirs["t1"]: {1 << 30, 1 << 28}}
+	b.write("t1", "a.mkv", healthyFilm)
+	b.scan(true)
+	b.now += int64(month)
+	b.rot("t1", "a.mkv", rottenFilm)
+	b.scrub(ScrubOptions{Apply: true, Quarantine: true})
+	b.realClock()
+	w := b.viewOf()
+	f, _, err := w.Create(t.Context(), ".a.mkv.part", 0o644, viewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.OnDisk() != "t2" {
+		t.Fatalf("the file saved is made on %s, want the most free disk", f.OnDisk())
+	}
+	if _, err := f.WriteAt([]byte(healthyFilm), 0); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if err := w.Rename(t.Context(), ".a.mkv.part", "a.mkv", false, viewer); err != nil {
+		t.Fatalf("the save renamed over it: %v", err)
+	}
+	if b.exists("t1", "media/a.mkv") || b.read("t2", "a.mkv") != healthyFilm {
+		t.Fatalf("t1 still holds it: %v", b.exists("t1", "media/a.mkv"))
+	}
+	b.pass()
+	if scrub {
+		b.now += int64(month)
+		if t1 := diskOf(b.scrub(ScrubOptions{Apply: true, Quarantine: true}), "t1"); !slices.Equal(t1.Again, []string{"a.mkv"}) ||
+			len(t1.Kept)+len(t1.Corrupt)+len(t1.Repaired)+len(t1.Quarantined)+len(t1.Conflict)+len(t1.Changed) != 0 {
+			t.Errorf("the scrub between: %+v", *t1)
+		}
+	}
+	b.now += settleNS + 60_000_000_000
+	b.pass()
+	if got := b.text("SELECT group_concat(c.disk_id || ' ' || c.state || ' ' || f.state, ', ') FROM copies c JOIN files f ON f.id = c.file_id"); got != "t2 ok unprotected" {
+		t.Errorf("the copies and their file: %s", got)
+	}
+	if got := b.text("SELECT group_concat(disk_id || ' ' || reason, ', ') FROM trash"); got != "t1 overwritten" {
+		t.Errorf("the trash holds %s, want the copy replaced", got)
+	}
+	if open := b.openViewOps(); len(open) != 0 {
+		t.Errorf("not taken in: %+v", open)
+	}
+	if got := b.presented("a.mkv"); got != "t2" {
+		t.Errorf("the view presents a.mkv from %q", got)
+	}
+}
+
 // nonEmpty gives a list of the one path given, or none for "".
 func nonEmpty(path string) []string {
 	if path == "" {

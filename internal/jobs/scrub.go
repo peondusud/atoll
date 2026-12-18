@@ -644,6 +644,9 @@ func (s *scrubber) takeAgain(ctx context.Context, d *config.Disk, cc *catalog.Co
 	switch {
 	case changed && outcome == OutcomeConflict:
 		sd.Conflict = append(sd.Conflict, path)
+	case changed && outcome == trash.OutcomeGone:
+		// Its name holds it no more: taken again, and not kept where it is; the next pass drops its row.
+		slog.Info("a corrupt copy taken again is gone from its name", "disk", d.ID, "path", path)
 	case changed:
 		// It reads right after all, or is still being written, or could not be looked at: it stays where it is.
 		slog.Warn("a corrupt copy stays where it is", "disk", d.ID, "path", path, "outcome", outcome)
@@ -703,6 +706,10 @@ func (s *scrubber) repairOrNot(ctx context.Context, f *catalog.FileRow, c *catal
 	case OutcomeConflict:
 		// Another version by now, kept with the others: neither repaired nor moved.
 		sd.Conflict = append(sd.Conflict, path)
+		return true, nil
+	case trash.OutcomeGone:
+		// Gone from its name since the scrub read it: not kept where it is; the next pass drops its row.
+		slog.Info("a corrupt copy is gone from its name", "disk", c.Disk, "path", path)
 		return true, nil
 	default:
 		// It reads right after all, or changed, which is for the next pass; or nothing can be moved either, on a disk

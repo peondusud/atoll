@@ -192,6 +192,10 @@ func (r *repairRun) repairOne(ctx context.Context, cc *catalog.CorruptCopy, mode
 	// A copy that changed since it was found corrupt is read as it is now, which takes no healthy copy.
 	if outcome, changed, err := r.changedCopy(ctx, f, c, chunks); err != nil || changed {
 		item.Outcome = outcome
+		if outcome == trash.OutcomeGone {
+			// A copy gone from its name changed, for the next pass, as a repair's outcomes say it.
+			item.Outcome = trash.OutcomeChanged
+		}
 		return item, err
 	}
 	healthy, err := findHealthy(ctx, r.session, f, c.Disk, chunks)
@@ -263,8 +267,9 @@ func (r *repairRun) changedCopy(ctx context.Context, f *catalog.FileRow, c *cata
 		slog.Warn("a corrupt copy cannot be looked at", "disk", c.Disk, "path", place, "error", err)
 		return trash.OutcomeIOError, true, nil
 	case !there || st.Kind != fsx.KindFile:
-		// Its name holds no file any more: a deletion, or something else there, for the next pass.
-		return trash.OutcomeChanged, true, nil
+		// Its name holds no file any more: a deletion, or something else there, for the next pass. A repair says it
+		// changed; a scrub, that took it again, does not keep it where it is (the maintainer, 2026-12-18).
+		return trash.OutcomeGone, true, nil
 	}
 	found, err := watch.FileFrom(place, &st)
 	if err != nil {
