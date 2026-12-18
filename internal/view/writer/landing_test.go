@@ -88,6 +88,7 @@ func TestANewFileLandsOnADataDiskInStandbyAndNeverPastMinFree(t *testing.T) {
 		{"online before standby", 300, 300, "standby", "t2"},
 		{"the first by position", 300, 300, "online", "t1"},
 		{"no room past min_free", 50, 40, "online", ""},
+		{"the first read-only, the next taken", 500, 300, "readonly", "t2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBenchWith(t, "ext4", "", tc.free1, tc.free2)

@@ -38,6 +38,9 @@ type machine struct {
 	crashAt string
 	// atNow runs once, the next time the view asks the time: what another process does to the catalog then.
 	atNow func()
+	// shown gives, by mount, an inode number a disk shows in place of its own one: two disks whose folders share an
+	// inode number, as two disks made alike give them (sharedinode_test.go).
+	shown map[string][2]uint64
 }
 
 // crashed is what a crash point a test asks for panics with.
@@ -122,12 +125,16 @@ func (m *machine) OpenTop(mount string) (fsx.Dir, error) {
 	if err != nil {
 		return nil, err //nolint:wrapcheck // a test double
 	}
-	return fsx.Fault(top, func(call, name string) error {
+	faulty := fsx.Fault(top, func(call, name string) error {
 		if fail := m.failOf(mount); fail != nil {
 			return fail(call, name)
 		}
 		return nil
-	}), nil
+	})
+	if pair, ok := m.shown[mount]; ok {
+		return &showDir{Dir: faulty, real: pair[0], shown: pair[1]}, nil
+	}
+	return faulty, nil
 }
 
 type bench struct {

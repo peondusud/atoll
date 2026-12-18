@@ -435,6 +435,35 @@ func TestAMoveWhoseLeftCopyChangedKeepsBoth(t *testing.T) {
 	}
 }
 
+// A move whose operation a reprise resolved, stopped before it ended the move, is ended by the next reprise as that
+// operation says, nothing asked of the disks again: undone when its create was undone, as nothing moved, and done
+// when its create or its trash was done or undone, as the file is on the other disk from then on (specs.md §21.2).
+func TestAMoveWhoseOperationWasResolvedEndsAsItSays(t *testing.T) {
+	for _, tc := range []struct{ point, state, want string }{
+		{point: "move-journaled", state: "undone", want: "t1>t2:undone:create:undone"},
+		{point: "move-placed", state: "done", want: "t1>t2:done:create:done"},
+		{point: "move-trash-journaled", state: "undone", want: "t1>t2:done:trash:undone"},
+	} {
+		t.Run(tc.point+" "+tc.state, func(t *testing.T) {
+			b := moveBench(t, "", 500, 400)
+			f := b.startNew()
+			b.full("t1", "new.mkv", syscall.ENOSPC)
+			if !b.stopAt(tc.point, func() { _, _ = f.WriteAt([]byte(second), int64(len(first))) }) {
+				t.Fatal("no stop")
+			}
+			b.machine.setFail(b.mount["t1"], nil)
+			// What the reprise that stopped had resolved.
+			b.exec(`UPDATE ops SET state = '` + tc.state + `' WHERE id = (SELECT op_id FROM view_ops WHERE kind = 'move')`)
+			if err := b.w.Reprise(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.moves(); !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("the moves: %v, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // atoll mount stopped at each step of a move, as kill -9 stops it, then started again over the same catalog and disks:
 // its reprise leaves exactly one copy of the file presented, which holds every byte the program wrote, and the other
 // nowhere in the root, in the trash or purged, its part in tmp/ gone; nothing is left planned (specs.md §21.2).
