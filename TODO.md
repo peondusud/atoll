@@ -2,7 +2,7 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-18, about 22:55 UTC)
+## Where things stand (2026-12-18, about 23:55 UTC)
 
 - **Branches.** `origin/main` holds pull request #41 (`3c838ad7`), merged on 2026-12-18 at 20:55 UTC at the maintainer's word, its CI passed whole on `84406b9c` (run 50373699119). `beta` goes on from `84406b9c`: `golang.org/x/text` v0.45.0 and `go.opentelemetry.io/proto/slim/otlp` v1.12.0, Dependabot's #42 and #43, at his word too (DONE.md).
 - **Mutation, the view.** `view/writer` measured again on `e6a54993`, 99.44 % and 91.52 %, its floor raised to 99/91; `view` gated at 98/94, measured on `ae602a46` without `view/writer`, its job in `mutation-weekly.yml`; every unnamed lived mutant of both killed or argued (DONE.md, 2026-12-18).
@@ -16,12 +16,16 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   Then `viewops.go`: its mutation alone on `8e35872e` passes its gate, efficacy 99.57 % and coverage 98.23 % (98/93); the three lived no entry argued, 1317:4, 1483:29 and 1740:43, are killed since (DONE.md). Then `catalog`, whole, on `bd84b8c6`: efficacy 92.30 % and coverage 89.32 % (92.07 % and 88.89 % on `1edb60d`), its gate 91/88 passed; its 190 lived, within the gate, wait with the six packages gated at their measures (below).
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
 - **Observation 24** (`conformance/models/README.md`), to build next: a copy set aside that nobody read goes to the trash, `overwritten`, when another copy of its file is replaced. He chose (a), "unread-looked", the same day: it is read before it would go stale, the previous version goes as any other, another content makes a conflict (§15.4).
-- **Waiting for the maintainer**: nothing in `CONFIRM.md`, whose next line is 240.
+- **Flaws 111 to 114** (`conformance/models/README.md`), found on 2026-12-18 by a random test of the view beside the passes, their tests behind the build tag `flaws`, each with a remedy tried on 3,840 scenarios and to be chosen by the maintainer: a file given directly a name the view just emptied is hidden (111); a file deleted or replaced in a folder renamed just before, through the view, comes back on every disk (112); so do both files when one is renamed onto the other, then again (113); so does a file renamed then deleted, with `deletes.direct = "restore"` (114). 112, 113 and 114 are in the released v0.1.1, by acts through the view alone before a pass; nothing is lost by any.
+- **Observation 25** (there too), to read: two files for one name, `path-taken` at every pass for good, when a user's direct moves cross each other on different disks or a folder the view renames.
+- **The random tests** that found flaws 109 to 114 live outside the repository: to bring in, with fixed seeds, as the property test of the passes beside the view (the state the user's acts leave, on each disk and in the view).
+- **Waiting for the maintainer**: the remedies of flaws 111 to 114; nothing in `CONFIRM.md`, whose next line is 240.
 
 ## Models (TLA+)
 
 - **`ViewNames.tla`'s `Flaw*` instances that pass with their remedy out**: one left, `FlawViewFolderChainMoot` without `TUnder` (flaw 45), which passes from observation 1's commit `64d93689` on, held at the head by more than one part, none of that commit's alone (`conformance/models/README.md`, ViewNames' How sensitive it is). `GatedFlawViewFolderBackThenOnLive`, the CI's form of flaw 44's instance, does not find the flaw with the chain's following out, which the instance without the gate does, by hand only.
 - **`ViewNames.tla`**: two disks, no power cut and no crash of the daemon.
+- **`ViewNames.tla`** holds one file and no deletion of it: flaws 112, 113 and 114 are in no model. To bring in: a file's deletion through the view, in a folder renamed and after a rename of its own, and a second file renamed onto it.
 - **Flaw 55** is closed with its cause not read: eight mechanisms each taken out alone leave `ViewReadable` holding, and the trace's state after its third step is still reached, so what stops it comes after (`conformance/models/README.md`), to read.
 - **The fingerprint check** passes by pasting the hash it prints: nothing makes the one who pastes it read the models again.
 - **Gaps named by the review of 2026-12-09**, to check first against the models' README, as the models of 2026-12-12 and 2026-12-13 may have closed some:
@@ -43,7 +47,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 Each needs the maintainer, his machine or his go-ahead.
 
-- **A soak of 24 hours** before the next release, to launch once `beta` holds the two modules raised and their checks passed (the maintainer, 2026-12-18, about 22:00 UTC): the last ran on 2026-11-21, one of 8 hours on the `v0.1.1` candidate on 2026-12-12.
+- **A soak of 24 hours** before the next release (the maintainer, 2026-12-18, about 22:00 UTC): launched on `cd844f5e` at 23:06:51 UTC on 2026-12-18, its end due the evening of 2026-12-19. It holds neither flaws 109 and 110's remedies nor those to come. The last ran on 2026-11-21, one of 8 hours on the `v0.1.1` candidate on 2026-12-12.
 - **Plex**: a claimed Plex, and `make test-mediaservers`' `allowed-network` case, with his claim token; the notifications once its libraries read the merged view; the read-only view (`atoll mount`) at `view.readonly_mount` under it.
 - **openmediavault**: the form of `atoll mergerfs-config --omv` in the plugin itself, in a browser, on real disks, and on openmediavault 7, whose plugin differs (`docs/research/omv-mergerfs.md`).
 - **Which disk spins behind each of his USB bridges**: the standby readings of 2026-12-11 are a first look (DONE.md).

@@ -17,8 +17,20 @@ import (
 // what the view lets a caller do, which the writer's own tests are.
 var viewer = writer.Caller{Owner: writer.Owner{UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}, Creds: &view.Credentials{Caps: ^view.Caps(0)}}
 
-// viewOf gives the bench's pool a view that writes, over the same catalog and disks, as atoll mount serves it.
+// viewOf gives the bench's pool a view that writes, over the same catalog and disks, as atoll mount serves it, but for
+// the gate of a folder's rename (specs.md §21.2): the tests of this package test what follows it, which the writer's
+// own tests test, as what a holder lost during the rename, a user acting directly on a disk or atoll mount stopped
+// short still reach. gatedView keeps it.
 func (b *bench) viewOf() *writer.Writer {
+	b.t.Helper()
+	w := b.gatedView()
+	w.Ungated()
+	return w
+}
+
+// gatedView gives viewOf's view with its gate, as atoll mount has it: for a test of what operations made through the
+// view alone lead to, which no test without the gate shows.
+func (b *bench) gatedView() *writer.Writer {
 	b.t.Helper()
 	roots := view.NewDiskRoots()
 	b.t.Cleanup(roots.Close)
@@ -46,10 +58,6 @@ func (b *bench) viewOf() *writer.Writer {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	// The tests of this package test what follows the gate of a folder's rename (specs.md §21.2), which the writer's
-	// own tests test: what a holder lost during the rename, a user acting directly on a disk or atoll mount stopped
-	// short still reach.
-	w.Ungated()
 	return w
 }
 
