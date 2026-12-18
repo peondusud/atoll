@@ -241,3 +241,51 @@ func TestAFileOpenToWriteAsItIsOnItsDisk(t *testing.T) {
 		t.Error("a write once closed answered no error")
 	}
 }
+
+// A file's owner and group set through the view are what the copy it presents, t2's, holds after on its disk, and what
+// the view presents; a pass takes them to the other copies (Setattr; specs.md §21.2).
+func TestTheOwnerAndGroupOfAFileAreSetThroughTheView(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("chown needs root")
+	}
+	b := newBench(t, true)
+	a := b.node("Films/a.mkv")
+	for _, tc := range []struct {
+		name     string
+		valid    uint32
+		uid, gid uint32
+	}{
+		{"the owner", fuse.FATTR_UID, 1000, 0},
+		{"the group", fuse.FATTR_GID, 1000, 100},
+	} {
+		in := &fuse.SetAttrIn{}
+		in.Valid = tc.valid
+		in.Uid, in.Gid = 1000, 100
+		var attr fuse.AttrOut
+		if errno := a.Setattr(as(t), nil, in, &attr); errno != 0 {
+			t.Fatalf("%s: setattr: %v", tc.name, errno)
+		}
+		info, err := os.Lstat(filepath.Join(b.mount["t2"], "media", "Films", "a.mkv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Uid != tc.uid || st.Gid != tc.gid || attr.Uid != tc.uid || attr.Gid != tc.gid {
+			t.Errorf("%s: the disk holds %d:%d, the view presents %d:%d, want %d:%d", tc.name, st.Uid, st.Gid, attr.Uid, attr.Gid, tc.uid, tc.gid)
+		}
+	}
+}
+
+// A hard link made through the view at a name that holds something answers what the disk answered, EEXIST, and leaves
+// that name as it was (Link; specs.md §21.2).
+func TestAHardLinkAtANameTakenAnswersEEXIST(t *testing.T) {
+	b := newBench(t, true)
+	films := b.node("Films")
+	var entry fuse.EntryOut
+	if _, _, _, errno := films.Create(as(t), "b.mkv", 0, syscall.S_IFREG|0o644, &entry); errno != 0 {
+		t.Fatalf("create: %v", errno)
+	}
+	if _, errno := films.Link(as(t), b.node("Films/a.mkv"), "b.mkv", &entry); errno != syscall.EEXIST {
+		t.Errorf("a link at a name taken: %v, want EEXIST", errno)
+	}
+}
