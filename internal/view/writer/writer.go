@@ -57,6 +57,11 @@ var (
 	// which its reprise may give back to the file (heldName): EBUSY, for the program to try again once the reprise
 	// resolved it.
 	ErrHeld = errors.New("an operation of the view left planned holds that name")
+	// ErrNameLeftThere says that the disk a file's rename is made on holds something at the new name, which the view
+	// presents nothing at, as the copy of a file deleted through the view that waits for its pass: nothing changes,
+	// and as across two filesystems a program copies instead, the copy then made where the name is free (specs.md
+	// §21.2; conformance/models/README.md, flaw 106, the maintainer's remedy of 2026-12-18, "elsewhere").
+	ErrNameLeftThere = errors.New("the disk of that file holds something at the new name")
 )
 
 // Owner is who asks: the owner of what is made.
@@ -373,17 +378,17 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 	var v *catalog.ViewOp
 	var disk string
 	var cached bool
-	avoid := map[string]bool{}
+	p := &avoiding{disks: map[string]bool{}}
 	for {
 		var err error
-		disk, err = w.landing(ctx, path, avoid)
+		disk, err = w.landing(ctx, path, p.disks)
 		if err != nil {
 			return nil, nil, err
 		}
 		cached = disk != ""
 		if !cached {
-			if disk, err = w.placeFor(ctx, path, avoid, 0); err != nil {
-				return nil, nil, err
+			if disk, err = w.placeFor(ctx, path, p.disks, 0); err != nil {
+				return nil, nil, p.failed(err)
 			}
 		}
 		a := asking(who)
@@ -402,7 +407,7 @@ func (w *Writer) Create(ctx context.Context, path string, mode uint32, who Calle
 			}
 			return err //nolint:wrapcheck // ops says what failed
 		})
-		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
+		switch again, ferr := w.elsewhere(ctx, v, err, p); {
 		case ferr != nil:
 			return nil, nil, ferr
 		case again:
@@ -454,11 +459,11 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 	if err := w.free(ctx, path); err != nil {
 		return nil, err
 	}
-	avoid := map[string]bool{}
+	p := &avoiding{disks: map[string]bool{}}
 	for {
-		disk, err := w.placeFor(ctx, path, avoid, 0)
+		disk, err := w.placeFor(ctx, path, p.disks, 0)
 		if err != nil {
-			return nil, err
+			return nil, p.failed(err)
 		}
 		a := asking(who)
 		if err := w.mayCreate(ctx, a, disk, path); err != nil {
@@ -474,7 +479,7 @@ func (w *Writer) Mkdir(ctx context.Context, path string, mode uint32, who Caller
 			st, err = d.MakeUserFolder(path, mode, who.UID, who.GID, w.like(ctx), a.checked(disk))
 			return err //nolint:wrapcheck // ops says what failed
 		})
-		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
+		switch again, ferr := w.elsewhere(ctx, v, err, p); {
 		case ferr != nil:
 			return nil, ferr
 		case again:
@@ -503,11 +508,11 @@ func (w *Writer) Symlink(ctx context.Context, path, target string, who Caller) (
 	if err := w.free(ctx, path); err != nil {
 		return nil, err
 	}
-	avoid := map[string]bool{}
+	p := &avoiding{disks: map[string]bool{}}
 	for {
-		disk, err := w.placeFor(ctx, path, avoid, 0)
+		disk, err := w.placeFor(ctx, path, p.disks, 0)
 		if err != nil {
-			return nil, err
+			return nil, p.failed(err)
 		}
 		a := asking(who)
 		if err := w.mayCreate(ctx, a, disk, path); err != nil {
@@ -523,7 +528,7 @@ func (w *Writer) Symlink(ctx context.Context, path, target string, who Caller) (
 			st, err = d.MakeUserSymlink(path, target, who.UID, who.GID, w.like(ctx), a.checked(disk))
 			return err //nolint:wrapcheck // ops says what failed
 		})
-		switch again, ferr := w.elsewhere(ctx, v, err, avoid); {
+		switch again, ferr := w.elsewhere(ctx, v, err, p); {
 		case ferr != nil:
 			return nil, ferr
 		case again:
@@ -536,20 +541,48 @@ func (w *Writer) Symlink(ctx context.Context, path, target string, who Caller) (
 	}
 }
 
+// avoiding is what placement leaves out of something new the view makes: the disks it went elsewhere from, and taken,
+// what the last of them that held something at its name answered, which the caller is answered when no other disk
+// takes it.
+type avoiding struct {
+	disks map[string]bool
+	taken error
+}
+
+// failed is what a caller is answered when placement finds no disk: that the path is taken, when a disk that held
+// something at it was left out and no other has room, as before the remedy of flaw 106.
+func (p *avoiding) failed(err error) error {
+	if p.taken != nil && errors.Is(err, ErrNoSpace) {
+		return p.taken
+	}
+	return err
+}
+
 // elsewhere says whether something new the view was making goes to another disk: on an NTFS disk, the folder it was to
 // go in, or one on the way, held a name of its key that the catalog has no row of yet (ops.ErrNameCollides), a name a
-// user made there directly or one the view made that no pass took in. The operation is undone, nothing having been
-// made, and placement then leaves that disk out, as the plan leaves out one whose catalog knows such a name (specs.md
-// §15.7, §21.2; conformance/models/README.md, flaw 24, the maintainer's remedy disk-key-look, 2026-11-25).
-func (w *Writer) elsewhere(ctx context.Context, v *catalog.ViewOp, err error, avoid map[string]bool) (bool, error) {
-	if !errors.Is(err, ops.ErrNameCollides) || avoid[v.Disk] {
+// user made there directly or one the view made that no pass took in (specs.md §15.7, §21.2;
+// conformance/models/README.md, flaw 24, the maintainer's remedy disk-key-look, 2026-11-25); or the disk held something
+// at its name, or something that is no folder at the name of a folder above it, which the view presents nothing at
+// (ops.ErrPathTaken), as the copy of a file deleted through the view that waits for its pass (flaw 106, the
+// maintainer's remedy of 2026-12-18, "elsewhere"). The operation is undone, nothing having been made, and placement
+// then leaves that disk out, as the plan leaves out one whose catalog knows such a name.
+func (w *Writer) elsewhere(ctx context.Context, v *catalog.ViewOp, err error, p *avoiding) (bool, error) {
+	taken := errors.Is(err, ops.ErrPathTaken)
+	if !taken && !errors.Is(err, ops.ErrNameCollides) || p.disks[v.Disk] {
 		return false, nil
 	}
-	w.log.Info("something new through the view goes to another disk: a name of the same key is on this one", "disk", v.Disk, "path", v.Path, "error", err)
+	why := "a name of the same key is on this one"
+	if taken {
+		why = "this one holds something at its name that the view does not present"
+	}
+	w.log.Info("something new through the view goes to another disk: "+why, "disk", v.Disk, "path", v.Path, "error", err)
 	if ferr := w.finish(ctx, v, err); ferr != err { //nolint:errorlint // the very error given back says the journal took it
 		return false, ferr
 	}
-	avoid[v.Disk] = true
+	p.disks[v.Disk] = true
+	if taken {
+		p.taken = err
+	}
 	return true, nil
 }
 
@@ -1117,8 +1150,10 @@ func (w *Writer) Link(ctx context.Context, from, to string, who Caller) (*view.N
 	})
 	switch {
 	case errors.Is(err, ops.ErrNameRefused), errors.Is(err, ops.ErrNoLink), errors.Is(err, ErrNoHandle), errors.Is(err, ops.ErrPathTaken):
-		// What the disk holds at the new name, as a stale copy the view does not present, takes it there too.
-		return nil, fmt.Errorf("%w: %w", ErrCrossDisk, err)
+		// What the disk holds at the new name, as a stale copy the view does not present, takes it there too. Not wrapped:
+		// the view answers EXDEV for them all, as §21.2 says, and a path taken or a name refused would answer EEXIST or
+		// EINVAL (flaw 106).
+		return nil, fmt.Errorf("%w: %s", ErrCrossDisk, err.Error())
 	case err != nil:
 		return nil, err
 	}
@@ -1743,7 +1778,14 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 			if err := w.journal(ctx, v, who); err != nil {
 				return err
 			}
-			return w.finishRename(ctx, d, v, w.renameOn(ctx, d, v, c))
+			err := w.finishRename(ctx, d, v, w.renameOn(ctx, d, v, c))
+			if errors.Is(err, ops.ErrPathTaken) {
+				// The disk holds something at the new name, which the view presents nothing at, as the copy of a file
+				// deleted through the view that waits for its pass: as across two filesystems, a program copies, the
+				// copy then made where the name is free (flaw 106, "elsewhere"). Before, EEXIST.
+				return fmt.Errorf("%w: %s", ErrNameLeftThere, err.Error())
+			}
+			return err
 		}
 		if trash == disk {
 			return w.replace(ctx, d, d, from, to, key, who, c, c)

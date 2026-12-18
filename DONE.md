@@ -2,6 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 106 and 107, 2026-12-18
+
+Both found while killing `parallel.go`'s lived mutants (`internal/view/writer`), each put to the maintainer the turn it was found, with its remedies (`conformance/models/README.md`, Flaws 106 and 107).
+
+- **Flaw 106**, "elsewhere" (his answer of about 01:55 UTC): a file deleted through the view, its other copy waiting for the pass, made again at its name before that pass, answered `EEXIST` while `stat` answered `ENOENT`, as did a folder, a symbolic link and an atomic save's rename there. Now something new a disk refuses for something at its name, which the view presents nothing at, or for something that is no folder at a folder's name on the way, goes to another disk, each try undone (`writer.elsewhere`, `avoiding`); only when every disk holds the name is the path taken, as before. A file's rename onto such a name on its own disk answers `EXDEV` (`ErrNameLeftThere`), and a hard link onto it `EXDEV` too, as §21.2 said and the view did not, the writer's `ErrCrossDisk` wrapping the disk's answer, which `fusefs.errnoOf` read first. Tests: `TestSomethingNewGoesWhereItsNameIsFree` (`internal/view/writer/elsewhere_test.go`); `TestAFileMadeAgainThroughTheViewAtANameItDeletedGoesWhereTheNameIsFree` and `TestAFileMadeThroughTheViewAtTheOldNameOfARenameGoesWhereTheNameIsFree` (`internal/jobs/viewmadeagain_test.go`), each failing first; `TestTheErrnoOfAWrite` gained `ErrNameLeftThere`. Choices made alone, lines 233 to 236 below.
+- **Flaw 107**, "the view's journal" (his answer of about 10:15 UTC): there before flaw 106's remedy, found checking it on three disks. A file deleted through the view, made again through it on a disk that holds no copy of it before a pass decided the deletion, was a conflict with the version deleted, and neither operation of the view was ever taken in. Now the walk takes such a copy for the file made again when the view's journal holds the deletion, `done`, then the creation on that disk, `done` or `open`, neither taken in, as made-again-replaces does for a deletion decided (`catalog.writeCopies`): the pass decides a change, the version deleted goes to the trash, `overwritten`, on every disk, and both operations are taken in. Test: `TestAFileMadeAgainThroughTheViewOnADiskWithNoCopyIsThatFileMadeAgain`, failing first. In the model, `Replication.tla`: `ViewMadeAgain`, `FalseConflict` for this form, `WalkCommit`'s `again`; the instances `FlawViewMadeAgainElsewhere` (`NoFalseConflict`) and `FlawViewMadeAgainElsewhereLive` (`EventuallyViewTaken`, `EventuallySettled`), each failing without the remedy, pass. Choice made alone, line 237 below.
+
+`specs.md` §15.10 and §21.2 say both remedies; their fingerprints renewed, the models that cite them reread: only `Replication.tla` makes and deletes files through the view, the others unchanged. Its 44 instances, the two new ones included, `test/tla/run.sh`, 2 workers, 28 min: each gave what it expects.
+
+The choices made alone (`CONFIRM.md`, lines 233 to 237), the four marked put to the maintainer at once, in one dialog, at about 11:15 UTC; he confirmed each, the recommended option:
+
+- 233 [data]: a disk that holds something that is no folder at a folder's name on the way is left out too, and a rename there answers `EXDEV` too: confirmed.
+- 234 [contract]: when every disk that has room holds the name, `EEXIST`, as before, not `ENOSPC`: confirmed.
+- 235 [contract]: a hard link onto a name its disk holds, or whose name the disk refused as it ran, answers `EXDEV`, as §21.2 says: confirmed.
+- 236: each try that goes elsewhere undone with a line of the log at Info, as flaw 24's: waits in `CONFIRM.md`.
+- 237 [data]: the creation counts while its file is still open through the view (`open`), the deletion only once `done`: confirmed.
+
 ## `view/writer`'s floor raised to 96/90, 2026-12-18
 
 Its lived mutants of the measure of `view` of 2026-12-15 (838f393b) worked (DONE.md, 2026-12-17), `view/writer` measured again with `test/ci/mutation.sh` on a tree of 9af8d0cb (1 h 4 min, under load): 861 killed, 45 lived of which 17 named, 89 not covered, 2 timed out; 96.85 % and 91.06 %. Its floor in `test/ci/gates.txt` goes from 74/89 to 96/90, margins 7 and 10 mutants, as 97 and 91 would leave none. The 28 unnamed lived (`parallel.go` 12, `writer.go` 9, `reprise.go` 5, `move.go` 2) are in TODO.md; the log is `bin/resume/out/mut-9af8d0cb-internal-view-writer.log`.

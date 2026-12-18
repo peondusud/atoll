@@ -22,6 +22,7 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 - on 2026-12-12, at about 18:55 UTC, every line this register then held: lines 145 to 149, 154, 156 and 157, made alone since his answers of about 14:00 UTC, none of data or a contract, 145 and 146 by their entry and the rest in a block. `DONE.md`, "The maintainer's answers of 2026-12-12, at about 18:55 UTC".
 - on 2026-12-13, at about 07:35 UTC, every line this register then held: lines 158 to 168, made alone since his answers of 2026-12-12, at about 18:55 UTC, the three marked [data] (165, 166 and 168) by entry and the eight others in a block. `DONE.md`, "The maintainer's answers of 2026-12-13, at about 07:35 UTC".
 - on 2026-12-17, at about 21:35 UTC, every line this register then held: lines 169 to 232 but those answered before (187, 190 to 194, 218 and 228), made alone from 2026-12-15 to 2026-12-17, those marked [data] or [contract] by entry, in seven dialogs, and the rest in a block. `DONE.md`, "The maintainer's answers of 2026-12-17, at about 21:35 UTC".
+- on 2026-12-18, at about 11:15 UTC, lines 233, 234, 235 and 237, marked, by entry, in one dialog, each the recommended option; 236 waits. `DONE.md`, "Flaws 106 and 107, 2026-12-18".
 
 ## Part 1: questions and limits that are his
 
@@ -29,6 +30,8 @@ Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
-Nothing waits here.
+Made on 2026-12-18 while building the remedies of flaws 106 and 107 (`DONE.md`, "Flaws 106 and 107, 2026-12-18"):
 
-The lines go on from 233: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives.
+236. Flaw 106: each try that goes elsewhere is undone in the journal with a line of the log at Info, as flaw 24's are. Else: no line.
+
+The lines go on from 238: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`.

@@ -179,7 +179,9 @@ type Walk struct {
 // MadeAgain is a copy a walk found where its disk had no row, at the path of a file in no conflict and not corrupt
 // whose deletion is decided and waits for a trash job deleted, queued or running: the file made again, a change of that
 // file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
-// the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). Its row holds what
+// the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). So is one whose
+// file Atoll's own view deleted and then made again on that disk, the view's journal saying so, before a pass decided
+// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2). Its row holds what
 // the walk found but its file key and its change time, NULL: every look finds it replaced, and no read takes it for
 // the file's (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the
 // walk found, the look of a copy replaced that the pass decides on.
@@ -306,9 +308,15 @@ func writeModes(ctx context.Context, tx *sql.Tx, disk string, modes []CopyMode) 
 // which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
 func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, again *[]MadeAgain) error {
 	// The file's state says whether it is in conflict, or corrupt, which holds the conflict (specs.md §4), and the jobs
-	// whether its deletion is decided and waits for a trash job (made-again-replaces).
-	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND EXISTS(SELECT 1 FROM jobs j
+	// whether its deletion is decided and waits for a trash job (made-again-replaces); or the view's journal, whether it
+	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
+	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
+	// (the view's journal, flaw 107).
+	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
+		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.lpath = u.lpath AND c.id > u.id
+		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
+			AND c.kind = 'create' AND c.disk_id = ? AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
 		FROM files f WHERE f.lpath = ?`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
@@ -370,7 +378,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		c := &copies[i]
 		var id, size int64
 		var leaving, made bool
-		err := find.QueryRowContext(ctx, []byte(c.Path)).Scan(&id, &size, &leaving)
+		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &leaving)
 		switch {
 		case err == nil:
 			var running bool
