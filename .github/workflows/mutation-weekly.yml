@@ -60,6 +60,10 @@ jobs:
             name: daemon
           - package: ./internal/view/writer
             name: view-writer
+          # Gated on 2026-12-18 (test/ci/gates.txt), its run leaving out view/writer, which has a job of its own: 1 h 02 at
+          # 10 workers locally.
+          - package: ./internal/view
+            name: view
           - package: ./cmd/atoll
             name: cmd-atoll
     steps:

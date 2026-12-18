@@ -101,11 +101,15 @@ mutation ./internal/jobs 98 93
 # 9af8d0cb (2026-12-17), its measured lived mutants killed or named: 96.85 % and 91.06 % (861 killed, 28 unnamed lived,
 # 17 named, 89 not covered, 2 timed out), margins 7 and 10, as 97 and 91 would leave none; raised again on e6a54993
 # (2026-12-18), 99.44 % and 91.52 % (893 killed, 5 unnamed lived, 19 named, 85 not covered, 2 timed out), margins 3
-# and 5; its 5 unnamed lived are killed or named since.
+# and 5; its 5 unnamed lived are killed or named since. view, gated so too since 2026-12-18 (the maintainer,
+# 2026-12-17, "Les deux"), its run leaving out view/writer, which has its own gate (test/ci/mutation.sh): measured on
+# ae602a46, 10 workers, 1 h 02, 98.89 % and 94.31 % (980 killed, 11 unnamed lived, 20 named, 61 not covered, 3 timed
+# out), margins 9 and 3; its 11 unnamed lived are killed or named since, and 20 of its not covered reached.
 mutation ./internal/fsx 89 88
 mutation ./internal/disks 81 94
 mutation ./internal/catalog 91 88
 mutation ./internal/daemon 76 92
+mutation ./internal/view 98 94
 mutation ./internal/view/writer 99 91
 mutation ./cmd/atoll 85 92
 #
