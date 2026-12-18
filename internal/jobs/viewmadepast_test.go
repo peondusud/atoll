@@ -202,9 +202,11 @@ func TestTheViewMakesNothingAtANameItsOwnFolderHoldsOnADiskItCannotRead(t *testi
 // its first: Shows/D/x.mkv on t1 and t2; the view renames Shows/D to Shows/E on both, then makes a folder at Shows/D,
 // on one disk; the view's removal of that folder fails there, the disk lost, and stays planned; the view's check
 // resolves it undone, the folder still at Shows/D on that disk (writer.resolve, "rmdir-reached"; before, done, as every
-// folder's removal). The view refuses to make Shows/D again, its look finding its own folder there, and its passes
-// take the rename in only once the catalog holds Shows/E/x.mkv. The second folder on the other disk, TLC's trace in
-// FlawViewRmdirLostMadePast, is TestAFolderTheViewMadeWhoseRemovalADiskLostLeftPlannedStaysTheViewsOwn.
+// folder's removal). The view presents nothing at Shows/D: made again through it, the folder goes to the other disk,
+// where its name is free, as TLC's trace in FlawViewRmdirLostMadePast has it (flaw 106, "elsewhere"; before, the view
+// refused, its look finding its own folder there, as stat answered that nothing was there). Its passes take the
+// rename in only once the catalog holds Shows/E/x.mkv. The trace with the second folder placed on the other disk at
+// once is TestAFolderTheViewMadeWhoseRemovalADiskLostLeftPlannedStaysTheViewsOwn.
 func TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheRenameUntilTheCatalogFollows(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {
@@ -235,9 +237,17 @@ func TestAFolderTheViewMadeAtTheOldNameWhoseRemovalADiskLostLeftPlannedHoldsTheR
 	if open := b.openViewOps(); len(open) != 3 || open[2].State != "planned" {
 		t.Fatalf("the removal is not left planned: %+v", open)
 	}
-	// The view's look finds the folder still there on the first disk: making it again is refused there.
-	if _, err := b.viewOf().Mkdir(t.Context(), "Shows/D", 0o755, viewer); err == nil {
-		t.Error("the view made Shows/D again while its own folder is there")
+	// The view presents nothing at Shows/D: made again, the folder goes to the other disk, its own folder left on the
+	// first.
+	second := "t2"
+	if first == "t2" {
+		second = "t1"
+	}
+	if _, err := b.viewOf().Mkdir(t.Context(), "Shows/D", 0o755, viewer); err != nil {
+		t.Fatalf("Shows/D not made again: %v", err)
+	}
+	if !b.exists(second, "media/Shows/D") {
+		t.Errorf("Shows/D made again elsewhere than on %s", second)
 	}
 	if err := b.viewOf().Reprise(t.Context()); err != nil {
 		t.Fatal(err)
