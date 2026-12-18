@@ -23,11 +23,12 @@ import (
 // invariant 14's exception; the maintainer's decision 6 of 2026-12-09). A program writes through the view into each,
 // as the view lets it, and the writes go into those copies: one has its chunk written back as the film holds it, the
 // other is saved over with another cut. A pass decides nothing of a corrupt file (§15.4), and the view's writes wait.
-// atoll repair settles both (§16.1): the first, read whole, holds its film, and stays, verified, its file no longer
-// corrupt; the second is another version, its file a conflict, every version kept and nothing written to the disk.
-// Either row takes what the look found, so that the next pass takes in what the view journaled, and the view presents
-// what each copy holds. On each filesystem and driver; on btrfs, which checks its own data, the rotted chunk cannot be
-// read, through the view as on the disk.
+// The next scrub takes both again, as the view wrote into them (§16, flaw 108 of conformance/models/README.md), and
+// settles them (§16.1): the first, read whole, holds its film, and stays, verified, its file no longer corrupt; the
+// second is another version, its file a conflict, every version kept and nothing written to the disk. Either row takes
+// what the look found, so that the next pass takes in what the view journaled, the view presents what each copy holds,
+// and renames the folder above the other cut. On each filesystem and driver; on btrfs, which checks its own data, the
+// rotted chunk cannot be read, through the view as on the disk.
 func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 	needRoot(t)
 	for _, tc := range repairDrivers {
@@ -146,20 +147,17 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 				t.Errorf("%s writes of the view wait, want 2", got)
 			}
 
-			// No scrub takes them again, as their files have no other copy (§16): flaw 108 of conformance/models/README.md,
-			// open. atoll repair settles each before it looks for a healthy copy (§16.1): the copy put right is verified, the
-			// other cut is another version, its file a conflict, every version kept and nothing written to the disk.
-			out, err := jobs.Repair(t.Context(), b.db, b.config, b.machine, jobs.RepairOptions{Apply: true})
-			mustDo(t, err)
-			var outcomes []string
-			for _, item := range out.Items {
-				outcomes = append(outcomes, item.Path+" "+item.Outcome)
-			}
-			if want := []string{cut + " conflict", put + " verified"}; !slices.Equal(outcomes, want) || out.Partial {
-				t.Fatalf("the repair: %v, partial %t, want %v", outcomes, out.Partial, want)
+			// The next scrub takes both again, as the view wrote into them (§16; flaw 108 of conformance/models/README.md,
+			// the maintainer's remedy of 2026-12-18), and settles each as a corrupt copy that changed (§16.1): the copy put
+			// right is kept, verified, the other cut is another version, its file a conflict, every version kept and nothing
+			// written to the disk.
+			vd = scrubOf(t, b)
+			if !slices.Equal(vd.Again, both) || !slices.Equal(vd.Kept, []string{put}) || !slices.Equal(vd.Conflict, []string{cut}) ||
+				len(vd.Corrupt)+len(vd.Repaired)+len(vd.Quarantined) != 0 {
+				t.Fatalf("the scrub that takes them again: %+v", vd)
 			}
 			if got := states(); got != "Films/new.mkv ok conflict 0, put.mkv ok unprotected 1" {
-				t.Errorf("after the repair: %s", got)
+				t.Errorf("after the scrub that takes them again: %s", got)
 			}
 			if got := b.text("SELECT count(*) FROM trash"); got != "0" {
 				t.Errorf("%s entries in the trash: a version went", got)
@@ -179,6 +177,10 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 				if got, err := os.ReadFile(filepath.Join(point, name)); err != nil || string(got) != want {
 					t.Errorf("the view reads %d bytes of %s, %v, want %d", len(got), name, err, len(want))
 				}
+			}
+			// Nothing waits below the other cut's folder any more: the view renames it.
+			if err := os.Rename(filepath.Join(point, "Films"), filepath.Join(point, "Movies")); err != nil {
+				t.Errorf("the folder renamed through the view: %v", err)
 			}
 		})
 	}

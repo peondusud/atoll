@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 108's remedy, 2026-12-18
+
+- The maintainer's remedy (a), "journaled write taken again" (about 17:05 UTC): a scrub of its disk takes a file's last copy, corrupt, no copy `ok` or `surplus` of it left on any disk, again when the view wrote into it, a `write` or an `xattr` `done` and not taken in at its path on its disk (`jobs.scrubber.leftInRoot`, `viewWroteIntoLast`; `catalog.ViewWroteInto`), and settles it as a corrupt copy that changed (§16.1); the next pass takes the view's write in. The catalog says which, so no disk is opened for nothing. A write through mergerfs or on the disk itself stays for `atoll repair`.
+- Tests: `TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain` (`internal/jobs/lastcorruptview_test.go`), put right and another version, failing first; `TestAFilesLastCopyCorruptWithNothingOfTheViewWaitingIsNotTakenAgain`, a write taken in already, or none, takes nothing again; `TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt` (`test/loopdev`) back in the form it first had, the scrub taking both copies again, and the folder above the other cut renamed through the view once the pass took the writes in.
+- `specs.md` §16 says it; its fingerprint renewed, the models that cite it reread and unchanged (`Trash.tla`, `Scrub.tla`, `Rebuild.tla`, `Adoption.tla`, `TrashRenamed.tla`): only `Scrub.tla` takes a corrupt copy again, one that did not change, with no view's journal.
+- Choices made alone: `CONFIRM.md`, lines 238 and 239.
+
 ## A write through the view into a file's last copy, corrupt, on loop devices, and flaw 108, 2026-12-18
 
 - `TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt` (`test/loopdev/viewcorrupt_test.go`): two files of one copy each, a chunk of each rotted on the device; the scrub finds both corrupt with nothing to mend them from and leaves them; Atoll's own view presents them, read as the disk gives them (`EIO` on btrfs); a program writes into each through the view, the chunk written back as the film held it, or another cut saved over it, and the writes go into those copies; a pass decides nothing of them; `atoll repair` settles both, one verified, the other a conflict, nothing written to the disk; the next pass takes the view's writes in. It passes on ext4, XFS, btrfs, ntfs3, `ntfs`, ntfs-3g and lowntfs-3g, on Linux 6.12 and 7.3 (the `ntfs` driver on 7.3 alone). A first run of mainline's guest panicked at boot, in `enqueue_task_fair`, before any test; run again, it passed.

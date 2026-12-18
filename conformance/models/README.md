@@ -498,7 +498,7 @@ The candidate remedies:
 - (c) **"read only"**: Atoll's own view opens a file's last copy, corrupt, for reading only; a write, a truncation, a change of its times, mode or attributes answers `EROFS`, a rename and a deletion still go. Decision 6's write into the copy is undone.
 - (d) **a limit written in §16 and §21.2**: `atoll repair` by hand settles it, and the alert says so.
 
-The remedy, (a), chosen by the maintainer on 2026-12-18 (about 17:05 UTC), to build.
+The remedy, (a), chosen by the maintainer on 2026-12-18 (about 17:05 UTC), in the code (`jobs.scrubber.leftInRoot`, `viewWroteIntoLast`; `catalog.ViewWroteInto`): a scrub of its disk takes such a copy again when the view's journal holds a `write` or an `xattr` of it, `done` and not taken in, at its path on its disk, and `takeAgain` settles it as before. Tests: `TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain` (`internal/jobs`), failing first, and `TestAFilesLastCopyCorruptWithNothingOfTheViewWaitingIsNotTakenAgain`; the loop-device case above, in its first form. No model changes: `Scrub.tla` takes again only a corrupt copy that did not change, and holds no view's journal; `Conflicts.tla` starts from a file with a healthy copy.
 
 ### Observation 21, 2026-12-10: a folder Atoll made for a rename that then is not made stays, empty
 

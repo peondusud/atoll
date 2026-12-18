@@ -34,4 +34,9 @@ Made on 2026-12-18 while building the remedies of flaws 106 and 107 (`DONE.md`, 
 
 236. Flaw 106: each try that goes elsewhere is undone in the journal with a line of the log at Info, as flaw 24's are. Else: no line.
 
-The lines go on from 238: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`.
+Made on 2026-12-18 while building the remedy of flaw 108 (`DONE.md`, "Flaw 108's remedy, 2026-12-18"):
+
+238. Flaw 108: the scrub takes a file's last copy, corrupt, again for an operation of the view that wrote into it, `write` (its data, its size, its times or its mode) or `xattr`, `done`, at the copy's own path on its disk; a write still open waits for its close, and a rename, a replacement or a deletion through the view does not count. Else: any operation of the view not taken in at its path.
+239. Flaw 108: only §16 says it; §21.2, which says the view presents the copy, is left as it is. Else: §21.2 says too that the next scrub takes the copy again.
+
+The lines go on from 240: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`.

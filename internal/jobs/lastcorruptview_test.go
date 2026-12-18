@@ -1,0 +1,114 @@
+package jobs
+
+import (
+	"slices"
+	"testing"
+)
+
+// Flaw 108 of conformance/models/README.md, the maintainer's remedy of 2026-12-18, "journaled write taken again": a
+// file's last copy, corrupt, that Atoll's own view presents and a program wrote into through it, is taken again by the
+// next scrub of its disk, as the view journaled an operation at its path that no pass has taken in, and settled as
+// §16.1 settles a corrupt copy that changed: verified when it holds its file's content again, another version
+// otherwise, its file a conflict. The next pass then takes the view's write in (specs.md §16, §16.1, §21.2). Before,
+// no scrub took it again, as its file has no other copy, the view's write waited for good, and so did a rename through
+// the view of any folder above it, until atoll repair by hand.
+func TestAWriteThroughTheViewIntoAFilesLastCopyCorruptIsTakenAgain(t *testing.T) {
+	const another = "another cut, of its length"
+	for _, tc := range []struct {
+		name, write, kept, conflict, states string
+	}{
+		{"put right", healthyFilm, "Films/a.mkv", "", "ok unprotected 1"},
+		{"another version", another, "", "Films/a.mkv", "ok conflict 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n", "t1", "t2")
+			b.write("t1", "Films/a.mkv", healthyFilm)
+			b.scan(true)
+			b.now += int64(month)
+			b.rot("t1", "Films/a.mkv", rottenFilm)
+			if t1 := diskOf(b.scrub(ScrubOptions{Apply: true, Quarantine: true}), "t1"); !slices.Equal(t1.Corrupt, []string{"Films/a.mkv"}) ||
+				!slices.Equal(t1.Kept, []string{"Films/a.mkv"}) {
+				t.Fatalf("the first scrub: %+v", *t1)
+			}
+			states := func() string {
+				return b.text("SELECT c.state || ' ' || f.state || ' ' || (c.verified_ns IS NOT NULL) FROM copies c JOIN files f ON f.id = c.file_id")
+			}
+			// What the view writes has the times of the wall clock.
+			b.realClock()
+			w, tree := b.viewOf(), b.treeOf()
+			n, err := tree.Lookup(t.Context(), "Films/a.mkv")
+			if err != nil || n == nil || n.Disk != "t1" {
+				t.Fatalf("the view presents %+v (%v), want the last copy, corrupt", n, err)
+			}
+			f, err := w.Open(t.Context(), "Films/a.mkv", n, viewer)
+			if err != nil {
+				t.Fatalf("open to write: %v", err)
+			}
+			if _, err := f.WriteAt([]byte(tc.write), 0); err != nil {
+				t.Fatal(err)
+			}
+			_ = f.Close()
+			if got := b.read("t1", "Films/a.mkv"); got != tc.write {
+				t.Fatalf("the copy holds %q", got)
+			}
+			// A pass decides nothing of a corrupt file (specs.md §15.4): the view's write waits.
+			b.pass()
+			if got := states(); got != "corrupt corrupt 0" {
+				t.Errorf("after a pass: %s", got)
+			}
+			if open := b.openViewOps(); len(open) != 1 {
+				t.Errorf("the view's operations waiting: %+v, want its write", open)
+			}
+
+			b.now += int64(month)
+			t1 := diskOf(b.scrub(ScrubOptions{Apply: true, Quarantine: true}), "t1")
+			if !slices.Equal(t1.Again, []string{"Films/a.mkv"}) || len(t1.Corrupt)+len(t1.Repaired)+len(t1.Quarantined) != 0 ||
+				!slices.Equal(t1.Kept, nonEmpty(tc.kept)) || !slices.Equal(t1.Conflict, nonEmpty(tc.conflict)) {
+				t.Fatalf("the scrub that takes it again: %+v", *t1)
+			}
+			if got := states(); got != tc.states {
+				t.Errorf("after the scrub that takes it again: %s, want %s", got, tc.states)
+			}
+			if b.count("SELECT count(*) FROM trash") != 0 || b.read("t1", "Films/a.mkv") != tc.write {
+				t.Error("the version written through the view went")
+			}
+			b.pass()
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("not taken in: %+v", open)
+			}
+			if got := b.presented("Films/a.mkv"); got != "t1" {
+				t.Errorf("the view presents Films/a.mkv from %q", got)
+			}
+		})
+	}
+}
+
+// A file's last copy, corrupt, at whose path the view journaled nothing, or only what a pass took in, stays as it is,
+// as §16 says: no later scrub takes it, and its disk is not opened for it.
+func TestAFilesLastCopyCorruptWithNothingOfTheViewWaitingIsNotTakenAgain(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n", "t1", "t2")
+	b.write("t1", "Films/a.mkv", healthyFilm)
+	b.write("t1", "Films/b.mkv", healthyFilm)
+	b.scan(true)
+	b.now += int64(month)
+	b.rot("t1", "Films/a.mkv", rottenFilm)
+	b.rot("t1", "Films/b.mkv", rottenFilm)
+	b.scrub(ScrubOptions{Apply: true, Quarantine: true})
+	// A write through the view at another file's path, b.mkv's, that a pass took in: nothing waits there.
+	b.exec("INSERT INTO view_ops (kind, state, disk_id, lpath, folder, at_ns, taken_ns) VALUES ('write', 'done', 't1', CAST('Films/b.mkv' AS BLOB), 0, 1, 2)")
+	b.now += int64(month)
+	if t1 := diskOf(b.scrub(ScrubOptions{Apply: true, Quarantine: true}), "t1"); len(t1.Again)+len(t1.Kept)+len(t1.Conflict) != 0 {
+		t.Errorf("the next scrub: %+v", *t1)
+	}
+	if got := b.text("SELECT group_concat(c.state || ' ' || f.state, ', ') FROM copies c JOIN files f ON f.id = c.file_id"); got != "corrupt corrupt, corrupt corrupt" {
+		t.Errorf("the copies and their files: %s", got)
+	}
+}
+
+// nonEmpty gives a list of the one path given, or none for "".
+func nonEmpty(path string) []string {
+	if path == "" {
+		return nil
+	}
+	return []string{path}
+}

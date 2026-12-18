@@ -318,6 +318,20 @@ func MovePlannedAt(ctx context.Context, db *sql.DB, disk, path string) (bool, er
 	return planned, err
 }
 
+// ViewWroteInto says whether the view wrote into the file at a path on a disk, its data or its attributes, an
+// operation done that no pass has taken in: a file's last copy, corrupt, there is then taken again by the scrub of its
+// disk (specs.md §16; conformance/models/README.md, flaw 108, the maintainer's remedy of 2026-12-18, "journaled write
+// taken again"). A write still open waits for its close.
+func ViewWroteInto(ctx context.Context, db *sql.DB, disk, path string) (bool, error) {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done'
+		AND kind IN ('write', 'xattr') AND folder = 0 AND disk_id = ? AND lpath = ?`, disk, []byte(path)).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return n > 0, nil
+}
+
 // viewTouches says whether an operation of the view no pass has taken in touches a path: at it, above it or below it.
 func viewTouches(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 	return viewAt(ctx, tx, path, "SELECT lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone'")

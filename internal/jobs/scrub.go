@@ -541,8 +541,11 @@ func (s *scrubber) mend(ctx context.Context, d *config.Disk, f *catalog.FileRow,
 // the copies due (specs.md §16): those whose disk can be written to, whose file has another copy ok on a disk that can
 // be read, and, in a scrub that writes, with no operation left planned at their name, which only a reprise resolves
 // (specs.md §17.2). A corrupt copy with nothing to mend it from stays as it is, marked and alerted, and is not taken
-// again; nor is one on a disk that may only be read, which nothing writes to. It reads the catalog alone, so that no
-// disk is opened for it.
+// again; nor is one on a disk that may only be read, which nothing writes to. But a file's last copy, corrupt, no copy
+// ok or surplus of it left on any disk, that Atoll's own view presents and wrote into, its write done and not taken in,
+// is taken again, and settled as a corrupt copy that changed (conformance/models/README.md, flaw 108, the maintainer's
+// remedy of 2026-12-18, "journaled write taken again"): before, the view's write waited for good. It reads the catalog
+// alone, so that no disk is opened for it.
 func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.CorruptCopy, error) {
 	if !s.session.Writable(disk) {
 		return nil, nil
@@ -560,14 +563,23 @@ func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.Corru
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
-		if f == nil || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
-			return c.Disk != disk && c.State == string(solver.CopyOK) && s.session.Readable(c.Disk)
-		}) {
+		if f == nil {
 			continue
 		}
 		at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk })
 		if at < 0 {
 			continue
+		}
+		if !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+			return c.Disk != disk && c.State == string(solver.CopyOK) && s.session.Readable(c.Disk)
+		}) {
+			wrote, err := s.viewWroteIntoLast(ctx, f, disk, f.Copies[at].Place(f))
+			if err != nil {
+				return nil, err
+			}
+			if !wrote {
+				continue
+			}
 		}
 		if s.opts.Apply && s.opts.Quarantine {
 			planned, err := catalog.PlannedAt(ctx, s.db, disk, f.Copies[at].Place(f))
@@ -581,6 +593,22 @@ func (s *scrubber) leftInRoot(ctx context.Context, disk string) ([]catalog.Corru
 		left = append(left, cc)
 	}
 	return left, nil
+}
+
+// viewWroteIntoLast says whether a corrupt copy at a place on a disk is its file's last copy, corrupt, no copy ok or
+// surplus of it left on any disk, so that Atoll's own view presents it (specs.md §21.2), and whether the view wrote
+// into it, its write done and not taken in (flaw 108).
+func (s *scrubber) viewWroteIntoLast(ctx context.Context, f *catalog.FileRow, disk, place string) (bool, error) {
+	if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		return c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus)
+	}) {
+		return false, nil
+	}
+	wrote, err := catalog.ViewWroteInto(ctx, s.db, disk, place)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return wrote, nil
 }
 
 // takeAgain takes a corrupt copy an earlier scrub left in the root as this scrub takes one it finds corrupt, with no
