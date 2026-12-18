@@ -112,6 +112,7 @@ func TestARemovalOfTheViewIsTakenInOnceTheFolderItKeyedIsGone(t *testing.T) {
 	}{
 		{"another folder there", "7", "8", nil, true},
 		{"its inode, born after the removal", "7", "7", int64(20), true},
+		{"its inode, born at the removal's very time", "7", "7", int64(12), false},
 		{"its folder still there", "7", "7", int64(5), false},
 		{"its inode, no creation time", "7", "7", nil, false},
 		{"a folder where it keyed nothing", "", "7", int64(5), true},
