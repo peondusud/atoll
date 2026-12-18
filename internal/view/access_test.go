@@ -112,3 +112,20 @@ func TestProcStatusVectors(t *testing.T) {
 		}
 	}
 }
+
+// A check reads of a node its kind, its owner, and its mode's permissions with setuid, setgid and sticky, never the
+// bits of its type (AttrsOf).
+func TestACheckReadsTheModesPermissionsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		n    Node
+		want Attrs
+	}{
+		{Node{Kind: NodeFile, Mode: syscall.S_IFREG | 0o644, UID: 1000, GID: 100}, Attrs{Kind: NodeFile, Mode: 0o644, UID: 1000, GID: 100}},
+		{Node{Kind: NodeDir, Mode: syscall.S_IFDIR | 0o1777}, Attrs{Kind: NodeDir, Mode: 0o1777}},
+		{Node{Kind: NodeFile, Mode: 0o6755, UID: 7}, Attrs{Kind: NodeFile, Mode: 0o6755, UID: 7}},
+	} {
+		if got := AttrsOf(&tc.n); got != tc.want {
+			t.Errorf("%+v: %+v, want %+v", tc.n, got, tc.want)
+		}
+	}
+}
