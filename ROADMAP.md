@@ -25,7 +25,7 @@ A milestone is reached when its phase and every phase before it are done.
 What stands between the code as it is and a core the maintainer can call rock solid. Each part is a list of tasks in TODO.md.
 
 - **The models (TLA+).** Liveness for every module that checks safety alone or nearly, a `Flaw*` configuration shown to find its flaw again with its remedy out, a power cut and a crash of the daemon in `ViewNames.tla`, and the gaps the models' README names. Every flaw a model finds is recorded and put to the maintainer, then fixed with his remedy, a failing test first.
-- **The mutation gates.** The six packages gated on 2026-12-13 at their measures, `view/writer` and `daemon` the lowest, raised as the mutants that live are killed; `internal/view` and `internal/alerts`, which have no gate yet, measured.
+- **The mutation gates.** `fsx`, `disks`, `catalog` and `cmd/atoll`, gated at their measures, raised as the mutants that live are killed; the weekly run seen to pass on every gate.
 - **The tests the Rust version needs.** The loop-device tests driven through the binary alone, as break glass is, and `atoll mount` in the scenarios.
 - **Soaks.** A soak of 24 hours on the code of each release, its peak under the 200 MB of §26.
 - **The maintainer's own hardware.** The notifications on his claimed Plex, its libraries on the merged view; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges; the remount of a USB disk that resets; the SSD cache on a real SSD and copies at once on his disks; the UPS through NUT; the NTFS measures that need Windows.
