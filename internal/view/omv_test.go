@@ -84,6 +84,11 @@ func TestOMVName(t *testing.T) {
 		{"/srv/mergerfs", "mergerfs", false},
 		{"/mnt/mergerfs/media", "media", false},
 		{"/srv/pool-été", "home-media", false},
+		{"/srv/mergerfs/zZ09aA", "zZ09aA", true},
+		{"/srv/mergerfs/{pool", "home-media", false},
+		{"/srv/mergerfs/pool@", "home-media", false},
+		{"/srv/mergerfs/[pool", "home-media", false},
+		{"/srv/mergerfs/:pool", "home-media", false},
 	} {
 		if name, there := OMVName(tc.mount, "home-media"); name != tc.name || there != tc.there {
 			t.Errorf("%s: got %s, %v, want %s, %v", tc.mount, name, there, tc.name, tc.there)
