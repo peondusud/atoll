@@ -95,8 +95,7 @@ func TestAStepThatFailsEndsTheLoop(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		cancel()
-		<-ended
-		t.Fatal("the loop went on past a step that failed")
+		t.Fatalf("the loop went on past a step that failed, and ended with %v once stopped", <-ended)
 	}
 }
 
