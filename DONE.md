@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## `view/writer`'s floor raised to 96/90, 2026-12-18
+
+Its lived mutants of the measure of `view` of 2026-12-15 (838f393b) worked (DONE.md, 2026-12-17), `view/writer` measured again with `test/ci/mutation.sh` on a tree of 9af8d0cb (1 h 4 min, under load): 861 killed, 45 lived of which 17 named, 89 not covered, 2 timed out; 96.85 % and 91.06 %. Its floor in `test/ci/gates.txt` goes from 74/89 to 96/90, margins 7 and 10 mutants, as 97 and 91 would leave none. The 28 unnamed lived (`parallel.go` 12, `writer.go` 9, `reprise.go` 5, `move.go` 2) are in TODO.md; the log is `bin/resume/out/mut-9af8d0cb-internal-view-writer.log`.
+
 ## The next copy in sync is opened at its old name too, 2026-12-18
 
 Found by the same tests of `internal/view/read.go`: the next copy in sync that flaw 9's remedy opens, when the copy presented left its name (a transfer's move to the trash until its commit), was looked for at the path alone; on a disk that missed a folder's rename of the view it sits at its old name, and the open answered that nothing was there, for the window of a pass, where a fall-over from a disk that fails opened it there. Put to the maintainer at once; his remedy at about 00:25 UTC, "(a) Anciens noms aussi": it is opened at its old names too (`view.Tree.nextCopies` gives the names, as `openFallover` does). `TestTheNextCopyInSyncIsOpenedAtItsOldNameOnADiskThatMissedTheRename`, seen failing first; `specs.md` §21.2 says it, its fingerprint renewed; `conformance/models/README.md`, observation 4. With `TestTheNextCopyInSyncIsOpenedWhenThePresentedOneLeftItsName`, they kill read.go's lived mutants of `oldNames` and `nextCopies`; `len(rest.Copies) >= 0` is argued (Present answers nil with no copy left).
