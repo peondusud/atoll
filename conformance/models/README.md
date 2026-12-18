@@ -504,7 +504,7 @@ Its second form, found on 2026-12-18 while the remedy was built, by a test of th
 
 ### Flaw 109: a dry run lists the rename a pass holds for an operation of the view
 
-Found on 2026-12-18 in the code, by a random test that compares each dry run with the pass right after it, not by a model: no model has a dry run. `TestFlaw109ADryRunListsARenameAPassHoldsForTheView` (`internal/jobs/flaws_test.go`, build tag `flaws`) shows it:
+Found on 2026-12-18 in the code, by a random test that compares each dry run with the pass right after it, not by a model: no model has a dry run. `TestADryRunHoldsACopysRenameForTheView` (`internal/jobs/dryview_test.go`) shows it:
 
 1. `b.mkv` on t1 and t2. Through the view, `a.mkv` is renamed to `c.mkv` on t1, whose disk is lost during it: the operation stays planned until the view's reprise.
 2. A user renames `b.mkv` to `c.mkv` on t2, directly. A pass decides the rename, and t1's copy of it waits: a pass's rename waits while an operation of the view planned when the pass began is at either name (§15.12, On each writable disk, step 4).
@@ -516,6 +516,8 @@ The candidate remedies:
 
 - (a) **"view asked too"**, recommended: a dry run asks the view's journal as the pass does, for a copy's rename and a folder's job, and lists neither while it is held. It reads the catalog alone.
 - (b) **a limit written in §15.12** (Output), beside the others: a dry run does not work out what an operation of the view still planned holds.
+
+The remedy, (a), chosen by the maintainer on 2026-12-18 (about 22:46 UTC), in the code (`jobs.pass.viewHolds`, asked by `listOn` and `renameRounds`): a dry run asks `catalog.ViewHoldsRename` with the hold a pass gives, for a copy's rename, for the two of a swap and for a folder's job (`folderHold`, shared with the pass). Tests in `internal/jobs/dryview_test.go`, each comparing the dry run with the pass right after it and each failing first: the case above, a swap held at either of its renames, and a folder's job that goes while its copies follow one by one. On 1,200 random scenarios, the 15 dry runs that listed a rename the pass held no longer do, and none differs otherwise than before. No model changes: none has a dry run.
 
 Two other differences the same test showed are limits §15.12 states already: a copy the dry run's own walk found new, which has no row, and a modification of a file a decision keeps, whose rows still hold what went.
 

@@ -463,11 +463,7 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	// folder, the job carries out no rename of the view of its own, and another holder holds at the job's new name the
 	// folder it keyed there, as a user's rename back stands there (carriedBack, backAt; flaw 50, the maintainer's remedy
 	// of 2026-12-06, "back-carried").
-	hold := &catalog.ViewHold{Chain: job.Chain, Past: job.Past, Back: !job.Chain && !job.Past}
-	if hold.Back {
-		hold.BackAt = p.backAt(ctx, d.ID, job.To)
-	}
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, hold)
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, p.folderHold(ctx, d.ID, job))
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)
@@ -496,6 +492,30 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	p.session.Left(d.ID, job.From)
 	p.record(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeRenamed})
 	return nil
+}
+
+// folderHold says what of the view's journal holds a folder's job on a disk.
+func (p *pass) folderHold(ctx context.Context, disk string, job *catalog.FolderJob) *catalog.ViewHold {
+	hold := &catalog.ViewHold{Chain: job.Chain, Past: job.Past, Back: !job.Chain && !job.Past}
+	if hold.Back {
+		hold.BackAt = p.backAt(ctx, disk, job.To)
+	}
+	return hold
+}
+
+// viewHolds says, for a dry run, that a rename waits for an operation of the view, as a pass reads it right before that
+// rename: a copy's then stays where it is, with nothing to say, and a folder's job goes, its copies following one by
+// one (specs.md §15.12; flaw 109 of conformance/models/README.md, the maintainer's remedy of 2026-12-18, "view asked
+// too"). With no operation of the view open when the dry run began, none holds.
+func (p *pass) viewHolds(ctx context.Context, disk, from, to, key string, hold *catalog.ViewHold) (bool, error) {
+	if len(p.viewOps) == 0 {
+		return false, nil
+	}
+	held, err := catalog.ViewHoldsRename(ctx, p.db, disk, from, to, key, hold)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return held, nil
 }
 
 // backAt gives the inode of the folder each disk but this one, walked or spared by the pass, holds at a queued
@@ -1695,14 +1715,22 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 		if slices.ContainsFunc(whole, func(k catalog.FolderJob) bool { return isAtOrBelow(job.From, k.From) || job.To == k.To }) {
 			continue
 		}
-		ready, _, err := p.folderReady(ctx, d, handle, job)
+		ready, from, err := p.folderReady(ctx, d, handle, job)
 		switch {
 		case errors.Is(err, errLook):
 			waiting = append(waiting, *job)
 			p.operated(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeIOError})
+			continue
 		case err != nil:
 			return err
-		case ready:
+		case !ready:
+			continue
+		}
+		held, err := p.viewHolds(ctx, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.folderHold(ctx, d.ID, job))
+		if err != nil {
+			return err
+		}
+		if !held {
 			whole = append(whole, *job)
 			p.operated(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: OutcomeToRename})
 		}
@@ -1735,7 +1763,11 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 		}
 	}
 	decided := len(plan.trashes)
-	for _, left := range p.renameRounds(d, rest, whole, held) {
+	stayed, err := p.renameRounds(ctx, d, rest, whole, held)
+	if err != nil {
+		return err
+	}
+	for _, left := range stayed {
 		p.operated(Operation{Disk: d.ID, Kind: KindRename, Path: left.row.Place, To: left.row.Target, Outcome: left.outcome})
 		if g := p.guards[d.ID]; left.outcome == trash.OutcomeNameRefused && g != nil && !g.tripped && g.wishes[left.row.FileID] && !onlyAFolderCan(d, left.row.Place, left.row.Target) &&
 			!p.leftAsItIs(d.ID, left.row.Place) {
@@ -1770,9 +1802,13 @@ func isFreed(freed map[string]bool, path string) bool {
 
 // renameRounds takes the rounds a real pass takes: what one rename frees lets another go, and once none can, a swap
 // of two names undoes the first of a cycle, unless held, as a swap through tmp/ is while a rename of the disk is left
-// planned. It says what would rename as it goes, and gives what stays.
-func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) []plannedRename {
+// planned. It says what would rename as it goes, and gives what stays. A rename that could go and waits for the view has
+// nothing to say, and a swap that waits for it leaves both its copies where they are, as in a real pass (viewHolds).
+func (p *pass) renameRounds(ctx context.Context, d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) ([]plannedRename, error) {
 	disk := d.ID
+	waits := func(r *catalog.RenameRow, to string) (bool, error) {
+		return p.viewHolds(ctx, disk, r.Place, to, r.FileKey.String, &catalog.ViewHold{Since: p.viewSince})
+	}
 	freed := map[string]bool{}
 	for i := range whole {
 		freed[whole[i].From] = true
@@ -1787,6 +1823,13 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeAlready})
 					moved = true
 				case r.goOn, r.outcome == trash.OutcomePathTaken && isFreed(freed, r.row.Target):
+					wait, err := waits(r.row, r.row.Target)
+					if err != nil {
+						return nil, err
+					}
+					if wait {
+						continue
+					}
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeToRename})
 					freed[r.row.Place] = true
 					moved = true
@@ -1797,7 +1840,7 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 			rest = stayed
 		}
 		if held {
-			return rest
+			return rest, nil
 		}
 		var stuck []int
 		for k := range rest {
@@ -1807,9 +1850,21 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 		}
 		i, j := findSwap(len(stuck), func(k int) string { return rest[stuck[k]].row.Place }, func(k int) string { return rest[stuck[k]].row.Target })
 		if i < 0 {
-			return rest
+			return rest, nil
 		}
 		r, s := rest[stuck[i]].row, rest[stuck[j]].row
+		for _, one := range []struct {
+			row *catalog.RenameRow
+			to  string
+		}{{r, r.Target}, {s, r.Place}} {
+			wait, err := waits(one.row, one.to)
+			if err != nil {
+				return nil, err
+			}
+			if wait {
+				return rest, nil
+			}
+		}
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: OutcomeToRename})
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: OutcomeToRename})
 		// s takes the place of r, from where it waits for its own target, unless that was it.

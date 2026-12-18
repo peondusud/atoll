@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 109's remedy, 2026-12-18
+
+- Found by a random test that compares each dry run with the pass right after it: `atoll daemon --until-idle --dry-run` said `to-rename` of a copy a pass holds while an operation of Atoll's own view is planned at its names. The maintainer's remedy (a), "view asked too" (about 22:46 UTC): `jobs.pass.viewHolds` asks the view's journal as a pass does, for a copy's rename, the two of a swap and a folder's job, which a dry run then lists copy by copy.
+- Tests: `internal/jobs/dryview_test.go`, three, each compared with the pass right after it, failing first. The random test on 1,200 scenarios: the 15 dry runs that listed a held rename no longer do, no other difference appears.
+- `specs.md` §15.12 (Output) says it; its fingerprint renewed, the models that cite the section unchanged: none has a dry run.
+
 ## Pull request #41 merged, the register emptied, and two modules raised, 2026-12-18
 
 - **The maintainer's answers** (about 20:55 and 22:00 UTC, "Pose les questions"): the register's last lines, 236, 238 and 239, confirmed; pull request #41 to merge, by Claude; Dependabot's two updates to take; the 24 h soak to run once they are in.
