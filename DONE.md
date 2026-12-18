@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Lived mutants of the view's writer, measure of 9af8d0cb, 2026-12-18
+
+The unnamed lived mutants of `view/writer`'s measure of 2026-12-18 (`bin/resume/out/mut-9af8d0cb-internal-view-writer.log`), file by file, each killed by a test or argued in `test/ci/mutation-equivalents.txt`.
+
+- **`parallel.go`**: `internal/view/writer/parallelmore_test.go`, with a bench of three disks (`threeDiskBench`): a path the catalog holds a file at gets no part (138, which flaw 106 was found writing); a disk the view holds no handle on gets none (166), and the plan's part goes to the next disk then; of two parts, the one that fills its disk is dropped and the other handed over whole, whichever comes first in the plan's order, `ordered` putting the small disk first (339, 353, 440); a disk lost that holds nothing of the file leaves its parts (392); a part whose sync fails is dropped (434), with no line saying the journal cannot be written (442, 484). `TestAPartIsDroppedWhenTheOriginalsSizeCannotBeTold` checks the reason the log gives (431). Argued: 385:20, `ARITHMETIC_BASE` and `INVERT_NEGATIVES`, the size `abandon` gives `finish`, which no part reads, every one failed just before.
+- Five rows of `writer.go` in the equivalents file moved to their lines, which flaw 106's code shifted: the CI's lint found them on a2a4afe3.
+
 ## Flaws 106 and 107, 2026-12-18
 
 Both found while killing `parallel.go`'s lived mutants (`internal/view/writer`), each put to the maintainer the turn it was found, with its remedies (`conformance/models/README.md`, Flaws 106 and 107).

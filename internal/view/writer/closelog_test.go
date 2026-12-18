@@ -94,6 +94,8 @@ func TestANewFileClosedIsForgotten(t *testing.T) {
 // nothing says it holds the original whole (Close, finish).
 func TestAPartIsDroppedWhenTheOriginalsSizeCannotBeTold(t *testing.T) {
 	b := parallelBench(t, "", 400)
+	var logged lockedBuffer
+	b.w.log = slog.New(slog.NewTextHandler(&logged, nil))
 	f := b.writeNew("Films/new.mkv", "n")
 	b.machine.setFail(b.mount["t1"], func(call, _ string) error {
 		if call == "fileinfo" {
@@ -108,5 +110,9 @@ func TestAPartIsDroppedWhenTheOriginalsSizeCannotBeTold(t *testing.T) {
 	b.w.Wait()
 	if got := b.partRows(); len(got) != 1 || got[0] != "t2:undone:undone" {
 		t.Errorf("the parts: %v, want the one dropped", got)
+	}
+	// Dropped for the size it could not tell, not for a seal against no size.
+	if text := logged.String(); !strings.Contains(text, "the original's size cannot be told") {
+		t.Errorf("the log gives no such reason:\n%s", text)
 	}
 }
