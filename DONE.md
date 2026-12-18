@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The pass after the view's move that left its copy on a full disk, on loop devices, 2026-12-18
+
+- `TestViewMovesAFileThatRunsOutOfSpace` (`test/loopdev`), its case with no `tmp/` and no inode: the copy the move left stays at its path, and the test went on no further. It now settles twice, as `TestAPassAfterTheViewsMoveKeepsTheCopyLeftOnAFullDiskWithNoTmp` (`internal/jobs`) does: both copies `ok`, the file a conflict, nothing in the trash, the view's create and move waiting, and the view presenting the moved copy; then the disk has room again, `atoll conflicts resolve` keeps the moved copy, sends the copy left to the trash, and the next pass takes the view's operations in.
+- The room comes back through ballast outside the root, 2 MiB written before the file and removed with the files that took the inodes: on Linux 6.12, the inodes alone freed no block for the trash's folders, and the resolve answered `io-error` for that disk, the copy left at its path and the conflict kept, as it should.
+- `test/loopdev` in qemu: Linux 6.12 and 7.3, its three cases each pass.
+
 ## Flaw 108's remedy, 2026-12-18
 
 - The maintainer's remedy (a), "journaled write taken again" (about 17:05 UTC): a scrub of its disk takes a file's last copy, corrupt, no copy `ok` or `surplus` of it left on any disk, again when the view wrote into it, a `write` or an `xattr` `done` and not taken in at its path on its disk (`jobs.scrubber.leftInRoot`, `viewWroteIntoLast`; `catalog.ViewWroteInto`), and settles it as a corrupt copy that changed (§16.1); the next pass takes the view's write in. The catalog says which, so no disk is opened for nothing. A write through mergerfs or on the disk itself stays for `atoll repair`.

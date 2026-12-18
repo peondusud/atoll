@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
@@ -30,7 +31,9 @@ import (
 //     (the maintainer, 2026-12-10), which the view made on that disk when it made a first file there, while the disk
 //     had an inode for it;
 //   - the same on a disk the view made no file on before, which has no tmp/ and no inode to make it: the copy left
-//     stays at its path, beside the moved one, its unlink undone, never removed by an unlink of its name;
+//     stays at its path, beside the moved one, its unlink undone, never removed by an unlink of its name; the pass
+//     that follows keeps both versions as a conflict, the view's operations waiting for it, and atoll conflicts
+//     resolve ends it once the disk has room again;
 //   - with inline_data, a new folder holds its few names in its inode and needs no block, so the trash's folders are
 //     made with no block free, and the copy left goes to the trash, then is purged from there.
 func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
@@ -77,6 +80,11 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(b.keep, "Atoll", "tmp")); tc.first != (err == nil) {
 				t.Fatalf("the small disk's tmp/ before its inodes go: %v, a first file made there: %v", err, tc.first)
+			}
+			if tc.stays {
+				// Ballast outside the root, which the user removes later to give the disk room again: emptied inodes
+				// alone free no block for the trash's folders.
+				mustDo(t, os.WriteFile(filepath.Join(b.keep, "ballast"), bytes.Repeat([]byte{1}, 2<<20), 0o644))
 			}
 			if tc.noInode {
 				fillInodes(t, b.keep, 1)
@@ -140,7 +148,51 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 			}
 
 			if tc.stays {
-				// What a pass makes of two copies that differ is not this test's.
+				// The pass that follows keeps both versions as a conflict, the copy left holding what was written before
+				// the disk filled: no rule tells it from a user's own version. The view's operations wait for the
+				// conflict, and the view presents the moved copy meanwhile; atoll conflicts resolve ends it, once the
+				// disk has room again (specs.md §21.2; TestAPassAfterTheViewsMoveKeepsTheCopyLeftOnAFullDiskWithNoTmp in
+				// internal/jobs).
+				for range 2 {
+					b.settle()
+					if got := b.text("SELECT group_concat(c.disk_id || ' ' || c.state || ' ' || c.created_by, ', ') FROM (SELECT c.* FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'Big.mkv' ORDER BY c.disk_id) c"); got != "k ok user, v ok user" {
+						t.Errorf("the copies the pass recorded: %q", got)
+					}
+					if got := b.text("SELECT state FROM files WHERE CAST(lpath AS TEXT) = 'Big.mkv'"); got != "conflict" {
+						t.Errorf("the file is %s, want a conflict", got)
+					}
+					if got := b.text("SELECT count(*) FROM trash"); got != "0" {
+						t.Errorf("%s entries in the trash", got)
+					}
+					if got := b.text("SELECT group_concat(kind, ', ') FROM (SELECT kind FROM view_ops WHERE taken_ns IS NULL ORDER BY id)"); got != "create, move" {
+						t.Errorf("the view's operations left open: %q, want the create and the move", got)
+					}
+				}
+				time.Sleep(1100 * time.Millisecond) // past the kernel's caches of 1 s
+				if through, err := os.ReadFile(filepath.Join(point, "Big.mkv")); err != nil || !bytes.Equal(through, want) {
+					t.Errorf("the view gives %d bytes, %v, want the moved copy's %d", len(through), err, len(want))
+				}
+				// The disk has room again; the user keeps the moved copy.
+				fills, err := filepath.Glob(filepath.Join(b.keep, "fill-*"))
+				mustDo(t, err)
+				for _, name := range append(fills, filepath.Join(b.keep, "ballast")) {
+					mustDo(t, os.Remove(name))
+				}
+				if _, outcomes := b.resolve("Big.mkv", "v"); outcomes["k"] != "trashed" || outcomes["v"] != "kept" {
+					t.Errorf("the resolve: %v", outcomes)
+				}
+				b.settle()
+				if _, err := os.Stat(filepath.Join(b.keep, "media", "Big.mkv")); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("after the resolve, the small disk holds the copy left: %v", err)
+				}
+				if kept, err := os.ReadFile(filepath.Join(b.at, "media", "Big.mkv")); err != nil || !bytes.Equal(kept, want) {
+					t.Errorf("the copy kept holds %d bytes, %v, want %d", len(kept), err, len(want))
+				}
+				open, err := catalog.OpenViewOps(t.Context(), b.db)
+				mustDo(t, err)
+				if len(open) != 0 {
+					t.Errorf("not taken in after the resolve: %+v", open)
+				}
 				return
 			}
 			b.settle()
