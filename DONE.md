@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Pull request #41 merged, the register emptied, and two modules raised, 2026-12-18
+
+- **The maintainer's answers** (about 20:55 and 22:00 UTC, "Pose les questions"): the register's last lines, 236, 238 and 239, confirmed; pull request #41 to merge, by Claude; Dependabot's two updates to take; the 24 h soak to run once they are in.
+- **Pull request #41** (`beta` at `84406b9c`, 166 commits since #40) merged into `main` at 20:55 UTC, `3c838ad7`, its CI passed whole (run 50373699119); the two branches hold the same files.
+- **`golang.org/x/text` v0.44.0 to v0.45.0** (Dependabot's #42): its CI failed in `TestCollisionKeyVersion` alone, which asks for `normRelease` (`internal/names/unicode.go`) to name the release built with; it names v0.45.0 now. Its Unicode version is still 17.0.0. `meta.lpath_key_version` changes with it, so a catalog's collision keys are computed again, once, when a command or the daemon first opens it to write (§15.8).
+- **`go.opentelemetry.io/proto/slim/otlp` v1.11.1 to v1.12.0** (Dependabot's #43): read by the tests that decode what the OTLP export sends.
+
 ## The pass after the view's move that left its copy on a full disk, on loop devices, 2026-12-18
 
 - `TestViewMovesAFileThatRunsOutOfSpace` (`test/loopdev`), its case with no `tmp/` and no inode: the copy the move left stays at its path, and the test went on no further. It now settles twice, as `TestAPassAfterTheViewsMoveKeepsTheCopyLeftOnAFullDiskWithNoTmp` (`internal/jobs`) does: both copies `ok`, the file a conflict, nothing in the trash, the view's create and move waiting, and the view presenting the moved copy; then the disk has room again, `atoll conflicts resolve` keeps the moved copy, sends the copy left to the trash, and the next pass takes the view's operations in.
@@ -17,7 +24,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 - Probed too, without a flaw: a deletion through the view of a file's last copy, corrupt, sends it to the trash and is taken in; a rename of it, of its folder, or over another file is taken in, the copy keeping its state; a hard link to it through the view is taken in, the new name a file of its own, `ok`, its content the bytes it holds, as a copy of it would be.
 - The loop-device case saves a third file whole through the view, in its folder, `colocate = "folder"` making what the view saves there go to the copy's own disk: the first try left `placement.colocate` out, and the view made the file saved on the other disk, which the passes take in as any replacement (now `TestAFilesLastCopyCorruptSavedWholeFromAnotherDiskIsTakenIn`, `internal/jobs`). In qemu on Linux 6.12 and 7.3, every driver passes.
 - A scrub between those passes took the corrupt copy again, as its file had a copy `ok` by then, found its name empty, and listed it under `Kept`, "a corrupt copy stays where it is". The maintainer's choice (about 18:40 UTC), "out of `Kept`": `changedCopy` says `gone` for a name that holds no file, the scrub lists such a copy under `Again` alone, and `atoll repair` still says `changed`, its `--json` unchanged; the test's case "a scrub between" failed first.
-- Choices made alone: `CONFIRM.md`, lines 238 and 239.
+- Choices made alone (`CONFIRM.md`, lines 238 and 239), each confirmed by the maintainer at about 20:55 UTC: the scrub takes the copy again for a `write` or an `xattr` at its path or a `replace` at its name, `done` and not taken in, and for no other operation of the view; §16 alone says it, not §21.2.
 
 ## A write through the view into a file's last copy, corrupt, on loop devices, and flaw 108, 2026-12-18
 
@@ -92,7 +99,7 @@ The choices made alone (`CONFIRM.md`, lines 233 to 237), the four marked put to 
 - 233 [data]: a disk that holds something that is no folder at a folder's name on the way is left out too, and a rename there answers `EXDEV` too: confirmed.
 - 234 [contract]: when every disk that has room holds the name, `EEXIST`, as before, not `ENOSPC`: confirmed.
 - 235 [contract]: a hard link onto a name its disk holds, or whose name the disk refused as it ran, answers `EXDEV`, as §21.2 says: confirmed.
-- 236: each try that goes elsewhere undone with a line of the log at Info, as flaw 24's: waits in `CONFIRM.md`.
+- 236: each try that goes elsewhere undone with a line of the log at Info, as flaw 24's: confirmed at about 20:55 UTC.
 - 237 [data]: the creation counts while its file is still open through the view (`open`), the deletion only once `done`: confirmed.
 
 ## `view/writer`'s floor raised to 96/90, 2026-12-18
