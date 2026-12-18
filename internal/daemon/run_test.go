@@ -356,6 +356,13 @@ func (b *syncBuffer) String() string {
 	return string(b.buf)
 }
 
+// Reset forgets what was written.
+func (b *syncBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = nil
+}
+
 // After a pass, the daemon purges what is due in the trash, as atoll trash purge --yes does: an entry on a disk it
 // cannot write stays, and its log says so. A dry run purges nothing (specs.md §15.13, §17).
 func TestRunPurgesTheTrash(t *testing.T) {
