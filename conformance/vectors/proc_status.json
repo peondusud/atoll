@@ -15,6 +15,7 @@
     {"status": "Uid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nGroups:\t4294967296\nCapEff:\t0000000000000000\n", "error": true, "note": "a group past 32 bits"},
     {"status": "Uid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nGroups:\t\nCapEff:\tffffffffffffffffg\n", "error": true, "note": "a CapEff that is not hexadecimal"},
     {"status": "Uid:\t1000\t1000\t1000\t1000\nUid:\t0\t0\t0\t0\nGid:\t1000\t1000\t1000\t1000\nGroups:\t\nCapEff:\t0000000000000000\n", "error": true, "note": "Uid twice"},
-    {"status": "", "error": true, "note": "nothing"}
+    {"status": "", "error": true, "note": "nothing"},
+    {"status": "Name:\tbash\nName:\tbash\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t1234\nPid:\t1234\nPPid:\t1\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nFDSize:\t256\nGroups:\t4 24 27 1000 \nNStgid:\t1234\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\n", "uid": 1000, "fsuid": 1000, "fsgid": 1000, "groups": [4, 24, 27, 1000], "cap_eff": 0, "note": "a line it does not read may come twice"}
   ]
 }
