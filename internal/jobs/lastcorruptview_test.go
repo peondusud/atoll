@@ -3,6 +3,8 @@ package jobs
 import (
 	"slices"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/trash"
 )
 
 // Flaw 108 of conformance/models/README.md, the maintainer's remedy of 2026-12-18, "journaled write taken again": a
@@ -193,6 +195,22 @@ func savedFromAnotherDisk(t *testing.T, scrub bool) {
 	}
 	if got := b.presented("a.mkv"); got != "t2" {
 		t.Errorf("the view presents a.mkv from %q", got)
+	}
+}
+
+// A repair by hand of a corrupt copy whose name holds no file any more says that it changed, for the next pass, as its
+// outcomes always said (api/schemas/repair.schema.json), though the scrub now tells such a copy gone (the maintainer,
+// 2026-12-18).
+func TestARepairOfACorruptCopyGoneSaysItChanged(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n", "t1", "t2")
+	b.write("t1", "a.mkv", healthyFilm)
+	b.scan(true)
+	b.now += int64(month)
+	b.rot("t1", "a.mkv", rottenFilm)
+	b.scrub(ScrubOptions{Apply: true, Quarantine: true})
+	b.remove("t1", "a.mkv")
+	if out := b.repair(RepairOptions{Apply: true}); len(out.Items) != 1 || out.Items[0].Outcome != trash.OutcomeChanged {
+		t.Errorf("the repair: %+v", out.Items)
 	}
 }
 
