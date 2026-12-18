@@ -1343,6 +1343,14 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
 		file.Running = p.running[f.ID] || p.belowAPlannedRename(f) || p.touchedSince(f)
 		p.holdLanding(&file)
+		// A file the view deleted or replaced, a copy of which is still to go to the trash (solver.PropFile.Leaving).
+		if p.deletedThroughView(f.Path) {
+			waiting, err := catalog.JobDisks(ctx, p.db, f.ID)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			file.Leaving = len(waiting) > 0
+		}
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f
 	}

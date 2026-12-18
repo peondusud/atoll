@@ -164,7 +164,11 @@ type PropFile struct {
 	// ViewPath is where the view presents the file, its path followed through every rename of the view no pass took in,
 	// when a copy moved where those renames put it (ViewMoved): the file goes there, and nowhere else such a copy is.
 	ViewPath string
-	Copies   []PropCopy
+	// Leaving says that the view deleted or replaced the file at its path, an operation no pass has taken in, and that
+	// its copies left wait for the trash: what moved to its name joins nothing there, and follows once they are gone
+	// (specs.md §15.12, Rivals; §21.2).
+	Leaving bool
+	Copies  []PropCopy
 }
 
 // PropInput is what the decisions need. Taken lists the paths held by file rows that are not among the
@@ -791,9 +795,11 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 // it nowhere else, a path it does going with a copy it moved), and one at the name is as its row says; on each of these disks it has no copy, or one behind, as its
 // row says, that a read verified and that is not stale. A copy behind goes to the trash only once a read verified one at
 // the name too, so that its bytes are there: until then, the files that moved there wait for the name, as before, a
-// copy a user moved there being read again first (flaw 99).
+// copy a user moved there being read again first (flaw 99). Nor does one the view deleted or replaced there take any in
+// while a copy of it is still to go to the trash (Leaving): the file renamed onto it would otherwise be decided its
+// rival after a fault, a disk lost or a stop between the two, and its own copies go to the trash, not to the new name.
 func givesWay(h *PropFile, disks []string) bool {
-	if h.State == StateConflict || h.State == StateCorrupt || h.ConflictHeld || h.Follow != "" || h.Running {
+	if h.State == StateConflict || h.State == StateCorrupt || h.ConflictHeld || h.Follow != "" || h.Running || h.Leaving {
 		return false
 	}
 	if slices.ContainsFunc(h.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved || goneLike(c.Verdict) }) {
