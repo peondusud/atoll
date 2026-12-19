@@ -1067,20 +1067,28 @@ func (p *pass) trailOf(path, disk string, after int64, done bool) []string {
 	trail := []string{path}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.ID <= after || v.Path2 == "" || done && v.State != catalog.OpDone {
+		if v.ID <= after || done && v.State != catalog.OpDone {
 			continue
 		}
-		switch {
-		case !v.Folder && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && (disk == "" || v.Disk == disk) && path == v.Path:
-			path = v.Path2
-		case v.Folder && v.Kind == catalog.ViewRename && (disk == "" || v.HeldOn(disk)) && strings.HasPrefix(path, v.Path+"/"):
-			path = v.Path2 + path[len(v.Path):]
-		default:
-			continue
+		if to, ok := carriedBy(v, path, disk); ok {
+			path = to
+			trail = append(trail, path)
 		}
-		trail = append(trail, path)
 	}
 	return trail
+}
+
+// carriedBy gives the place an operation of the view takes a path to on a disk, on any with no disk: a file's rename or
+// replacement on the disk it names, a folder's rename on the disks it journaled as holders; no other operation takes it
+// anywhere.
+func carriedBy(v *catalog.ViewOp, path, disk string) (string, bool) {
+	switch {
+	case !v.Folder && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && (disk == "" || v.Disk == disk) && path == v.Path:
+		return v.Path2, true
+	case v.Folder && v.Kind == catalog.ViewRename && (disk == "" || v.HeldOn(disk)) && strings.HasPrefix(path, v.Path+"/"):
+		return v.Path2 + path[len(v.Path):], true
+	}
+	return "", false
 }
 
 // viewMoved says that a copy found moved went where the renames of the view no pass has taken in put it on its disk,
@@ -1263,12 +1271,18 @@ func (p *pass) wentThroughView(disk, fileKey, place string) bool {
 }
 
 // deletedThroughView says whether the view deleted the file at a path, or replaced it, which no pass has taken in yet:
-// its deletion stands whatever deletes.direct says (specs.md §21.2).
+// its deletion stands whatever deletes.direct says (specs.md §21.2). The file is followed from its path along the
+// view's renames of it and of its folders, in the order of their ids, to the name that deletion names (flaw 114, the
+// maintainer's remedy of 2026-12-19, "deleted at the name it had"): before, a file renamed, then deleted through the
+// view, with deletes.direct = "restore", was made again at its old name on every disk, the view hiding it.
 func (p *pass) deletedThroughView(path string) bool {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if sentToTrash(v) != "" && v.Path2OrPath() == path {
 			return true
+		}
+		if to, ok := carriedBy(v, path, ""); ok && v.State == catalog.OpDone {
+			path = to
 		}
 	}
 	return false

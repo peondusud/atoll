@@ -606,6 +606,8 @@ The candidate remedies:
 - (a) **"deleted at the name it had"**, recommended: the journal is read from the file's path along the view's renames of it and of its folders, in their order, to the name the deletion names.
 - (b) **asked once**: the decision alone answers, the job no longer asking. A job waits for its disk as long as it takes, and what it checks again is there for what changed meanwhile.
 
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`pass.deletedThroughView`, `carriedBy`): `TestAFileRenamedThenDeletedThroughTheViewIsDeleted` and `TestWhatTheViewDeletedAtANameItRenamed`. No model changes: `ViewNames.tla` holds no deletion of a file.
+
 ### Observation 25, 2026-12-18: what the same random test finds that is no flaw of the program, or not yet read
 
 - **Behind the gate, never** (§21.2). With the gate off, as the passes' own tests run the view, a file deleted or replaced and then its folder renamed, two folders swapped, or a folder renamed twice around a deletion also leave operations never taken in, or a file that comes back. The gate answers `EXDEV` to each such rename until a pass took in what came before: no journal it wrote starts them. Flaw 112's remedy covers the first; the others stay as they are.

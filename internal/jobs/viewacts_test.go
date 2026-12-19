@@ -106,3 +106,38 @@ func TestAFileReplacedThenRenamedThroughTheViewIsAtItsLastName(t *testing.T) {
 		}
 	}
 }
+
+// A file renamed through the view, alone or onto another, then deleted or replaced there before a pass, is deleted on
+// every disk whatever deletes.direct says, as its user deleted the file, not one copy of it (specs.md §21.2;
+// conformance/models/README.md, flaw 114, the maintainer's remedy of 2026-12-19, "deleted at the name it had").
+// Before, with "restore", the trash jobs of its other copies asked the view's journal by the old name of the file,
+// which the deletion does not name: they were canceled, and the file was made again there on every disk, the view
+// hiding it.
+func TestAFileRenamedThenDeletedThroughTheViewIsDeleted(t *testing.T) {
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, tc := range []struct {
+			name string
+			acts []viewAct
+			left []string
+			held map[string]string
+		}{
+			{"renamed, then deleted", []viewAct{{"A/g.mkv", "A/x.mkv"}, {"A/x.mkv", ""}}, []string{"A/g.mkv", "A/x.mkv"}, nil},
+			{"renamed twice, then deleted", []viewAct{{"A/g.mkv", "A/x.mkv"}, {"A/x.mkv", "B/x.mkv"}, {"B/x.mkv", ""}}, []string{"A/g.mkv", "A/x.mkv", "B/x.mkv"}, nil},
+			{"renamed onto another, then deleted", []viewAct{{"A/g.mkv", "B/g.mkv"}, {"B/g.mkv", ""}}, []string{"A/g.mkv", "B/g.mkv"}, nil},
+			{"renamed, then replaced", []viewAct{{"A/g.mkv", "A/x.mkv"}, {"B/g.mkv", "A/x.mkv"}}, []string{"A/g.mkv", "B/g.mkv"}, map[string]string{"A/x.mkv": "the film B/g"}},
+		} {
+			t.Run(direct+", "+tc.name, func(t *testing.T) {
+				b := actsBench(t, direct)
+				actThroughView(t, b, tc.acts...)
+				settlesThroughView(t, b, tc.left...)
+				for _, id := range b.ids() {
+					for name, want := range tc.held {
+						if got := b.readMedia(id, name); got != want {
+							t.Errorf("%s holds at %s %q, want %q", id, name, got, want)
+						}
+					}
+				}
+			})
+		}
+	}
+}

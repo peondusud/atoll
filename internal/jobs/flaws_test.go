@@ -55,17 +55,3 @@ func TestFlawAFileDeletedInAFolderTheViewRenamedComesBack(t *testing.T) {
 		})
 	}
 }
-
-// TestFlawAFileRenamedThenDeletedThroughTheViewComesBack: flaw 114, with deletes.direct = "restore" alone.
-func TestFlawAFileRenamedThenDeletedThroughTheViewComesBack(t *testing.T) {
-	t.Run("renamed, then deleted", func(t *testing.T) {
-		b := actsBench(t, "restore")
-		actThroughView(t, b, viewAct{"A/g.mkv", "A/x.mkv"}, viewAct{"A/x.mkv", ""})
-		settlesThroughView(t, b, "A/g.mkv", "A/x.mkv")
-	})
-	t.Run("renamed onto another, then deleted", func(t *testing.T) {
-		b := actsBench(t, "restore")
-		actThroughView(t, b, viewAct{"A/g.mkv", "B/g.mkv"}, viewAct{"B/g.mkv", ""})
-		settlesThroughView(t, b, "A/g.mkv", "B/g.mkv")
-	})
-}
