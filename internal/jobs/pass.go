@@ -1631,12 +1631,10 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 	}
 	// A rival goes once no copy of it is left at its own path (specs.md §15.12, Rivals).
 	change.DropFile = d.Kind == solver.PropGone || d.Kind == solver.PropRival
-	followers := 0
-	for i := range d.Copies {
-		if d.Copies[i].Action == solver.ActFollow {
-			followers++
-		}
-	}
+	// A copy that moved alone becomes the user's who moved it (specs.md §15.3), but beside one the view deleted, whose
+	// folder's rename took the others: those stay whose they were, as the next pass decides their file's deletion (flaw 112).
+	alone := slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool { return a.Action != solver.ActFollow }) &&
+		!slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool { return a.Action == solver.ActStay })
 	var owns []catalog.OwnFile
 	for i := range d.Copies {
 		a := &d.Copies[i]
@@ -1645,7 +1643,7 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 		row := catalog.RowChange{Disk: a.Disk}
 		switch a.Action {
 		case solver.ActFollow:
-			followOf(&row, c, s, followers < len(d.Copies))
+			followOf(&row, c, s, alone)
 		case solver.ActBehind:
 			// Moved where the view put it, short of the file's new path: its row follows it there, behind, its rename to
 			// that path left to the passes as any copy behind (flaws 36 and 37, "follow").

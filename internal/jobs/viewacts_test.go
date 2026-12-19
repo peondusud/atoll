@@ -68,6 +68,23 @@ func actsBench(t *testing.T, direct string) *bench {
 	return b
 }
 
+// atollsBench gives the same pool, whose copies on t2 and t3 Atoll made from those of t1, a user's, in a later pass than
+// the one that found them, as once a file has settled: they were first seen after it.
+func atollsBench(t *testing.T, direct string) *bench {
+	t.Helper()
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+	b.write("t1", "A/g.mkv", "film A/g")
+	b.write("t1", "B/g.mkv", "the film B/g")
+	b.write("t1", "B/h.mkv", "the long film B/h")
+	b.scan(true)
+	settlesThroughView(t, b)
+	if n := b.count("SELECT count(*) FROM copies WHERE state = 'ok' AND created_by = 'atoll'"); n != 6 {
+		t.Fatalf("Atoll made %d copies, want 6", n)
+	}
+	pastTick()
+	return b
+}
+
 func (b *bench) ids() []string {
 	ids := make([]string, 0, len(b.config.Disks))
 	for i := range b.config.Disks {
@@ -164,18 +181,20 @@ func TestAFileDeletedInAFolderTheViewRenamedIsDeleted(t *testing.T) {
 			{"each in turn", []viewAct{{"B", "C"}, {"C/g.mkv", ""}, {"C/h.mkv", ""}}, []string{"B", "C/g.mkv", "C/h.mkv"}, nil},
 			{"replaced, then deleted", []viewAct{{"B", "C"}, {"C/g.mkv", "C/h.mkv"}, {"C/h.mkv", ""}}, []string{"B", "C/g.mkv", "C/h.mkv"}, nil},
 		} {
-			t.Run(direct+", "+tc.name, func(t *testing.T) {
-				b := actsBench(t, direct)
-				actThroughView(t, b, tc.acts...)
-				settlesThroughView(t, b, tc.left...)
-				for _, id := range b.ids() {
-					for name, want := range tc.held {
-						if got := b.readMedia(id, name); got != want {
-							t.Errorf("%s holds at %s %q, want %q", id, name, got, want)
+			for copies, bench := range map[string]func(*testing.T, string) *bench{"a user's copies": actsBench, "Atoll's copies": atollsBench} {
+				t.Run(direct+", "+tc.name+", "+copies, func(t *testing.T) {
+					b := bench(t, direct)
+					actThroughView(t, b, tc.acts...)
+					settlesThroughView(t, b, tc.left...)
+					for _, id := range b.ids() {
+						for name, want := range tc.held {
+							if got := b.readMedia(id, name); got != want {
+								t.Errorf("%s holds at %s %q, want %q", id, name, got, want)
+							}
 						}
 					}
-				}
-			})
+				})
+			}
 		}
 	}
 }
