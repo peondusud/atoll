@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -373,5 +374,90 @@ func TestAViewsRenameAsksFirst(t *testing.T) {
 	d.driver = "fuseblk"
 	if done, err := d.ResolveViewRename(op); err != nil || done || !gone {
 		t.Errorf("the new name emptied before the last look: done %v, %v, emptied %v", done, err, gone)
+	}
+}
+
+// A symbolic link is renamed through tmp/ as a file is, and whatever call stops it, its reprise leaves it at one of its
+// two names, the one it says, and nothing in tmp/ (specs.md §21.2; conformance/models/README.md, flaw 118, the
+// maintainer's remedy of 2026-12-19, "links renamed as files are").
+func TestAViewsRenameOfASymbolicLinkStoppedAtEachCallIsResolved(t *testing.T) {
+	leads := func(mount, rel string) bool {
+		to, err := os.Readlink(filepath.Join(mount, filepath.FromSlash(rel)))
+		return err == nil && to == "elsewhere"
+	}
+	run := func(at int) (mount string, op *Op, calls []string, err error) {
+		mount = newMount(t)
+		if err := os.Symlink("elsewhere", filepath.Join(mount, "media", "a")); err != nil {
+			t.Fatal(err)
+		}
+		op = viewsRename(t, mount)
+		err = openAt(t, mount, func(call, name string) error {
+			if err := asNTFS3G(call, name); err != nil {
+				return err
+			}
+			if calls = append(calls, call+" "+name); len(calls) == at {
+				return syscall.EIO
+			}
+			return nil
+		}).RenameUserThrough(op, viewLike, nil)
+		return mount, op, calls, err
+	}
+	mount, _, calls, err := run(0)
+	if err != nil || !leads(mount, "media/b") || !absent(mount, "media/a") || !absent(mount, "Atoll/tmp/7.part") {
+		t.Fatalf("the rename of a link gave %v after %q", err, calls)
+	}
+	for i, call := range calls {
+		mount, op, _, _ := run(i + 1)
+		done, err := resolving(t, mount, op)
+		atOld, atNew := leads(mount, "media/a"), leads(mount, "media/b")
+		if err != nil || atOld == atNew || atNew != done || !absent(mount, "Atoll/tmp/7.part") {
+			t.Errorf("call %d of %d (%s) failing: %v, done %v, the link at its old name %v, at its new name %v", i+1, len(calls), call, err, done, atOld, atNew)
+		}
+	}
+	// On a driver that refuses the flag and that no operation names, as one not known to: a link, then an unlink.
+	mount = newMount(t)
+	if err := os.Symlink("elsewhere", filepath.Join(mount, "media", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := openAt(t, mount, asNTFS3G).RenameUser("a", "b", false, keyAt(t, mount, "media/a"), viewLike, nil); err != nil || !leads(mount, "media/b") || !absent(mount, "media/a") {
+		t.Errorf("with no operation to go through: %v", err)
+	}
+	// A folder at that name is none of a file's rename.
+	put(t, mount, "media/d/x", "x")
+	if err := openAt(t, mount, nil).RenameUser("d", "e", false, keyAt(t, mount, "media/d"), viewLike, nil); !errors.Is(err, ErrGone) {
+		t.Errorf("a folder renamed as a file: %v, want %v", err, ErrGone)
+	}
+}
+
+// What a stop left in tmp/ of a link's rename, its two names free, goes to the new one; a rename of a copy of Atoll's
+// own, which its row records, takes no symbolic link of its inode for that copy (specs.md §17.2).
+func TestASymbolicLinkParkedByAViewsRenameGoesToItsNewName(t *testing.T) {
+	mount := newMount(t)
+	if err := os.MkdirAll(filepath.Join(mount, "Atoll", "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("elsewhere", filepath.Join(mount, "Atoll", "tmp", "7.part")); err != nil {
+		t.Fatal(err)
+	}
+	key := keyAt(t, mount, "Atoll/tmp/7.part")
+	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: key}
+	d := openAt(t, mount, nil)
+	row := &catalog.KnownCopy{FileKey: sql.NullString{String: key, Valid: true}}
+	if seen, _, err := d.seenRenamed(d.parkOf(op), op, row); err != nil || seen != SeenOther {
+		t.Errorf("a link where a row records a copy is seen %q, %v", seen, err)
+	}
+	if done, err := resolving(t, mount, op); err != nil || !done {
+		t.Errorf("the reprise gave %v, done %v", err, done)
+	}
+	// What is neither a file nor a link is none the view renamed, whatever its inode.
+	if err := syscall.Mkfifo(filepath.Join(mount, "media", "pipe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pipe := &Op{ID: 8, Disk: "t1", Kind: catalog.OpRename, Path: "pipe", Path2: "c", FileKey: keyAt(t, mount, "media/pipe")}
+	if seen, _, err := d.seenRenamed([]string{"media", "pipe"}, pipe, &catalog.KnownCopy{}); err != nil || seen != SeenOther {
+		t.Errorf("a pipe is seen %q, %v", seen, err)
+	}
+	if to, err := os.Readlink(filepath.Join(mount, "media", "b")); err != nil || to != "elsewhere" || !absent(mount, "Atoll/tmp/7.part") {
+		t.Errorf("the new name leads to %q, %v", to, err)
 	}
 }

@@ -254,7 +254,7 @@ WalkDisk ==
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions about the files, as Folders.tla's: a file with a copy moved takes its target, the
-   target of its first moved copy but one caught up with its path, by the greatest fixed point; its moved copy loses
+   target of its first moved copy but one caught up with its path, by the greatest fixed point (Fix); its moved copy loses
    old_lpath, one caught up gets it where it sits, a copy gone has its row go, the others get old_lpath where they sit.
    A job above a copy whose old_lpath a rename back clears goes. Rivals, which take none, no user makes here
    (RivalsIn). *)
@@ -268,10 +268,24 @@ Movers(f) == {d \in MovedOn(f) : cc[f][d].to # cf[f].path}
 Tgt(f) == IF Movers(f) = {} THEN cf[f].path ELSE cc[f][Min(Movers(f))].to
 Keep(S) == {f \in S :
                /\ ~\E g \in FileIds \ S : g # f /\ cf[g].on /\ cf[g].path = Tgt(f)
-               /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path
-               /\ ~\E h \in S : h # f /\ Tgt(h) = Tgt(f) /\ Tgt(f) # cf[f].path /\ PathLess(cf[h].path, cf[f].path)}
+               /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path}
+RECURSIVE Prune(_)
+Prune(S) == IF Keep(S) = S THEN S ELSE Prune(Keep(S))
+(* A name two files want goes to the first by path, one file left without at a time, the first of those by path; but the
+   first by path gives way where only the other's own path, left, frees that name for it, as files a user moved to one
+   another's names could not leave otherwise (solver.assignTargets; flaw 128 of README.md, the maintainer's remedy of
+   2026-12-19, "the swap first"). It takes three files on three disks, which no instance has: the vectors of
+   conformance/vectors/propagation.json and the tests of internal/jobs hold it. *)
+FirstOf(S) == CHOOSE f \in S : \A g \in S \ {f} : PathLess(cf[f].path, cf[g].path)
 RECURSIVE Fix(_)
-Fix(S) == IF Keep(S) = S THEN S ELSE Fix(Keep(S))
+Fix(S0) ==
+    LET S == Prune(S0)
+        rivals(f) == {h \in S : Tgt(h) = Tgt(f)}
+        losers == {f \in S : Tgt(f) # cf[f].path /\ f # FirstOf(rivals(f))}
+    IN IF losers = {} THEN S
+       ELSE LET lost == FirstOf(losers)
+                first == FirstOf(rivals(lost))
+            IN IF first \notin Prune(S \ {lost}) /\ lost \in Prune(S \ {first}) THEN Fix(S \ {first}) ELSE Fix(S \ {lost})
 
 (* Whether copies came with a folder found renamed, as the rows stand before any decision (jobs.isRealRename). *)
 RealMove(d, m) ==

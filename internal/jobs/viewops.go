@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -32,6 +31,11 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	}
 	p.viewOps = open
 	p.throughView, p.trashedAt = throughViewOf(open)
+	if len(p.throughView)+len(p.trashedAt) > 0 {
+		if p.asideStates, err = p.diskStates(ctx); err != nil {
+			return err
+		}
+	}
 	if p.viewNext, err = catalog.NextViewOp(ctx, p.db); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
@@ -324,14 +328,15 @@ func folderTrail(ops []catalog.ViewOp, path, disk string, after int64) []string 
 // remedy of 2026-12-05, "holder-keys").
 func (p *pass) missedBy(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	made := p.made[v.ID]
-	if below, err := heldBelow(ctx, p.db, v, made, nil); err != nil || below {
+	if below, err := p.heldBelow(ctx, v, made, nil); err != nil || below {
 		return below, err
 	}
 	others, err := catalog.DisksBelow(ctx, p.db, v.Path, v.Disk)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	for _, other := range slices.DeleteFunc(others, func(id string) bool { return !v.HeldOn(id) || made[id] }) {
+	// Nor a disk whose folder at the old name Atoll made itself: what it holds there, heldBelow read, its file's.
+	for _, other := range slices.DeleteFunc(others, func(id string) bool { _, again := made[id]; return !v.HeldOn(id) || again }) {
 		jobs, err := catalog.FolderJobs(ctx, p.db, other)
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
@@ -347,11 +352,19 @@ func (p *pass) missedBy(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 // view to at or below its old name, while that rename, done and not taken in, is the last operation of the view at its
 // names and its disk holds there the folder it names: the rename stands on that disk, and the catalog comes to it,
 // the copy waiting where it is meanwhile (specs.md §15.12; conformance/models/README.md, observation 5, the
-// maintainer's choice, 2026-11-24).
-func (p *pass) viewKeeps(place, target string) bool {
+// maintainer's choice, 2026-11-24). Not one on a disk that holds a folder made at the old name since (madeOn), where a
+// user took it back, or the catalog, once another copy was: that rename waits for it there, and it for the rename, which
+// neither ended (flaw 123, the maintainer's remedy of 2026-12-19, "a user's move is decided").
+func (p *pass) viewKeeps(disk, place, target string) bool {
 	return slices.ContainsFunc(p.kept, func(m watch.FolderMove) bool {
-		return isAtOrBelow(place, m.To) && isAtOrBelow(target, m.From)
+		return isAtOrBelow(place, m.To) && isAtOrBelow(target, m.From) && !p.madeAgain(disk, m.From)
 	})
+}
+
+// madeAgain says that a disk holds a folder made, by a user or by the view for one, at the old name of a folder's rename
+// of the view since that rename (madeOn).
+func (p *pass) madeAgain(disk, from string) bool {
+	return slices.ContainsFunc(p.remade(from), func(v *catalog.ViewOp) bool { return p.made[v.ID][disk] })
 }
 
 // missedViewOps gives the folders' renames through the view no pass may take in yet, though the catalog may present
@@ -511,7 +524,7 @@ func (p *pass) standsNow(ctx context.Context, s standing) (bool, error) {
 	return !p.takesBack(queued, v.Path, s.chain.End), nil
 }
 
-// madeOn gives the holders of a folder's rename of the view that hold a folder at the old name again: at the old name,
+// madeOn gives the disks that hold a folder at the old name of a folder's rename of the view again: at the old name,
 // walked or spared by this pass, another folder than the one the journal names for that holder by its inode, a
 // user's, made there since, whose files stay where they made them, and which follows nothing of that rename (specs.md
 // §21.2; conformance/models/README.md, flaw 42, the maintainer's remedy of 2026-12-05, "holder-keys"). On every holder
@@ -523,7 +536,9 @@ func (p *pass) standsNow(ctx context.Context, s standing) (bool, error) {
 // never keyed, as one the view held no handle on as it renamed, a folder at the old name born after the rename was
 // journaled, by its creation time, is a user's too; one born before, at that very time, or with no creation time to
 // read, is taken for the folder the rename missed there, as nothing else tells them apart (conformance/models/README.md,
-// flaw 47, the maintainer's remedy of 2026-12-06, "born-after"). None for a rename from before migration 0029.
+// flaw 47, the maintainer's remedy of 2026-12-06, "born-after"). And a disk of the pool that held none of the folder
+// when the view renamed it: whatever folder is at the old name there came since, renamed there with an older creation
+// time included (flaw 121, "put there since", its form on such a disk). None for a rename from before migration 0029.
 func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, error) {
 	made := map[string]bool{}
 	if len(v.HolderKeys) == 0 {
@@ -535,6 +550,11 @@ func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, 
 			keys[disk] = ""
 		}
 	}
+	for i := range p.config.Disks {
+		if disk := p.config.Disks[i].ID; !v.HeldOn(disk) {
+			keys[disk] = ""
+		}
+	}
 	for _, disk := range slices.Sorted(maps.Keys(keys)) {
 		old, found, looked, err := p.statLooked(ctx, disk, v.Path)
 		if err != nil {
@@ -543,7 +563,7 @@ func (p *pass) madeOn(ctx context.Context, v *catalog.ViewOp) (map[string]bool, 
 		if !looked || !found || old.Kind != fsx.KindDir {
 			continue
 		}
-		if (keys[disk] == "" || keys[disk] == strconv.FormatUint(old.Ino, 10)) && !bornAfter(&old, v.AtNS) {
+		if v.HeldOn(disk) && (keys[disk] == "" || keys[disk] == strconv.FormatUint(old.Ino, 10)) && !bornAfter(&old, v.AtNS) {
 			continue
 		}
 		// Nor a folder Atoll made there itself, for a copy's rename of its own that followed the catalog below the old
@@ -598,7 +618,7 @@ func (p *pass) filesBelow(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	for disk, made := range p.made[v.ID] {
 		past[disk] = made && p.viewMadeAt(v, disk, v.Path)
 	}
-	below, err := heldBelow(ctx, p.db, v, past, func(c *catalog.CopyRow, path string) bool {
+	below, err := p.heldBelow(ctx, v, past, func(c *catalog.CopyRow, path string) bool {
 		return c.FirstSeenNS < v.AtNS && !p.broughtBelow(v, c.Disk, path)
 	})
 	if err != nil || !below {
@@ -633,9 +653,9 @@ func (p *pass) broughtBelow(v *catalog.ViewOp, disk, path string) bool {
 // disk that held the folder when the view renamed it: one a disk that held none of it alone holds was made there
 // since, a user's, and stays where it is (specs.md §21.2; the maintainer's remedy, 2026-12-04); so is one a holder
 // that made the rename alone holds, made names those (madeOn), but a copy folders says is the folder's ("own-since",
-// filesBelow); with folders nil, none.
-func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[string]bool, folders func(c *catalog.CopyRow, path string) bool) (bool, error) {
-	reader := catalog.NewFileReader(db)
+// filesBelow); with folders nil, none; and so is a file put there since (putSince), on every disk that holds it.
+func (p *pass) heldBelow(ctx context.Context, v *catalog.ViewOp, made map[string]bool, folders func(c *catalog.CopyRow, path string) bool) (bool, error) {
+	reader := catalog.NewFileReader(p.db)
 	for {
 		page, err := catalog.FilesBelow(ctx, reader, v.Path)
 		if err != nil {
@@ -644,14 +664,102 @@ func heldBelow(ctx context.Context, db *sql.DB, v *catalog.ViewOp, made map[stri
 		if len(page) == 0 {
 			return false, nil
 		}
-		if slices.ContainsFunc(page, func(f catalog.FileRow) bool {
-			return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		for i := range page {
+			f := &page[i]
+			if !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 				return v.HeldOn(c.Disk) && (!made[c.Disk] || folders != nil && folders(&c, f.Path))
-			})
-		}) {
+			}) {
+				continue
+			}
+			since, err := p.putSince(ctx, v, f)
+			if err != nil {
+				return false, err
+			}
+			if !since {
+				return true, nil
+			}
+		}
+	}
+}
+
+// putSince says that a file below the old name of a folder's rename of the view was put there since: a look finds a copy
+// of it there, by its inode, in a folder a user, or the view for one, made at that name since (madeOn), on a disk that
+// made the rename or on one that held none of the folder. It stays there with its other copies, those below a folder Atoll made itself at that name for them included,
+// and holds nothing of the rename (specs.md §21.2; conformance/models/README.md, flaw 121, the maintainer's remedy of
+// 2026-12-19, "put there since": before, that folder of Atoll's read as the one renamed, which its disk had missed: the
+// file followed the rename to the folder's new name on every disk, or, its own folder made through the view, held the
+// rename for good, every later operation of the view at those names with it).
+func (p *pass) putSince(ctx context.Context, v *catalog.ViewOp, f *catalog.FileRow) (bool, error) {
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if !p.made[v.ID][c.Disk] || c.Place(f) != f.Path || !c.FileKey.Valid {
+			continue
+		}
+		st, found, _, err := p.statLooked(ctx, c.Disk, f.Path)
+		if err != nil {
+			return false, err
+		}
+		if found && st.Kind == fsx.KindFile && strconv.FormatUint(st.Ino, 10) == c.FileKey.String {
 			return true, nil
 		}
 	}
+	return false, nil
+}
+
+// remade gives the folders' renames of the view, not taken in, from a name a folder was made at again since, by a user or
+// by the view for one (madeOn): the only ones a file can be put there since of.
+func (p *pass) remade(from string) []*catalog.ViewOp {
+	var list []*catalog.ViewOp
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Folder && v.Kind == catalog.ViewRename && v.Path == from && slices.Contains(slices.Collect(maps.Values(p.made[v.ID])), true) {
+			list = append(list, v)
+		}
+	}
+	return list
+}
+
+// putSinceMove says that a file below the name a folder was found renamed from was put there since the view renamed that
+// folder (putSince): it stays there.
+func (p *pass) putSinceMove(ctx context.Context, move watch.FolderMove, f *catalog.FileRow) (bool, error) {
+	for _, v := range p.remade(move.From) {
+		if since, err := p.putSince(ctx, v, f); err != nil || since {
+			return since, err
+		}
+	}
+	return false, nil
+}
+
+// ownSince gives the disks where the folder at the name a folder was found renamed from is one Atoll made itself, with a
+// copy of a file put there since in it (putSince): a job would carry that copy away. What the folder renamed left there
+// follows copy by copy.
+func (p *pass) ownSince(ctx context.Context, move watch.FolderMove) (map[string]bool, error) {
+	own := map[string]bool{}
+	for _, v := range p.remade(move.From) {
+		reader := catalog.NewFileReader(p.db)
+		for {
+			page, err := catalog.FilesBelow(ctx, reader, v.Path)
+			if err != nil {
+				return nil, fmt.Errorf("catalog: %w", err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			for i := range page {
+				since, err := p.putSince(ctx, v, &page[i])
+				if err != nil {
+					return nil, err
+				}
+				for j := range page[i].Copies {
+					disk := page[i].Copies[j].Disk
+					if made, again := p.made[v.ID][disk]; since && again && !made {
+						own[disk] = true
+					}
+				}
+			}
+		}
+	}
+	return own, nil
 }
 
 // viewHolders gives the disks that may follow a folder found renamed, as the view's renames of that folder from that
@@ -1050,6 +1158,12 @@ func (p *pass) viewTrashedOn(disk string) []watch.ViewTrash {
 			list = append(list, watch.ViewTrash{ID: v.ID, Path: v.Path2OrPath(), FileKey: key})
 		}
 	}
+	// What it replaced on another disk than its replacement's, which the pass sent there for it (sendReplaced).
+	for _, l := range p.replaced {
+		if l.disk == disk {
+			list = append(list, watch.ViewTrash{ID: l.by, Path: l.name, FileKey: l.key})
+		}
+	}
 	return list
 }
 
@@ -1238,22 +1352,28 @@ func (p *pass) viewPath(path string) string {
 }
 
 // throughViewOf gives what the view sent to the trash, by the operations no pass has taken in: the copies by disk and
-// inode, and the names by disk, those of the operations done (specs.md §21.2). Each on the disk of its trash: another
+// inode, and the names by disk, those of the operations done (specs.md §21.2), each with when the view journaled it, the
+// last time. Each on the disk of its trash: another
 // than the operation's for a replacement whose disk held no copy at the new name (the maintainer's decision 8 of
 // 2026-12-09).
-func throughViewOf(open []catalog.ViewOp) (byKey, byName map[string]bool) {
-	byKey, byName = map[string]bool{}, map[string]bool{}
+func throughViewOf(open []catalog.ViewOp) (byKey, byName map[string]int64) {
+	byKey, byName = map[string]int64{}, map[string]int64{}
+	last := func(m map[string]int64, k string, at int64) {
+		if before, ok := m[k]; !ok || before < at {
+			m[k] = at
+		}
+	}
 	for i := range open {
 		v := &open[i]
 		key := sentToTrash(v)
 		if key == "" {
 			continue
 		}
-		byKey[v.TrashDisk()+"\x00"+key] = true
+		last(byKey, v.TrashDisk()+"\x00"+key, v.AtNS)
 		// The name, once the operation is done and so what it found there in the trash; while it is planned, a walk
 		// waits at that name on that disk (viewPlannedOn).
 		if v.State == catalog.OpDone {
-			byName[v.TrashDisk()+"\x00"+v.Path2OrPath()] = true
+			last(byName, v.TrashDisk()+"\x00"+v.Path2OrPath(), v.AtNS)
 		}
 	}
 	return byKey, byName
@@ -1267,7 +1387,25 @@ func throughViewOf(open []catalog.ViewOp) (byKey, byName map[string]bool) {
 // another tree than the disks held for good (conformance/models/README.md, flaw 75, the maintainer's remedy of
 // 2026-12-11, "the name too").
 func (p *pass) wentThroughView(disk, fileKey, place string) bool {
-	return fileKey != "" && p.throughView[disk+"\x00"+fileKey] || p.trashedAt[disk+"\x00"+place]
+	_, went := p.viewGone(disk, fileKey, place)
+	return went
+}
+
+// viewGone gives when the view journaled the deletion of a copy that went through it (wentThroughView), and whether it
+// did.
+func (p *pass) viewGone(disk, fileKey, place string) (int64, bool) {
+	byKey, keyed := int64(0), false
+	if fileKey != "" {
+		byKey, keyed = p.throughView[disk+"\x00"+fileKey]
+	}
+	byName, named := p.trashedAt[disk+"\x00"+place]
+	switch {
+	case keyed && named:
+		return max(byKey, byName), true
+	case keyed:
+		return byKey, true
+	}
+	return byName, named
 }
 
 // deletedThroughView says whether the view deleted the file at a path, or replaced it, which no pass has taken in yet:
@@ -1331,7 +1469,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	for i := range open {
-		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) {
+		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -1370,15 +1508,15 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 // a rename back the view made since (conformance/models/README.md, flaw 54, the maintainer's remedy of 2026-12-06,
 // "found-waits"); and for one that has that move put off by its walk, from a name that waits, which the next walk finds
 // (watch.Report.PutOff; the maintainer's remedy of 2026-12-07, "put-off-waits", built on 2026-12-08 with "keyed-left",
-// which together close flaw 54's last form).
+// which together close flaw 54's last form). A disk failed, whose move the pass reads from the journal (carryFolders),
+// holds nothing back.
 func (p *pass) foundWaits(v *catalog.ViewOp) bool {
 	if v.Kind != catalog.ViewRename || !v.Folder {
 		return false
 	}
 	move := watch.FolderMove{From: v.Path, To: v.Path2}
 	return slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool {
-		return v.HeldOn(d.ID) && (slices.Contains(p.moves[d.ID], move) && slices.Contains(p.undue[d.ID], move.From) ||
-			slices.Contains(p.putOff[d.ID], move))
+		return v.HeldOn(d.ID) && !p.failed(d.ID) && (slices.Contains(p.undue[d.ID], move) || slices.Contains(p.putOff[d.ID], move))
 	})
 }
 
@@ -1547,7 +1685,12 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 		}
 		var undone bool
 		var err error
+		l := p.replacedOf(v)
 		switch {
+		case l != nil && p.takenOut(l.last().disk):
+			// What it put there was replaced on a disk never read again, where no look shows what the view presents: it is
+			// carried out once the catalog holds no copy of its own disk at the name (carriedOutAll).
+			undone, err = p.carriedOutAll(ctx, v)
 		case p.takenOut(v.Disk) && goneWithDisk(v), v.Kind == catalog.ViewCreate && p.movedToTakenOut(open, v):
 			// What the view made or wrote on a disk never read again went with it, and no walk will show it: remedy
 			// (a) of flaw 80 of conformance/models/README.md, "gone with its disk", the maintainer's of 2026-12-12;
@@ -1702,6 +1845,10 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	}) {
 		return false, nil
 	}
+	// Nor did a later replacement on another disk, whose older version this pass sent to the trash for it (flaw 117).
+	if p.replacedOf(v) != nil {
+		return false, nil
+	}
 	for _, place := range trail {
 		st, found, looked, err := p.statLooked(ctx, v.Disk, place)
 		if err != nil || !looked {
@@ -1807,9 +1954,16 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 	if gone {
 		return true, nil
 	}
+	made, err := p.madeOn(ctx, v)
+	if err != nil {
+		return false, err
+	}
 	for i := range p.config.Disks {
+		// Nor by what a disk that held none of the folder holds there, but a folder made there since, a user's (madeOn):
+		// Atoll's own folder on a holder, for the copies of what was put in that one, would hold the rename for good
+		// (flaw 121, "put there since", its form on such a disk).
 		disk := p.config.Disks[i].ID
-		if !v.HeldOn(disk) {
+		if !v.HeldOn(disk) && !made[disk] {
 			continue
 		}
 		st, found, looked, err := p.statLooked(ctx, disk, v.Path)
@@ -1847,14 +2001,7 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 		// holder that made the rename, holding at the new name the folder the journal names for it: it holds at the old
 		// name a user's, made since, whatever they put in it (madeOn; conformance/models/README.md, flaw 42, the
 		// maintainer's remedy of 2026-12-05, "holder-keys").
-		undone := disk == v.Disk && v.FileKey != "" && !isFolder(&st, v.FileKey, v.AtNS)
-		if !undone {
-			made, err := p.madeOn(ctx, v)
-			if err != nil {
-				return false, err
-			}
-			undone = made[disk]
-		}
+		undone := made[disk] || disk == v.Disk && v.FileKey != "" && !isFolder(&st, v.FileKey, v.AtNS)
 		if !undone {
 			left, err := catalog.MadeBelow(ctx, p.db, disk, v.Path)
 			if err != nil {

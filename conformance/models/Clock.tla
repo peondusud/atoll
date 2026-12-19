@@ -156,7 +156,10 @@ World == \/ \E d \in Disks : UEdit(d) \/ \E o \in hist[d] : UImage(d, o)
 Event == newest' = IF Wall > newest THEN Wall ELSE newest
 Changed(d) == row[d].st # "pending" /\ (root[d].id # row[d].o.id \/ root[d].ct # row[d].o.ct)
 
-(* §15.4: a pass's decision for the file, the guard read as it begins *)
+(* §15.4: a pass's decision for the file, the guard read as it begins. Of a file in conflict a later pass decides
+   nothing, and records what each version is then, judging no change time (jobs.recordVersions; flaws 125 and 126 of
+   README.md): nothing here reads a row of a file in conflict, which only a rebuild ends, each row given anew, so
+   that step is left out: with it FlawClockLater had 120,018,218 states, in place of 69,535,706 (2026-12-19) *)
 Pass ==
     /\ file.st = "ok"
     /\ LET ch == {d \in Disks : Changed(d)}
@@ -170,7 +173,8 @@ Pass ==
                      \* never a version older than the file's: versions are numbered as users write them
                      /\ ghost' = [ghost EXCEPT !.flags = @ \cup (IF root[d].v < file.v THEN {"older-won"} ELSE {})]
              ELSE /\ file' = [file EXCEPT !.st = "conflict"]
-                  /\ UNCHANGED <<row, ghost>>
+                  /\ row' = [d \in Disks |-> IF d \in ch THEN [st |-> "ok", o |-> root[d], l |-> Now] ELSE row[d]]
+                  /\ UNCHANGED ghost
           /\ Event
     /\ UNCHANGED <<root, hist, trash, real, back, users, stamps, nid>>
 

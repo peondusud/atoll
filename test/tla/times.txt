@@ -24,7 +24,8 @@
 # of flaw 102, on 2026-12-17, likewise, and FlawViewMvdirUndoneLive, of flaw 103, the same day, likewise, and
 # TrashCorrupt and FlawTrashRestoreEdited and FlawTrashRotRoom, of flaws 104 and 105, the same day, likewise, then
 # TrashCorrupt again with the restore in place, and FlawTrashRotConflict, of flaw 105's second form, likewise, then
-# both again with that form's remedy, TrashCorrupt with restore --to back, likewise.
+# both again with that form's remedy, TrashCorrupt with restore --to back, likewise, and on 2026-12-19 ViewDeleteUnread,
+# ViewDeleteHalfRename, GateViewPutSince and GateViewPutSinceLive, of observation 28 and flaws 119 and 121, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -219,6 +220,8 @@
 531 GateViewFolders
 27 GateViewFoldersLive
 875 GateViewMadePast
+59 GateViewPutSince
+33 GateViewPutSinceLive
 3 GatedFlawChainBackSplit
 8 GatedFlawChainMissedSplit
 11 GatedFlawCopyCaughtUpSplit
@@ -393,9 +396,11 @@
 58 TwoFiles
 230 TwoFilesLive
 4 ViewDelete
+22 ViewDeleteHalfRename
 3 ViewDeleteLink
 14 ViewDeleteLinkEdit
 5 ViewDeleteLost
+26 ViewDeleteUnread
 15 ViewFailedFoldersLive
 20 ViewFailedFoldersRemovedLive
 23 ViewFailedLive

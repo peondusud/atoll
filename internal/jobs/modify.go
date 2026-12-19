@@ -97,14 +97,9 @@ func isChanged(c *solver.ModCopy) bool {
 // modInput says what a modification needs of a file, but for the size a changed copy has now, which takes a look.
 // What is not due yet counts in waiting.
 func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int, states map[string]solver.DiskState) (*solver.ModInput, map[string]int64, error) {
-	running, err := finder.Running(ctx, f.ID)
+	running, err := p.isRunning(ctx, finder, f)
 	if err != nil {
-		return nil, nil, fmt.Errorf("catalog: %w", err)
-	}
-	// What an operation left planned at a copy's name, only a reprise can tell (specs.md §17.2).
-	for i := range f.Copies {
-		place := f.Copies[i].Place(f)
-		running = running || slices.ContainsFunc(p.planned[f.Copies[i].Disk], func(name string) bool { return isAtOrBelow(place, name) })
+		return nil, nil, err
 	}
 	size := f.Size
 	settle := p.config.Policy(f.Path, &size).Settle.Nanoseconds()
@@ -186,10 +181,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f == nil {
 		return nil
 	}
-	// Nothing changes for a file in conflict, and what it has changed waits for nothing (specs.md §15.4).
+	// Nothing changes for a file in conflict or corrupt, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
-		p.decidedFile(f.ID)
-		return nil
+		return p.recordVersions(ctx, finder, f)
 	}
 	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
 	if err != nil {
@@ -296,7 +290,65 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		return err
 	}
 	p.decidedFile(f.ID)
+	// What the change made of it says whether another file that waits for its name may have it.
+	p.moved = true
 	return nil
+}
+
+// recordVersions records what each changed copy of a file nothing is decided of holds now, as a look finds it. Of a file
+// in conflict, a copy that changed since is another version, whose row takes the look, its size and times what Atoll's
+// own view presents and atoll conflicts list gives. Of a corrupt file, and of a copy corrupt by its row, its row takes
+// the size alone, as a repair has yet to see that it changed (specs.md §15.4, §15.7, §16.1; flaw 125 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-19). As it decides nothing, it waits for no settle
+// and no guard, and says nothing. A copy that changed again since its walk is left to the next look, and so is every
+// copy while a job of the file runs or an operation is left planned at one's name. A dry run writes nothing.
+func (p *pass) recordVersions(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow) error {
+	running, err := p.isRunning(ctx, finder, f)
+	if err != nil || running {
+		return err
+	}
+	conflict := f.State == string(solver.StateConflict) || f.ConflictHeld
+	var versions, sized []catalog.ChangedCopy
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		s := p.verdictOf(f, c)
+		changed := s.Verdict == solver.VerdictEdited || (s.Verdict == solver.VerdictReplaced && s.Regular)
+		if !changed || c.State == string(solver.CopyPending) {
+			continue
+		}
+		look, ok, err := p.lookAgain(ctx, f, c, s.CtimeNS)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+		case conflict && c.State != string(solver.CopyCorrupt):
+			versions = append(versions, changedCopy(c.Disk, look, s.Verdict == solver.VerdictReplaced))
+		case look.Size != c.Size.Int64:
+			sized = append(sized, changedCopy(c.Disk, look, s.Verdict == solver.VerdictReplaced))
+		}
+	}
+	if len(versions)+len(sized) > 0 && p.apply {
+		if err := catalog.RecordVersions(ctx, p.db, p.now, f.ID, versions, sized); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		p.session.MarkChanged()
+	}
+	p.decidedFile(f.ID)
+	return nil
+}
+
+// isRunning says that a job of a file runs, or that an operation is left planned at or above the name of a copy of it:
+// what is there, only a reprise can tell (specs.md §15.4, §17.2).
+func (p *pass) isRunning(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow) (bool, error) {
+	running, err := finder.Running(ctx, f.ID)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for i := range f.Copies {
+		place := f.Copies[i].Place(f)
+		running = running || slices.ContainsFunc(p.planned[f.Copies[i].Disk], func(name string) bool { return isAtOrBelow(place, name) })
+	}
+	return running, nil
 }
 
 // decidedFile records that this pass decided what a change of a file is, or found nothing to decide: which takes in
@@ -913,7 +965,9 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 
 // lookAtFile looks at each copy of a file where it sits, as a walk would, for a slice of reads: what a pass found of
 // it may be hours old by the time its slice comes. A copy that is no longer at its name is gone, as far as this look
-// can tell, which leaves its file to the next pass; so does a copy this slice cannot get to.
+// can tell, which leaves its file to the next pass; so does a copy this slice cannot get to. A file the view replaced since, a
+// version it put there before still on another disk, is not looked at: the next pass sends that one to the trash first
+// (sendReplaced).
 func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id int64) error {
 	clear(p.seen)
 	clear(p.walked)
@@ -922,6 +976,15 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 		return fmt.Errorf("catalog: %w", err)
 	}
 	if f == nil {
+		return nil
+	}
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if slices.ContainsFunc(replacedVersions(open), func(l *viewVersion) bool {
+		return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == l.disk && c.Place(f) == l.name })
+	}) {
 		return nil
 	}
 	for i := range f.Copies {

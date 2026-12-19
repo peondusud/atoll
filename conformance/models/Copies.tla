@@ -359,7 +359,9 @@ RepEnd ==
    and verified, every other copy stale, unverified, with a trash job from the first changed copy by position, and
    each pending copy keeping its job, from that copy, without its part and the content it verified (owed-kept, the
    maintainer's remedy of 2026-12-08 for flaw 64 of README.md; the part goes at the next tidy of tmp/). Several
-   contents, or a stale copy changed: conflict. *)
+   contents, or a stale copy changed: conflict, the row of each changed copy saying what its disk holds, a stale one ok
+   from then on, its trash job gone; and so for each copy of a file in conflict that changed since, with no job of it
+   running (flaws 125 and 126 of README.md, the maintainer's remedies of 2026-12-19). *)
 Modify ==
     /\ pc.ph = "modify"
     /\ LET changed(f) == {d \in Disks : InSess(d) /\ Ok(d) /\ crow[f][d].st \in {"ok", "stale"} /\ crow[f][d].obj # 0
@@ -368,10 +370,12 @@ Modify ==
            waits(f) == fver[f].conflict \/ \E d \in Disks : rjob[f][d].running
            mod(f) == changed(f) # {} /\ ~waits(f) /\ Cardinality(vs(f)) = 1 /\ \A d \in changed(f) : crow[f][d].st = "ok"
            cfl(f) == changed(f) # {} /\ ~waits(f) /\ ~mod(f)
+           rec(f) == cfl(f) \/ (changed(f) # {} /\ fver[f].conflict /\ ~\E d \in Disks : rjob[f][d].running)
            v(f) == CHOOSE x \in vs(f) : TRUE
            src(f) == Min(changed(f))
            row(f, d) == LET r == crow[f][d] IN
-                        IF ~mod(f) THEN IF cfl(f) /\ d \in changed(f) THEN [r EXCEPT !.verified = FALSE] ELSE r
+                        IF ~mod(f) THEN IF rec(f) /\ d \in changed(f)
+                                         THEN [r EXCEPT !.verified = FALSE, !.st = "ok", !.rver = objs[r.obj].ver] ELSE r
                         ELSE IF d \in changed(f) THEN [r EXCEPT !.rver = v(f), !.verified = TRUE]
                         ELSE IF r.st = "ok" THEN [r EXCEPT !.st = "stale", !.verified = FALSE]
                         ELSE IF r.st = "pending" /\ ~rjob[f][d].on THEN NoRow
@@ -382,7 +386,8 @@ Modify ==
                          THEN [NoJob EXCEPT !.on = TRUE, !.src = src(f), !.wait = rjob[f][d].wait, !.ref = rjob[f][d].ref]
                          ELSE rjob[f][d]]]
           /\ tjob' = [f \in Files |-> [d \in Disks |->
-                         IF mod(f) /\ crow[f][d].st = "ok" /\ d \notin changed(f) THEN [on |-> TRUE, src |-> src(f)] ELSE tjob[f][d]]]
+                         IF mod(f) /\ crow[f][d].st = "ok" /\ d \notin changed(f) THEN [on |-> TRUE, src |-> src(f)]
+                         ELSE IF rec(f) /\ d \in changed(f) THEN NoTJob ELSE tjob[f][d]]]
           /\ fver' = [f \in Files |-> IF mod(f) THEN [fver[f] EXCEPT !.cur = v(f), !.hash = v(f)]
                                       ELSE IF cfl(f) THEN [fver[f] EXCEPT !.conflict = TRUE] ELSE fver[f]]
           /\ ghost' = [ghost EXCEPT !.edited = @ \ UNION {{crow[f][d].obj : d \in changed(f)} : f \in {g \in Files : mod(g)}}]

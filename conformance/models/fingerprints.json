@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "efb9df14938e4f41757e74ab02d4c77678db14d4d96bcd739a137d65ee855cf6"
+      "sha256": "d9a3b49a5e8ce3b68c34f7d721f03924ef7cd70ca1bde168b8bb4c8f61cdcf0a"
     },
     {
       "section": "10",
@@ -63,12 +63,12 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "2c25e09aeeeb40829a77a7f3fa8bfd060dfdbf8540a75eb3bd9d6d1e09da11f9"
+      "sha256": "b21b756f2457a4dc918d1de828136a21e82be90ebe52f7a09aafa37df970aa7c"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "a51c671849bc551d72dd2c6d1c3e5474302039b83368c9c47ca812b6f4c40689"
+      "sha256": "07653ae5c39fddf005c80598870cbbe62bc4501a48968ab1b1e48b43552cf988"
     },
     {
       "section": "14.1",
@@ -78,7 +78,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "b5c157c726d7308ab98c8e2a5a9f6f77e39a613578666dcf086d6e219c4d7ec3"
+      "sha256": "4cf1a414d1e4ca39598fb3248ca9f6faa13dff6b030720dee10ab5016d7e9bd9"
     },
     {
       "section": "14.3",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "8073f70364a8ee51d692da58f7d5316e0c5d25658a2eb1046a365e9c1e4474dc"
+      "sha256": "f902470873cdaf15d5864b69e82a99874a787292306eb576d8677bf9384db5ad"
     },
     {
       "section": "15.5",
@@ -118,7 +118,7 @@
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "d92740ac0433a819ec8b6f1eb38952ca526db0d1875dad6a0087513cea8c3c30"
+      "sha256": "04a297e6e8f74431cca5bcae6bc520d0a1cfce184b1600ba57241392b86ebb7b"
     },
     {
       "section": "15.8",
@@ -133,27 +133,27 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "c386b12a4ccde8deb5accc990ae3267f2debf9780eda285c80b6efe7712cbc3d"
+      "sha256": "5a557ec893db1225d46f64c8af2a5756c0d526897b35b96e9385a4c420c9ae8b"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "b817c0c9c8c16adc9d1a612399e26dcddffd25b297991ade8f1af393030aaf2a"
+      "sha256": "6f1d27873a395e3962b50ff6b52e2599e4bb1fab774dba56e479ad44132cedec"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "05174724ce747a078d5d526ae72171eb4b1d8e35decf897f7e31f8305173ea9a"
+      "sha256": "b2d5c7ce6bdb6c7c7148ba0301c25da0ff7a5c9b0b1eadc8b0e04a20edb8d442"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "fe5ba491d9196afd59b3b3c7fccd5b7edb338f026af95817bdfeb58ab8edc47f"
+      "sha256": "3e766c5f0498aa4da6e7bb54c8498e34303262cb40022c7597a7dcee25feb5a6"
     },
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "d90f7bacd9bf54656d453752cf8d282f251c8b472ade2cb579c32c35f2b96541"
+      "sha256": "4bd419fd70b34b45a76fd9120b07b01c37311555f75cecc41a6ee2a71574c0c5"
     },
     {
       "section": "17.1",
@@ -163,7 +163,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "a8e4fe5f248a420657a68bf01d8353e571b159a751c064d173a75c8e2580d405"
+      "sha256": "4d998c70e7141bb215bada730f0c12eae2c6fd1622a4da4fceec4cd7efeafdae"
     },
     {
       "section": "17.3",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "68f7ddd505a4860b6197225d852b84d6af121b9f46b3a389437f3a4aa45aab0b"
+      "sha256": "30ae98e6993e62cd78644141e04284d77472844b96400978198a2bdbc666e154"
     },
     {
       "section": "22",

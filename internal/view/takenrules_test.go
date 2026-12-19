@@ -79,6 +79,8 @@ func (tc *takenCase) run(t *testing.T) {
 			return nil, true, nil
 		case kind == NodeDir:
 			return &Node{Kind: NodeDir, Disk: disk, Mode: 0o755, Nlink: 1}, true, nil
+		case kind == NodeSymlink:
+			return &Node{Kind: NodeSymlink, Disk: disk, Nlink: 1}, true, nil
 		}
 		return &Node{Kind: NodeFile, Disk: disk, Size: 10, MtimeNS: cmp.Or(tc.lookTime, 9), Mode: 0o644, Nlink: 1, FileKey: tc.found[disk+":"+path]}, true, nil
 	}
@@ -133,6 +135,25 @@ func TestWhatAPassTakesInAtANameTheViewEmptiedAndAnotherTook(t *testing.T) {
 			entries: []string{"t1:Films", "t1:" + name}, walkedAll: true,
 			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
 			looks: map[string]NodeKind{"t1:" + name: NodeDir}, want: []int64{1},
+		},
+		{
+			// The view made the folder there, and the catalog still holds the file deleted, on another disk (flaw 116).
+			name:    "deleted, then a folder there through the view, the file still in the catalog",
+			entries: []string{"t1:Films", "t1:" + name}, files: []string{"t2:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done), op(2, catalog.ViewMkdir, "", done)},
+			looks: map[string]NodeKind{"t1:" + name: NodeDir, "t2:" + name: NodeFile},
+		},
+		{
+			name:  "deleted, then a symbolic link there through the view, the file still in the catalog",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done), op(2, catalog.ViewSymlink, "", done)},
+			looks: map[string]NodeKind{"t1:" + name: NodeSymlink},
+		},
+		{
+			name:    "deleted, then a folder there through the view, the file gone from the catalog",
+			entries: []string{"t1:Films", "t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done), op(2, catalog.ViewMkdir, "", done)},
+			looks: map[string]NodeKind{"t1:" + name: NodeDir}, want: []int64{1, 2},
 		},
 		{
 			name:  "deleted twice, a file between",

@@ -263,6 +263,12 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 		if err := r.on.release(ctx, j.Src, j.Dst); err != nil {
 			stop(fmt.Errorf("%w", err))
 		}
+		// One that began nothing, to be read from another disk, waits for that disk as one that did not start.
+		var from *errReadFrom
+		if errors.As(d.err, &from) {
+			j.Src, d.entry.state = from.disk, copyWaits
+			return
+		}
 		if d.err != nil {
 			// An error of the catalog ends the run: the copy says nothing.
 			d.entry.state = copySkipped
@@ -270,7 +276,8 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 		}
 	}
 	// try starts a copy of the window if it may start now.
-	try := func(e *copyEntry) {
+	var try func(e *copyEntry)
+	try = func(e *copyEntry) {
 		j := e.job
 		if firstErr != nil || running >= limits.total || e.state != copyWaits || files[j.FileID] ||
 			busy[j.Src] >= limits.of(j.Src) || busy[j.Dst] >= limits.of(j.Dst) {
@@ -300,6 +307,7 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 			// stops the run itself.
 			outcome, err := r.runOn(work, j, dst, src)
 			over(copyDone{entry: e, outcome: outcome, err: err})
+			try(e)
 			return
 		}
 		go func() {

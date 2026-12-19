@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/disks"
+	"github.com/peondusud/atoll/internal/solver"
 )
 
 // A copy gone from a name went where the view's renames on its disk took the inode they renamed from that name: at the
@@ -150,5 +151,84 @@ func TestAWalkFindsACopySavedThenRenamedByTheViewMoved(t *testing.T) {
 	}
 	if !slices.Contains(r.Moved, MovedCopy{Path: "Films/b.mkv", To: "Films/a.mkv"}) {
 		t.Errorf("moved %+v, absent %q: want Films/b.mkv moved to Films/a.mkv", r.Moved, r.Absent)
+	}
+}
+
+// What the view sent to the trash at a name is that name's copy only while nothing says otherwise: a copy a user moved
+// from there directly, before another was saved at its name and deleted through the view, is moved; and a row that holds
+// no inode is none whose inode the journal does not say (specs.md §15.12; flaw 116).
+func TestACopyMovedFromANameTheViewEmptiedSinceIsMoved(t *testing.T) {
+	b := newBench(t, "t1")
+	b.write("t1", "Films/b.mkv", "film")
+	b.scan(Options{})
+	films := filepath.Join(b.media("t1"), "Films")
+	if err := os.Rename(filepath.Join(films, "b.mkv"), filepath.Join(films, "c.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	verdicts, err := disks.CheckAll(t.Context(), b, b.config.Disks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := &Look{Write: true, ViewTrashed: []ViewTrash{{ID: 1, Path: "Films/b.mkv", FileKey: "1"}}}
+	r, err := LookAtDisk(t.Context(), b.db, b.config, b, &b.config.Disks[0], verdicts[0], b.now, look)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Seen) != 1 || r.Seen[0].Verdict != solver.VerdictMoved || r.Seen[0].Target != "Films/c.mkv" || len(r.Absent) != 0 {
+		t.Errorf("seen %+v, absent %q, want the copy moved to Films/c.mkv", r.Seen, r.Absent)
+	}
+	c := &compared{viewTrashed: []ViewTrash{{ID: 1, Path: "Films/q.mkv"}}}
+	if c.trashedByView(&knownRow{path: "Films/b.mkv"}) {
+		t.Error("a row with no inode was taken for a copy whose inode the journal does not say")
+	}
+}
+
+// A copy whose name holds a folder, or a symbolic link, is gone when the view sent it to the trash, by its row's inode or
+// by its name, as one a program saved there directly before; otherwise it is replaced, which is only reported, as nothing
+// says whether the file went elsewhere (specs.md §15.4, §15.12; conformance/models/README.md, flaw 116, the maintainer's
+// remedy of 2026-12-19, "deleted, then replaced").
+func TestACopyTheViewSentToTheTrashIsGoneWhateverIsAtItsNameSince(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		trash func(inode string) []ViewTrash
+		file  bool
+		gone  bool
+	}{
+		{"its inode", func(inode string) []ViewTrash { return []ViewTrash{{ID: 1, Path: "Films/q.mkv", FileKey: inode}} }, false, true},
+		{"its name", func(string) []ViewTrash { return []ViewTrash{{ID: 1, Path: "Films/b.mkv", FileKey: "1"}} }, false, true},
+		{"another copy", func(string) []ViewTrash { return []ViewTrash{{ID: 1, Path: "Films/q.mkv", FileKey: "1"}} }, false, false},
+		{"none", func(string) []ViewTrash { return nil }, false, false},
+		{"its name, another file there since", func(string) []ViewTrash { return []ViewTrash{{ID: 1, Path: "Films/b.mkv", FileKey: "1"}} }, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "t1")
+			b.write("t1", "Films/b.mkv", "film")
+			b.scan(Options{})
+			full := filepath.Join(b.media("t1"), "Films", "b.mkv")
+			var st syscall.Stat_t
+			if err := syscall.Stat(full, &st); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(full); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file {
+				b.write("t1", "Films/b.mkv", "another film")
+			} else if err := os.Mkdir(full, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			verdicts, err := disks.CheckAll(t.Context(), b, b.config.Disks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			look := &Look{Write: true, ViewTrashed: tc.trash(fmt.Sprint(st.Ino))}
+			r, err := LookAtDisk(t.Context(), b.db, b.config, b, &b.config.Disks[0], verdicts[0], b.now, look)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if absent, changed := slices.Contains(r.Absent, "Films/b.mkv"), slices.Contains(r.Changed, "Films/b.mkv"); absent != tc.gone || changed == tc.gone {
+				t.Errorf("absent %q, changed %q: want it gone %v", r.Absent, r.Changed, tc.gone)
+			}
+		})
 	}
 }

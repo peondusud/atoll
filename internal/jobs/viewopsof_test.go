@@ -135,7 +135,7 @@ func TestWhatAFolderRenamedThroughTheViewKeeps(t *testing.T) {
 		{"f/a", "d/a", false},
 		{"d/a", "e/a", false},
 	} {
-		if got := p.viewKeeps(tc.place, tc.target); got != tc.want {
+		if got := p.viewKeeps("t1", tc.place, tc.target); got != tc.want {
 			t.Errorf("%s to %s: %v", tc.place, tc.target, got)
 		}
 	}

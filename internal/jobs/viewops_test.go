@@ -30,7 +30,10 @@ func (b *bench) viewOf() *writer.Writer {
 
 // gatedView gives viewOf's view with its gate, as atoll mount has it: for a test of what operations made through the
 // view alone lead to, which no test without the gate shows.
-func (b *bench) gatedView() *writer.Writer {
+func (b *bench) gatedView() *writer.Writer { return b.viewWithout("") }
+
+// viewWithout gives gatedView's view with one disk away, as atoll mount has no root of it then.
+func (b *bench) viewWithout(away string) *writer.Writer {
 	b.t.Helper()
 	roots := view.NewDiskRoots()
 	b.t.Cleanup(roots.Close)
@@ -38,6 +41,9 @@ func (b *bench) gatedView() *writer.Writer {
 	b.t.Cleanup(handles.Close)
 	for i := range b.config.Disks {
 		d := &b.config.Disks[i]
+		if d.ID == away {
+			continue
+		}
 		root, err := b.OpenRoot(d.Mount, d.Root)
 		if err != nil {
 			b.t.Fatal(err)

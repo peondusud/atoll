@@ -301,9 +301,9 @@ const holdConflictSQL = `UPDATE files SET
 // copies of its file changed since, or are the versions of a conflict the file already holds, changed being empty
 // then: what they hold is another version, and nothing can say any more what this one held (specs.md §16.1). The
 // file becomes a conflict, every version kept (specs.md §15.7): the copy is ok, never verified, its row as it is,
-// and each copy that changed is no longer verified, its row as it is too, for conflicts resolve to look at, as a
-// pass leaves the copies of a conflict it finds. While another copy of the file is still corrupt, the file holds
-// the conflict instead. A copy no longer corrupt is left as it is.
+// and each copy that changed is no longer verified, its row as it is too until the next pass records what it is now
+// (RecordVersions), conflicts resolve looking at each again. While another copy of the file is still corrupt, the file
+// holds the conflict instead. A copy no longer corrupt is left as it is.
 func ConflictBeside(ctx context.Context, db *sql.DB, fileID int64, disk string, changed []string, nowNS int64) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok', verified_ns = NULL WHERE file_id = ? AND disk_id = ? AND state = 'corrupt'", fileID, disk)

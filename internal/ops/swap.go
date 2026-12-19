@@ -479,7 +479,7 @@ func (d *Disk) moveParked(park, to []string) error {
 	if err := d.refuseColliding(target.Dir, newName, ""); err != nil {
 		return err
 	}
-	if err := d.moveNoReplace(from.Dir, name, target.Dir, newName, is, byLink); err != nil {
+	if err := d.moveNoReplace(from.Dir, name, target.Dir, newName, is, leaving{kind: st.Kind}); err != nil {
 		return err
 	}
 	if err := syncEntry(target.Dir, newName); err != nil {

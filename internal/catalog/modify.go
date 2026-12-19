@@ -137,6 +137,9 @@ const ownJob = "kind = 'replicate' AND EXISTS(SELECT 1 FROM copies p WHERE p.fil
 // partDropped is a replicate job's payload without its part: the keys of jobPayload that ReplicateJob.dropPart clears.
 const partDropped = "CASE WHEN json_valid(payload) THEN json_remove(payload, '$.part', '$.blake3', '$.part_look', '$.placed') ELSE payload END"
 
+// checkDropped is a replicate job's payload with its part's name, and nothing its verification and its rename recorded.
+const checkDropped = "CASE WHEN json_valid(payload) THEN json_remove(payload, '$.blake3', '$.part_look', '$.placed') ELSE payload END"
+
 // jobThere is the condition of a copy c whose replicate job is queued or running.
 const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.state IN ('queued', 'running'))"
 
@@ -272,22 +275,84 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 	return nil
 }
 
-// applyConflict keeps every version: nothing says which one a copy's hash describes any more, and a stale copy
-// that changed is no longer what its trash job was decided on.
+// applyConflict keeps every version, each changed copy's row taking what a look found of it (takeVersion): nothing
+// says which one a copy's hash describes any more, and a stale copy that changed is no longer what its trash job was
+// decided on.
 func applyConflict(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification) error {
 	if _, err := tx.ExecContext(ctx, setConflictSQL, nowNS, m.FileID); err != nil {
 		return fmt.Errorf("file: %w", err)
 	}
 	for i := range m.Changed {
 		disk := m.Changed[i].Disk
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
-			return fmt.Errorf("copy: %w", err)
+		if err := takeVersion(ctx, tx, nowNS, m.FileID, &m.Changed[i]); err != nil {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND dst_disk = ? AND state = ? AND reason = ?",
 			m.FileID, disk, JobQueued, ReasonOverwritten)
 		if err != nil {
 			return fmt.Errorf("job: %w", err)
 		}
+	}
+	return nil
+}
+
+// RecordVersions records what a look found of copies that changed, of a file nothing is decided of: versions, those of a
+// file in conflict, whose rows take it whole, and sized, those of a corrupt file a repair has yet to settle, whose rows
+// take the size alone, so that the repair still sees that they changed. Atoll's own view presents each at the size it
+// has, and atoll conflicts list gives it (specs.md §15.4, §15.7; flaw 125 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-19).
+func RecordVersions(ctx context.Context, db *sql.DB, nowNS, fileID int64, versions, sized []ChangedCopy) error {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for i := range versions {
+			if err := takeVersion(ctx, tx, nowNS, fileID, &versions[i]); err != nil {
+				return err
+			}
+		}
+		for i := range sized {
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET size = ? WHERE file_id = ? AND disk_id = ?", sized[i].Size, fileID, sized[i].Disk); err != nil {
+				return fmt.Errorf("size on %q: %w", sized[i].Disk, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("versions of %d: %w", fileID, err)
+	}
+	return nil
+}
+
+// takeVersion gives a copy of a file in conflict that changed what a look found of it, read against nothing any more. A
+// stale one is ok from then on, a version like the others, as a corrupt one that changed is (specs.md §16.1; flaw 126 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-19): before, kept by its user, the last copy of its
+// file, it was presented nowhere and never copied again. Whose copy it is, and when it was first seen, stay. A copy still
+// to make from it starts from nothing (startAgain): its row now says what the disk holds, so that a resume would trust
+// the chunks of the version before and make a copy of both, the file's hash with it where it had none.
+func takeVersion(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCopy) error {
+	if err := takeLookUnread(ctx, tx, nowNS, fileID, c); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END WHERE file_id = ? AND disk_id = ?",
+		fileID, c.Disk)
+	if err != nil {
+		return fmt.Errorf("copy on %q: %w", c.Disk, err)
+	}
+	return startAgain(ctx, tx, fileID, c.Disk)
+}
+
+// startAgain has each copy of a file still to make from a disk start from nothing, its version there recorded anew
+// (flaw 130 of conformance/models/README.md, the maintainer's remedy of 2026-12-19): its job forgets the chunk hashes of
+// the part an earlier try made, and what that part's verification and its rename recorded. A job queued forgets the part
+// too. One that runs, its operation left planned on a disk away, keeps its name, as only that operation's reprise says
+// what stands there: the part it leaves is compared with the source from its start, and a copy it finds at its place,
+// made of the version before, is recorded unverified, and gives neither its file nor its source a hash.
+func startAgain(ctx context.Context, tx *sql.Tx, fileID int64, src string) error {
+	const from = "file_id = ? AND src_disk = ? AND kind = 'replicate'"
+	if _, err := tx.ExecContext(ctx, "DELETE FROM job_chunks WHERE job_id IN (SELECT id FROM jobs WHERE "+from+")", fileID, src); err != nil {
+		return fmt.Errorf("chunks: %w", err)
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE jobs SET payload = CASE WHEN state = 'running' THEN "+checkDropped+" ELSE "+partDropped+" END WHERE "+from, fileID, src)
+	if err != nil {
+		return fmt.Errorf("jobs: %w", err)
 	}
 	return nil
 }
@@ -319,8 +384,8 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 	return nil
 }
 
-// takeLookUnread gives a copy the view only touched what a look found of it, unread, its verification kept: what the
-// view did changed nothing of its content, and the read that verified it began before the change time it holds now,
+// takeLookUnread gives a copy what a look found of it, unread, its verification kept. Of one the view only touched, what
+// the view did changed nothing of its content, and the read that verified it began before the change time it holds now,
 // so that a mismatch a later scrub finds in it is a conflict, never rot (racy-conflict, specs.md §15.4, §16).
 func takeLookUnread(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCopy) error {
 	looked, err := lookedTime(ctx, tx, nowNS, c.StampNS)

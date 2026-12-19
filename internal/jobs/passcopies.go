@@ -96,7 +96,16 @@ func (p *pass) settledCopies(ctx context.Context, jobs []watch.PlannedJob) []wat
 	last := int64(-1)
 	// The view saw the program close a file it wrote in parallel: that is closed and stable too.
 	parts := p.partPaths(ctx)
+	// A file whose folder's rename brought a copy to a name another holds is to join it, what it leaves at its own path
+	// going first: nothing is made there meanwhile (decideBrought).
+	joining := map[int64]bool{}
+	for key := range p.brought {
+		joining[key.file] = true
+	}
 	return slices.DeleteFunc(jobs, func(j watch.PlannedJob) bool {
+		if joining[j.FileID] {
+			return true
+		}
 		size := j.Size
 		policy := p.config.Policy(j.Path, &size)
 		if policy.Mode == "immediate" && (p.closed[j.Path] || parts[j.Path]) {

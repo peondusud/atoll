@@ -752,6 +752,15 @@ func RetryJob(ctx context.Context, db *sql.DB, job *ReplicateJob, notBefore sql.
 	return nil
 }
 
+// ReadFrom gives a queued copy another source (specs.md §14.2): the disk of another copy of its file, to read it from
+// instead of the one its plan chose. The job has no part yet, and what it counted of its tries stays.
+func ReadFrom(ctx context.Context, db *sql.DB, job *ReplicateJob, disk string) error {
+	if _, err := db.ExecContext(ctx, "UPDATE jobs SET src_disk = ? WHERE id = ?", disk, job.ID); err != nil {
+		return fmt.Errorf("job %d: %w", job.ID, err)
+	}
+	return nil
+}
+
 // RetryJobAsLeft puts back in the queue, one attempt more and not before a time when one is given, a job whose failed
 // operation a reprise just resolved, its payload as the reprise left it: the part it kept, or none when the file at the
 // part's name was not the operation's, another account's file put there included (specs.md §14.2). The job read

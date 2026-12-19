@@ -308,6 +308,9 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 			}
 		}
 		v, target := solver.VerdictOf(&in)
+		if v == solver.VerdictReplaced && o.at == nil && c.trashedByView(&o.k) {
+			v = solver.VerdictGone
+		}
 		var through *FoundFile
 		if v == solver.VerdictGone {
 			if through = c.viaView(index, o.k.path, o.k.fileKey); through != nil {
@@ -358,6 +361,18 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		c.finish(o, own)
 	}
 	return nil
+}
+
+// trashedByView says that the view sent a row's copy to the trash, by an operation no pass has taken in: its inode, or
+// what its name held, a file a program saved there directly that no pass recorded (flaw 113). A folder or a symbolic
+// link at its name since then was made there once it was deleted, and the copy is gone, where one that replaced a file
+// directly is only reported, as nothing says whether the file went elsewhere (specs.md §15.4, §15.12; the maintainer's
+// remedy of 2026-12-19, "deleted, then replaced", for flaw 116 of conformance/models/README.md). Before, such a deletion
+// was never decided, and the operations of the view at that name never taken in.
+func (c *compared) trashedByView(k *knownRow) bool {
+	return slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool {
+		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey
+	})
 }
 
 // renamedFrom gives the view's renames by their old names, each name's in the order of their ids.
@@ -464,7 +479,8 @@ func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 		if !c.quiet {
 			c.r.Moved = append(c.r.Moved, MovedCopy{Path: k.Path, To: target.Path})
 		}
-	case v == solver.VerdictGone && isOwn(&k, own):
+	case v == solver.VerdictGone && isOwn(&k, own) && !c.trashedByView(&o.k):
+		// What the view replaced on another disk is in the trash by the pass, on the view's behalf (flaw 117).
 		v = solver.VerdictOwn
 	case v == solver.VerdictGone && k.GoneKind.String == string(solver.VerdictUncertain):
 		// Its names got rows of their own, and they say no more than the first look did (specs.md §15.12).

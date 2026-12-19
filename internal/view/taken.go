@@ -246,8 +246,9 @@ func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
 // refilled says whether a name the view emptied is another's since, given it directly on a disk: the last operation of
 // the view at that name is a file's rename, replacement or deletion, done, that took the file away from it, and the
 // catalog presents there what its disk holds, a file's copies all settled, none moved, gone or on its way to the trash,
-// and the one on the operation's disk, if any, the inode found there. Nothing of the operation is left to wait for at
-// that name (specs.md §21.2; conformance/models/README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled").
+// and the one on the operation's disk, if any, the inode found there, as a pass records it of a file in conflict too
+// (jobs.recordVersions). Nothing of the operation is left to wait for at that name (specs.md §21.2;
+// conformance/models/README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled").
 // Before, as the view presents nothing at a name it emptied, where the catalog holds that file, the operation was never
 // taken in: the view hid the file, and refused a folder's rename above it, for good.
 func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp, path string, look Look) (bool, error) {
@@ -284,8 +285,11 @@ func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp
 	}
 	for disk, key := range held {
 		live, looked, err := look(ctx, disk, path)
-		if err != nil || !looked || live == nil || live.Kind != alone.Kind || live.FileKey != key {
+		if err != nil || !looked || live == nil || live.Kind != alone.Kind {
 			return false, err
+		}
+		if live.FileKey != key {
+			return false, nil
 		}
 	}
 	return true, nil
@@ -336,10 +340,12 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 		return false, nil
 	}
 	switch live.Kind {
+	// A folder or a link at the name of a file the catalog still holds there, one the view deleted, whose deletion no pass
+	// has decided yet: what is left of it is still to take in (specs.md §21.2; conformance/models/README.md, flaw 116).
 	case NodeDir:
-		return true, nil
+		return rows[path].File == nil, nil
 	case NodeSymlink:
-		return live.Target == alone.Target, nil
+		return live.Target == alone.Target && rows[path].File == nil, nil
 	case NodeFile:
 	}
 	if alone.Size != live.Size {

@@ -1,0 +1,280 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
+	"github.com/peondusud/atoll/internal/ops"
+	"github.com/peondusud/atoll/internal/trash"
+	"github.com/peondusud/atoll/internal/watch"
+)
+
+// viewVersion is a file the view put or wrote at a name of a disk, by operations no pass has taken in. A file renamed
+// onto that name on another disk replaced it: the replacement sent to the trash the copy its own disk held, or the one
+// the view presented, and this one is left where it was (specs.md §21.2; conformance/models/README.md, flaw 117).
+type viewVersion struct {
+	disk string
+	// name is its place on that disk. No folder above it was renamed through the view since: such a rename waits for its
+	// operations to be taken in (the gate, specs.md §21.2).
+	name string
+	// key is its inode, empty when the view journaled none, as of a file it made or wrote.
+	key string
+	// by is the replacement that came after it on another disk, 0 while none did, which the view journaled at atNS: what
+	// changed later is no version it replaced.
+	by, atNS int64
+	// next is the file that replaced it, on any disk, and deleted says that the view deleted it.
+	next    *viewVersion
+	deleted bool
+	// waits says that it is still on its disk, or may be, and that the operations at its names are not taken in yet.
+	waits bool
+}
+
+// last gives the file the view put last where it put this one: what it replaced, if anything, is a version before it.
+func (l *viewVersion) last() *viewVersion {
+	for l.next != nil {
+		l = l.next
+	}
+	return l
+}
+
+// replacedVersions gives what the view replaced on other disks than its replacements', by the operations no pass has
+// taken in, read in their order: what each put at a name of a disk, by a rename, a replacement, a hard link, a file
+// made, a write or a move, follows the renames of the view on that disk, until one takes the name elsewhere. They come
+// by the order of the replacement that came after each, then by disk.
+func replacedVersions(open []catalog.ViewOp) []*viewVersion {
+	if !slices.ContainsFunc(open, func(v catalog.ViewOp) bool { return v.Kind == catalog.ViewReplace }) {
+		return nil
+	}
+	held := map[string]map[string]*viewVersion{}
+	put := func(l *viewVersion) {
+		if held[l.name] == nil {
+			held[l.name] = map[string]*viewVersion{}
+		}
+		held[l.name][l.disk] = l
+	}
+	// take gives what a name of a disk held, which leaves it: a new version when no operation put any there, or when
+	// another replaced the one that was, which the view then presents no more.
+	take := func(disk, path string) *viewVersion {
+		l := held[path][disk]
+		delete(held[path], disk)
+		if l == nil || l.next != nil {
+			return &viewVersion{disk: disk}
+		}
+		return l
+	}
+	var left []*viewVersion
+	for i := range open {
+		v := &open[i]
+		switch {
+		case v.State == catalog.OpPlanned, v.State == catalog.OpUndone, v.Folder:
+		case v.Kind == catalog.ViewCreate:
+			put(&viewVersion{disk: v.Disk, name: v.Path})
+		case v.Kind == catalog.ViewMove:
+			l := take(v.Disk2, v.Path)
+			l.disk, l.name, l.key = v.Disk, v.Path, ""
+			put(l)
+		case v.Kind == catalog.ViewWrite:
+			if held[v.Path][v.Disk] == nil {
+				put(&viewVersion{disk: v.Disk, name: v.Path})
+			}
+		case v.Kind == catalog.ViewUnlink:
+			take(v.Disk, v.Path).deleted = true
+		case v.Kind == catalog.ViewLink:
+			put(&viewVersion{disk: v.Disk, name: v.Path2, key: v.FileKey})
+		case v.Kind == catalog.ViewRename, v.Kind == catalog.ViewReplace:
+			l := take(v.Disk, v.Path)
+			l.name, l.key = v.Path2, v.FileKey
+			if v.Kind == catalog.ViewReplace {
+				for disk, before := range held[v.Path2] {
+					if before.next != nil {
+						continue
+					}
+					before.next = l
+					if disk != v.Disk && disk != v.TrashDisk() {
+						before.by, before.atNS = v.ID, v.AtNS
+						left = append(left, before)
+					}
+				}
+			}
+			put(l)
+		}
+	}
+	slices.SortFunc(left, func(a, b *viewVersion) int {
+		if a.by != b.by {
+			return int(a.by - b.by)
+		}
+		return strings.Compare(a.disk, b.disk)
+	})
+	return left
+}
+
+// sendReplaced finishes the view's replacements, before any disk is looked at: each version the view put at a name,
+// then replaced there by a file renamed onto that name on another disk, goes to its own disk's trash, `overwritten`, as
+// the copy the rename landed on did. Of a file's copies, or of the files at one name, that the view alone put there,
+// the one it put there last is so the only one the pass decides of, a save, a rename or, once the view deleted it too,
+// a deletion (specs.md §21.2; conformance/models/README.md, flaw 117, the maintainer's remedy of 2026-12-19, "the last
+// replaces": before, the two made a conflict, and a deletion of the last brought back the one before it).
+//
+// It goes only once the last is where the view left it, or the view deleted it: while that one's disk is away, the
+// name waits on this disk, as at an operation under way, and when nothing is there, someone having taken it directly
+// since, this one stays, what may be the last copy of the file. With that one's disk failed or out of the pool, it
+// goes: the view's operations on such a disk are carried out on the others (flaws 79 and 81). One that changed since
+// the view replaced it, by its change time, stays, and the two are a conflict, as before. One whose disk cannot send it
+// now counts as gone, as it would be, the view's operations at its name being taken in once it is.
+func (p *pass) sendReplaced(ctx context.Context) error {
+	for _, l := range replacedVersions(p.viewOps) {
+		if p.takenOut(l.disk) {
+			continue
+		}
+		keeps, err := p.replacedStays(ctx, l)
+		if err != nil {
+			return err
+		}
+		if keeps {
+			continue
+		}
+		p.replaced = append(p.replaced, l)
+	}
+	if len(p.replaced) == 0 || p.asideStates != nil {
+		return nil
+	}
+	var err error
+	p.asideStates, err = p.diskStates(ctx)
+	return err
+}
+
+// replacedStays sends a version the view replaced to the trash of its disk, or says that it stays, a version of its
+// own, as no replacement of the view's.
+func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) {
+	st, away, err := p.findVersion(ctx, l, l.key)
+	if err != nil {
+		return false, err
+	}
+	if away {
+		// Nothing of it is looked at: it goes once its disk is back.
+		l.waits = true
+		return false, nil
+	}
+	if st != nil {
+		if last := l.last(); !last.deleted && !p.takenOut(last.disk) {
+			there, away, err := p.findVersion(ctx, last, "")
+			if err != nil {
+				return false, err
+			}
+			// No change time is judged while the clock guard stands (specs.md §15.6).
+			if away || p.clockBehind {
+				l.waits = true
+				p.replacedNames[l.disk] = append(p.replacedNames[l.disk], l.name)
+				return false, nil
+			}
+			if there == nil {
+				return true, nil
+			}
+		}
+		if st.Ctime.Sec*1_000_000_000+st.Ctime.Nsec > l.atNS {
+			return true, nil
+		}
+		op := Operation{Disk: l.disk, Kind: KindTrash, Path: l.name, Reason: catalog.ReasonOverwritten, Outcome: OutcomeToTrash}
+		if p.apply {
+			if op.Outcome, err = p.sendVersion(ctx, l.disk, l.name, st); err != nil {
+				return false, err
+			}
+		} else if !p.session.Writable(l.disk) {
+			op.Outcome = OutcomeUnavailable
+		}
+		switch op.Outcome {
+		case trash.OutcomeNameRefused, trash.OutcomeChanged:
+			return true, nil
+		case trash.OutcomeTrashed:
+		default:
+			l.waits = true
+			p.replacedLeft[l.disk] = append(p.replacedLeft[l.disk], l.name)
+		}
+		p.replacedOps = append(p.replacedOps, op)
+	}
+	// It went through the view, as what the replacement sent to the trash itself.
+	if l.key != "" {
+		p.throughView[l.disk+"\x00"+l.key] = max(p.throughView[l.disk+"\x00"+l.key], l.atNS)
+	}
+	p.trashedAt[l.disk+"\x00"+l.name] = max(p.trashedAt[l.disk+"\x00"+l.name], l.atNS)
+	return false, nil
+}
+
+// sendVersion sends to the trash of its disk the file a look just found at a name, and says what became of it.
+func (p *pass) sendVersion(ctx context.Context, disk, name string, st *fsx.Stat) (string, error) {
+	found, err := watch.FileFrom(name, st)
+	if err != nil {
+		return "", fmt.Errorf("%w", err)
+	}
+	c := &catalog.CopyRow{Disk: disk, State: "stale"}
+	c.FileKey.String, c.FileKey.Valid = found.FileKey, true
+	c.Size.Int64, c.Size.Valid = found.Size, true
+	c.MtimeNS.Int64, c.MtimeNS.Valid = found.MtimeNS, true
+	c.CtimeNS.Int64, c.CtimeNS.Valid = found.CtimeNS, true
+	outcome, err := p.session.Send(ctx, &catalog.FileRow{Path: name}, c, catalog.ReasonOverwritten)
+	if err != nil {
+		return "", fmt.Errorf("%w", err)
+	}
+	return outcome, nil
+}
+
+// findVersion looks for a file the view put on a disk at its name, of the inode key when one is given: none when no
+// regular file is there, away when its disk does not answer.
+func (p *pass) findVersion(ctx context.Context, l *viewVersion, key string) (st *fsx.Stat, away bool, err error) {
+	if !p.session.Readable(l.disk) {
+		return nil, true, nil
+	}
+	handle, err := p.session.Handle(ctx, l.disk)
+	if err != nil {
+		return nil, false, fmt.Errorf("%w", err)
+	}
+	if handle == nil {
+		return nil, true, nil
+	}
+	found, there, err := handle.StatRoot(l.name)
+	switch {
+	case errors.Is(err, ops.ErrDiskLost):
+		return nil, true, p.lose(ctx, l.disk, err)
+	case err != nil:
+		slog.Warn("a version the view put there could not be looked at", "disk", l.disk, "path", l.name, "error", err)
+		return nil, true, nil
+	case !there || found.Kind != fsx.KindFile || key != "" && strconv.FormatUint(found.Ino, 10) != key:
+		return nil, false, nil
+	}
+	return &found, false, nil
+}
+
+// replacedOf gives the version an operation of the view put or wrote at a name, or moved there, that it replaced later on
+// another disk and that went to the trash for it, or goes; nil when there is none.
+func (p *pass) replacedOf(v *catalog.ViewOp) *viewVersion {
+	if v.Folder || len(p.replaced) == 0 {
+		return nil
+	}
+	place := v.Path
+	if v.Path2 != "" {
+		place = v.Path2
+	}
+	trail := p.viewTrail(place, v.Disk, v.ID)
+	i := slices.IndexFunc(p.replaced, func(l *viewVersion) bool {
+		return l.by > v.ID && l.disk == v.Disk && slices.Contains(trail, l.name)
+	})
+	if i < 0 {
+		return nil
+	}
+	return p.replaced[i]
+}
+
+// replacedWaits says that an operation of the view touched a name where a version it replaced still is, or may be: the
+// operations there are taken in once it is gone, as only they say what it is.
+func (p *pass) replacedWaits(v *catalog.ViewOp) bool {
+	return slices.ContainsFunc(p.replaced, func(l *viewVersion) bool {
+		return l.waits && (l.name == v.Path || l.name == v.Path2)
+	})
+}

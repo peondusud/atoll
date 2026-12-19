@@ -355,6 +355,7 @@ type FileChange struct {
 	ClearConflict bool
 	Src           string // of a trash job
 	Reason        string // of a trash job
+	ThroughView   bool   // of a trash job: its deletion was made through Atoll's own view
 	DropJobs      bool   // queued trash jobs go: a rename means that the deletion no longer stands
 	DropFile      bool   // no copy is left
 	Kept          bool   // a copy-kept event: a file a deletion did not reach
@@ -424,9 +425,17 @@ func applyFile(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange) erro
 	if c.ClearConflict {
 		// What comes next gives it its state, as a file in conflict keeps that one otherwise; a corrupt file lets go of
 		// the conflict it holds, and stays corrupt (specs.md §4).
-		if _, err := tx.ExecContext(ctx, `UPDATE files SET state = CASE state WHEN 'conflict' THEN 'pending' ELSE state END, conflict_held = 0, updated_ns = ?
-			WHERE id = ? AND (state = 'conflict' OR conflict_held)`, nowNS, c.ID); err != nil {
+		res, err := tx.ExecContext(ctx, `UPDATE files SET state = CASE state WHEN 'conflict' THEN 'pending' ELSE state END, conflict_held = 0, updated_ns = ?
+			WHERE id = ? AND (state = 'conflict' OR conflict_held)`, nowNS, c.ID)
+		if err != nil {
 			return fmt.Errorf("state: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return fmt.Errorf("state: %w", err)
+		} else if n != 0 {
+			if err := keepStaleLeft(ctx, tx, c.ID); err != nil {
+				return err
+			}
 		}
 	}
 	if c.Kept {
@@ -440,6 +449,25 @@ func applyFile(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange) erro
 		if err := dropFileIfEmpty(ctx, tx, c.ID); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// keepStaleLeft makes the stale copies of a file whose conflict ends in sync, its queued moves to the trash gone, when no
+// other version of it is left: they are its version from then on, as the one atoll conflicts resolve keeps (specs.md
+// §15.7, §15.12; flaw 126 of conformance/models/README.md, the maintainer's remedy of 2026-12-19). Left stale, the file's
+// only copies, nothing presented them and nothing copied the file again.
+func keepStaleLeft(ctx context.Context, tx *sql.Tx, fileID int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE copies SET state = 'ok' WHERE file_id = ?1 AND state = 'stale'
+		AND NOT EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state NOT IN ('stale', 'pending'))`, fileID)
+	if err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err //nolint:wrapcheck // nil when none was left stale alone
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND state = ?", fileID, JobQueued); err != nil {
+		return fmt.Errorf("jobs: %w", err)
 	}
 	return nil
 }
@@ -491,6 +519,13 @@ func applyRow(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, r *Ro
 			c.ID, src, r.Disk, JobQueued, c.Reason)
 		if err != nil {
 			return fmt.Errorf("job: %w", err)
+		}
+		if c.ThroughView {
+			// One queued before for a deletion made directly says so too from now on.
+			if _, err := tx.ExecContext(ctx, "UPDATE jobs SET payload = ? WHERE kind = 'trash' AND file_id = ? AND dst_disk = ? AND state = ? AND reason = ?",
+				throughViewPayload, c.ID, r.Disk, JobQueued, c.Reason); err != nil {
+				return fmt.Errorf("job: %w", err)
+			}
 		}
 	}
 	return nil
@@ -1445,9 +1480,34 @@ type TrashJob struct {
 	Dst    string
 	Reason string
 	State  string
+	// ThroughView says that the deletion was made through Atoll's own view, so that it stands whatever deletes.direct
+	// says, for as long as the job waits for its disk, the view's operation long taken in (specs.md §9, §21.2;
+	// conformance/models/README.md, flaw 115, the maintainer's remedy of 2026-12-19, "the job says it"). A job queued
+	// before that remedy does not say it.
+	ThroughView bool
 }
 
-const trashJobsSQL = "SELECT id, file_id, src_disk, dst_disk, reason, state FROM jobs WHERE kind = 'trash' AND dst_disk = ? ORDER BY id"
+// trashPayload is what a trash job holds beyond its columns (specs.md §9), nothing for most.
+type trashPayload struct {
+	ThroughView bool `json:"through_view"`
+}
+
+// throughViewPayload is the payload of the job of a deletion made through the view.
+const throughViewPayload = `{"through_view":true}`
+
+func (j *TrashJob) readPayload(text sql.NullString) error {
+	if !text.Valid || text.String == "" {
+		return nil
+	}
+	var data trashPayload
+	if err := json.Unmarshal([]byte(text.String), &data); err != nil {
+		return fmt.Errorf("job %d: payload: %w", j.ID, err)
+	}
+	j.ThroughView = data.ThroughView
+	return nil
+}
+
+const trashJobsSQL = "SELECT id, file_id, src_disk, dst_disk, reason, state, payload FROM jobs WHERE kind = 'trash' AND dst_disk = ? ORDER BY id"
 
 // TrashJobs gives the trash jobs of a disk, by id.
 func TrashJobs(ctx context.Context, db *sql.DB, disk string) ([]TrashJob, error) {
@@ -1459,8 +1519,12 @@ func TrashJobs(ctx context.Context, db *sql.DB, disk string) ([]TrashJob, error)
 	var list []TrashJob
 	for rows.Next() {
 		var j TrashJob
-		if err := rows.Scan(&j.ID, &j.FileID, &j.Src, &j.Dst, &j.Reason, &j.State); err != nil {
+		var payload sql.NullString
+		if err := rows.Scan(&j.ID, &j.FileID, &j.Src, &j.Dst, &j.Reason, &j.State, &payload); err != nil {
 			return nil, fmt.Errorf("jobs: %w", err)
+		}
+		if err := j.readPayload(payload); err != nil {
+			return nil, err
 		}
 		list = append(list, j)
 	}

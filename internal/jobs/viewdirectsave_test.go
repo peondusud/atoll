@@ -163,15 +163,15 @@ func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 	open := []catalog.ViewOp{
 		{ID: 1, Kind: catalog.ViewMove, Disk: "t1", Path: "e", FileKey: "15", OpID: 1, State: catalog.OpDone},
 		{ID: 2, Kind: catalog.ViewUnlink, Disk: "t1", Path: "f", FileKey: "16", State: catalog.OpDone},
-		{ID: 3, Kind: catalog.ViewUnlink, Disk: "t1", Path: "a", FileKey: "11", OpID: 3, State: catalog.OpDone},
-		{ID: 4, Kind: catalog.ViewUnlink, Disk: "t2", Path: "b", FileKey: "12", OpID: 4, State: catalog.OpPlanned},
-		{ID: 5, Kind: catalog.ViewReplace, Disk: "t1", Path: "c", Path2: "d", FileKey: "13", OpID: 5, OpKind: catalog.OpTrash, OpFileKey: "14", OpDisk: "t2", State: catalog.OpDone},
+		{ID: 3, Kind: catalog.ViewUnlink, Disk: "t1", Path: "a", FileKey: "11", OpID: 3, State: catalog.OpDone, AtNS: 30},
+		{ID: 4, Kind: catalog.ViewUnlink, Disk: "t2", Path: "b", FileKey: "12", OpID: 4, State: catalog.OpPlanned, AtNS: 40},
+		{ID: 5, Kind: catalog.ViewReplace, Disk: "t1", Path: "c", Path2: "d", FileKey: "13", OpID: 5, OpKind: catalog.OpTrash, OpFileKey: "14", OpDisk: "t2", State: catalog.OpDone, AtNS: 50},
 	}
 	byKey, byName := throughViewOf(open)
-	if want := map[string]bool{"t1\x0011": true, "t2\x0012": true, "t2\x0014": true}; !maps.Equal(byKey, want) {
+	if want := map[string]int64{"t1\x0011": 30, "t2\x0012": 40, "t2\x0014": 50}; !maps.Equal(byKey, want) {
 		t.Errorf("by inode %v, want %v", byKey, want)
 	}
-	if want := map[string]bool{"t1\x00a": true, "t2\x00d": true}; !maps.Equal(byName, want) {
+	if want := map[string]int64{"t1\x00a": 30, "t2\x00d": 50}; !maps.Equal(byName, want) {
 		t.Errorf("by name %v, want %v", byName, want)
 	}
 	p := &pass{throughView: byKey, trashedAt: byName, viewOps: open}
@@ -202,6 +202,34 @@ func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 	}
 }
 
+// When the view deleted a copy is the last time it sent one there by its inode or its name, whichever came last; a copy
+// the catalog first saw after that was made since (specs.md §15.12; conformance/models/README.md, observation 28).
+func TestWhenTheViewSentACopyToTheTrash(t *testing.T) {
+	unlink := func(id int64, key, path string, at int64) catalog.ViewOp {
+		return catalog.ViewOp{ID: id, Kind: catalog.ViewUnlink, Disk: "t1", Path: path, FileKey: key, OpID: id, State: catalog.OpDone, AtNS: at}
+	}
+	p := &pass{}
+	// The clock was set back between the two at b: the latest time stands, whatever the order of the ids.
+	p.throughView, p.trashedAt = throughViewOf([]catalog.ViewOp{unlink(1, "11", "a", 10), unlink(2, "12", "b", 25), unlink(3, "13", "b", 20), unlink(4, "11", "c", 5)})
+	for _, tc := range []struct {
+		key, place string
+		at         int64
+		went       bool
+	}{
+		{"11", "a", 10, true},
+		{"11", "b", 25, true},
+		{"12", "c", 25, true},
+		{"", "b", 25, true},
+		{"11", "d", 10, true},
+		{"99", "c", 5, true},
+		{"99", "d", 0, false},
+	} {
+		if at, went := p.viewGone("t1", tc.key, tc.place); at != tc.at || went != tc.went {
+			t.Errorf("inode %q at %q: %d, %v, want %d, %v", tc.key, tc.place, at, went, tc.at, tc.went)
+		}
+	}
+}
+
 // The name a copy is read at against the view's names is where it sits on its disk: its row's old path while it has
 // not followed its file's rename. Such a copy the view never presents (view.Presentable), so a name of the view's at
 // its file's path on that disk sent another copy to the trash, not this one; a copy gone from the old path where the
@@ -218,7 +246,7 @@ func TestACopyIsReadAgainstTheViewsNamesWhereItSits(t *testing.T) {
 		{"Films/new.mkv", false},
 		{"Films/old.mkv", true},
 	} {
-		p.trashedAt = map[string]bool{"t1\x00" + tc.trashed: true}
+		p.trashedAt = map[string]int64{"t1\x00" + tc.trashed: 1}
 		file := p.propFile(f, "", nil)
 		if got := file.Copies[0].ThroughView; got != tc.want {
 			t.Errorf("a copy sitting at %s, the view having sent one to the trash at %s: through the view %v, want %v", old, tc.trashed, got, tc.want)

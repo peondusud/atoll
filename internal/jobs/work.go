@@ -553,6 +553,10 @@ func (p *pass) lose(ctx context.Context, id string, why error) error {
 func (p *pass) record(op Operation) {
 	p.operated(op)
 	switch op.Outcome {
+	case trash.OutcomePathTaken:
+		p.waits = true
+	case trash.OutcomeTrashed, trash.OutcomeRenamed:
+		p.moved = true
 	case OutcomeHeld:
 		p.out.Held = true
 	case trash.OutcomeIOError, OutcomeUnavailable:
@@ -773,7 +777,8 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 			}
 			// What a job still here will carry waits for it, and what would land in its old name would be carried too; so
 			// does a copy a folder's rename of the view that stands keeps where it put it.
-			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(row.Place, row.Target) {
+			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(d.ID, row.Place, row.Target) {
+				p.waits = true
 				continue
 			}
 			outcome, err := p.renameOne(ctx, d, handle, row)
@@ -1253,7 +1258,7 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
 }
 
 // overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an
@@ -1739,7 +1744,7 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 	for i := range plan.renames {
 		r := &plan.renames[i]
 		// What a folder's operation carries to its target needs no operation of its own.
-		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
+		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(d.ID, r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
 			continue
 		}
 		outcome, goOn, err := p.lookBefore(ctx, d, handle, r)

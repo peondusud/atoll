@@ -326,8 +326,8 @@ Write(d) ==
     /\ nwrite' = nwrite + 1
     /\ UNCHANGED <<born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over>>
 
-(* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), a file in conflict changing
-   nothing. Each rowed copy of a file in no conflict has the file's size here, so that each changed copy the pass looks
+(* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), nothing of a file in conflict
+   being decided but what its versions are recorded as (Record, below). Each rowed copy of a file in no conflict has the file's size here, so that each changed copy the pass looks
    at, on a disk that answers (Seen), is read and compared with the reference, a change elsewhere left for when its disk
    is back: the file's hash, or where it has none the first other copy by
    position that is there, ok or surplus, on a disk that answers; with neither, the file waits, unless every copy
@@ -341,7 +341,8 @@ Write(d) ==
    and 2026-12-10 for every change); and against a reference set aside a conflict too, as nothing says that it ever
    held the file's version either (observation 18, NoCopyGoesStale). The model has no copy its user chose or made
    there, the one a restore to another disk makes or the file made again while its deletion waits, a write into which
-   stays an edit. A conflict leaves every row as it is but the changed copies' verification. *)
+   stays an edit. A conflict gives the row of each changed copy what its disk holds, never verified, a stale one ok from then
+   on, a version like the others (flaws 125 and 126 of README.md, the maintainer's remedies of 2026-12-19). *)
 Changed == {d \in Disks : Rowed(d) /\ chg[d]}
 (* What a pass looks at: the changed copies on a disk that answers. A change on a disk lost or failed is no change for
    the pass, which walks no such disk (jobs.modInput: its copy's verdict unknown, not readable); it is decided once that
@@ -379,14 +380,24 @@ Modify ==
                  CASE outcome = "conflict" -> vfd[d] /\ d \notin Seen
                    [] outcome = "metadata" -> vfd[d] \/ d \in Seen \cup read
                    [] OTHER -> d \in Seen]
-          /\ chg' = [d \in Disks |-> IF d \in Seen THEN chg[d] /\ outcome = "conflict" ELSE chg[d]]
+          /\ chg' = [d \in Disks |-> IF d \in Seen THEN FALSE ELSE chg[d]]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
-          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted \ Unreached THEN "stale" ELSE row[d]]
+          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted \ Unreached THEN "stale"
+                                         ELSE IF outcome = "conflict" /\ d \in Seen /\ row[d] = "stale" THEN "ok" ELSE row[d]]
           /\ over' = over
                  \cup (IF outcome = "modified" /\ v = Old /\ \E d \in Others : ver[d] = Cur THEN {"pool"} ELSE {})
                  \cup (IF \E d \in Counted : Holds(d) /\ row'[d] = "stale" /\ AsideOfAChange(d) /\ ver[d] \notin {hash, v}
                        THEN {"unread"} ELSE {})
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite>>
+
+(* A pass records each copy of a file in conflict that changed since its row, on a disk that answers, as what it holds
+   now, read against nothing, deciding nothing (§15.4, §15.7; jobs.recordVersions; flaw 125). *)
+Record ==
+    /\ conflict /\ Seen # {}
+    /\ vfd' = [d \in Disks |-> vfd[d] /\ d \notin Seen]
+    /\ chg' = [d \in Disks |-> chg[d] /\ d \notin Seen]
+    /\ row' = [d \in Disks |-> IF d \in Seen /\ row[d] = "stale" THEN "ok" ELSE row[d]]
+    /\ UNCHANGED <<ver, born, seen, kind, st, inPool, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over, nwrite>>
 
 (* A stale copy goes to the trash, on a disk that answers (§15.4); the plan makes it again (Copy). *)
 Trash(d) ==
@@ -402,6 +413,7 @@ Next ==
     \/ Walk
     \/ Settle
     \/ Modify
+    \/ Record
     \/ \E R \in SUBSET Disks : HashRead(R)
     \/ \E d \in Disks : Copy(d) \/ Prune(d) \/ Lose(d) \/ Back(d) \/ Die(d) \/ Touch(d) \/ Write(d) \/ Trash(d)
 
@@ -452,7 +464,7 @@ LastWordKept ==
    a user's chmod or write are acts of their own, never forced, each bounded. *)
 FairSpec ==
     /\ Spec
-    /\ WF_vars(Walk) /\ WF_vars(Settle) /\ WF_vars(Modify)
+    /\ WF_vars(Walk) /\ WF_vars(Settle) /\ WF_vars(Modify) /\ WF_vars(Record)
     /\ WF_vars(\E R \in SUBSET Disks : HashRead(R))
     /\ \A d \in Disks : WF_vars(Copy(d)) /\ WF_vars(Trash(d)) /\ WF_vars(Back(d))
 
@@ -464,9 +476,9 @@ Targets == {t \in 1..NPool \cup (IF inPool THEN {Added} ELSE {}) : st[t] = "onli
    to. *)
 EventuallyAtLevel == <>[](conflict \/ Count >= Level \/ Sources = {} \/ Targets = {})
 
-(* §15.4: in the end each change of a copy is decided, a modification, metadata or a conflict, but a copy's on a
-   failed disk, which no walk looks at. *)
-EventuallyDecided == <>[](conflict \/ \A d \in Changed : st[d] = "failed")
+(* §15.4, §15.7: in the end each change of a copy is decided, a modification, metadata or a conflict, or recorded where
+   its file is in conflict, but a copy's on a failed disk, which no walk looks at. *)
+EventuallyDecided == <>[](\A d \in Changed : st[d] = "failed")
 
 (* §15.10, §13.4: in the end the pass's record holds, the original and the marks no longer moving. *)
 EventuallyRecorded == <>[](orig = Settled /\ row = Marks)

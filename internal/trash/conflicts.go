@@ -54,12 +54,11 @@ type ResolveSummary struct {
 }
 
 // Resolve keeps the copy of a file in conflict on disk keep, and sends every other copy to the trash, as overwritten
-// (specs.md §15.7). It looks at each copy as it is now, since a walk leaves the copies of a file in conflict as it
-// found them: the copy kept is what its disk holds, and so is each copy that goes, its row first brought to what its
-// disk holds, and a copy no longer there has its row removed. Once no other copy is left, the file takes the kept
-// copy's size and time, its hash is read again, and the next pass makes its replicas from it. A copy on a disk that
-// cannot be reached stays, and so does the conflict: running it again finishes it. Copies are given by disk position,
-// the kept one first.
+// (specs.md §15.7). It looks at each copy as it is now, since it may have changed after a pass last recorded it:
+// the copy kept is what its disk holds, and so is each copy that goes, its row first brought to what its disk holds,
+// and a copy no longer there has its row removed. Once no other copy is left, the file takes the kept copy's size and
+// time, its hash is read again, and the next pass makes its replicas from it. A copy on a disk that cannot be reached
+// stays, and so does the conflict: running it again finishes it. Copies are given by disk position, the kept one first.
 func (s *Session) Resolve(ctx context.Context, path, keep string, each func(*ResolveItem) error) (*ResolveSummary, error) {
 	f, err := catalog.FileAt(ctx, s.db, path)
 	switch {

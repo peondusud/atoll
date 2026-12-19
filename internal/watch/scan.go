@@ -332,6 +332,9 @@ type Look struct {
 	// ViewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in: such a copy
 	// followed no rename the view made later (specs.md §15.12, §21.2).
 	ViewTrashed []ViewTrash
+	// ViewLeft holds the places on this disk of versions the view replaced, on another disk, that the pass could not send
+	// to the trash yet, or that a dry run leaves: the look takes each for gone (specs.md §21.2).
+	ViewLeft []string
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -607,6 +610,10 @@ func withoutOwnLinks(m disks.Machine, d *config.Disk, w *Walked) error {
 func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Disk, w *Walked, r *Report, look *Look, now int64, named *namedLook) (*catalog.Walk, error) {
 	r.Unreadable, r.Refused = w.Unreadable, w.Refused
 	r.OtherMounts, r.TooLong = w.OtherMounts, w.TooLong
+	if len(look.ViewLeft) > 0 {
+		left := pathSet(look.ViewLeft)
+		w.Files = slices.DeleteFunc(w.Files, func(f FoundFile) bool { return left[f.Path] })
+	}
 	slices.SortFunc(w.Files, func(a, b FoundFile) int { return cmp.Compare(a.Path, b.Path) })
 	found := func(f *FoundFile) {
 		r.Files++

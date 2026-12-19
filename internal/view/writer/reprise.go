@@ -107,6 +107,11 @@ func (w *Writer) reprise(ctx context.Context, ready Ready) error {
 			w.log.Warn("an operation of the view stays planned", append([]any{"disk", v.Disk, "path", v.Path, "error", err}, askedBy(v)...)...)
 			continue
 		}
+		if v.State != catalog.OpPlanned {
+			// A replacement whose new name something else holds: undone already, what it replaced to go back from the
+			// trash (resolveReplace).
+			continue
+		}
 		if v.Kind == catalog.ViewRmdir && state == catalog.OpDone {
 			w.keyUnreached(ctx, v)
 		}
@@ -258,7 +263,11 @@ func (w *Writer) resolveTrash(ctx context.Context, d *ops.Disk, opID int64) (str
 
 // resolveReplace finishes a rename onto a name whose copy reached the trash, by the table of §17.2, and undoes one whose
 // copy did not. d is the rename's disk; the copy's is the one its operation of ops names, d or another (resolveTrash):
-// the rename is made only once the copy is in the trash, so the copy's disk is asked first, whatever d holds.
+// the rename is made only once the copy is in the trash, so the copy's disk is asked first, whatever d holds. A rename
+// the disk answers cannot be made, as something else holds its new name by then, is undone at once, as one that fails
+// while the view runs is (unmade): the file stays at its old name, and the copy it replaced goes back from the trash
+// where its name is free (specs.md §21.2; conformance/models/README.md, flaw 122, the maintainer's remedy of 2026-12-19,
+// "both names held, and undone if taken": before, it stayed planned for good, the view presenting the file nowhere).
 func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.ViewOp) (string, bool, error) {
 	state, warn, err := w.resolveTrash(ctx, d, v.OpID)
 	if err != nil || state != catalog.OpDone {
@@ -281,6 +290,11 @@ func (w *Writer) resolveReplace(ctx context.Context, d *ops.Disk, v *catalog.Vie
 	}
 	// The reprise finishes what the operation's own checks let start, by the file's inode: nothing it checks again.
 	if err := w.renameOn(ctx, d, v, nil); err != nil {
+		if _, uerr := w.unmade(ctx, d, v, err); v.State != catalog.OpPlanned {
+			return v.State, false, nil
+		} else if uerr != nil {
+			err = uerr
+		}
 		return "", false, fmt.Errorf("%w", err)
 	}
 	return catalog.OpDone, false, nil

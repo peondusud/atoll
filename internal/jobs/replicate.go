@@ -337,7 +337,7 @@ func (r *replicator) runOn(ctx context.Context, job *catalog.ReplicateJob, dst, 
 	}
 	resume := job.Part != ""
 	if !resume {
-		if outcome, err := r.lookAtSource(ctx, job, src, row); err != nil || outcome != "" {
+		if outcome, err := r.lookAtSource(ctx, job, file, src, row); err != nil || outcome != "" {
 			return outcome, err
 		}
 	}
@@ -391,20 +391,130 @@ var errCatalog = errors.New("catalog")
 // lookAtSource looks at the source of a copy that starts from nothing before anything is journaled: one gone, or no
 // longer what its row says, ends the run as changed and waits settle, and one that cannot be read as io-error, with
 // nothing journaled or made, as a source a guard holds may stay so for days and must not cost an operation at each
-// try (specs.md §14.2). An empty outcome says that the copy may begin.
-func (r *replicator) lookAtSource(ctx context.Context, job *catalog.ReplicateJob, src *ops.Disk, row *catalog.KnownCopy) (string, error) {
+// try (specs.md §14.2). One whose name holds no regular file any more is no source: the copy is read from another, where
+// there is one, an *errReadFrom. An empty outcome says that the copy may begin.
+func (r *replicator) lookAtSource(ctx context.Context, job *catalog.ReplicateJob, file *catalog.FileRow, src *ops.Disk, row *catalog.KnownCopy) (string, error) {
 	f, _, err := src.OpenSource(row.Path, row)
 	switch {
 	case err == nil:
 		_ = f.Close()
 		return "", nil
 	case errors.Is(err, ops.ErrGone):
+		noFile, err := src.NoFileAt(row.Path)
+		if err != nil {
+			return r.sourceUnread(ctx, job, row, err)
+		}
+		if noFile {
+			if err := r.readFromAnother(ctx, job, file); err != nil {
+				return "", err
+			}
+		}
 		if err := catalog.RetryJob(ctx, r.db, job, sql.NullInt64{Int64: r.machine.Now() + settleOf(r.config, job).Nanoseconds(), Valid: true}, false); err != nil {
 			return "", fmt.Errorf("catalog: %w", err)
 		}
 		return trash.OutcomeChanged, nil
 	}
 	return r.sourceUnread(ctx, job, row, err)
+}
+
+// errReadFrom says that a copy that began nothing is to be read from another disk, which its job names by now.
+type errReadFrom struct{ disk string }
+
+func (e *errReadFrom) Error() string { return "to be read from " + e.disk }
+
+// readFromAnother looks for another copy of a file to read a copy from, where the name of the one its plan chose holds
+// no regular file: what took that name is only reported, and the plan, which reads the catalog, would choose it again at
+// each pass (specs.md §13.4, §14.2; conformance/models/README.md, flaw 129, the maintainer's remedy of 2026-12-19,
+// "another source"). The copies a plan may read from are looked at in its order, and the first that is as its row says
+// is the one, an *errReadFrom: nil says that there is none. A disk that cannot be relied on is lost.
+func (r *replicator) readFromAnother(ctx context.Context, job *catalog.ReplicateJob, file *catalog.FileRow) error {
+	list, err := r.otherSources(ctx, job, file)
+	if err != nil {
+		return err
+	}
+	for _, id := range list {
+		row, ok := sourceRow(file, id)
+		if !ok {
+			continue
+		}
+		there, err := r.isThere(ctx, id, row)
+		if err != nil {
+			return err
+		}
+		if !there {
+			continue
+		}
+		slog.Warn("a source holds no file at its name, and the copy is read from another", "disk", job.Src, "path", row.Path, "from", id)
+		if err := catalog.ReadFrom(ctx, r.db, job, id); err != nil {
+			return fmt.Errorf("%w: %w", errCatalog, err)
+		}
+		return &errReadFrom{id}
+	}
+	return nil
+}
+
+// otherSources gives the disks of the other copies of a file a plan may read from, the best first.
+func (r *replicator) otherSources(ctx context.Context, job *catalog.ReplicateJob, file *catalog.FileRow) ([]string, error) {
+	rows, err := catalog.Disks(ctx, r.db)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errCatalog, err)
+	}
+	states := make(map[string]solver.DiskState, len(rows))
+	for i := range rows {
+		states[rows[i].ID] = solver.DiskState(rows[i].State)
+	}
+	aside := watch.AsideDisks(file, states)
+	var from []*solver.Disk
+	for i := range r.config.Disks {
+		d := &r.config.Disks[i]
+		if d.ID == job.Src || d.ID == job.Dst || slices.Contains(aside, d.ID) || !solver.ReadsFrom(states[d.ID]) || !r.on.Readable(d.ID) {
+			continue
+		}
+		from = append(from, &solver.Disk{ID: d.ID, Position: i, State: states[d.ID], Role: d.Role})
+	}
+	slices.SortFunc(from, func(a, b *solver.Disk) int {
+		if solver.BetterSource(a, b) {
+			return -1
+		}
+		return 1
+	})
+	out := make([]string, 0, len(from))
+	for _, d := range from {
+		out = append(out, d.ID)
+	}
+	return out, nil
+}
+
+// isThere says whether a copy is at its name as its row says, on a disk the copy that asks neither reads nor writes yet,
+// which counts as in use meanwhile, as for the model of a folder (modelOn).
+func (r *replicator) isThere(ctx context.Context, id string, row *catalog.KnownCopy) (bool, error) {
+	r.on.use(id)
+	there, err := r.lookAtCopy(ctx, id, row)
+	if released := r.on.release(ctx, id); released != nil && err == nil {
+		err = fmt.Errorf("%w: %w", errCatalog, released)
+	}
+	return there, err
+}
+
+func (r *replicator) lookAtCopy(ctx context.Context, id string, row *catalog.KnownCopy) (bool, error) {
+	handle, err := r.on.Handle(ctx, id)
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("%w: %w", errCatalog, err)
+	case handle == nil:
+		return false, nil
+	}
+	f, _, err := handle.OpenSource(row.Path, row)
+	switch {
+	case err == nil:
+		_ = f.Close()
+		return true, nil
+	case errors.Is(err, ops.ErrDiskLost):
+		if lost := r.on.Lose(ctx, id, err); lost != nil {
+			return false, fmt.Errorf("%w: %w", errCatalog, lost)
+		}
+	}
+	return false, nil
 }
 
 // sourceUnread ends, as io-error with nothing journaled or made, the run of a copy whose source could not be looked at:

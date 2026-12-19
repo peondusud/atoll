@@ -666,7 +666,7 @@ func (p *planner) addCopies(f *planFile) error {
 				f.mark().cancel = append(f.mark().cancel, d)
 			}
 		}
-		if isSource(c, d) && (source == nil || sourceLeft && !left || sourceLeft == left && betterSource(d, source)) {
+		if isSource(c, d) && (source == nil || sourceLeft && !left || sourceLeft == left && BetterSource(d.Disk, source.Disk)) {
 			source, sourceLeft = d, left
 		}
 	}
@@ -790,10 +790,12 @@ func counts(c *Copy, d *planDisk) bool {
 }
 
 func isSource(c *Copy, d *planDisk) bool {
-	if (c.State != CopyOK && c.State != CopySurplus) || c.Away {
-		return false
-	}
-	switch d.State {
+	return (c.State == CopyOK || c.State == CopySurplus) && !c.Away && ReadsFrom(d.State)
+}
+
+// ReadsFrom says whether the copies of a disk in a state can be read, as a source (specs.md §13.4).
+func ReadsFrom(state DiskState) bool {
+	switch state {
 	case DiskOnline, DiskStandby, DiskReadOnly, DiskDraining:
 		return true
 	case DiskMissing, DiskFailed, DiskRetired:
@@ -803,7 +805,9 @@ func isSource(c *Copy, d *planDisk) bool {
 	}
 }
 
-func betterSource(a, b *planDisk) bool {
+// BetterSource says whether a copy is read from one disk before another (specs.md §13.4): an online disk first, then a
+// cache disk, then by position.
+func BetterSource(a, b *Disk) bool {
 	if (a.State == DiskOnline) != (b.State == DiskOnline) {
 		return a.State == DiskOnline
 	}

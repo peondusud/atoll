@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md §15.4, §15.7, §15.12",
-  "description": "A copy left stale on a disk that was away is edited there before it reaches the trash: two versions changed, a conflict. Its trash job goes, and nothing is written to a disk.",
+  "description": "A copy left stale on a disk that was away is edited there before it reaches the trash: two versions changed, a conflict. Its trash job goes, nothing is written to a disk, and the copy is a version like the other, ok from then on (flaw 126 of conformance/models/README.md): kept by atoll conflicts resolve, it is copied again.",
   "clock": "2030-01-01T00:00:00Z",
   "disks": [
     {
@@ -31,7 +31,7 @@
       ]
     }
   ],
-  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
   "steps": [
     {
       "do": "atoll",
@@ -54,7 +54,8 @@
       "do": "write",
       "disk": "t1",
       "path": "media/a",
-      "text": "longer"
+      "text": "longer",
+      "mtime_ns": 1700000000000000000
     },
     {
       "do": "atoll",
@@ -110,7 +111,8 @@
       "do": "write",
       "disk": "t2",
       "path": "media/a",
-      "text": "other!"
+      "text": "other!",
+      "mtime_ns": 1710000000000000000
     },
     {
       "do": "atoll",
@@ -171,15 +173,19 @@
     },
     {
       "do": "expect_catalog",
-      "query": "SELECT disk_id, state FROM copies ORDER BY disk_id",
+      "query": "SELECT disk_id, state, size, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
       "rows": [
         [
           "t1",
-          "ok"
+          "ok",
+          6,
+          0
         ],
         [
           "t2",
-          "stale"
+          "ok",
+          6,
+          0
         ]
       ]
     },
@@ -199,6 +205,139 @@
         [
           0
         ]
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "conflicts",
+        "resolve",
+        "a",
+        "--keep",
+        "t2",
+        "--yes",
+        "--json"
+      ],
+      "stdout_json": {
+        "path": "a",
+        "keep": "t2",
+        "applied": true,
+        "resolved": true,
+        "bytes": 6,
+        "copies": [
+          {
+            "disk": "t2",
+            "size": 6,
+            "mtime_ns": 1710000000000000000,
+            "outcome": "kept"
+          },
+          {
+            "disk": "t1",
+            "size": 6,
+            "mtime_ns": 1700000000000000000,
+            "outcome": "trashed"
+          }
+        ]
+      }
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [
+          {
+            "disk": "t1",
+            "kind": "replicate",
+            "path": "a",
+            "source": "t2",
+            "outcome": "replicated"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, created_by, state, size FROM copies ORDER BY disk_id",
+      "rows": [
+        [
+          "t1",
+          "atoll",
+          "ok",
+          6
+        ],
+        [
+          "t2",
+          "user",
+          "ok",
+          6
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "other!"
+        }
       ]
     },
     {
