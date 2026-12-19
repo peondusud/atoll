@@ -578,7 +578,7 @@ The candidate remedies:
 - (a) **"the view's deletion stands"**, recommended: a file with a copy the view sent to the trash, whose copies that moved all did by the view's own renames, is decided as if those were at its path: its deletion, each copy going to the trash from where it is. A copy a user moved elsewhere stays a rename.
 - (b) **a pass first**: the view refuses to delete or replace a file below a folder it renamed until a pass took the rename in: an error, for seconds, to a program that renames a folder then tidies it.
 
-The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`solver.deletedAt`), in two passes rather than in one: the first takes the file where its folder went, its copies gone still so in their rows, and asks for the next pass at once; that one finds a file with a copy deleted through the view and the others where their rows say, and decides its deletion, as of any other. Nothing new is kept between the two, in the catalog or in memory, so that a stop, a disk away or a trash that refuses is as in any deletion; a form tried first, which decided it in one pass, sent each copy to the trash from a name its file never had in the catalog, and needed four exceptions for it. A file that took the name of one the view deleted waits for it, as for any other replaced. Eleven vectors of `conformance/vectors/propagation.json`, `TestAFileDeletedInAFolderTheViewRenamedIsDeleted` and `TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext`. No model changes: `ViewNames.tla` holds no deletion of a file, and the models with deletions hold no view.
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`solver.deletedAt`), in two passes rather than in one: the first takes the file where its folder went, its copies gone still so in their rows, and asks for the next pass at once; that one finds a file with a copy deleted through the view and the others where their rows say, and decides its deletion, as of any other. Nothing new is kept between the two, in the catalog or in memory, so that a stop, a disk away or a trash that refuses is as in any deletion; a form tried first, which decided it in one pass, sent each copy to the trash from a name its file never had in the catalog, and needed four exceptions for it. Copies Atoll made stay its own as their folder carries them, though the copy gone did not move with them: as first built they became the user's (§15.3), and the next pass kept the file. A file that took the name of one the view deleted waits for it, as for any other replaced. Eleven vectors of `conformance/vectors/propagation.json`, `TestAFileDeletedInAFolderTheViewRenamedIsDeleted` and `TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext`. No model changes: `ViewNames.tla` holds no deletion of a file, and the models with deletions hold no view.
 
 ### Flaw 113: a file renamed onto another through the view, then renamed again, brings both back
 
@@ -611,6 +611,90 @@ The candidate remedies:
 - (b) **asked once**: the decision alone answers, the job no longer asking. A job waits for its disk as long as it takes, and what it checks again is there for what changed meanwhile.
 
 The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`pass.deletedThroughView`, `carriedBy`): `TestAFileRenamedThenDeletedThroughTheViewIsDeleted` and `TestWhatTheViewDeletedAtANameItRenamed`. No model changes: `ViewNames.tla` holds no deletion of a file.
+
+### Flaws 115 to 118: how they were found
+
+On 2026-12-19 in the code, reading what the same random test and the probes beside it left once the remedies of flaws 111 to 114 were in. Of 1,600 scenarios through the view alone, 5 still end wrong: flaw 117 in two, a rule written in the others (observation 28, below). Flaw 115 came from reading what `deletedThroughView` answers once its operation is taken in, flaw 116 from the forms of flaw 111, flaw 118 from the forms of flaw 116. All four are in the released v0.1.1, where their tests fail the same. `internal/jobs/flaws_test.go` (`make model-flaws`) holds those tests.
+
+No version is lost by any: every copy is on a disk or in a trash.
+
+### Flaw 115: a file deleted through the view while a disk is away comes back with that disk, with `deletes.direct = "restore"`
+
+`TestFlawADeletionThroughTheViewIsForgottenWhileADiskIsAway`, deleted at its name, or renamed, then deleted:
+
+1. `A/g.mkv` on three disks, `deletes.direct = "restore"`, the third disk away. Through the view, `A/g.mkv` is deleted.
+2. A pass decides the deletion: the second disk's copy goes to its trash, and a trash job waits for the third disk. Nothing is left at that name on a disk the passes can look at: the operation is taken in (§21.2).
+3. The disk comes back. Its job asks again whether the deletion stands whatever `deletes.direct` says (`deletedThroughView`, §15.12's checks of a trash job): the journal's operation is closed, so it answers no, and the job is canceled as one of a direct deletion is under `restore`.
+4. The file is made again on every disk.
+
+§21.2 says that a deletion through the view stands whatever `deletes.direct` says. With `propagate`, the default, nothing is wrong.
+
+The candidate remedies:
+
+- (a) **"the job says it"**, recommended: the trash job records that its deletion was made through the view, an optional key of `jobs.payload`, and no longer asks the journal. A persisted format gains a key; a job queued before has none, and asks the journal as now.
+- (b) **kept open**: the operation is not taken in while a job of that deletion waits. The gate then answers `EXDEV` to each rename of a folder above, for as long as the disk is away.
+- (c) **a limit written in §15.5 and §21.2.**
+
+### Flaw 116: a folder or a symbolic link made through the view at the name of a file it deleted holds that deletion for good
+
+`TestFlawAFolderOrALinkAtTheNameOfAFileTheViewDeletedHoldsItForGood`, `deletes.direct` at either value:
+
+1. `A/g.mkv` on three disks. Through the view, it is deleted, then a folder, or a symbolic link, is made at its name, before a pass.
+2. The walk finds the copy `replaced`, by no regular file, which is only reported (§15.4, Limits): the deletion is never decided.
+3. The file stays on the other disks and in the catalog. The two operations are never taken in, so that a rename of a folder above answers `EXDEV` for good, and a file moved into the new folder waits, `path-taken`, at every pass on the other disks.
+
+The limit of §15.4 is for what a program does directly on a disk, where nothing says whether the file went elsewhere. The view's journal says that it was deleted.
+
+The candidate remedies, the first tried on one disk and on three, at both values of `deletes.direct`, with the passes' other tests:
+
+- (a) **"deleted, then replaced"**, recommended: a copy the view sent to the trash, whose name a folder or a link holds since, is `gone`, through the view: its deletion is decided as any other. The operations are taken in once the catalog holds no file there.
+- (b) **everywhere**: (a), and a copy replaced by a folder directly on a disk is gone too. A link, which often stands for a file moved elsewhere, would stay only reported.
+- (c) **a limit written in §21.2.**
+
+### Flaw 117: two replacements of one file through the view, each from another disk, make a conflict
+
+`TestFlawTwoReplacementsThroughTheViewFromTwoDisksMakeAConflict`, two forms, both before a pass:
+
+1. A program saves `A/g.mkv` twice, each time by a temporary file renamed onto it. The first temporary file was made on one disk, the second on another, as `placement.new_files` chose (§12.4): each rename lands on its own disk, over the copy it holds.
+2. The pass finds two copies replaced, with different contents: a `conflict` (§15.4), though the view presents the second, which replaced the first. Its operations stay open until the user resolves it.
+
+The other form renames two files one after the other onto a third, from two disks: the pass makes rivals of them (flaw 110's remedy, §15.12), a conflict too. On v0.1.1, the first of the two waited at `path-taken` at every pass.
+
+§21.2 says that a rename onto a name the view presents replaces it, the file replaced being taken as deleted through the view: the journal's order says which came last. Every version is kept.
+
+The candidate remedies:
+
+- (a) **"the last replaces"**, recommended: of a file's copies, or of the files at one name, that the view alone put there, the one its journal put there last is the version; the others are versions it replaced, and go to the trash, `overwritten`. One written to directly since, its change time past the operation's, makes a conflict, as before.
+- (b) **the view sends the version presented to the trash too**, beside the copy its rename lands on: two moves to two trashes for one rename, one more step to resume after a stop.
+- (c) **a limit written in §21.2**: a conflict the user resolves.
+
+### Flaw 118: a symbolic link is never renamed through the view
+
+`TestFlawASymbolicLinkIsNeverRenamedThroughTheView`:
+
+1. Through the view, a program makes a symbolic link, then renames it: to a free name, or onto a file or another link, as `ln -sfT` does with a temporary name.
+2. Each answers an error: `ESTALE` to a free name or onto a file, as the move takes a regular file alone (`ops.holds`); `EISDIR` onto another link, as does a file renamed onto a link.
+3. Onto a file, that file's copy goes to the trash before the move fails. The next reprise puts it back: meanwhile the name presents nothing.
+
+§21.2 says that what exists is changed on the disk the view presents it from, a symbolic link's being the first that holds its entry, and leaves out none of these renames. No test renamed a link.
+
+The candidate remedies, the first tried in its three forms, with flaw 116's (a), which the link put at a file's name needs:
+
+- (a) **"links renamed as files are"**, recommended: the move takes a link by its inode, on the disk that presents it; a file at the new name goes to the trash first, as for a file renamed onto it, and a link there is removed first, an operation of its own, as a link holds no data.
+- (b) **refused before anything moves**: `EXDEV`, on which `mv` copies the link. `ln -sfT` and the programs that rename by themselves fail, with nothing in the trash.
+
+### Observation 28, 2026-12-19: a file renamed, then deleted through the view before its copies are read again, is kept
+
+`TestObservationAFileDeletedThroughTheViewAfterARenameIsKept`. A file with several copies of a user's is renamed through the view, and a pass takes that in. The copies renamed lose `verified_ns`, as a move hides an edit made right before it (§15.12). The file is then deleted through the view, before a scrub read its copies again: none is a peer of what went, the file is `kept`, with a `copy-kept` event, and comes back whole. The same holds for copies Atoll made, once a rename a pass took in with a disk away made them a user's (§15.3).
+
+It is the rule as written for a deletion made directly on a disk, which §21.2 takes for one made through the view: a copy left whose content no read vouches for may be the only one of its version. Through the view, the journal says that the user deleted that very file, so the rule is stricter than it needs to be there. The candidates:
+
+- (a) **"the view's deletion needs no peer"**, recommended: the copies left of a file the view deleted go to the trash when they are as their rows say, verified or not, but for a copy set aside (§7), which keeps the file. The trash holds them for `trash.retention`.
+- (b) **the rule as it is**, said in §21.2.
+
+### Observation 26, 2026-12-19: what a pass frees for another file waits for the next event
+
+Through the view, `A/g.mkv` is renamed onto `B/g.mkv`. The pass that sends the other copies of `B/g.mkv` to the trash leaves the rename of `A/g.mkv`'s waiting for that name, `path-taken`, and asks for no other pass; Atoll's own operations bring none. On a quiet pool, the other copies of `A/g.mkv` keep their old name until the next event, or the next rescan. Nothing is lost, and the view presents the right file meanwhile. The candidate, (a): a pass that frees a name another file waits for asks for the next one at once, as the one of flaw 112's remedy does.
 
 ### Observation 25, 2026-12-18: what the same random test finds that is no flaw of the program, or not yet read
 
