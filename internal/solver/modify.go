@@ -117,8 +117,7 @@ func Modify(in *ModInput) (ModDecision, error) {
 			return d, nil
 		}
 		if len(changed) == 1 && len(restored) == 0 {
-			d.Kind, d.Stale = ModModified, disksOf(others)
-			return d, nil
+			return modified(in, d, others, nil), nil
 		}
 	}
 	var reference *ModCopy
@@ -170,8 +169,43 @@ func Modify(in *ModInput) (ModDecision, error) {
 		d.Kind = ModConflict
 		return d, nil
 	}
-	d.Kind, d.Stale, d.Hash = ModModified, disksOf(others), content
-	return d, nil
+	return modified(in, d, others, content), nil
+}
+
+// modified gives the decision of a change that is a modification, of which content is the hash, nil when nothing was
+// read, once each copy set aside it would make stale is read (specs.md §15.4; the maintainer, 2026-12-18, "unread-looked",
+// for observation 24 of conformance/models/README.md): no read ever said what such a copy holds, and it would go to the
+// trash, overwritten, unseen. One that holds the file's version before, or the very content the change gives, goes
+// stale as any other; another content is a conflict, every version kept, as any copy set aside is for a file that has no
+// hash, where nothing says what its version before was. One on a disk away keeps its row, set aside still: the read
+// that comes compares it with the file's new version. One atoll trash restore put back in place was judged before.
+func modified(in *ModInput, d ModDecision, others []*ModCopy, content []byte) ModDecision {
+	var read, stale []*ModCopy
+	for _, c := range others {
+		if c.Aside && rowHolds(c.State) && !c.Restored {
+			switch {
+			case c.Verdict == VerdictUnknown:
+				continue
+			case in.Hash == nil, c.Size != in.Size:
+				d.Kind = ModConflict
+				return d
+			case c.Hash == nil:
+				read = append(read, c)
+			case !bytes.Equal(c.Hash, in.Hash) && !bytes.Equal(c.Hash, content):
+				d.Kind = ModConflict
+				return d
+			}
+		}
+		stale = append(stale, c)
+	}
+	switch {
+	case slices.ContainsFunc(read, func(c *ModCopy) bool { return !c.Readable }):
+		return ModDecision{Kind: ModWait}
+	case len(read) > 0:
+		return ModDecision{Kind: ModRead, Read: disksOf(read)}
+	}
+	d.Kind, d.Stale, d.Hash = ModModified, disksOf(stale), content
+	return d
 }
 
 // referenceOf gives the copy a file never read is compared with (specs.md §15.4): the first by position, of the copies

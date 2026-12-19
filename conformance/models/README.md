@@ -4343,6 +4343,8 @@ The candidate remedies:
 - (b) **"unread-conflict"**: the same with nothing read, the file a `conflict` whenever such a copy stands beside a modification: each replacement made before the pool's new copies are read would ask the user.
 - (c) **a limit written in §15.4**: such a copy goes to the trash with the others.
 
+The remedy, (a), chosen by the maintainer on 2026-12-18 (about 22:46 UTC), in the code (`solver.modified`) and in `Adoption.tla` (`LookedAt`, `Unreached`), with the invariant `UnreadStays`: no copy set aside goes stale with a version the file never had and no conflict said. Sixteen vectors of `conformance/vectors/modification.json`, one changed, and `TestAChangeReadsTheCopySetAsideItWouldMakeStale`. A copy set aside on a disk away, which nothing can read, keeps its row instead of going stale: at worst, the read that comes makes a conflict of a copy that held the version before. The property as first written failed on a copy stale already, read as set aside: a slip of the model, the code asking that such a copy hold its file as its row says (`rowHolds`).
+
 ## The link guard's ids across a rebuild: LinkIds.tla
 
 A model of its own, `LinkIds.tla` (2026-12-13), of the ids that name the link guard's links (`<workdir>/links/<file id>`, §17) across `atoll catalog rebuild` (§9), written for flaw 84 and its remedy "journaled links" (above, The catalog rebuild: Flaw 84). `Rebuild.tla` has one file and no file ids, and `Trash.tla` and `Replication.tla` no rebuild: none of them could hold one catalog's id given to a file that another catalog's link names.

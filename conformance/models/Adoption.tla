@@ -81,7 +81,8 @@ VARIABLES
     broke,     \* a prune left fewer than Level copies of the version it removed
     chg,       \* chg[d]: the copy's change time moved since its row, its content and modification time as they were
     ntouch,    \* a user's changes so far
-    over,      \* a modification took an older version for the file's, a copy of the pool's made stale
+    over,      \* what a modification did it must not: "pool", an older version taken for the file's, a copy of the
+               \* pool's made stale; "unread", a copy set aside no read saw made stale, of a version the file never had
     nwrite     \* a user's writes so far
 
 vars == <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, chg, ntouch, over,
@@ -106,7 +107,7 @@ TypeOK ==
     /\ broke \in BOOLEAN
     /\ chg \in [Disks -> BOOLEAN]
     /\ ntouch \in 0..MaxTouch
-    /\ over \in BOOLEAN
+    /\ over \subseteq {"pool", "unread"}
     /\ nwrite \in 0..MaxWrite
 
 Init ==
@@ -129,7 +130,7 @@ Init ==
     /\ broke = FALSE
     /\ chg = [d \in Disks |-> FALSE]
     /\ ntouch = 0
-    /\ over = FALSE
+    /\ over = {}
     /\ nwrite = 0
 
 Rowed(d) == row[d] # "none"
@@ -353,6 +354,11 @@ Others == {d \in Disks : Rowed(d) /\ d \notin Seen}
 Counted == {d \in Others : st[d] # "failed"}
 RefCopies == {d \in Counted : Holds(d) /\ st[d] = "online"}
 RefAside == hash = 0 /\ RefCopies # {} /\ AsideOfAChange(Min(RefCopies))
+(* The copies set aside a modification would make stale are read first (the maintainer, 2026-12-18, "unread-looked", for
+   observation 24 of README.md): another content than the file's version before and than the change's is a conflict, as
+   any is for a file with no hash. One on a disk that does not answer keeps its row, set aside still. *)
+LookedAt == {d \in Counted : Holds(d) /\ AsideOfAChange(d) /\ st[d] = "online"}
+Unreached == {d \in Counted : Holds(d) /\ AsideOfAChange(d) /\ st[d] # "online"}
 ModRef == IF hash # 0 THEN hash ELSE IF RefCopies # {} THEN ver[Min(RefCopies)] ELSE 0
 Modify ==
     /\ ~conflict
@@ -364,6 +370,7 @@ Modify ==
            outcome == IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
                       ELSE IF RefAside \/ \A d \in Seen : AsideOfAChange(d) THEN "conflict"
+                      ELSE IF \E d \in LookedAt : hash = 0 \/ ver[d] \notin {hash, v} THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
@@ -374,8 +381,11 @@ Modify ==
                    [] OTHER -> d \in Seen]
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN chg[d] /\ outcome = "conflict" ELSE chg[d]]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
-          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted THEN "stale" ELSE row[d]]
-          /\ over' = (over \/ (outcome = "modified" /\ v = Old /\ \E d \in Others : ver[d] = Cur))
+          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted \ Unreached THEN "stale" ELSE row[d]]
+          /\ over' = over
+                 \cup (IF outcome = "modified" /\ v = Old /\ \E d \in Others : ver[d] = Cur THEN {"pool"} ELSE {})
+                 \cup (IF \E d \in Counted : Holds(d) /\ row'[d] = "stale" /\ AsideOfAChange(d) /\ ver[d] \notin {hash, v}
+                       THEN {"unread"} ELSE {})
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite>>
 
 (* A stale copy goes to the trash, on a disk that answers (§15.4); the plan makes it again (Copy). *)
@@ -416,7 +426,11 @@ LevelHonest ==
 (* §15.4, the maintainer's decision of 2026-12-09: a modification that takes the older version a disk added brought for
    the file's, while a copy of the pool's has a row, on a failed disk too, puts it over the pool's: that copy stale,
    sent to the trash to be made again from the older one. *)
-PoolVersionStays == ~over
+PoolVersionStays == "pool" \notin over
+
+(* §15.4, the maintainer's decision of 2026-12-18 for observation 24: no copy set aside goes stale, to the trash, with a
+   version the file never had and no conflict said. *)
+UnreadStays == "unread" \notin over
 
 (* §15.4, the maintainer's decision of 2026-12-10 for observation 18: with no user's write, each change a chmod or a
    chown, no modification is one, and no copy ever goes stale, where the pool's only disk is declared failed too

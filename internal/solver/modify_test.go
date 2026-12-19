@@ -136,7 +136,22 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				changed[in.Copies[i].Disk] = &in.Copies[i]
 			}
 		}
-		if len(changed) == 0 || len(d.Changed)+len(d.Stale) != len(in.Copies) {
+		// Each other copy goes stale, but one set aside that nothing can read now, on a disk away; and none set aside goes
+		// stale that was not read, of another content than the file's two versions (unread-looked).
+		kept := 0
+		for i := range in.Copies {
+			c := &in.Copies[i]
+			if changed[c.Disk] != nil || !c.Aside || c.Restored || !rowHolds(c.State) {
+				continue
+			}
+			switch stale := slices.Contains(d.Stale, c.Disk); {
+			case c.Verdict == VerdictUnknown && !stale:
+				kept++
+			case c.Verdict == VerdictUnknown, c.Hash == nil, string(c.Hash) != string(in.Hash) && string(c.Hash) != string(d.Hash):
+				t.Fatalf("a copy set aside goes stale unread, or of another content: %+v: %+v", in, d)
+			}
+		}
+		if len(changed) == 0 || len(d.Changed)+len(d.Stale)+kept != len(in.Copies) {
 			t.Fatalf("%+v: %+v", in, d)
 		}
 		if !slices.ContainsFunc(d.Changed, func(disk string) bool {
