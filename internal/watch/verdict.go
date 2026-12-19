@@ -70,6 +70,8 @@ type compared struct {
 	viewPlanned map[string]bool
 	// viewRenamed holds the view's renames done on this disk that no pass has taken in, by their old names.
 	viewRenamed map[string][]ViewRename
+	// viewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in.
+	viewTrashed []ViewTrash
 	// behind holds the paths of files whose copy on this disk still sits elsewhere.
 	behind map[string]bool
 	clocks []catalog.CopyClock
@@ -308,7 +310,7 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		v, target := solver.VerdictOf(&in)
 		var through *FoundFile
 		if v == solver.VerdictGone {
-			if through = c.viaView(index, o.k.path); through != nil {
+			if through = c.viaView(index, o.k.path, o.k.fileKey); through != nil {
 				v, target = solver.VerdictMoved, through.Path
 			}
 		}
@@ -371,29 +373,41 @@ func renamedFrom(list []ViewRename) map[string][]ViewRename {
 }
 
 // viaView gives the file a copy gone from a name went to through the view's renames on this disk, none when they took
-// none there: the file at the new name of one from that name, or from a name such renames took it to on the way, that
-// holds the inode it renamed, at a name no row holds or whose row is another file's. Its row's inode is not looked
-// at: a file a program saved at that name directly before the view's rename, which no pass recorded, is another inode
-// than its row's, and that is what the view renamed (specs.md §15.12, §21.2; conformance/models/README.md, flaw 78, the
-// maintainer's remedy of 2026-12-12, "the source too"). Before, its copy read as removed directly, was made again
-// under deletes.direct = "restore", and the view's operation was never taken in.
-func (c *compared) viaView(index map[string]*FoundFile, from string) *FoundFile {
-	if c.viewRenamed == nil {
+// none there: the file at the new name of one from that name, or from a name such renames took it to on the way, each
+// made after the one before it, that holds the inode it renamed, at a name no row holds or whose row is another file's.
+// Its row's inode is not looked at: a file a program saved at that name directly before the view's rename, which no
+// pass recorded, is another inode than its row's, and that is what the view renamed (specs.md §15.12, §21.2;
+// conformance/models/README.md, flaw 78, the maintainer's remedy of 2026-12-12, "the source too"). Before, its copy
+// read as removed directly, was made again under deletes.direct = "restore", and the view's operation was never taken
+// in.
+// A copy the view sent to the trash followed none of its later renames: its row's inode is the one the view sent, or
+// the view sent what the copy's name held, a rename made from that name since having carried the file that took it
+// (flaw 113, the maintainer's remedy of 2026-12-19, "trashed claims no name"). Before, a file renamed through the view
+// onto another, then renamed again, was two files moved to one name: neither followed, and both were made again at
+// their old names on every disk, the view hiding them.
+func (c *compared) viaView(index map[string]*FoundFile, from, fileKey string) *FoundFile {
+	if c.viewRenamed == nil || fileKey != "" && slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.FileKey == fileKey }) {
 		return nil
 	}
-	names, seen := []string{from}, map[string]bool{}
-	for len(names) > 0 {
-		name := names[0]
-		names = names[1:]
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		for _, r := range c.viewRenamed[name] {
+	// The names the copy got to, each with the operation that took it there: the view's operations after that one alone
+	// say where it went next.
+	type place struct {
+		name  string
+		since int64
+	}
+	places, followed := []place{{name: from}}, map[int64]bool{}
+	for len(places) > 0 {
+		at := places[0]
+		places = places[1:]
+		for _, r := range c.viewRenamed[at.name] {
+			if followed[r.ID] || r.ID <= at.since || slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.Path == at.name && t.ID > at.since && t.ID < r.ID }) {
+				continue
+			}
 			if f := findFile(index[r.FileKey], r.To); f != nil {
 				return f
 			}
-			names = append(names, r.To)
+			followed[r.ID] = true
+			places = append(places, place{name: r.To, since: r.ID})
 		}
 	}
 	return nil

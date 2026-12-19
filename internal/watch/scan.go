@@ -303,9 +303,17 @@ func diskRows(c *config.Config, verdicts []disks.Verdict, m disks.Machine, now i
 }
 
 // ViewRename is a rename of a file Atoll's own view made on a disk: from its old name to its new one, the inode it
-// renamed.
+// renamed, and the id of the operation, in whose order the view made them.
 type ViewRename struct {
+	ID                int64
 	From, To, FileKey string
+}
+
+// ViewTrash is a copy Atoll's own view sent to the trash of a disk: the name it was at, its inode, and the id of the
+// operation that sent it, a deletion's, or a replacement's, which found it at its new name.
+type ViewTrash struct {
+	ID            int64
+	Path, FileKey string
 }
 
 // Look says what a look at a disk may do besides reading it. Write says that it records what it found.
@@ -321,6 +329,9 @@ type Look struct {
 	// replacements' among them, in the order of their ids: a copy gone from the old name of one went where it took the
 	// inode it renamed, whatever inode its row holds (specs.md §15.12, §21.2).
 	ViewRenamed []ViewRename
+	// ViewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in: such a copy
+	// followed no rename the view made later (specs.md §15.12, §21.2).
+	ViewTrashed []ViewTrash
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -601,7 +612,8 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 		r.Files++
 		r.Bytes += f.Size
 	}
-	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), viewRenamed: renamedFrom(look.ViewRenamed), r: r, found: found,
+	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), viewRenamed: renamedFrom(look.ViewRenamed), viewTrashed: look.ViewTrashed,
+		r: r, found: found,
 		quiet: look.Own != nil, named: named, tooLong: len(w.TooLong) > 0}
 	next := 0
 	each := func(fn func(*catalog.KnownCopy)) error { return catalog.EachKnownCopy(ctx, db, d.ID, fn) }

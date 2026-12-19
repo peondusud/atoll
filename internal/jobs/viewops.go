@@ -1033,7 +1033,21 @@ func (p *pass) viewRenamedOn(disk string) []watch.ViewRename {
 		v := &p.viewOps[i]
 		if v.State == catalog.OpDone && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && !v.Folder &&
 			v.Disk == disk && v.FileKey != "" {
-			list = append(list, watch.ViewRename{From: v.Path, To: v.Path2, FileKey: v.FileKey})
+			list = append(list, watch.ViewRename{ID: v.ID, From: v.Path, To: v.Path2, FileKey: v.FileKey})
+		}
+	}
+	return list
+}
+
+// viewTrashedOn gives the copies of a disk the view sent to the trash, by the operations no pass has taken in, in the
+// order of their ids (watch.Look.ViewTrashed; conformance/models/README.md, flaw 113, the maintainer's remedy of
+// 2026-12-19, "trashed claims no name"): one still planned too, as a walk waits at its name until it is told.
+func (p *pass) viewTrashedOn(disk string) []watch.ViewTrash {
+	var list []watch.ViewTrash
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if key := sentToTrash(v); key != "" && v.TrashDisk() == disk {
+			list = append(list, watch.ViewTrash{ID: v.ID, Path: v.Path2OrPath(), FileKey: key})
 		}
 	}
 	return list

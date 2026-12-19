@@ -591,6 +591,8 @@ The candidate remedies:
 - (a) **"trashed claims no name"**, recommended: a copy whose inode an operation of the view sent to the trash is never read as moved along a later rename of the view: it is gone.
 - (b) **the renames read in order**: each rename of the view followed from the name its file held at that time, a change of every reader of the journal, with no other case known that needs it.
 
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`watch.viaView`, `pass.viewTrashedOn`): a copy whose row's inode the view sent to the trash follows no rename of the view, nor does one from a name whose copy the view sent there since the copy got to it, as one saved directly at that name before holds another inode than its row's. To know what came since, the walk reads the view's renames and its trash in the order of their ids, so that a rename made from a name before the copy got there is no longer followed either. `TestAFileReplacedThenRenamedThroughTheViewIsAtItsLastName` and `TestACopyTheViewSentToTheTrashFollowsNoLaterRename`. No model changes: `ViewNames.tla` holds one file.
+
 ### Flaw 114: a file renamed through the view, then deleted through it, comes back with `deletes.direct = "restore"`
 
 `TestFlawAFileRenamedThenDeletedThroughTheViewComesBack`:

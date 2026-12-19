@@ -145,7 +145,7 @@ func TestTheViewsRenamesAWalkReadsAreItsFilesDoneOnThatDisk(t *testing.T) {
 		{ID: 7, Kind: catalog.ViewRename, Disk: "t1", Path: "l", Path2: "m", State: catalog.OpDone},
 		{ID: 8, Kind: catalog.ViewMove, Disk: "t1", Path: "n", Path2: "o", FileKey: "18", State: catalog.OpDone},
 	}}
-	want := []watch.ViewRename{{From: "a", To: "b", FileKey: "11"}, {From: "e", To: "f", FileKey: "13"}}
+	want := []watch.ViewRename{{ID: 1, From: "a", To: "b", FileKey: "11"}, {ID: 3, From: "e", To: "f", FileKey: "13"}}
 	if got := p.viewRenamedOn("t1"); !slices.Equal(got, want) {
 		t.Errorf("t1: %+v, want %+v", got, want)
 	}
@@ -174,7 +174,13 @@ func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 	if want := map[string]bool{"t1\x00a": true, "t2\x00d": true}; !maps.Equal(byName, want) {
 		t.Errorf("by name %v, want %v", byName, want)
 	}
-	p := &pass{throughView: byKey, trashedAt: byName}
+	p := &pass{throughView: byKey, trashedAt: byName, viewOps: open}
+	if got, want := p.viewTrashedOn("t2"), []watch.ViewTrash{{ID: 4, Path: "b", FileKey: "12"}, {ID: 5, Path: "d", FileKey: "14"}}; !slices.Equal(got, want) {
+		t.Errorf("sent to t2's trash %+v, want %+v", got, want)
+	}
+	if got, want := p.viewTrashedOn("t1"), []watch.ViewTrash{{ID: 3, Path: "a", FileKey: "11"}}; !slices.Equal(got, want) {
+		t.Errorf("sent to t1's trash %+v, want %+v", got, want)
+	}
 	for _, tc := range []struct {
 		disk, key, place string
 		want             bool
