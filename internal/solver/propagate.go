@@ -397,19 +397,22 @@ func isFree(t string, f *PropFile, holder map[string]*PropFile, in map[string]bo
 func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]bool, taken []string) (targetChoice, string) {
 	choice := targetChoice{main: map[string]string{}, other: map[string]map[string]bool{}}
 	used := map[string]bool{}
-	// A main target first, for every file, then what is left for the others.
-	for i := range files {
-		f := &files[i]
-		if !in[f.Path] {
-			continue
+	// A main target first, for every file, then what is left for the others; and first of all for one the view deleted at
+	// its target, which is gone from there at the next pass, and which another then takes (flaw 112).
+	for _, deleted := range []bool{true, false} {
+		for i := range files {
+			f := &files[i]
+			if !in[f.Path] || deletedAt(f, f.ViewPath) != deleted {
+				continue
+			}
+			at := slices.IndexFunc(wanted(f), func(t string) bool { return !used[t] && isFree(t, f, holder, in, taken) })
+			if at < 0 {
+				return choice, f.Path
+			}
+			t := wanted(f)[at]
+			choice.main[f.Path] = t
+			used[t] = true
 		}
-		at := slices.IndexFunc(wanted(f), func(t string) bool { return !used[t] && isFree(t, f, holder, in, taken) })
-		if at < 0 {
-			return choice, f.Path
-		}
-		t := wanted(f)[at]
-		choice.main[f.Path] = t
-		used[t] = true
 	}
 	for i := range files {
 		f := &files[i]
@@ -428,6 +431,18 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 		}
 	}
 	return choice, ""
+}
+
+// deletedAt says that the view deleted a file where its renames had taken it: a copy of it went through the view to the
+// trash, and those that moved to that name, where the view presents the file, did by the view's renames alone, as with
+// their folder. The file goes there with its copies gone still so, and its deletion is decided at the next pass, as of any
+// file the view deleted (specs.md §15.12, §21.2; flaw 112 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-19, "the view's deletion stands"). Before, the moved copies made it a rename that let that copy's row go: the
+// file was made again on its disk, and the view hid it on every one.
+func deletedAt(f *PropFile, target string) bool {
+	return target != "" && f.ViewPath == target &&
+		slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictGone && c.ThroughView }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Target == target && !c.ViewMoved })
 }
 
 func decideRename(f *PropFile, targets targetChoice) PropDecision {
@@ -487,6 +502,8 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 				action.Action = ActClear
 			}
 			left = append(left, c)
+		case c.Verdict == VerdictGone && deletedAt(f, target):
+			action.Action = ActStay
 		case goneLike(c.Verdict):
 			action.Action = ActDrop
 			dropped = append(dropped, c)
@@ -886,11 +903,12 @@ func movedTargets(f *PropFile) []string {
 
 // isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none of them one
 // the view sent to the trash, one a user moved on past where the view put it, nor one caught up with the file's own
-// path; it is in no conflict and not corrupt, and follows no folder. One the view moved is a rival as one a user moved
+// path; it is in no conflict and not corrupt, follows no folder, and the view did not delete it there (deletedAt). One the view moved is a rival as one a user moved
 // does, where the view presents its file (flaw 110 of conformance/models/README.md, the maintainer's remedy of
 // 2026-12-18, "rivals through the view too").
 func isRivalAt(f *PropFile, target string) bool {
-	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || (f.ViewPath != "" && f.ViewPath != target) {
+	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || (f.ViewPath != "" && f.ViewPath != target) ||
+		deletedAt(f, target) {
 		return false
 	}
 	return !slices.ContainsFunc(f.Copies, func(c PropCopy) bool {

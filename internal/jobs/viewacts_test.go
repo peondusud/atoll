@@ -141,3 +141,60 @@ func TestAFileRenamedThenDeletedThroughTheViewIsDeleted(t *testing.T) {
 		}
 	}
 }
+
+// A file deleted or replaced through the view in a folder renamed through it before, no pass in between, is deleted on
+// every disk, from where its folder took its copies (specs.md §15.12, §21.2; conformance/models/README.md, flaw 112, the
+// maintainer's remedy of 2026-12-19, "the view's deletion stands"): a pass takes it to its folder's new name, its copy
+// the view sent to the trash still gone, and asks for the next at once, which decides its deletion there. Before, the
+// copies that moved with the folder made it a rename alone: it was made again on every disk, the view hiding it, and a
+// file replaced stayed beside the one that took its name, each waiting for the other.
+func TestAFileDeletedInAFolderTheViewRenamedIsDeleted(t *testing.T) {
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, tc := range []struct {
+			name string
+			acts []viewAct
+			left []string
+			held map[string]string
+		}{
+			{"deleted", []viewAct{{"B", "C"}, {"C/g.mkv", ""}}, []string{"B", "C/g.mkv"}, map[string]string{"C/h.mkv": "the long film B/h"}},
+			{"replaced", []viewAct{{"B", "C"}, {"C/g.mkv", "C/h.mkv"}}, []string{"B", "C/g.mkv"}, map[string]string{"C/h.mkv": "the film B/g"}},
+			{"renamed, then deleted", []viewAct{{"B", "C"}, {"C/g.mkv", "C/x.mkv"}, {"C/x.mkv", ""}}, []string{"B", "C/g.mkv", "C/x.mkv"}, map[string]string{"C/h.mkv": "the long film B/h"}},
+			{"each in turn", []viewAct{{"B", "C"}, {"C/g.mkv", ""}, {"C/h.mkv", ""}}, []string{"B", "C/g.mkv", "C/h.mkv"}, nil},
+			{"replaced, then deleted", []viewAct{{"B", "C"}, {"C/g.mkv", "C/h.mkv"}, {"C/h.mkv", ""}}, []string{"B", "C/g.mkv", "C/h.mkv"}, nil},
+		} {
+			t.Run(direct+", "+tc.name, func(t *testing.T) {
+				b := actsBench(t, direct)
+				actThroughView(t, b, tc.acts...)
+				settlesThroughView(t, b, tc.left...)
+				for _, id := range b.ids() {
+					for name, want := range tc.held {
+						if got := b.readMedia(id, name); got != want {
+							t.Errorf("%s holds at %s %q, want %q", id, name, got, want)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// The pass that takes such a file to its folder's new name asks for the next at once, as Atoll's own operations bring
+// none and nothing else may: without it, its other copies stayed until the next event or rescan.
+func TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext(t *testing.T) {
+	b := actsBench(t, "propagate")
+	actThroughView(t, b, viewAct{"B", "C"}, viewAct{"C/g.mkv", ""})
+	b.realClock()
+	b.now += settleNS + 60_000_000_000
+	b.pass()
+	b.now += 31_000_000_000
+	out := b.pass()
+	if !slices.Contains(out.Decisions, Decision{Path: "B/g.mkv", Kind: "renamed", To: "C/g.mkv"}) {
+		t.Fatalf("the second pass decides %+v", out.Decisions)
+	}
+	if !out.NextDue.Valid || out.NextDue.Int64 > b.now {
+		t.Errorf("the next pass is due %+v, want now, %d", out.NextDue, b.now)
+	}
+	if out = b.pass(); !slices.Contains(out.Decisions, Decision{Path: "C/g.mkv", Kind: "deleted"}) || out.NextDue.Valid {
+		t.Errorf("the third pass decides %+v, and the next is due %+v; want C/g.mkv deleted, and none", out.Decisions, out.NextDue)
+	}
+}

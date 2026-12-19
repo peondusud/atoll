@@ -34,24 +34,3 @@ func TestFlawAFileGivenANameTheViewEmptiedIsHidden(t *testing.T) {
 		})
 	}
 }
-
-// TestFlawAFileDeletedInAFolderTheViewRenamedComesBack: flaw 112.
-func TestFlawAFileDeletedInAFolderTheViewRenamedComesBack(t *testing.T) {
-	for _, direct := range []string{"propagate", "restore"} {
-		t.Run("deleted/"+direct, func(t *testing.T) {
-			b := actsBench(t, direct)
-			actThroughView(t, b, viewAct{"B", "C"}, viewAct{"C/g.mkv", ""})
-			settlesThroughView(t, b, "B/g.mkv", "B/h.mkv", "C/g.mkv")
-		})
-		t.Run("replaced/"+direct, func(t *testing.T) {
-			b := actsBench(t, direct)
-			actThroughView(t, b, viewAct{"B", "C"}, viewAct{"C/g.mkv", "C/h.mkv"})
-			settlesThroughView(t, b, "B/g.mkv", "B/h.mkv", "C/g.mkv")
-			for _, id := range b.ids() {
-				if b.exists(id, "media/C/h.mkv") && b.readMedia(id, "C/h.mkv") != "the film B/g" {
-					t.Errorf("%s holds at C/h.mkv the version the user replaced", id)
-				}
-			}
-		})
-	}
-}

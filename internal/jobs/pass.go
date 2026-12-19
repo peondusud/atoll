@@ -1709,6 +1709,11 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 			})
 			continue
 		case solver.ActStay, solver.ActAdopt:
+			// A file renamed with a copy the view deleted still gone: the next pass decides its deletion at its new path, and
+			// nothing else may bring that pass (flaw 112).
+			if d.Kind == solver.PropRename {
+				p.copiesDue = earliest(p.copiesDue, sql.NullInt64{Int64: p.now, Valid: true})
+			}
 			continue
 		}
 		change.Rows = append(change.Rows, row)
