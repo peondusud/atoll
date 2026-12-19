@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -196,5 +198,66 @@ func TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext(t *testing.T) {
 	}
 	if out = b.pass(); !slices.Contains(out.Decisions, Decision{Path: "C/g.mkv", Kind: "deleted"}) || out.NextDue.Valid {
 		t.Errorf("the third pass decides %+v, and the next is due %+v; want C/g.mkv deleted, and none", out.Decisions, out.NextDue)
+	}
+}
+
+// A name the view emptied, given since to another file directly on a disk, before a pass: that file is recorded there,
+// the view's operation is taken in, and the view presents the name (specs.md §21.2; conformance/models/README.md, flaw
+// 111, the maintainer's remedy of 2026-12-19, "refilled"). Before, the operation was never taken in, as it leaves
+// nothing at that name where the catalog holds that file: the view hid it, and refused a folder's rename above it, for
+// good.
+func TestANameTheViewEmptiedGivenDirectlyToAnotherIsPresented(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		acts []viewAct
+		then func(b *bench, disk string)
+		want string
+	}{
+		{"renamed, then another file renamed there", []viewAct{{"A/g.mkv", "A/x.mkv"}}, func(b *bench, disk string) { b.rename(disk, "B/h.mkv", "A/g.mkv") }, "the long film B/h"},
+		{"renamed, then a file written there", []viewAct{{"A/g.mkv", "A/x.mkv"}}, func(b *bench, disk string) { b.write(disk, "A/g.mkv", "another film, longer") }, "another film, longer"},
+		{"deleted, then a file written there", []viewAct{{"A/g.mkv", ""}}, func(b *bench, disk string) { b.write(disk, "A/g.mkv", "another film, longer") }, "another film, longer"},
+		{"renamed onto another, then a file written there", []viewAct{{"A/g.mkv", "B/g.mkv"}}, func(b *bench, disk string) { b.write(disk, "A/g.mkv", "another film, longer") }, "another film, longer"},
+	} {
+		for _, pool := range []struct {
+			name     string
+			ids      []string
+			replicas int
+			at       string
+		}{
+			{"one disk", []string{"t1"}, 0, "t1"},
+			{"on the disk of the copy the view took, the others holding one", []string{"t1", "t2", "t3"}, 2, ""},
+			{"on a disk that held none", []string{"t1", "t2"}, 0, "t2"},
+		} {
+			t.Run(tc.name+", "+pool.name, func(t *testing.T) {
+				b := newBenchWith(t, fmt.Sprintf("[defaults]\nsettle = \"0s\"\nreplicas = %d\n", pool.replicas), pool.ids...)
+				for _, id := range pool.ids[:1+pool.replicas] {
+					b.write(id, "A/g.mkv", "film A/g")
+					b.write(id, "B/g.mkv", "the film B/g")
+				}
+				disk := cmp.Or(pool.at, "t1")
+				b.write(disk, "B/h.mkv", "the long film B/h")
+				b.mkdir(disk, "A")
+				b.scan(true)
+				pastTick()
+				if pool.at == "" {
+					disk = b.presented("A/g.mkv")
+				}
+				actThroughView(t, b, tc.acts...)
+				pastTick()
+				tc.then(b, disk)
+				settlesThroughView(t, b)
+				for _, id := range b.ids() {
+					if got := b.readMedia(id, "A/g.mkv"); got != tc.want && (id == disk || pool.replicas > 0) {
+						t.Errorf("%s holds at A/g.mkv %q, want %q", id, got, tc.want)
+					}
+				}
+				if got := b.presented("A/g.mkv"); got == "" {
+					t.Error("the view presents nothing at A/g.mkv")
+				}
+				if err := b.gatedView().Rename(t.Context(), "A", "Z", false, viewer); err != nil {
+					t.Errorf("the folder above it, renamed through the view: %v", err)
+				}
+			})
+		}
 	}
 }

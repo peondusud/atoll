@@ -41,8 +41,8 @@ type Look func(ctx context.Context, disk, path string) (*Node, bool, error)
 
 // TakenIn says which of the view's operations no pass has taken in a pass takes in (specs.md §21.2): each done, in the
 // order of their ids, once the catalog alone presents at each path it touched what the view presents with all of them,
-// and for a folder once every disk the pass could read was walked, so that nothing presented changes then. One that is
-// not taken in holds back each later one at, below or above one of its paths. cacheInView says that the view presents
+// or at one the view emptied what took that name since (refilled), and for a folder once every disk the pass could read
+// was walked, so that nothing presented changes then. One that is not taken in holds back each later one at, below or above one of its paths. cacheInView says that the view presents
 // the cache disks, as with view.engine = "atoll" (specs.md §19): what it made there, the catalog presents too. moot
 // names those a user undid directly on a disk, which the pass takes in as they are, whatever the catalog presents, the
 // catalog then presenting what the disks hold (conformance/models/README.md, flaws 20 and 21, the maintainer's remedy,
@@ -79,6 +79,11 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 		for j := 0; ok && !moot[v.ID] && j < len(compare); j++ {
 			if ok, err = t.agrees(ctx, disks, ops, compare[j], look); err != nil {
 				return nil, err
+			}
+			if !ok {
+				if ok, err = t.refilled(ctx, disks, open, compare[j], look); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if ok {
@@ -236,6 +241,54 @@ func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
 		}
 		rows[path] = row
 	}
+}
+
+// refilled says whether a name the view emptied is another's since, given it directly on a disk: the last operation of
+// the view at that name is a file's rename, replacement or deletion, done, that took the file away from it, and the
+// catalog presents there what its disk holds, a file's copies all settled, none moved, gone or on its way to the trash,
+// and the one on the operation's disk, if any, the inode found there. Nothing of the operation is left to wait for at
+// that name (specs.md §21.2; conformance/models/README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled").
+// Before, as the view presents nothing at a name it emptied, where the catalog holds that file, the operation was never
+// taken in: the view hid the file, and refused a folder's rename above it, for good.
+func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp, path string, look Look) (bool, error) {
+	var v *catalog.ViewOp
+	for i := range open {
+		if at(path, open[i].Path) || at(path, open[i].Path2) {
+			v = &open[i]
+		}
+	}
+	emptied := v != nil && v.Path == path && !v.Folder && v.State == catalog.OpDone &&
+		slices.Contains([]string{catalog.ViewRename, catalog.ViewReplace, catalog.ViewUnlink}, v.Kind)
+	if !emptied {
+		return false, nil
+	}
+	rows, err := catalog.ViewRowsOf(ctx, t.db, []string{path})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	alone, err := t.present(disks, Source{Kind: FromCatalog, Paths: []string{path}}, path, rows)
+	if err != nil || alone == nil {
+		return false, err
+	}
+	held := map[string]string{alone.Disk: alone.FileKey}
+	if f := rows[path].File; f != nil {
+		for i := range f.Copies {
+			c := &f.Copies[i]
+			if c.GoneKind != "" || c.Deleted {
+				return false, nil
+			}
+			if c.Disk == v.Disk {
+				held[c.Disk] = c.FileKey
+			}
+		}
+	}
+	for disk, key := range held {
+		live, looked, err := look(ctx, disk, path)
+		if err != nil || !looked || live == nil || live.Kind != alone.Kind || live.FileKey != key {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // agrees says whether the catalog alone presents at a path what the view presents with its operations, but for what

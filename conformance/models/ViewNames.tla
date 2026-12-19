@@ -2062,7 +2062,8 @@ PassFollowNext ==
     /\ UNCHANGED <<disk, cat, view, cnt, nver, ghost>>
 
 (* view.TakenIn: each operation done, in the order of their ids, once the catalog alone presents at each path it
-   touched what the view presents with them all; one not taken in holds back each later one at, below or above one of
+   touched what the view presents with them all, or at a file's name the view emptied what took it since (Refilled); one
+   not taken in holds back each later one at, below or above one of
    its paths. A path the view presents from a disk is looked at there, which it must be up for; the catalog may present
    it from another copy, once it holds the one the view wrote in sync there (view.inSyncOn). *)
 HeldBy(o) == IF o.k = "mvdir" THEN o.h ELSE Disks
@@ -2148,6 +2149,22 @@ Agrees(x, os) ==
 (* The operations the pass read at its start, not taken in then: what it takes in and lays over the catalog; one
    journaled since waits for the next pass, and one planned then too, as jobs.takeInViewOps reads them. *)
 PassOps == {v \in OpenOps : v < pc.top}
+
+(* A file's name the view emptied is another's since, given it directly on a disk: the last operation of the pass at or
+   above that name is a file's rename, replacement or deletion from it, done, and the catalog presents there what its
+   disk holds, no copy of that file with its clock running or on its way to the trash, and the one on the operation's
+   disk, if any, where its row says (README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled";
+   view.Tree.refilled). Before, the view presenting nothing there, the operation was never taken in. *)
+Refilled(x) ==
+    LET ws == {w \in PassOps : AtOrBelow(x, vops[w].p) \/ (vops[w].q # None /\ AtOrBelow(x, vops[w].q))}
+        c == PresentFileK(x, {}, {})
+    IN /\ x[2] # 0 /\ ws # {} /\ c.k = "file"
+       /\ LET o == vops[CHOOSE w \in ws : \A y \in ws : y <= w]
+          IN /\ o.k \in {"rename", "replace", "unlink"} /\ o.p = x /\ o.st = "done"
+             /\ Up(c.d) /\ At(c.d, x) = c.o
+             /\ \A f \in FileIds : cf[f].on /\ cf[f].path = x =>
+                    /\ \A e \in Disks : ~ClockRuns(f, e) /\ cc[f][e].st # "del"
+                    /\ cc[f][o.d].st # "none" => Up(o.d) /\ At(o.d, x) = cc[f][o.d].obj
 
 (* Of the operation i, the disks that held the folder when the view renamed it, for a folder's rename (the
    maintainer's remedy of 2026-12-04, "Journal the holders"). *)
@@ -2371,7 +2388,7 @@ TakeSet(i, held, taken) ==
              ps == {o.p, o.q} \ {None}
              blocked == \E x \in ps, h \in held : AtOrBelow(x, h) \/ AtOrBelow(h, x)
          IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i) /\ ~TFound(i)
-               /\ (TMoot(i) \/ Pair(i) \/ CarriedMoot(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, PassOps)))
+               /\ (TMoot(i) \/ Pair(i) \/ CarriedMoot(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, PassOps) \/ Refilled(x)))
             THEN TakeSet(i + 1, held, taken \cup {i})
             ELSE TakeSet(i + 1, held \cup ps, taken)
 

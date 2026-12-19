@@ -17,17 +17,21 @@ type takenCase struct {
 	// files are the catalog's files, as disks:path, each at size 10 and time 9 with a copy in sync on each disk named
 	// (t1,t2:path), gone of that kind when gone is set; entries its folders, as disk:path, a folder Films on both disks
 	// when nil.
-	files     []string
-	gone      string
-	entries   []string
-	open      []catalog.ViewOp
-	walkedAll bool
-	moot      map[int64]bool
+	files []string
+	gone  string
+	// goneOn is the one disk whose copy is gone, every one when empty; deleting the one whose copy waits for the trash.
+	goneOn, deleting string
+	entries          []string
+	open             []catalog.ViewOp
+	walkedAll        bool
+	moot             map[int64]bool
 	// looks: what a look finds at a disk:path, a file of size 10 and time 9, or lookTime when set, or a folder;
 	// nothing anywhere else.
 	looks    map[string]NodeKind
 	lookTime int64
-	want     []int64
+	// recorded and found are the inodes the rows of the copies hold, and a look finds, by disk:path, none for the others.
+	recorded, found map[string]string
+	want            []int64
 }
 
 func (tc *takenCase) run(t *testing.T) {
@@ -52,13 +56,18 @@ func (tc *takenCase) run(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, disk := range strings.Split(disks, ",") {
-			if _, err := db.ExecContext(ctx, `INSERT INTO copies(file_id, disk_id, size, mtime_ns, created_by, first_seen_ns, btime_ns, state, mode, uid, gid, nlink)
-				VALUES (?, ?, 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)`, id, disk); err != nil {
+			if _, err := db.ExecContext(ctx, `INSERT INTO copies(file_id, disk_id, size, mtime_ns, created_by, first_seen_ns, btime_ns, state, mode, uid, gid, nlink, file_key)
+				VALUES (?, ?, 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1, NULLIF(?, ''))`, id, disk, tc.recorded[disk+":"+path]); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if tc.gone != "" {
-			if _, err := db.ExecContext(ctx, `UPDATE copies SET gone_ns = 50, gone_kind = ? WHERE file_id = ?`, tc.gone, id); err != nil {
+			if _, err := db.ExecContext(ctx, `UPDATE copies SET gone_ns = 50, gone_kind = ?1 WHERE file_id = ?2 AND ?3 IN (disk_id, '')`, tc.gone, id, tc.goneOn); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.deleting != "" {
+			if _, err := db.ExecContext(ctx, `INSERT INTO jobs(kind, file_id, dst_disk, state, reason) VALUES ('trash', ?, ?, 'queued', 'deleted')`, id, tc.deleting); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -71,7 +80,7 @@ func (tc *takenCase) run(t *testing.T) {
 		case kind == NodeDir:
 			return &Node{Kind: NodeDir, Disk: disk, Mode: 0o755, Nlink: 1}, true, nil
 		}
-		return &Node{Kind: NodeFile, Disk: disk, Size: 10, MtimeNS: cmp.Or(tc.lookTime, 9), Mode: 0o644, Nlink: 1}, true, nil
+		return &Node{Kind: NodeFile, Disk: disk, Size: 10, MtimeNS: cmp.Or(tc.lookTime, 9), Mode: 0o644, Nlink: 1, FileKey: tc.found[disk+":"+path]}, true, nil
 	}
 	got, err := TakenIn(ctx, db, tc.open, tc.walkedAll, false, look, tc.moot)
 	if err != nil {
@@ -79,6 +88,124 @@ func (tc *takenCase) run(t *testing.T) {
 	}
 	if !slices.Equal(got, tc.want) {
 		t.Errorf("taken in %v, want %v", got, tc.want)
+	}
+}
+
+// A name the view emptied, given since to another file, or a folder, directly on a disk, holds its operation back no more
+// (refilled; specs.md §21.2; conformance/models/README.md, flaw 111, the maintainer's remedy of 2026-12-19).
+func TestWhatAPassTakesInAtANameTheViewEmptiedAndAnotherTook(t *testing.T) {
+	const done, planned = catalog.OpDone, catalog.OpPlanned
+	const name, to = "Films/a.mkv", "Films/b.mkv"
+	op := func(id int64, kind, path2, state string) catalog.ViewOp {
+		return catalog.ViewOp{ID: id, Kind: kind, Disk: "t1", Path: name, Path2: path2, State: state}
+	}
+	both := map[string]NodeKind{"t1:" + name: NodeFile, "t1:" + to: NodeFile}
+	for _, tc := range []takenCase{
+		{
+			name:  "renamed, then another file there",
+			files: []string{"t1:" + name, "t1:" + to}, walkedAll: true,
+			open: []catalog.ViewOp{op(1, catalog.ViewRename, to, done)}, looks: both, want: []int64{1},
+		},
+		{
+			name:  "renamed onto a file, then another there",
+			files: []string{"t1:" + name, "t1:" + to}, walkedAll: true,
+			open: []catalog.ViewOp{op(1, catalog.ViewReplace, to, done)}, looks: both, want: []int64{1},
+		},
+		{
+			name:  "renamed, another file there, the catalog not holding the new name yet",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open: []catalog.ViewOp{op(1, catalog.ViewRename, to, done)}, looks: both,
+		},
+		{
+			name:  "deleted, then another file there",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: both, recorded: map[string]string{"t1:" + name: "7"}, found: map[string]string{"t1:" + name: "7"}, want: []int64{1},
+		},
+		{
+			name:  "deleted, then another file there on another disk",
+			files: []string{"t2:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: map[string]NodeKind{"t2:" + name: NodeFile}, want: []int64{1},
+		},
+		{
+			name:    "deleted, then a folder there",
+			entries: []string{"t1:Films", "t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: map[string]NodeKind{"t1:" + name: NodeDir}, want: []int64{1},
+		},
+		{
+			name:  "deleted twice, a file between",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done), op(2, catalog.ViewUnlink, "", done)},
+			looks: both, want: []int64{1, 2},
+		},
+		{
+			name:  "deleted, the disk holding nothing there yet recorded so",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open: []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+		},
+		{
+			name:  "deleted, the disk holding another inode than its row's",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: both, recorded: map[string]string{"t1:" + name: "7"}, found: map[string]string{"t1:" + name: "8"},
+		},
+		{
+			// The catalog presents the copy on t1, the first by position, and the view deleted the one on t2.
+			name:  "deleted on another disk than the one presented, not recorded so yet",
+			files: []string{"t1,t2:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{{ID: 1, Kind: catalog.ViewUnlink, Disk: "t2", Path: name, State: done}},
+			looks: map[string]NodeKind{"t1:" + name: NodeFile},
+		},
+		{
+			name:  "deleted, then deleted again, still planned",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done), op(2, catalog.ViewUnlink, "", planned)},
+			looks: both,
+		},
+		{
+			name:  "deleted, the disk holding a folder where the catalog holds a file",
+			files: []string{"t1:" + name}, walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: map[string]NodeKind{"t1:" + name: NodeDir},
+		},
+		{
+			// The pass decided the deletion, and the copy the catalog presents is to go.
+			name:  "deleted, its other copy still to go to the trash",
+			files: []string{"t2:" + name}, deleting: "t2", walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: map[string]NodeKind{"t2:" + name: NodeFile},
+		},
+		{
+			name:  "deleted, a copy of the file there moved or gone, nothing decided yet",
+			files: []string{"t1,t2:" + name}, gone: "moved", goneOn: "t2", walkedAll: true,
+			open:  []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done)},
+			looks: both,
+		},
+		{
+			name:  "deleted, then another renamed there through the view, the catalog holding another time",
+			files: []string{"t1:" + name}, walkedAll: true, lookTime: 8,
+			open: []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done),
+				{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: to, Path2: name, State: done}},
+			looks: map[string]NodeKind{"t1:" + name: NodeFile},
+		},
+		{
+			name:    "a folder renamed, the catalog holding one at its old name",
+			entries: []string{"t1:Films", "t1:Shows"}, walkedAll: true,
+			open:  []catalog.ViewOp{{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Films", Path2: "Shows", Folder: true, State: done}},
+			looks: map[string]NodeKind{"t1:Films": NodeDir, "t1:Shows": NodeDir},
+		},
+		{
+			// The folder is renamed away, so that nothing is presented below its old name.
+			name:  "deleted, then its folder renamed, not walked",
+			files: []string{"t1:" + name},
+			open: []catalog.ViewOp{op(1, catalog.ViewUnlink, "", done),
+				{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "Films", Path2: "Shows", Folder: true, State: done}},
+			looks: both,
+		},
+	} {
+		t.Run(tc.name, tc.run)
 	}
 }
 

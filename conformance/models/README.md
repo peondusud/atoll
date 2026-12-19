@@ -561,6 +561,8 @@ The candidate remedies:
 - (b) **"settled-taken"**: any operation is taken in once a pass that looked at every disk has nothing left to decide at its names, whatever the view presents: wider, and it would end the wait of an operation whose names a flaw not yet found leaves apart, hiding that flaw.
 - (c) **a limit written in §21.2.**
 
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 00:05 UTC), in the code (`view.Tree.refilled`) and in `ViewNames.tla` (`Refilled`): that the file there is another is read from its settled copies, none moved, gone or on its way to the trash, and from the inode found on the operation's disk, where the copy the operation took is no more; a copy of the file deleted that another disk still holds keeps the operation waiting, as before. Fifteen cases of `TestWhatAPassTakesInAtANameTheViewEmptiedAndAnotherTook`, and `TestANameTheViewEmptiedGivenDirectlyToAnotherIsPresented`, on one disk and on several. A folder or a link put at the name of a file the view deleted is flaw 116.
+
 ### Flaw 112: a file deleted or replaced through the view, in a folder renamed through it before, comes back
 
 `TestFlawAFileDeletedInAFolderTheViewRenamedComesBack`, `deletes.direct` at either value:

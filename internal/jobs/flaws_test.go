@@ -4,33 +4,3 @@ package jobs
 
 // The code's tests of the flaws of conformance/models/README.md still open go here, behind the build tag flaws, each
 // failing until the maintainer's remedy is in.
-
-import "testing"
-
-// TestFlawAFileGivenANameTheViewEmptiedIsHidden: flaw 111.
-func TestFlawAFileGivenANameTheViewEmptiedIsHidden(t *testing.T) {
-	for name, do := range map[string]func(t *testing.T, b *bench){
-		"renamed, then another file renamed there": func(t *testing.T, b *bench) {
-			actThroughView(t, b, viewAct{"a.mkv", "new.mkv"})
-			b.rename("t1", "b.mkv", "a.mkv")
-		},
-		"deleted, then a new file written there": func(t *testing.T, b *bench) {
-			actThroughView(t, b, viewAct{"a.mkv", ""})
-			pastTick()
-			b.write("t1", "a.mkv", "another film, longer")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\n", "t1")
-			b.write("t1", "a.mkv", "film a")
-			b.write("t1", "b.mkv", "the film b")
-			b.scan(true)
-			pastTick()
-			do(t, b)
-			settlesThroughView(t, b)
-			if got := b.presented("a.mkv"); got != "t1" {
-				t.Errorf("the view presents a.mkv from %q, which t1 holds", got)
-			}
-		})
-	}
-}
