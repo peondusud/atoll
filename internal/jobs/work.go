@@ -788,6 +788,7 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 			switch outcome {
 			case trash.OutcomeRenamed, OutcomeAlready:
 				moved = true
+				p.renamedFile(row.FileID)
 				p.record(Operation{Disk: d.ID, Kind: KindRename, Path: row.Place, To: row.Target, Outcome: outcome})
 			case "":
 			case trash.OutcomeNameRefused:
@@ -974,6 +975,14 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 	if err != nil || waiting {
 		return "", false, err
 	}
+	// A copy this pass's walk found elsewhere, at a name that is neither the one its rename starts from, as a folder's
+	// rename the row took since leaves it, nor the one it goes to, is not at its name: its rename waits for its file's
+	// decision, as a source does, and reads nothing at its name (specs.md §13.4, §15.12; flaw 147 of
+	// conformance/models/README.md, the maintainer's remedy of 2026-12-20, "wait"). Before, a name another file took
+	// since ended the rename changed at each pass, for good, and held the file.
+	if s := watch.SeenOf(p.seen[d.ID], r.FileID); s != nil && s.Verdict == solver.VerdictMoved && s.Target != r.Target && s.Target != r.Place {
+		return "", false, nil
+	}
 	// Left as it is where it sits: its driver cannot move it without setting its volume read-only (specs.md §15.8).
 	if p.leftAsItIs(d.ID, r.Place, r.Target) {
 		return trash.OutcomeNameRefused, false, nil
@@ -1002,7 +1011,7 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 	case !sourceThere:
 		return "", false, nil
 	case !sourceSame:
-		return trash.OutcomeChanged, false, nil
+		return trash.OutcomeChanged, false, p.forgetReplaced(ctx, d.ID, r, &source)
 	}
 	// Something at the target, or a parent of it that is no folder, or the short name of another entry on the way.
 	taken, _, err := handle.LookAt(r.Target, r.Place)
@@ -1016,6 +1025,33 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return trash.OutcomePathTaken, false, nil
 	}
 	return "", true, nil
+}
+
+// forgetReplaced takes a copy behind out of its disk's catalog when its name holds no regular file and this pass's walk
+// found the copy replaced there, and nowhere else: nothing of it is on its disk. Its file keeps its other copies, no
+// deletion taken anywhere, and the plan of this pass, which takes the file in, or the next, asked for at once, makes a
+// replica again as its rules want; what stands at the name stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy of 2026-12-20,
+// "gone from the disk"). Before, the rename found that name so at each pass and ended changed, for good: the file was
+// held, a change of another copy never taken in, and the copy gone still counted, so no replica was made again.
+func (p *pass) forgetReplaced(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat) error {
+	if !p.apply || source.Kind == fsx.KindFile {
+		return nil
+	}
+	if s := watch.SeenOf(p.seen[disk], r.FileID); s == nil || s.Verdict != solver.VerdictReplaced || s.Regular {
+		return nil
+	}
+	forgot, err := catalog.ForgetCopyBehind(ctx, p.db, r.FileID, disk, r.Place)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if forgot {
+		slog.Warn("a copy whose name holds something else, found nowhere on its disk, leaves the catalog of that disk",
+			"disk", disk, "path", r.Place, "file", r.Target)
+		p.session.MarkChanged()
+		p.renamedFile(r.FileID)
+		p.asksNext()
+	}
+	return nil
 }
 
 // renameOne does what §15.12 says of one copy that is behind, and says what became of it. Nothing to

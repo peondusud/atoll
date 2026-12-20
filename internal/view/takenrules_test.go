@@ -24,7 +24,7 @@ type takenCase struct {
 	entries          []string
 	open             []catalog.ViewOp
 	walkedAll        bool
-	moot             map[int64]bool
+	moot, apart      map[int64]bool
 	// looks: what a look finds at a disk:path, a file of size 10 and time 9, or lookTime when set, or a folder;
 	// nothing anywhere else.
 	looks    map[string]NodeKind
@@ -84,7 +84,7 @@ func (tc *takenCase) run(t *testing.T) {
 		}
 		return &Node{Kind: NodeFile, Disk: disk, Size: 10, MtimeNS: cmp.Or(tc.lookTime, 9), Mode: 0o644, Nlink: 1, FileKey: tc.found[disk+":"+path]}, true, nil
 	}
-	got, err := TakenIn(ctx, db, tc.open, tc.walkedAll, false, look, tc.moot)
+	got, err := TakenIn(ctx, db, tc.open, tc.walkedAll, false, look, tc.moot, tc.apart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +292,38 @@ func TestWhatAPassTakesInOfTheViewsOperations(t *testing.T) {
 			open:  []catalog.ViewOp{made(1, "Films/new.mkv", done)},
 			moot:  map[int64]bool{1: true},
 			looks: map[string]NodeKind{"t1:Films/new.mkv": NodeFile}, want: []int64{1},
+		},
+		{
+			// What a disk never read again held there presents nothing: the rename before is compared without it, at the name
+			// it emptied too, which another file took on the other disks since (flaw 134).
+			name:  "renamed, then another file there on a disk never read again",
+			files: []string{"t1:Films/b.mkv"}, walkedAll: true,
+			open: []catalog.ViewOp{
+				{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Films/a.mkv", Path2: "Films/b.mkv", State: done},
+				made(2, "Films/a.mkv", done),
+			},
+			moot: map[int64]bool{2: true}, apart: map[int64]bool{2: true},
+			looks: map[string]NodeKind{"t1:Films/b.mkv": NodeFile, "t2:Films/a.mkv": NodeFile}, want: []int64{1, 2},
+		},
+		{
+			name:  "renamed, then another file there on a disk still read",
+			files: []string{"t1:Films/b.mkv"}, walkedAll: true,
+			open: []catalog.ViewOp{
+				{ID: 1, Kind: catalog.ViewRename, Disk: "t1", Path: "Films/a.mkv", Path2: "Films/b.mkv", State: done},
+				made(2, "Films/a.mkv", done),
+			},
+			moot:  map[int64]bool{2: true},
+			looks: map[string]NodeKind{"t1:Films/a.mkv": NodeFile, "t1:Films/b.mkv": NodeFile, "t2:Films/a.mkv": NodeFile},
+		},
+		{
+			name:  "deleted, the name taken by another file of the pool from a disk never read again",
+			files: []string{"t1:Films/a.mkv"}, walkedAll: true,
+			open: []catalog.ViewOp{
+				{ID: 1, Kind: catalog.ViewUnlink, Disk: "t1", Path: "Films/a.mkv", State: done},
+				{ID: 2, Kind: catalog.ViewRename, Disk: "t2", Path: "Films/c.mkv", Path2: "Films/a.mkv", State: done},
+			},
+			moot: map[int64]bool{2: true}, apart: map[int64]bool{2: true},
+			looks: map[string]NodeKind{"t1:Films/a.mkv": NodeFile}, want: []int64{1, 2},
 		},
 		{
 			name:  "held back at the new name of a rename not taken in",

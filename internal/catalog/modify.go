@@ -97,6 +97,11 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], true, m.Hash != nil); err != nil {
 			return err
 		}
+		// A stale copy a replacement of the view landed on holds the file's version from now on (specs.md §15.4; flaw 144
+		// of conformance/models/README.md, the maintainer's remedy of 2026-12-20, "the last counts").
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale'", m.FileID, m.Changed[i].Disk); err != nil {
+			return fmt.Errorf("copy on %q: %w", m.Changed[i].Disk, err)
+		}
 	}
 	// Its size follows its original, which the end of the pass works out (specs.md §15.12, step 6).
 	if _, err := tx.ExecContext(ctx, "UPDATE files SET blake3 = ?, updated_ns = ? WHERE id = ?", m.Hash, nowNS, m.FileID); err != nil {

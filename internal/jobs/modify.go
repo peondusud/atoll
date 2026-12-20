@@ -113,8 +113,20 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		// A pending copy is nothing on its disk yet (specs.md §14.1). A copy on a failed or retired disk is no copy for
 		// a modification, as it is none for the original, the sources and the level: never the reference, nothing to
 		// wait for (specs.md §15.4; flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13,
-		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19).
-		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19). One that an
+		// operation of the view not taken in deleted or replaced there has its file wait all the same, as one gone from a
+		// disk present does, until what becomes of the file is decided, where a copy changed keeps it (specs.md §15.4,
+		// §21.2; flaw 131, the maintainer's remedy of 2026-12-19, "the change stays": before, the change was decided first,
+		// the copy changed then read as in sync, and the next pass deleted the file with it).
+		if c.State == string(solver.CopyPending) {
+			continue
+		}
+		if states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+			if s := p.carriedOut(f, c); s != nil && s.Verdict == solver.VerdictGone {
+				in.Copies = append(in.Copies, solver.ModCopy{
+					Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
+				})
+			}
 			continue
 		}
 		s := p.verdictOf(f, c)
@@ -225,6 +237,8 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		// A row with no modification time bounds nothing: as one that moved.
 		row := copyOn(f, mc.Disk)
 		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
+		// A replacement of the view replaced the version it presented, whatever that disk held (flaw 144).
+		mc.ViewReplaced = mc.Verdict == solver.VerdictReplaced && p.replacedByView(f, row, look.FileKey)
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
@@ -982,7 +996,11 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	if slices.ContainsFunc(replacedVersions(open), func(l *viewVersion) bool {
+	left, err := replacementsOf(ctx, p.db, open, p.takenOut)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(replacedVersions(standingOps(open, left)), func(l *viewVersion) bool {
 		return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == l.disk && c.Place(f) == l.name })
 	}) {
 		return nil

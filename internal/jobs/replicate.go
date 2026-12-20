@@ -405,7 +405,7 @@ func (r *replicator) lookAtSource(ctx context.Context, job *catalog.ReplicateJob
 			return r.sourceUnread(ctx, job, row, err)
 		}
 		if noFile {
-			if err := r.readFromAnother(ctx, job, file); err != nil {
+			if err := r.readFromAnother(ctx, job, file, "its source holds no file at its name"); err != nil {
 				return "", err
 			}
 		}
@@ -425,9 +425,10 @@ func (e *errReadFrom) Error() string { return "to be read from " + e.disk }
 // readFromAnother looks for another copy of a file to read a copy from, where the name of the one its plan chose holds
 // no regular file: what took that name is only reported, and the plan, which reads the catalog, would choose it again at
 // each pass (specs.md §13.4, §14.2; conformance/models/README.md, flaw 129, the maintainer's remedy of 2026-12-19,
-// "another source"). The copies a plan may read from are looked at in its order, and the first that is as its row says
-// is the one, an *errReadFrom: nil says that there is none. A disk that cannot be relied on is lost.
-func (r *replicator) readFromAnother(ctx context.Context, job *catalog.ReplicateJob, file *catalog.FileRow) error {
+// "another source"); or where its disk cannot be read: the plan keeps the pending copy, which counts, and chooses its
+// source no more (flaw 139). The copies a plan may read from are looked at in its order, and the first that is as its
+// row says is the one, an *errReadFrom: nil says that there is none. A disk that cannot be relied on is lost.
+func (r *replicator) readFromAnother(ctx context.Context, job *catalog.ReplicateJob, file *catalog.FileRow, why string) error {
 	list, err := r.otherSources(ctx, job, file)
 	if err != nil {
 		return err
@@ -444,7 +445,7 @@ func (r *replicator) readFromAnother(ctx context.Context, job *catalog.Replicate
 		if !there {
 			continue
 		}
-		slog.Warn("a source holds no file at its name, and the copy is read from another", "disk", job.Src, "path", row.Path, "from", id)
+		slog.Warn("a copy is read from another source", "why", why, "disk", job.Src, "path", row.Path, "from", id)
 		if err := catalog.ReadFrom(ctx, r.db, job, id); err != nil {
 			return fmt.Errorf("%w: %w", errCatalog, err)
 		}

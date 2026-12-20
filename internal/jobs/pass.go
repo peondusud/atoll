@@ -205,7 +205,14 @@ type pass struct {
 	viewOps     []catalog.ViewOp
 	throughView map[string]int64
 	trashedAt   map[string]int64
-	viewSince   int64
+	// replacements holds what the view's replacements done with a disk never read again left, by their id, and
+	// unreplacedAt the copies those lost with their disk had sent to the trash of another (viewlost.go; flaw 132).
+	replacements map[int64]replacement
+	unreplacedAt map[string]bool
+	// leftFor holds, by disk and inode, the copies a replacement of the view sent to the trash that were no copies of the
+	// file it replaced: gone, and no change nor deletion of their file (leftForAnother; flaw 145).
+	leftFor   map[string]bool
+	viewSince int64
 	// replaced holds the versions the view replaced on other disks than its replacements', and replacedOps what the pass
 	// did of them before its walks (sendReplaced).
 	replaced    []*viewVersion
@@ -213,6 +220,8 @@ type pass struct {
 	// replacedNames holds, by disk, the names that wait for one of them, and replacedLeft the places of those a look
 	// takes for gone, as they could not go yet, or as a dry run sends nothing.
 	replacedNames, replacedLeft map[string][]string
+	// replacedLost gives, by the replacement that came after it, the disks never read again whose version it replaced.
+	replacedLost map[int64]map[string]bool
 	// asideStates are the disks' states as the pass began, which say with a file's copies which are set aside, read
 	// when the view sent a copy to the trash (asideOf).
 	asideStates map[string]solver.DiskState
@@ -300,6 +309,8 @@ type pass struct {
 	// (watch.Report.PutOff): a folder's rename of the view between those names waits for them too (foundWaits, flaw 54's
 	// "put-off-waits").
 	putOff map[string][]watch.FolderMove
+	// noRow holds, by disk, the names of the files a walk found and left with no row (watch.Report.NoRow).
+	noRow map[string][]string
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
 	// are decided: what lands at or below the old name of one of them waits for it
 	held map[string][]watch.FolderMove
@@ -311,6 +322,8 @@ type pass struct {
 	moved, waits bool
 	// decidedNow holds the files this pass decided something of, and recorded it.
 	decidedNow map[int64]bool
+	// renamedNow holds the files a copy of which a rename of this pass took to its file's name, or found there.
+	renamedNow map[int64]bool
 	// handing holds the files decided in this pass to hand a copy that moved onto another file's name over to it, what
 	// is left of them at their own path going to the trash first (solver.Decide's handovers; flaw 76)
 	handing map[int64]bool
@@ -444,7 +457,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{}, done: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -621,6 +634,7 @@ func (p *pass) look(ctx context.Context) error {
 			p.moves[d.ID] = topMoves(report.FolderMoves)
 			p.unfound[d.ID] = report.UnfoundFolders
 			p.putOff[d.ID] = report.PutOff
+			p.noRow[d.ID] = report.NoRow
 		}
 		line := DiskLine{ID: d.ID, Verdict: report.Verdict, Walked: report.Walked, Partial: report.Walked && p.partial[d.ID]}
 		if report.Walked {
@@ -629,6 +643,9 @@ func (p *pass) look(ctx context.Context) error {
 			line.NewFolders = slices.Sorted(slices.Values(report.NewFolders))
 		}
 		p.out.Disks = append(p.out.Disks, line)
+	}
+	if err := p.leftForAnother(ctx); err != nil {
+		return err
 	}
 	if err := p.readBackJobs(ctx); err != nil {
 		return err
@@ -1117,7 +1134,7 @@ func (p *pass) isDue(c *catalog.CopyRow) bool {
 }
 
 func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]int) solver.PropFile {
-	file := solver.PropFile{Path: f.Path, State: solver.State(f.State), ConflictHeld: f.ConflictHeld, Follow: follow}
+	file := solver.PropFile{Path: f.Path, State: solver.State(f.State), ConflictHeld: f.ConflictHeld, Follow: follow, Lost: p.isLost(f)}
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		// A pending copy is nothing on its disk yet: it neither moves nor goes, and its job finds the
@@ -1148,11 +1165,19 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			verdict, due = solver.VerdictUncertain, false
 		}
 		viewGone, throughView := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
+		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
+		left := c.FileKey.Valid && p.leftFor[c.Disk+"\x00"+c.FileKey.String]
+		throughView = throughView && !left
+		if left {
+			// The journal says where it went: no move of it is to be waited for.
+			due = true
+		}
 		file.Copies = append(file.Copies, solver.PropCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: oldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
+			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 		})
@@ -1169,6 +1194,21 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.ViewPath = p.viewPath(f.Path)
 	}
 	return file
+}
+
+// isLost says that every copy of a file is on a disk never read again.
+func (p *pass) isLost(f *catalog.FileRow) bool {
+	held := false
+	for i := range f.Copies {
+		if f.Copies[i].State == string(solver.CopyPending) {
+			continue
+		}
+		if !p.takenOut(f.Copies[i].Disk) {
+			return false
+		}
+		held = true
+	}
+	return held
 }
 
 // leftAsItIs says that a disk leaves as they are its copies at one of these paths: it is of the type ntfs, as its mount
@@ -1461,7 +1501,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			// comes along, once in a pass (solver.Decide's rivals; flaw 99).
 			gives := !p.pulled[holder.ID] && !p.done[holder.ID] && givesWayTo(holder, p, queue[i], t)
 			switch {
-			case p.stayed[holder.ID], !gives && !hasMoved(p, holder) && !p.isOverwritten(holder):
+			case p.stayed[holder.ID], !gives && !hasMoved(p, holder) && !p.isOverwritten(holder) && !p.isLost(holder):
 				in.Taken = append(in.Taken, t)
 			case !p.apply && !p.undecided[holder.ID] && !gives:
 				// Decided already: a dry run's rows do not say that it left.
@@ -1522,13 +1562,16 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
 		file.Running = p.running[f.ID] || p.belowAPlannedRename(f) || p.touchedSince(f)
 		p.holdLanding(&file)
-		// A file the view deleted or replaced, a copy of which is still to go to the trash (solver.PropFile.Leaving).
+		// A file the view deleted or replaced, a copy of which is still to go to the trash (solver.PropFile.Leaving): one a
+		// job takes there, or any left while no look says what became of the one the view sent there, its disk away.
 		if p.deletedThroughView(f.Path) {
 			waiting, err := catalog.JobDisks(ctx, p.db, f.ID)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
-			file.Leaving = len(waiting) > 0
+			file.Leaving = len(waiting) > 0 || slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool {
+				return c.ThroughView && c.Verdict == solver.VerdictUnknown
+			})
 		}
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f
@@ -1798,13 +1841,29 @@ func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	case solver.PropDeletion:
 		if slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool {
 			return a.Action == solver.ActStay && p.verdictOf(f, copyOn(f, a.Disk)).Verdict == solver.VerdictMoved
-		}) {
+		}) && !p.goesAtOnce(d) {
 			return
 		}
 	case solver.PropRename, solver.PropKept, solver.PropGone, solver.PropRival:
 	}
 	p.moved = true
 	p.decidedNow[f.ID] = true
+}
+
+// goesAtOnce says that a deletion recorded took away every copy it takes, none left to a trash job: each was gone
+// already, or on a disk never read again. What is left of its file, a copy that moved to another file's name, is the
+// next pass's to decide, which no job's end asks for (specs.md §15.12, The next pass, at once).
+func (p *pass) goesAtOnce(d *solver.PropDecision) bool {
+	goes := false
+	for i := range d.Copies {
+		switch a := &d.Copies[i]; {
+		case a.Action == solver.ActTrash && !p.takenOut(a.Disk):
+			return false
+		case a.Action == solver.ActTrash, a.Action == solver.ActDrop:
+			goes = true
+		}
+	}
+	return goes
 }
 
 // hasDueClock says that a copy of a file went or moved, its clock run out: what its file waits for is no time.
@@ -1997,7 +2056,9 @@ func followOf(row *catalog.RowChange, c *catalog.CopyRow, s *watch.CopySeen, mak
 	row.Follow = true
 	row.FollowNlink = s.Nlink
 	row.MakeUser = makeUser
-	if s.SameDate {
+	// The file made again at its path has no change time until its modification is decided (catalog.MadeAgain): given the
+	// one found here, that modification would read as no later than it, as a copy of before put back does (flaw 140).
+	if s.SameDate && c.FileKey.Valid {
 		row.FollowCtime = sql.NullInt64{Int64: s.CtimeNS, Valid: true}
 	}
 	// The move hides any edit made before it: read again, a mismatch is a conflict (specs.md §15.12).
@@ -2529,7 +2590,7 @@ func (p *pass) finish(ctx context.Context) error {
 	}
 	p.out.Unsettled = slices.Sorted(maps.Keys(p.unsettled))
 	p.out.Partial = p.out.Partial || p.session.Lost()
-	return nil
+	return p.letGo(ctx)
 }
 
 // marked gives each disk's line what a confirmation in this pass made of its marker, gone or another's since the mount
@@ -2583,11 +2644,30 @@ func (p *pass) planOnly(ctx context.Context) error {
 			return nil
 		}
 	}
-	p.only = &watch.Only{Names: maps.Clone(p.names)}
+	// The files this pass decided, or renamed a copy of, which its looks may not have read at any name: what a decision or
+	// a rename leaves may be short of a copy, as a copy behind is none the plan made a replica for (the maintainer,
+	// 2026-12-20, "plan at once", observation 35 of conformance/models/README.md). Before, their replica waited for the
+	// next whole pass, the rescan.
+	ids := map[int64]bool{}
+	for id := range p.decidedNow {
+		ids[id] = true
+	}
+	for id := range p.renamedNow {
+		ids[id] = true
+	}
+	p.only = &watch.Only{Names: maps.Clone(p.names), IDs: ids}
 	if p.only.Names == nil {
 		p.only.Names = map[string][]string{}
 	}
 	return nil
+}
+
+// renamedFile records a file a copy of which a rename of this pass took to its file's name, or found there.
+func (p *pass) renamedFile(id int64) {
+	if p.renamedNow == nil {
+		p.renamedNow = map[int64]bool{}
+	}
+	p.renamedNow[id] = true
 }
 
 // ranFile records a file whose copy or transfer ran in this pass.
@@ -2607,7 +2687,14 @@ func (p *pass) settleAgain(ctx context.Context) error {
 		}
 		return nil
 	}
-	only := &watch.Only{Names: p.only.Names, IDs: p.ran}
+	ids := maps.Clone(p.only.IDs)
+	if ids == nil {
+		ids = map[int64]bool{}
+	}
+	for id := range p.ran {
+		ids[id] = true
+	}
+	only := &watch.Only{Names: p.only.Names, IDs: ids}
 	if err := watch.SettleOnly(ctx, p.db, p.config, p.now, only, p.session.LeavesWildcards); err != nil {
 		return fmt.Errorf("%w", err)
 	}
@@ -2645,7 +2732,16 @@ func (p *pass) findWaits(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		p.waits = p.waits || len(edited) > 0 || p.leftChanged(id)
+		found, err := p.stillNoRow(ctx, id)
+		if err != nil {
+			return err
+		}
+		edited = append(edited, found...)
+		changed, err := p.leftChanged(ctx, id)
+		if err != nil {
+			return err
+		}
+		p.waits = p.waits || len(edited) > 0 || changed
 		if p.partial[id] {
 			// What waits there is at names this look read: the next pass reads those again, not the whole disk.
 			if err := p.lookAgainAt(ctx, id, edited); err != nil {
@@ -2653,18 +2749,7 @@ func (p *pass) findWaits(ctx context.Context) error {
 			}
 			continue
 		}
-		waits := len(p.waited[id])+len(p.held[id])+len(p.unfound[id]) > 0
-		for j := 0; !waits && j < len(p.seen[id]); j++ {
-			s := &p.seen[id][j]
-			if s.Verdict != solver.VerdictEdited && s.Verdict != solver.VerdictReplaced {
-				continue
-			}
-			f, err := catalog.FileByID(ctx, p.db, s.FileID)
-			if err != nil {
-				return fmt.Errorf("catalog: %w", err)
-			}
-			waits = !holdsSeen(f, id, s)
-		}
+		waits := changed || len(p.waited[id])+len(p.held[id])+len(p.unfound[id]) > 0
 		// A copy found at neither its name nor another is at no name to look at again.
 		waits = waits || len(edited) > 0 && slices.ContainsFunc(p.seen[id], func(s watch.CopySeen) bool { return s.Verdict == solver.VerdictUncertain })
 		switch {
@@ -2679,12 +2764,24 @@ func (p *pass) findWaits(ctx context.Context) error {
 	return nil
 }
 
-// leftChanged says that a look of this pass found a copy changed, on a disk, of a file the pass decided something else
-// of: a rename or a deletion goes first, and the change is the next pass's (specs.md §15.4; flaw 120).
-func (p *pass) leftChanged(id string) bool {
-	return slices.ContainsFunc(p.seen[id], func(s watch.CopySeen) bool {
-		return p.decidedNow[s.FileID] && (s.Verdict == solver.VerdictEdited || s.Verdict == solver.VerdictReplaced) && !p.decidedFiles[s.FileID]
-	})
+// leftChanged says that a look of this pass found a copy changed, on a disk, whose row does not hold what it found: a
+// rename or a deletion of its file goes first, or what an earlier change of it left to do, and the change is the next
+// pass's (specs.md §15.4; flaw 120).
+func (p *pass) leftChanged(ctx context.Context, id string) (bool, error) {
+	for i := range p.seen[id] {
+		s := &p.seen[id][i]
+		if s.Verdict != solver.VerdictEdited && s.Verdict != solver.VerdictReplaced {
+			continue
+		}
+		f, err := catalog.FileByID(ctx, p.db, s.FileID)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if !holdsSeen(f, id, s) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // nextGoesOn asks for the next pass at once when this one took something further while a file still waits: for a name
@@ -2705,6 +2802,15 @@ func (p *pass) nextGoesOn(ctx context.Context) error {
 			return fmt.Errorf("catalog: %w", err)
 		}
 		p.waits = f != nil && p.hasDueClock(f)
+	}
+	if !p.waits {
+		// A decision drops the trash job of a stale copy with those of its file, which the next pass queues again
+		// (queueStale).
+		stale, err := p.staleWithoutJob(ctx, "")
+		if err != nil {
+			return err
+		}
+		p.waits = len(stale) > 0
 	}
 	if p.waits {
 		p.asksNext()
@@ -2744,7 +2850,7 @@ func (p *pass) editedAsMoved(ctx context.Context, id string) ([]watch.Named, err
 	var names []watch.Named
 	for i := range p.seen[id] {
 		s := &p.seen[id][i]
-		if s.Verdict != solver.VerdictMoved || s.SameDate {
+		if s.Verdict != solver.VerdictMoved {
 			continue
 		}
 		f, err := catalog.FileByID(ctx, p.db, s.FileID)
@@ -2765,6 +2871,26 @@ func (p *pass) editedAsMoved(ctx context.Context, id string) ([]watch.Named, err
 			continue
 		}
 		names = append(names, watch.Named{Path: f.Copies[at].Place(f)})
+	}
+	return names, nil
+}
+
+// stillNoRow gives the names, on a disk, of the files this pass's look found and left with no row (watch.Report.NoRow)
+// that no row holds there yet, once the pass took what it found: another file's copy went from that name, as when a
+// program that keeps a backup renames the old version, then makes the new one at its name, or a folder was found
+// renamed. The events that told of that file came with those of the move: the next pass, at once, gives it a row and
+// makes its copies (specs.md §15.12, The next pass, at once; conformance/models/README.md, observation 26, its second
+// and fourth forms). Before, it waited for the next event there, or for the rescan.
+func (p *pass) stillNoRow(ctx context.Context, id string) ([]watch.Named, error) {
+	var names []watch.Named
+	for _, path := range p.noRow[id] {
+		held, err := catalog.CopyPlacedOn(ctx, p.db, id, path)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if !held {
+			names = append(names, watch.Named{Path: path})
+		}
 	}
 	return names, nil
 }

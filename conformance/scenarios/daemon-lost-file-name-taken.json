@@ -1,0 +1,180 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12, §18",
+  "description": "Two names that only a disk failed and taken out of the pool held: a file renamed directly to the first takes it, as a new file of another size put at the second does, neither path-taken nor in conflict with a file nobody can read. The file lost beside them, whose name nothing takes, stays in the catalog, unavailable (flaw 138).",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/B/h.mkv",
+          "text": "film B/h"
+        },
+        {
+          "path": "media/B/i.mkv",
+          "text": "film B/i"
+        },
+        {
+          "path": "media/B/rest1.mkv",
+          "text": "rest 1"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/rest2.mkv",
+          "text": "rest 2"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/F/g.mkv",
+          "text": "film F/g"
+        },
+        {
+          "path": "media/rest3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/B/rest4.mkv",
+          "text": "rest 4"
+        }
+      ]
+    }
+  ],
+  "config": "timezone = \"UTC\"\npool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t1",
+        "--yes"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "remove",
+        "t1",
+        "--yes"
+      ]
+    },
+    {
+      "do": "rename",
+      "disk": "t3",
+      "path": "media/F/g.mkv",
+      "to": "media/B/h.mkv"
+    },
+    {
+      "do": "write",
+      "disk": "t3",
+      "path": "media/B/i.mkv",
+      "text": "a new film, longer"
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, (SELECT COALESCE(group_concat(x, ', '), '') FROM (SELECT c.disk_id || ' ' || c.state AS x FROM copies c WHERE c.file_id = f.id ORDER BY c.disk_id)), (SELECT count(*) FROM jobs j WHERE j.file_id = f.id AND j.state IN ('queued', 'running')) FROM files f ORDER BY f.lpath",
+      "rows": [
+        [
+          "B/h.mkv",
+          "unprotected",
+          "t3 ok",
+          0
+        ],
+        [
+          "B/i.mkv",
+          "unprotected",
+          "t3 ok",
+          0
+        ],
+        [
+          "B/rest1.mkv",
+          "unavailable",
+          "t1 ok",
+          0
+        ],
+        [
+          "B/rest4.mkv",
+          "unprotected",
+          "t3 ok",
+          0
+        ],
+        [
+          "rest2.mkv",
+          "unprotected",
+          "t2 ok",
+          0
+        ],
+        [
+          "rest3.mkv",
+          "unprotected",
+          "t3 ok",
+          0
+        ]
+      ]
+    }
+  ],
+  "clock": "2026-10-26T12:00:00Z"
+}

@@ -309,17 +309,17 @@ func TestAVersionTheViewReplacedStaysWithoutTheOneThatReplacedIt(t *testing.T) {
 		holds(t, b, name, everywhere(b, "the version saved"), 0)
 	})
 	t.Run("its disk failed", func(t *testing.T) {
-		// The view's replacement there is carried out on the other disks: the file it replaced goes to the trash.
+		// The version saved last went with that disk and replaced nothing: the one saved before it stays (flaw 132).
 		b := two(t, "propagate")
 		b.config.Disks[1].State = config.DiskFailed
 		settlesThroughView(t, b)
 		for _, id := range []string{"t1", "t3"} {
-			if got := b.readMedia(id, name); got != "absent" {
-				t.Errorf("%s holds %q", id, got)
+			if got := b.readMedia(id, name); got != "the version saved 0" {
+				t.Errorf("%s holds %q, want the version saved before the one lost", id, got)
 			}
 		}
-		if n := b.count("SELECT count(*) FROM trash WHERE disk_id = 't1'"); n != 2 {
-			t.Errorf("t1's trash holds %d versions, want its first and the one saved there", n)
+		if n := b.count("SELECT count(*) FROM trash WHERE disk_id = 't1'"); n != 1 {
+			t.Errorf("t1's trash holds %d versions, want its first", n)
 		}
 	})
 	t.Run("its disk failed, the first written in place", func(t *testing.T) {
@@ -331,8 +331,8 @@ func TestAVersionTheViewReplacedStaysWithoutTheOneThatReplacedIt(t *testing.T) {
 		b.config.Disks[slices.Index(b.ids(), other)].State = config.DiskFailed
 		settlesThroughView(t, b)
 		for _, id := range b.ids() {
-			if got := b.readMedia(id, name); id != other && got != "absent" {
-				t.Errorf("%s holds %q", id, got)
+			if got := b.readMedia(id, name); id != other && got != "written in place through the view" {
+				t.Errorf("%s holds %q, want what was written before the version lost", id, got)
 			}
 		}
 	})
@@ -365,6 +365,9 @@ func TestAVersionTheViewReplacedOnAReadOnlyDiskGoesOnceItCan(t *testing.T) {
 		b.realClock()
 		b.now += settleNS + 60_000_000_000
 		b.pass()
+		if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' AND disk_id = 't1'"); n == 0 {
+			t.Fatal("the view's operations on t1 were taken in, its version still there")
+		}
 	}
 	if got := b.readMedia("t3", name); got != "the version saved 1" {
 		t.Errorf("t3 holds %q, want what the view put there last", got)
@@ -378,6 +381,31 @@ func TestAVersionTheViewReplacedOnAReadOnlyDiskGoesOnceItCan(t *testing.T) {
 	b.ro = map[string]bool{}
 	settlesThroughView(t, b)
 	holds(t, b, name, everywhere(b, "the version saved 1"), 0)
+}
+
+// So does one written in place through the view, whose write alone names it.
+func TestAVersionWrittenThroughTheViewThenReplacedWaitsOnAReadOnlyDisk(t *testing.T) {
+	const name = "A/g.mkv"
+	b := actsBench(t, "propagate")
+	b.realClock()
+	disk := writeInPlaceThroughView(t, b, name, "written in place through the view")
+	other := slices.DeleteFunc(b.ids(), func(id string) bool { return id == disk })[0]
+	saveThroughView(t, b, other, name, "the version saved")
+	b.ro[b.dirs[disk]] = true
+	for range 4 {
+		b.realClock()
+		b.now += settleNS + 60_000_000_000
+		b.pass()
+		if got := b.readMedia(disk, name); got != "written in place through the view" {
+			t.Fatalf("%s, read-only, holds %q", disk, got)
+		}
+		if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' AND kind = 'write'"); n != 1 {
+			t.Fatalf("%d writes of the view wait, want the one whose version is still there", n)
+		}
+	}
+	b.ro = map[string]bool{}
+	settlesThroughView(t, b)
+	holds(t, b, name, everywhere(b, "the version saved"), 0)
 }
 
 // A dry run says what a pass would do: the version the view replaced to the trash, and the save of the last one; it

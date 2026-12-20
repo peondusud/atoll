@@ -17,15 +17,19 @@ const (
 		SELECT EXISTS(
 			SELECT 1 FROM files f JOIN copies c ON c.file_id = f.id
 			WHERE (f.lpath = ?1 OR (f.lpath >= ?2 AND f.lpath < ?3))
-				AND (c.gone_ns IS NOT NULL OR c.old_lpath IS NOT NULL OR c.state = 'stale'))
-		OR EXISTS(SELECT 1 FROM disks WHERE EXISTS(SELECT 1 FROM copies o WHERE o.disk_id = disks.id AND o.old_lpath = ?1))
-		OR EXISTS(SELECT 1 FROM disks WHERE EXISTS(SELECT 1 FROM copies o WHERE o.disk_id = disks.id AND o.old_lpath >= ?2 AND o.old_lpath < ?3))
+				AND (c.gone_ns IS NOT NULL OR c.old_lpath IS NOT NULL OR c.state = 'stale')
+				AND c.disk_id NOT IN (SELECT id FROM disks WHERE state IN ('failed', 'retired')))
+		OR EXISTS(SELECT 1 FROM disks WHERE state NOT IN ('failed', 'retired') AND EXISTS(SELECT 1 FROM copies o WHERE o.disk_id = disks.id AND o.old_lpath = ?1))
+		OR EXISTS(SELECT 1 FROM disks WHERE state NOT IN ('failed', 'retired') AND EXISTS(SELECT 1 FROM copies o WHERE o.disk_id = disks.id AND o.old_lpath >= ?2 AND o.old_lpath < ?3))
 		OR EXISTS(
 			SELECT 1 FROM files f JOIN jobs j ON j.file_id = f.id
 			WHERE (f.lpath = ?1 OR (f.lpath >= ?2 AND f.lpath < ?3))
-				AND j.kind IN ('rename', 'trash') AND j.state IN ('queued', 'running'))`
+				AND j.kind IN ('rename', 'trash') AND j.state IN ('queued', 'running')
+				AND j.dst_disk NOT IN (SELECT id FROM disks WHERE state IN ('failed', 'retired')))`
 	// The folder jobs queued or running, as allFolderJobsSQL reads them.
-	folderJobsOpenSQL = "SELECT id, payload FROM jobs WHERE kind = 'rename' AND file_id IS NULL AND state IN ('queued', 'running')"
+	folderJobsOpenSQL = `
+		SELECT id, payload FROM jobs WHERE kind = 'rename' AND file_id IS NULL AND state IN ('queued', 'running')
+			AND dst_disk NOT IN (SELECT id FROM disks WHERE state IN ('failed', 'retired'))`
 	// The names of the operations of the view no pass has taken in, as openViewOpsSQL reads them.
 	viewOpsOpenNamesSQL = "SELECT lpath, COALESCE(lpath2, x'') FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone'"
 )
@@ -35,7 +39,9 @@ const (
 // there, by its file's path or where it sits, whose clock runs (a change a walk found, not yet decided), that sits
 // behind a rename, or that is stale; a job queued or running of a file there that renames or removes a copy; or a
 // folder job from or to a name at, below or above one of them. A copy yet to make, and its job, does not count: the
-// job finds its file's path when it runs (specs.md §14.1).
+// job finds its file's path when it runs (specs.md §14.1). Nor does a copy or a job on a disk failed or out of the
+// pool, which no pass reads or changes again (specs.md §18, §21.2; the maintainer's remedy of 2026-12-20, "a lost disk
+// holds no folder", observation 34 of conformance/models/README.md): before, it held its folder back for good.
 func FolderWaits(ctx context.Context, db *sql.DB, names ...string) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

@@ -63,22 +63,22 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "b21b756f2457a4dc918d1de828136a21e82be90ebe52f7a09aafa37df970aa7c"
+      "sha256": "a77f78f8b4ea9d7f836d6117cec8fd0d495eb532f087ccacc1d6ccb88aaee333"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "07653ae5c39fddf005c80598870cbbe62bc4501a48968ab1b1e48b43552cf988"
+      "sha256": "dd48baa2a94f4c40fa265f3a32bb955eaf8418ef4141a98e605942fdb93cf1e8"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "4dd856e185c9f84e6d0eaf3f96b1e4c6f42fd6bf3e5a9d4b452b0c4312d251bc"
+      "sha256": "ec7a99aa55ccce1b0ad99fc47fda25f1d54c635af1d87e55564cf0f886376f87"
     },
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "4cf1a414d1e4ca39598fb3248ca9f6faa13dff6b030720dee10ab5016d7e9bd9"
+      "sha256": "e3c2d7b1735cf48c8d3af82d34466965a70f9bd5ab98251509dfeff701a46b40"
     },
     {
       "section": "14.3",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "f902470873cdaf15d5864b69e82a99874a787292306eb576d8677bf9384db5ad"
+      "sha256": "6f1715e035806858ae4749b609380ee9c5a104733ce04288f32bca28336771b5"
     },
     {
       "section": "15.5",
@@ -128,17 +128,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "bac5bdef8d8b7dd4a3607ef95b5b195fb7d0ebd4d43bb97e47fea55d1e61802e"
+      "sha256": "feef1a825e2a7ed73aab18dd4f5e62f5c695ebd3e903bea80b35abbde8bfaa6f"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "5a557ec893db1225d46f64c8af2a5756c0d526897b35b96e9385a4c420c9ae8b"
+      "sha256": "b79ca05cf76c468bd2978ed111b1d48f4b2da2682330d26b65babc83f1e44230"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "6f1d27873a395e3962b50ff6b52e2599e4bb1fab774dba56e479ad44132cedec"
+      "sha256": "089926cccf35c4f32ae87f688d392700d3e05c72089844fe8e87dff365d77292"
     },
     {
       "section": "16",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "30ae98e6993e62cd78644141e04284d77472844b96400978198a2bdbc666e154"
+      "sha256": "d7ff9a7a020c635acabe990691dadca8ea0c1ddedd81f571943b3d5438405442"
     },
     {
       "section": "22",

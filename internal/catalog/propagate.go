@@ -1230,6 +1230,41 @@ type RenameRow struct {
 	Verified sql.NullInt64
 }
 
+// ForgetCopyBehind takes out of the catalog the copy of a file on a disk that is behind its file's name at a place that
+// holds no regular file, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
+// deleted or decided of its file, which keeps its other copies, and the plan makes a replica again as its rules want;
+// what stands at the place stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy
+// of 2026-12-20, "gone from the disk"). A copy no longer behind at that place stays as it is. It says whether the copy
+// went.
+func ForgetCopyBehind(ctx context.Context, db *sql.DB, fileID int64, disk, place string) (forgot bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	res, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath = ?", fileID, disk, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	if n > 0 {
+		if err := dropFileIfEmpty(ctx, tx, fileID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
+	}
+	return n > 0, nil
+}
+
 // PendingRenames gives the copies of a disk that have not followed a rename, by where they sit.
 func PendingRenames(ctx context.Context, db *sql.DB, disk string, after string, limit int) ([]RenameRow, error) {
 	rows, err := db.QueryContext(ctx, `

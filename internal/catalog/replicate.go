@@ -753,11 +753,22 @@ func RetryJob(ctx context.Context, db *sql.DB, job *ReplicateJob, notBefore sql.
 }
 
 // ReadFrom gives a queued copy another source (specs.md §14.2): the disk of another copy of its file, to read it from
-// instead of the one its plan chose. The job has no part yet, and what it counted of its tries stays.
+// instead of the one its plan chose. The copy starts again from nothing: the part an earlier try read from the other
+// goes from the job, with its chunks, and from tmp/ at the next start. What the job counted of its tries stays.
 func ReadFrom(ctx context.Context, db *sql.DB, job *ReplicateJob, disk string) error {
-	if _, err := db.ExecContext(ctx, "UPDATE jobs SET src_disk = ? WHERE id = ?", disk, job.ID); err != nil {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM job_chunks WHERE job_id = ?", job.ID); err != nil {
+			return fmt.Errorf("chunks: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET src_disk = ?, payload = "+partDropped+" WHERE id = ?", disk, job.ID); err != nil {
+			return fmt.Errorf("job: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("job %d: %w", job.ID, err)
 	}
+	job.dropPart()
 	return nil
 }
 

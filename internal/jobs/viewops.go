@@ -30,7 +30,11 @@ func (p *pass) readViewOps(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	p.viewOps = open
-	p.throughView, p.trashedAt = throughViewOf(open)
+	if p.replacements, err = replacementsOf(ctx, p.db, open, p.takenOut); err != nil {
+		return err
+	}
+	p.throughView, p.trashedAt = throughViewOf(standingOps(open, p.replacements))
+	p.unreplacedAt = unreplacedOf(open, p.replacements)
 	if len(p.throughView)+len(p.trashedAt) > 0 {
 		if p.asideStates, err = p.diskStates(ctx); err != nil {
 			return err
@@ -983,7 +987,8 @@ func (p *pass) carryFolders(ctx context.Context, carry func(string, *catalog.Fil
 // disks, made on another disk and its copy replaced sent to this one's trash first, is read here too: that copy gone,
 // an overwriting move, as this disk's walk would have read it: remedy (a) of flaw 79 of conformance/models/README.md,
 // "the trash's disk too", the maintainer's remedy of 2026-12-12; before, it read unknown, and the file renamed waited
-// for a name taken, for good.
+// for a name taken, for good. A copy that came to the name since, the file the replacement put there among them, is not
+// the one that went (went): it stays.
 func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen {
 	if !p.takenOut(c.Disk) {
 		return nil
@@ -991,7 +996,8 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	place, moved := c.Place(f), false
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if v.State != catalog.OpDone {
+		// A replacement whose version went with its disk replaced nothing (flaw 132, "the version before stays").
+		if v.State != catalog.OpDone || p.replacements[v.ID].lost {
 			continue
 		}
 		if v.Folder {
@@ -1003,15 +1009,15 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 			continue
 		}
 		if v.Disk != c.Disk {
-			if v.Kind == catalog.ViewReplace && v.OpDisk == c.Disk && v.Path2 == place {
-				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: true}
+			if v.Kind == catalog.ViewReplace && v.Path2 == place && (p.replacedLost[v.ID][c.Disk] || v.OpDisk == c.Disk && wentForFile(v, f, c)) {
+				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 			}
 			continue
 		}
 		switch {
-		case v.Kind == catalog.ViewReplace && v.Path2 == place:
-			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: true}
-		case v.Kind == catalog.ViewUnlink && v.Path == place:
+		case v.Kind == catalog.ViewReplace && v.Path2 == place && wentForFile(v, f, c):
+			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: p.replacements[v.ID].holds}
+		case v.Kind == catalog.ViewUnlink && v.Path == place && wentForFile(v, f, c):
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place:
 			place, moved = v.Path2, true
@@ -1178,9 +1184,14 @@ func (p *pass) viewTrail(path, disk string, after int64) []string {
 
 // trailOf gives a path's trail (viewTrail), through the renames done when the pass began alone when done says so.
 func (p *pass) trailOf(path, disk string, after int64, done bool) []string {
+	return trailIn(p.viewOps, path, disk, after, done)
+}
+
+// trailIn gives a path's trail (viewTrail) through some operations of the view, in the order of their ids.
+func trailIn(open []catalog.ViewOp, path, disk string, after int64, done bool) []string {
 	trail := []string{path}
-	for i := range p.viewOps {
-		v := &p.viewOps[i]
+	for i := range open {
+		v := &open[i]
 		if v.ID <= after || done && v.State != catalog.OpDone {
 			continue
 		}
@@ -1416,7 +1427,7 @@ func (p *pass) viewGone(disk, fileKey, place string) (int64, bool) {
 func (p *pass) deletedThroughView(path string) bool {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if sentToTrash(v) != "" && v.Path2OrPath() == path {
+		if sentToTrash(v) != "" && v.Path2OrPath() == path && !p.replacements[v.ID].lost {
 			return true
 		}
 		if to, ok := carriedBy(v, path, ""); ok && v.State == catalog.OpDone {
@@ -1469,11 +1480,15 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		return err
 	}
 	for i := range open {
-		if waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) {
+		trashed, err := p.trashWaits(ctx, &open[i])
+		if err != nil {
+			return err
+		}
+		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
-	moot, err := p.mootViewOps(ctx, open)
+	moot, apart, err := p.mootViewOps(ctx, open)
 	if err != nil {
 		return err
 	}
@@ -1492,7 +1507,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 			moot[v.ID] = true
 		}
 	}
-	taken, err := view.TakenIn(ctx, p.db, open, walkedAll, settings.InView, p.lookForView, moot)
+	taken, err := view.TakenIn(ctx, p.db, open, walkedAll, settings.InView, p.lookForView, moot, apart)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
@@ -1676,17 +1691,22 @@ func (p *pass) leftRemovalAt(disk, name string, st *fsx.Stat) *catalog.ViewOp {
 // old name a disk holds a folder at again that no job of that disk will move, on the disk the journal names another
 // than the one of its inode, or one the catalog holds nothing of that disk below. And a folder's make whose disk missed
 // a later folder's rename of the view from its name (makeMissed).
-func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int64]bool, error) {
-	moot := map[int64]bool{}
+//
+// apart holds those among them done on a disk never read again, gone with it or carried out on the others: the view
+// presents nothing of theirs, and an operation before one at its name is compared without it (view.TakenIn; flaw 134).
+func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (moot, apart map[int64]bool, err error) {
+	moot, apart = map[int64]bool{}, map[int64]bool{}
 	for i := range open {
 		v := &open[i]
 		if v.State != catalog.OpDone {
 			continue
 		}
-		var undone bool
-		var err error
+		var undone, gone bool
 		l := p.replacedOf(v)
 		switch {
+		case p.replacements[v.ID].lost:
+			// Its version went with its disk, and it replaced nothing (flaw 132).
+			undone, gone = true, true
 		case l != nil && p.takenOut(l.last().disk):
 			// What it put there was replaced on a disk never read again, where no look shows what the view presents: it is
 			// carried out once the catalog holds no copy of its own disk at the name (carriedOutAll).
@@ -1695,9 +1715,10 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 			// What the view made or wrote on a disk never read again went with it, and no walk will show it: remedy
 			// (a) of flaw 80 of conformance/models/README.md, "gone with its disk", the maintainer's of 2026-12-12;
 			// before, it stayed open for good, holding back the later operations at its paths.
-			undone = true
+			undone, gone = true, true
 		case p.takenOut(v.Disk) && (v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink || v.Kind == catalog.ViewRename && !v.Folder):
 			undone, err = p.carriedOutAll(ctx, v)
+			gone = true
 		case v.Kind == catalog.ViewReplace, v.Kind == catalog.ViewRename && !v.Folder:
 			undone, err = p.fileUndone(ctx, v)
 		case v.Kind == catalog.ViewRename:
@@ -1706,13 +1727,14 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (map[int6
 			undone, err = p.makeMissed(ctx, v)
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if undone {
 			moot[v.ID] = true
+			apart[v.ID] = gone
 		}
 	}
-	return moot, nil
+	return moot, apart, nil
 }
 
 // makeMissed says that the view's make of a folder is moot: a later folder's rename of the view, done, from the make's
@@ -1793,9 +1815,12 @@ func (p *pass) movedToTakenOut(open []catalog.ViewOp, v *catalog.ViewOp) bool {
 // and it was never taken in (the maintainer's remedy of 2026-12-11, "carried out on the other disks"). Or a rename whose
 // copy the later ones of the view on that disk bring back to that name, which is where it is (cameBack): before, neither
 // rename of a file renamed and back was ever taken in, their names closed to a folder's operation of the view for good
-// (the maintainer's remedy of 2026-12-12, "there and back", flaw 83 of conformance/models/README.md).
+// (the maintainer's remedy of 2026-12-12, "there and back", flaw 83 of conformance/models/README.md). A copy behind at
+// that name follows its own file, which took another name, and what the view did to it goes with its disk
+// (startTakenOut): before, such an operation was never taken in either, and the view presented the file at its new name
+// from that disk, where nobody could open it, for good (flaw 142).
 func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, error) {
-	there, err := catalog.CopyPlacedOn(ctx, p.db, v.Disk, v.Path)
+	there, err := catalog.FileHeldOn(ctx, p.db, v.Disk, v.Path)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
@@ -1828,12 +1853,13 @@ func (p *pass) cameBack(v *catalog.ViewOp) bool {
 // fileUndone says that the new name of a file's rename or replacement, on its disk, no longer holds the inode it moved,
 // nor any place the later renames of the view put that name on that disk: a folder's rename above it carries it along
 // (conformance/models/README.md, flaw 36, the maintainer's remedy, 2026-12-04, "follow": before, a file renamed
-// through the view, then its folder, read as undone by a user).
+// through the view, then its folder, read as undone by a user). The journal as it stands now, as the looks are: one
+// the view made while the pass ran is no user's undoing (flaw 135).
 func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	if v.FileKey == "" {
 		return false, nil
 	}
-	trail := p.viewTrail(v.Path2, v.Disk, v.ID)
+	trail := trailIn(p.viewNow, v.Path2, v.Disk, v.ID, false)
 	// A later replacement or deletion of the view, not undone, that sent to the trash of that disk the copy at a place
 	// the new name took undid nothing a user did: the view's own trash is no undoing, and the rename waits, compared as
 	// any, until the walks and the decisions bring the catalog to it (conformance/models/README.md, flaw 87, the

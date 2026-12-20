@@ -46,16 +46,22 @@ type Look func(ctx context.Context, disk, path string) (*Node, bool, error)
 // the cache disks, as with view.engine = "atoll" (specs.md §19): what it made there, the catalog presents too. moot
 // names those a user undid directly on a disk, which the pass takes in as they are, whatever the catalog presents, the
 // catalog then presenting what the disks hold (conformance/models/README.md, flaws 20 and 21, the maintainer's remedy,
-// 2026-11-24).
-func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot map[int64]bool) ([]int64, error) {
+// 2026-11-24). apart names those among them done on a disk never read again, which the operations before them are
+// compared without: what they left went with that disk, or is on the others, where the catalog alone presents it.
+// Before, the view presented the name from that disk, no look reads it, and neither they nor any operation before them
+// there were taken in: the view hid what the other disks hold at that name, for good (flaw 134).
+func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot, apart map[int64]bool) ([]int64, error) {
 	t := &Tree{db: db, cacheInView: cacheInView}
 	disks, err := t.disks(ctx)
 	if err != nil {
 		return nil, err
 	}
 	ops := make([]Op, 0, len(open))
+	laid := make([]catalog.ViewOp, 0, len(open))
 	for i := range open {
-		ops = append(ops, OpOf(&open[i]))
+		if !apart[open[i].ID] {
+			ops, laid = append(ops, OpOf(&open[i])), append(laid, open[i])
+		}
 	}
 	if t.unheld, err = unheldOf(ctx, db, open); err != nil {
 		return nil, err
@@ -81,7 +87,7 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 				return nil, err
 			}
 			if !ok {
-				if ok, err = t.refilled(ctx, disks, open, compare[j], look); err != nil {
+				if ok, err = t.refilled(ctx, disks, laid, compare[j], look); err != nil {
 					return nil, err
 				}
 			}
@@ -275,6 +281,9 @@ func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp
 	if f := rows[path].File; f != nil {
 		for i := range f.Copies {
 			c := &f.Copies[i]
+			if neverRead(disks, c.Disk) {
+				continue
+			}
 			if c.GoneKind != "" || c.Deleted {
 				return false, nil
 			}
@@ -293,6 +302,17 @@ func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp
 		}
 	}
 	return true, nil
+}
+
+// neverRead says that a disk is failed or out of the pool: what its rows say of a copy there waits for nothing.
+func neverRead(disks []Disk, id string) bool {
+	at := slices.IndexFunc(disks, func(d Disk) bool { return d.ID == id })
+	return at < 0 || disks[at].State == solver.DiskFailed || disks[at].State == solver.DiskRetired
+}
+
+// isLost says that every copy of a file is on a disk never read again.
+func isLost(disks []Disk, file *catalog.ViewFile) bool {
+	return !slices.ContainsFunc(file.Copies, func(c catalog.ViewCopy) bool { return !neverRead(disks, c.Disk) })
 }
 
 // agrees says whether the catalog alone presents at a path what the view presents with its operations, but for what
@@ -342,10 +362,11 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 	switch live.Kind {
 	// A folder or a link at the name of a file the catalog still holds there, one the view deleted, whose deletion no pass
 	// has decided yet: what is left of it is still to take in (specs.md §21.2; conformance/models/README.md, flaw 116).
+	// One that only disks never read again held leaves nothing to take in: its row says what they took along (flaw 138).
 	case NodeDir:
-		return rows[path].File == nil, nil
+		return rows[path].File == nil || isLost(disks, rows[path].File), nil
 	case NodeSymlink:
-		return live.Target == alone.Target && rows[path].File == nil, nil
+		return live.Target == alone.Target && (rows[path].File == nil || isLost(disks, rows[path].File)), nil
 	case NodeFile:
 	}
 	if alone.Size != live.Size {

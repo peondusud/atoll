@@ -288,7 +288,13 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 			return
 		}
 		dst, src, outcome, err := r.prepare(ctx, j)
+		var from *errReadFrom
 		switch {
+		case errors.As(err, &from):
+			// Its source's disk cannot be read: it waits for its turn on the one its job names by now.
+			j.Src = from.disk
+			try(e)
+			return
 		case err != nil:
 			stop(err)
 			return
@@ -390,7 +396,21 @@ func (r *replicator) prepare(ctx context.Context, job *catalog.ReplicateJob) (ds
 	if job.State == catalog.JobRunning {
 		return nil, nil, trash.OutcomeIOError, nil
 	}
-	return r.handles(ctx, job)
+	dst, src, outcome, err = r.handles(ctx, job)
+	if err != nil || outcome != OutcomeUnavailable || r.on.Readable(job.Src) || !r.on.Writable(job.Dst) {
+		return dst, src, outcome, err
+	}
+	// Its target can be written to, and its source cannot be read: another copy of the file may be (specs.md §14.2).
+	file, err := catalog.FileByID(ctx, r.db, job.FileID)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("catalog: %w", err)
+	}
+	if file != nil {
+		if err := r.readFromAnother(ctx, job, file, "its source's disk cannot be read"); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	return nil, nil, OutcomeUnavailable, nil
 }
 
 // errHalted says that a copy beside this one lost a disk this one uses: it stops at its next step, as on that disk's own

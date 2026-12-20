@@ -40,6 +40,11 @@ type ModCopy struct {
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
+	// ViewReplaced says of a changed copy that a replacement of Atoll's own view put it there, over the file the view
+	// presented at that name, whatever version its disk held: a modification of the version presented, never a version
+	// of its own, though its row was stale (specs.md §15.4, §21.2; flaw 144 of conformance/models/README.md, the
+	// maintainer's remedy of 2026-12-20, "the last counts"). It says nothing of a copy that did not change.
+	ViewReplaced bool
 	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
 	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
@@ -94,8 +99,12 @@ func Modify(in *ModInput) (ModDecision, error) {
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
 	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
 	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
-	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ.
-	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater || c.Unreadable }) ||
+	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ. A stale copy the view replaced held no
+	// version its user changed: the view never presents a stale copy, and its replacement replaced the one it did (flaw
+	// 144, "the last counts").
+	if slices.ContainsFunc(changed, func(c *ModCopy) bool {
+		return c.State == CopyStale && !c.ViewReplaced || c.CtimeNotLater || c.Unreadable
+	}) ||
 		slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
 		d.Kind = ModConflict
 		return d, nil
@@ -369,7 +378,7 @@ func checkMod(in *ModInput) error {
 		if c.Other && c.Verdict != VerdictReplaced {
 			return fmt.Errorf("modification: %q holds another file, and is %s", c.Disk, c.Verdict)
 		}
-		if (c.CtimeNotLater || c.Unreadable) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
+		if (c.CtimeNotLater || c.Unreadable || c.ViewReplaced) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
 			return fmt.Errorf("modification: %q has a change time to compare, or a read that failed, and is not changed", c.Disk)
 		}
 		switch c.State {

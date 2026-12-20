@@ -1679,12 +1679,16 @@ func (w *Writer) gate(ctx context.Context, v *catalog.ViewOp, who Caller, a *ask
 	for _, id := range w.handles.Disks() {
 		up[id] = !a.blind[id]
 	}
-	err := catalog.BeginFolderRename(ctx, w.db, v, func(waits bool, below []string) error {
+	lost, err := w.lostForGood(ctx)
+	if err != nil {
+		return err
+	}
+	err = catalog.BeginFolderRename(ctx, w.db, v, func(waits bool, below []string) error {
 		if waits {
 			return ErrWaits
 		}
 		for _, id := range append(slices.Clone(v.Holders), below...) {
-			if !up[id] {
+			if !up[id] && !lost[id] {
 				return ErrHolderAway
 			}
 		}
@@ -2104,8 +2108,26 @@ func (w *Writer) fileHolders(ctx context.Context, path string, n *view.Node) ([]
 	return sortedKeys(set), nil
 }
 
+// lostForGood gives the disks failed or out of the pool: no pass reads them again, whatever their rows say they hold
+// (specs.md §18).
+func (w *Writer) lostForGood(ctx context.Context) (map[string]bool, error) {
+	rows, err := catalog.ViewDisks(ctx, w.db)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	lost := map[string]bool{}
+	for i := range rows {
+		if s := solver.DiskState(rows[i].State); s == solver.DiskFailed || s == solver.DiskRetired {
+			lost[rows[i].ID] = true
+		}
+	}
+	return lost, nil
+}
+
 // folderHolders gives the disks that hold a folder the view presents: those whose entry the catalog holds, and those
-// the view made it or something below it on.
+// the view made it or something below it on. A disk lost for good comes last, whatever its name: what the view does to
+// the folder begins on a disk it can write to (specs.md §21.2; the maintainer's remedy of 2026-12-20, "a lost disk
+// holds no folder", observation 34 of conformance/models/README.md).
 func (w *Writer) folderHolders(ctx context.Context, path string) ([]string, error) {
 	paths, open, err := w.resolved(ctx, path)
 	if err != nil {
@@ -2141,7 +2163,21 @@ func (w *Writer) folderHolders(ctx context.Context, path string) ([]string, erro
 			set[o.Disk] = true
 		}
 	}
-	return sortedKeys(set), nil
+	lost, err := w.lostForGood(ctx)
+	if err != nil {
+		return nil, err
+	}
+	holders := sortedKeys(set)
+	slices.SortStableFunc(holders, func(a, b string) int {
+		switch {
+		case lost[a] == lost[b]:
+			return 0
+		case lost[b]:
+			return -1
+		}
+		return 1
+	})
+	return holders, nil
 }
 
 // resolved gives the catalog paths whose rows hold what a path presents, with the view's open operations: those it

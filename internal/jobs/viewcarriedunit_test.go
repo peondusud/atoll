@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -88,7 +89,8 @@ func TestTheClocksTheViewsOperationsStartOnADiskFailedSince(t *testing.T) {
 			p := unitPass(t, b, nil)
 			p.viewOps = tc.ops
 			for i := range p.viewOps {
-				p.viewOps[i].ID = int64(i + 1)
+				// Journaled after what the bench wrote, as the view journals what it does to a file that is there.
+				p.viewOps[i].ID, p.viewOps[i].AtNS = int64(i+1), math.MaxInt64
 			}
 			if err := p.startTakenOut(t.Context()); err != nil {
 				t.Fatal(err)
@@ -135,7 +137,8 @@ func TestTheViewsOperationsAClockOnADiskFailedSinceStartsFrom(t *testing.T) {
 			p.viewOps = append(tc.ops, catalog.ViewOp{Kind: catalog.ViewRename, Disk: "t1", Path: "D", Path2: "E", Folder: true,
 				State: catalog.OpDone, Holders: []string{"t1", "t2"}, HolderKeys: map[string]string{"t2": "1"}})
 			for i := range p.viewOps {
-				p.viewOps[i].ID = int64(i + 1)
+				// Journaled after what the bench wrote, as the view journals what it does to a file that is there.
+				p.viewOps[i].ID, p.viewOps[i].AtNS = int64(i+1), math.MaxInt64
 			}
 			if err := p.startTakenOut(t.Context()); err != nil {
 				t.Fatal(err)
@@ -234,7 +237,8 @@ func TestTheFolderOperationsOfTheViewCarriedOutOnADiskFailedSince(t *testing.T) 
 			p := unitPass(t, b, nil)
 			p.viewOps = tc.ops
 			for i := range p.viewOps {
-				p.viewOps[i].ID = int64(i + 1)
+				// Journaled after what the bench wrote, as the view journals what it does to a file that is there.
+				p.viewOps[i].ID, p.viewOps[i].AtNS = int64(i+1), math.MaxInt64
 			}
 			carried := 0
 			if err := p.carryFolders(t.Context(), func(string, *catalog.FileRow, int) { carried++ }); err != nil {

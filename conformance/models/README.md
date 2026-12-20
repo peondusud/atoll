@@ -543,6 +543,8 @@ The remedy, (a), chosen by the maintainer on 2026-12-18 (about 22:46 UTC), in th
 
 As first built it broke a rule of §21.2, which two tests of the replacement through the view showed before anything was pushed (`TestAReplacementThroughTheViewWithAFaultOnTheOtherDisk`, `...WithAKillOnTheOtherDisk`): the copy of a replaced file on another disk failing to reach its trash at a pass, the next pass took the file renamed onto it for a rival of what was left there, and sent that file's own copy to the trash rather than to the new name. A file the view deleted or replaced takes nothing in while a copy of it is still to go to the trash (`solver.PropFile.Leaving`, §15.12; a vector of `propagation.json`, failing before).
 
+A second form of that, found on 2026-12-20 by a test of flaw 135's remedy (`TestAFileRenamedOntoAnotherThroughTheViewStaysWhereTheDiskOfTheTrashGoes`, `internal/jobs/viewtrashwaits_test.go`), in no release: the disk whose trash got the copy of the file replaced goes away before a pass, another disk holding a copy of that file too. No job had taken that one to its trash yet, as nothing said what became of the first, so that the file renamed was taken for a rival of it: a `conflict` between a file and the one its user had put in its place, and the other copies of the file renamed sent to the trash. §15.12 says that such a file takes nothing in while a copy of it is still to go to the trash: so does one whose copy the view sent to the trash of a disk no look reads (`PropFile.Leaving`, set by `jobs.decidePage`). With v0.1.1, the file renamed waited, `path-taken`, as it does now.
+
 ### Flaws 111 to 114: how they were found
 
 On 2026-12-18 in the code, by a random test of the passes, not by a model: a few files on three disks, a few acts through the view with its gate in place (specs.md §21.2), with or without acts made directly on a disk, then passes; it knows what the user's acts through the view leave, and asks that each disk hold that and no more, that the last pass have nothing to do, that no operation of the view wait, and that the view present every name a disk holds. Of 1,500 scenarios through the view alone, 97 did not end so; of 1,920 others with the four remedies in, 4, each a rule written: a file renamed, its copy no peer until it is read again, then deleted, is `kept` (§15.12), and two files renamed onto one name are in conflict (flaw 110). `ViewNames.tla`, which holds one file and no deletion of it, could find none of them. Flaws 112, 113 and 114 are in the released v0.1.1, where their tests fail the same.
@@ -930,6 +932,263 @@ A modification cannot do it: it drops the part and its chunk hashes with the row
 The remedy, (a), chosen by the maintainer on 2026-12-19 (about 22:25 UTC), in specs.md §15.4 and in the code: `catalog.startAgain`, which `takeVersion` and `RefreshCopy` call. A job still `running`, its operation left planned on a disk away, which only a resolve meets, as a pass waits for such a job, keeps the name of its part for the reprise, and forgets the rest: a copy the reprise finds at its place, whole and of the version before, is recorded unverified, and gives neither the file nor t1 a hash. `TestACopyOfAConflictMakesNoMixOfTwoVersions` and `TestACopyAResolveLeftMakesNoMixOfTwoVersions` (`internal/jobs/versions_test.go`), the second at three points of the copy.
 
 In the model: `FromNothing`, in `ModifyFile` and `RecordVersions`; `CopyData` asserts that a part resumed holds chunks of the version its source's row says, and `CopyVerify` drops the copy of a file in conflict whose source does not read as the file's hash, as the code does (§14.2), its assertion kept for any other file. Without `FromNothing`, `AsideRewrite` fails `CopyData`'s assertion in 395,327 states. The model has no `conflicts resolve` (`Conflicts.tla` has it, and no copy under way).
+
+### Flaws 131 to 134: what the view did on a disk that then fails or leaves the pool, and a save made on a disk with no copy
+
+Found on 2026-12-19, at night, reading the code beside the remedy of flaw 117, in what the random test of the passes never did: a save through the view by a temporary file made on a disk that holds no copy of the file, and a disk declared `failed`, or taken out of the pool, between an act of the view and the next pass. 133 and 134 are in v0.1.1 too, where their tests fail the same; 131 came with the remedy "carried out on the other disks" of 2026-12-11, and 132 is the same remedy's, with flaw 117's. None of these two is in a release.
+
+### Flaw 131: a copy changed directly goes to the trash for a deletion made through the view on a disk lost since
+
+`TestAChangeAfterADeletionThroughTheViewStaysOnceItsDiskIsNeverReadAgain` (`internal/jobs/viewlost_test.go`):
+
+1. A file on three disks is deleted through the view, or saved over, which sends the copy presented, t1's, to its trash.
+2. Before a pass, its copy on t2 is edited directly.
+3. t1 is declared `failed`, or leaves the pool.
+4. The next pass decides the edit: t1's copy counts for nothing there (§15.4, flaw 85's remedy), so it is a modification, t2's version the file's.
+5. The pass after reads t1's copy as the journal says, gone through the view (§21.2), and t2's as in sync: a deletion, every copy to the trash, the one just edited among them.
+
+With t1 there, the copy gone has the change wait, and the file is kept for the copy changed, its version the file's (§15.12). The version the user wrote goes to the trash, and is not lost. The candidate remedies:
+
+- (a) **"the change stays"**, recommended: a copy on a disk never read again that the journal says gone has the change wait as any copy gone does.
+- (b) **a conflict**: the user chooses, though no version differs that a disk still holds.
+- (c) a limit written in §21.2.
+
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 22:40 UTC), in specs.md §15.4 and in `jobs.modInput`. No model has both a copy changed directly and a file deleted on a disk then failed: `ViewNames.tla`'s modification waits for nothing on such a disk, and it has no deletion through the view.
+
+### Flaw 132: a save through the view lost with its disk takes the version before it to the trash, on every disk
+
+`TestASaveThroughTheViewLostWithItsDiskLeavesTheVersionBefore` (`internal/jobs/viewlost_test.go`):
+
+1. A program saves a file of the pool through the view: a temporary file, made on t2, renamed onto its name. The copy presented goes to the trash.
+2. t2 is declared `failed`, or leaves the pool, before a pass.
+3. The pass carries the replacement out on the other disks: the file replaced is deleted, its copies to the trash. The version saved is on t2 alone, which nobody reads.
+
+The name holds nothing any more on any disk the pool reads, where a version of the file was in place and healthy. Carried out on the other disks makes sense where the file that took the name is one the pool holds elsewhere too, which then takes it there. The candidate remedies:
+
+- (a) **"the version before stays"**, recommended: a replacement whose version went with its disk, no other disk holding a copy of it, replaced nothing.
+- (b) **as today, with an alert**: the versions are in the trash, where `atoll trash restore` finds them.
+- (c) **the copy in the trash comes back too**: the state before the save, whole, but Atoll then takes files out of a trash by itself.
+
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 22:48 UTC), in specs.md §21.2 and in the code: `jobs.replacementsOf` reads what each replacement left, `carriedOut`, `deletedThroughView`, `throughViewOf` and `replacedVersions` leave out one lost with its disk, and the copy it had sent to the trash of another disk is gone with no deletion (`solver.PropCopy.Unreplaced`; `conformance/vectors/propagation.json`, five cases). Where that copy was the last, it stays in the trash. Two forms of `TestAVersionTheViewReplacedStaysWithoutTheOneThatReplacedIt`, written with flaw 117's remedy, held the contrary, and were turned. With it came a hole its tests found: an operation on such a disk, its copy in the trash of a disk still read, was taken in while the catalog still held that copy, so that with `deletes.direct = "restore"` a file saved, then deleted, through the view was made again; it waits since, as flaw 135's remedy has every operation do (below).
+
+In the model: `LostOp`. `ViewFailedReplaceAloneLive` and `ViewFailedReplaceAloneRestoreLive` hold a file on both disks and the one that replaces it on one alone; without the remedy, they fail `LostReplacesNothing` (below, How sensitive it is, of `ViewNames.tla`). The copy in the trash of another disk beside one that stays needs a third disk, which that module does not have.
+
+### Flaw 133: a file saved through the view on a disk that holds no copy of it is taken for one more copy
+
+`TestAFileSavedThroughTheViewOnADiskThatHeldNoCopyIsItsNewVersion` (`internal/jobs/viewsaveacross_test.go`), in v0.1.1 too, since a replacement across two disks is accepted (decision 8 of 2026-12-09):
+
+1. A file is on t1 and t2, on a pool of three disks. A program saves it through the view: its temporary file is made on t3, which has the most room (§12.4), then renamed onto the name. t1's copy goes to the trash.
+2. The walk of t3 finds a file where it has no row, at the path of a file the catalog holds: a copy not yet in the catalog (§15.10).
+3. Of another size: a `conflict` between the version saved and the one it replaced, which the user has to resolve. Of the same size: a copy in sync, unread. Atoll copies from t2 the version before to t1, and the view presents it, the older by creation: the save is undone in what the user sees, until a read finds the two versions, a conflict.
+
+No version is lost. It is the most common of the four by far: any program that saves by a temporary file, as `rsync` does, whenever the disk with the most room holds no copy of the file. The candidate remedies:
+
+- (a) **"as on one disk"**, recommended: the journal says that the view put that file there in the place of the other: it is the file made again, a modification, as flaw 107's remedy reads one deleted, then made again.
+- (b) **the temporary file moves first** to a disk that holds a copy: a copy of the whole file in the middle of a rename.
+- (c) **`EXDEV`** for such a rename, as before 2026-12-09: the programs that rename by themselves fail.
+
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 22:55 UTC), in specs.md §15.10 and in the query of `catalog.WriteWalk` that finds the file made again, which reads a replacement there, and, after a deletion through the view, any way the view puts a file at the name: a new file, one moved there for room, one renamed, a hard link. No model has it: `ViewNames.tla` makes no file through the view, and `Replication.tla`, which does, has one name by file and no rename.
+
+### Flaw 134: an operation through the view before another on a disk lost since is never taken in
+
+`TestAnOperationBeforeOneOnADiskNeverReadAgainIsTakenIn` (`internal/jobs/viewapart_test.go`), in v0.1.1 too, in seven forms, each with the disk failed and out of the pool:
+
+1. Through the view, a file is renamed, or deleted, on t1: its name is free.
+2. Another file is put at that name through the view, on t4: a new file, a rename, a save.
+3. t4 is declared `failed`, or leaves the pool, before a pass.
+4. The pass carries out, or gives up, what was done on t4 (flaws 79 and 80's remedies), but compares the first operation with what the view presents at its names, t4's file among them, which no look reads. It is never taken in, and holds back the second, at the same name.
+
+The view goes on presenting the name from t4, unreadable, whatever the other disks hold there since, and the gate refuses each folder's rename above it, for good. The candidate remedies:
+
+- (a) **"gone with its disk"**, recommended, flaw 80's remedy carried on: what the view did on a disk never read again is no longer laid over the catalog once it is settled.
+- (b) **`atoll disk remove` ends them**: nothing until the user runs it, and a `failed` disk may stay so for weeks.
+
+The remedy, (a), chosen by the maintainer on 2026-12-19 (about 23:11 UTC), in specs.md §21.2 and in the code: `mootViewOps` names those operations (`apart`), and `view.TakenIn` compares the others without them. In the model: `LaidOps`, with the instance `ViewFailedBeforeLive`, which fails `EventuallySettled` without it.
+
+### Flaw 135: a file replaced through the view comes back where its replacement is renamed away
+
+Found on 2026-12-20 by TLC, in `ViewFailedBeforeLive` with the remedies of flaws 131 to 134 (`EventuallySettled`, 33,614 states), then in the code (`TestAFileReplacedThroughTheViewStaysReplacedWhereItsReplacementLeaves`, `internal/jobs/viewtrashwaits_test.go`):
+
+1. Through the view, the file x, on t2, is renamed onto y, on t1: y's copy goes to t1's trash.
+2. Through the view, x takes its first name back, before a pass, or while one runs.
+3. A pass finds nothing at y's name in the view, and nothing there in the catalog either, whose copies of y are `gone` with their clock running, or unknown, t1 away. It takes the replacement in: from then on, nothing says that the user replaced y.
+4. y comes back: with `deletes.direct = "restore"`, its copy on t1 is made again, as one deleted directly; or t1 is `failed` or out of the pool, and y, whose copy there left by no one's act, is made again from its other copies, or its last row stays, the view presenting nothing at that name for good.
+
+The rename back made while the pass runs has a form of its own: the pass read the journal as it began, and took x's leaving for a user's undoing of the replacement. Of 160 forms (when the rename back is made, when t1 goes, what becomes of it, the other copies, `deletes.direct`), 61 failed. In v0.1.1 too where the rename back is made during the pass. No version is lost. The candidate remedies:
+
+- (a) **"waits for its trash"**, recommended: an operation of the view that sent a copy to the trash is taken in once the catalog holds that copy no more, and one made during the pass undoes nothing. Its cost: while the disk of that trash is away, a rename through the view of a folder above those names answers `EXDEV`, and `mv` copies.
+- (b) **"decided at once"**: the pass takes the file replaced away everywhere by the journal, the disk of the trash away or not. The catalog loses the row of a copy on a disk no look read.
+- (c) **a limit written in §21.2**.
+
+The remedy, (a), chosen by the maintainer on 2026-12-20, in specs.md §21.2 (Taken in) and in the code: `jobs.trashWaits`, and `fileUndone`, which reads the journal as it stands when it looks. Its tests found what had to come with it, as the operation now stays open while the passes work: a copy of the file that took the name, brought there on the disk of the trash since, is not the one that went (`jobs.went`, which `carriedOut` reads too: before, a disk failing then took the file renamed to the trash of every disk), and a replacement lost with its disk waits for no trash lost with it. The wait flaw 132's remedy had for an operation on a disk lost, its trash on another, is this one.
+
+In the model: `TrashWaits`, `WentFor`. `ViewFailedBeforeLive` fails `EventuallySettled` without the first, `ViewFailedReplaceAloneLive` and `ViewFailedReplaceAloneRestoreLive` fail `LostReplacesNothing` without the second (7,587 and 7,593 states), and `EventuallySettled` where the replacement lost waits (7,442 and 7,446). The forms that need a third disk, or a pass during which the view acts twice, are the code's tests' alone.
+
+### Flaws 136 and 137: two operations of the view a disk lost for good leaves open
+
+Found on 2026-12-20 by the random test of the passes beside the view, with disks lost (`internal/jobs/settles_test.go`, `TestThePassesComeToRestWhateverTheUserDid`, seeds 24 and 3 of its first form). Neither loses a version; each leaves a file hidden by the view, and a folder's rename refused above its name, for good.
+
+**136.** A version the view replaced, on a disk lost since:
+
+1. Through the view, f, presented from t1, is renamed onto g: t1's g goes to its trash.
+2. Through the view, g is saved over by a temporary file made on t3: t3's copy of g goes to its trash. f, at g on t1, is the version before, which the next pass is to send to t1's trash ("the last replaces", flaw 117's remedy).
+3. Through the view, g is renamed h, or deleted.
+4. t1 fails, or leaves the pool, before that pass.
+5. The passes send nothing to t1, and read f moved to g there ("carried out on the other disks"): f, on t2 and t3, waits for the name h for good, `path-taken` at every pass, or is never deleted. The view hides it, and none of the three operations is taken in.
+
+The candidate remedies: (a) **"the last replaces, its disk lost too"**, recommended: that version reads there as one sent to the trash, as a walk of that disk would have found it, and f is deleted on the other disks, as it is with t1 there; (b) f keeps the name it has on the other disks, as if neither operation had been made; (c) a limit, written in §21.2.
+
+**137.** A file kept after a deletion, beside a copy moved or gone on a disk lost since:
+
+1. Through the view, g, on three disks, is deleted: the copy presented, t2's, goes to its trash.
+2. Directly, t3's copy of g is edited, and t1's is moved or removed.
+3. A walk finds both; t1 goes before its clock ends. The file is kept for the edit, its version copied to t2 again.
+4. t1 fails, or leaves the pool. Its row says `moved` or `gone` for good, its clock never ending.
+5. The deletion is taken in only where the name is another's since, every copy of it settled ("name taken back", flaw 111's remedy): t1's never is. The view hides g, which t2 and t3 hold.
+
+The candidate remedies: (a) **"a disk never read again says nothing"**, recommended: a copy on a disk failed or out of the pool holds nothing back there; (b) a limit, written in §21.2.
+
+The remedies, (a) for both, chosen by the maintainer on 2026-12-20 (about 19:17 UTC), in specs.md §21.2 and in the code: `jobs.lostReplaced` reads the version replaced as one sent to the trash of its lost disk (136), `view.TakenIn` leaves out the copies of a disk never read again where it looks for what a name still waits for (137). `internal/jobs/viewlast_test.go`, a test for each, fails without them. `ViewNames.tla` has no third disk, so neither trace: the random test is what covers them.
+
+### Flaws 138 to 140: what a lost disk, or a rename, leaves undecided
+
+Found on 2026-12-20 by the same random test, on 2,200 seeds. All three are in v0.1.1.
+
+**138.** A name that only a lost disk held. t1 holds `B/h.mkv` alone, and t3 `F/g.mkv`:
+
+1. `atoll disk fail t1`, then `atoll disk remove t1`.
+2. On t3, directly, `F/g.mkv` is renamed `B/h.mkv`, where t3 holds nothing.
+3. Each pass finds the name held by the file t1 took with it: `F/g.mkv` keeps its old name in the catalog, `path-taken`, for good. The view presents nothing at either name, and the file gets no replica.
+
+`B/h.mkv` is a row alone: no disk of the pool holds it, and no pass takes that row away, as the report of what the pool lost (`unavailable`). Through the view the same rename is taken for a replacement, and goes on.
+
+**Observation 32** is its other form: step 2 writes a new file at that name. The pass reads the two sizes as two versions of one file, a `conflict` between the new file and one nobody can read; of the same size, it takes the new file for the old one.
+
+The candidate remedies: (a) **"a lost file keeps its name until another comes"**, recommended: the file moved, or new, takes the name, and the row of the lost one goes; (b) the same, but a line of the log and an event tell which lost file gave way; (c) a limit, written in §15.12, the user giving the file another name.
+
+**139.** A copy queued from a disk that is then lost. A film is on t1 and t2, its third copy queued by day, to be read from t1 in the window:
+
+1. t1 fails before the window, or is only unplugged.
+2. At each pass the job finds its source's disk away: `disk-unavailable`. The pending copy counts toward the level, so the plan makes no other, and the job names t1 for good.
+3. The film stays at one copy, `degraded`, while t2 holds a healthy one, against §18: "the plan re-creates the replicas of its files at once, from their other copies". Seen a month later, with the real program.
+
+A film that t1 alone held keeps its pending copies and their jobs for good too, and each `atoll daemon --until-idle` then ends with the exit code 4.
+
+The candidate remedies: (a) **"another source, its disk lost too"**, recommended: flaw 129's remedy extended, a copy whose source's disk cannot be read being read from the next copy a plan may read from, its part begun again; and the plan cancels the pending copies of a file every copy of which is on a disk failed or taken out; (b) the plan chooses the source of each queued job again at each pass.
+
+**140.** A file saved through the view, then renamed through it before its change is decided. `F/h.nfo` is on t1 and t2:
+
+1. Through the view it is saved by a temporary file that placement made on t3: the version saved stands on t3 alone.
+2. A pass runs within `settle`, and records t3's copy as the file made again there (flaw 133's remedy): a row with no inode and no change time, until the change is decided.
+3. Through the view, `F/h.nfo` is renamed `F/i.nfo`.
+4. The pass follows the rename, and gives t3's row the change time its walk found.
+5. The change is then judged against that very time, as a copy of before put back would be: a conflict between the two versions at `F/i.nfo`, and the rename is never taken in.
+
+No version is lost, and the view presents the version saved. In v0.1.1 step 2 already ends in the conflict (flaw 133). The candidate remedies: (a) **"the version saved follows the rename"**, recommended: such a row gets no change time until its change is decided, and the next pass, at once, decides it; (b) a limit, written in §21.2.
+
+The remedies, (a) for the three and for observation 32, chosen by the maintainer on 2026-12-20 (about 19:17 UTC):
+
+- **138 and 32**, specs.md §15.12 (Rename): `solver.PropFile.Lost`, `catalog.lostFileSQL` where a walk gives a new file its row; `internal/jobs/lostname_test.go`, five vectors of `propagation.json`, the scenario `daemon-lost-file-name-taken`.
+- **139**, §14.2 and §13.4: `jobs.readFromAnother` from `prepare`, `catalog.ReadFrom` starting the copy again from nothing, the plan's `unmakable`; `internal/jobs/lostsource_test.go`, four cases of `plan.json`, the scenario `replicate-source-disk-failed`.
+- **140**, §15.10: `jobs.followOf` leaves the row with no change time; `internal/jobs/savethenrename_test.go`.
+
+No model has them: `Copies.tla` and `Replication.tla` have a source chosen by the plan at each pass, and no disk that fails beside a queued copy; a third disk is what the model lacks there too.
+
+### Flaw 141: a file deleted through the view and one that waits for its name wait for each other
+
+Found on 2026-12-20 by the same random test, on 3,200 other seeds (`internal/jobs/ontodeleted_test.go`), in v0.1.1 too:
+
+1. Through the view, a folder holding g is renamed; a pass finds g's copy moved to its new name, its clock running, the other disks behind.
+2. Through the view, g is deleted at its new name, or another file, f, is renamed onto it.
+3. f's clock ends before g's. The pass gives f the name, g's other copies sitting there by their old path.
+4. f's other copies wait for g's to leave, and g's for their file to have the name that f has: `path-taken` at every pass, the view presenting neither.
+
+The candidate remedies: (a) **"the deletion first"**, recommended: the name waits for g, which goes to it, then from it, whichever is due first; (b) a limit, written in §15.12. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 19:20 UTC), in specs.md §15.12 and in the code (`solver.waitForDeletions`; four vectors of `propagation.json`). A catalog v0.1.1 left so goes on by flaw 143's remedy, a day later.
+
+### Flaw 142: a file renamed directly, then through the view from a disk that had not followed, that disk lost since
+
+Found on 2026-12-20 by the same run (`internal/jobs/lostelsewhere_test.go`); not played on v0.1.1:
+
+1. Directly, on t3, f is renamed A. A pass finds it moved, and its clock starts.
+2. Through the view, which presents f from t1 meanwhile, f is renamed B there.
+3. t1 is away at the next pass, which gives the file the name A, t1's copy behind at f, where its row last saw it.
+4. t1 fails, or leaves the pool. The rename through the view is never taken in: the view presents the file at B, from t1, where nobody can open it.
+
+The candidate remedies: (a) **"the name given directly"**, recommended: the file keeps the name the other disks have, and what the view did goes with its disk; (b) the file takes B everywhere, the later of the two. The remedy, (a), chosen by the maintainer on 2026-12-20, in specs.md §21.2 and in the code: `carriedOutAll` carries an operation out only for a file held at the name it started from (`catalog.FileHeldOn`).
+
+### Flaw 143: what no rule names, and the net
+
+With the remedies of flaws 109 to 142, the random test of the passes beside the view (`TestThePassesComeToRestWhateverTheUserDid`) still found, on about 3 seeds in 1,000, an operation of the view that no pass took in, each from its own chain of four to eight acts, two or three disks and one of them lost or away: its files hidden by the view, a folder's rename above them refused, for good. Nothing is lost, and each trace would ask for a rule of its own, for a case no user is likely to meet twice.
+
+The candidate remedies: (a) **"the net"**, recommended: a pass at rest, that read the whole pool and found nothing further to do, lets go of an operation done a day ago or more; the view then presents what the disks hold, and the next pass reads it as changes made there directly; (b) a rule for each trace, as before; (c) a limit, the user running `atoll rebuild`. Its cost, told to him: a file deleted or replaced through the view may be presented again; no version is lost.
+
+The remedy, (a), chosen by the maintainer on 2026-12-20 (about 19:20 UTC), in specs.md §21.2 (An operation nothing takes in) and in the code: `jobs.letGo`, `internal/jobs/viewletgo_test.go`. The random test goes a day on where an operation stays, and asks that the passes then come to rest, each file presented where the disks hold it.
+
+**No model has it, on purpose**: TLC looks for the very states it ends, and `EventuallySettled` would hold of a module that had it whatever the other rules do. So a trace of TLC's is still a flaw to tell the maintainer of, as 136 to 142 were.
+
+### Flaw 144, 2026-12-20: a second save through the view onto a copy the pass just made stale is read as a version of its own
+
+Found by the random test of the passes (`TestThePassesComeToRestWhateverTheUserDid`, seeds 21200, 22570, 25100, 44378, 44818, 45338 and 44912), and in v0.1.1 too. A file saved through the view (a new file, then renamed onto its name), then saved again the same way while the pass that takes the first save in runs: the second save lands on a disk whose copy that pass makes, or made, stale. The next pass found a stale copy changed, "a version that came before" in §15.4's table, and the file a `conflict`, though one user saved it twice through the view alone. A rename of another file onto it through the view, at that time, is the same replacement, and so is the second save while a disk is away. Nothing is lost: every version is kept, and the user resolves it.
+
+The candidates: (a) **"the last counts"**, recommended: the view's journal says that replacement took the place of the version the view presented, a change of it, never a version of its own; (b) a limit, the conflict resolved by `atoll conflicts resolve`. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 21:19 UTC), in specs.md §15.4 (A replacement of Atoll's own view over a stale copy) and in the code: `solver.ModCopy.ViewReplaced`, which the stale row of the table leaves out, and `checkMod`, which refuses it on a copy that did not change; `jobs.replacedByView` sets it from a standing replacement of the view, `done` on that disk with the inode the look found, at the place where the view presented the file then (`presentedWhen`, which follows the view's renames before it); `catalog.applyModified` turns the copy's row `ok` again. Five vectors of `modification.json` (`view_replaced`), and `TestASaveThroughTheViewOverACopyMadeStaleIsAModification` (`internal/jobs/viewoverstale_test.go`), four forms, each failing before. The models need no change: none has a second save through the view during a pass.
+
+### Flaw 145, 2026-12-20: a new file saved twice at a renamed film's old name is taken for the film
+
+Found by the random test (seed 20272), and in v0.1.1 too. A film renamed through the view, a.mkv to b.mkv, then a new file saved twice at a.mkv through the view before a pass follows the rename: the first save goes to a disk with no copy of the film at a.mkv (flaw 106's rule, "elsewhere"), but the second, a rename of `a.mkv.save` onto a.mkv, may land on a disk where the film's copy still waits there for its rename, and sends that copy to the trash, as what the disk held at a.mkv. The pass read the film's copy replaced, by the new file: the film changed. b.mkv then held the new file on every disk, nothing was left at a.mkv, and the film was in the trash, until its purge.
+
+The candidates: (a) **"two files"**, recommended: the view's journal says the copy the replacement sent to the trash was no version of the file the view presented at a.mkv, which was the new one; that copy is gone from its disk, neither a change nor a deletion of the film, which keeps its other copies, a replica made again, and the new file stays a file of its own; (b) the view refuses the second save there (`EXDEV`), which programs that cannot copy fail on; (c) a limit, the film in the trash until its purge. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 21:19 UTC), in specs.md §21.2 (What is new) and in the code: `jobs.leftForAnother` reads, before a pass decides, each standing replacement of the view `done` with its trash on its own disk, and where the copy it sent there was of a file the view had renamed away from that name before it (`presentedWhen`), gives the walk's verdict `gone` for that copy, due at once, which no view's replacement holds (`pass.leftFor`, `Unreplaced`). `TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile` (`internal/jobs/viewoverstale_test.go`), ten forms, each failing before. The models need no change: none has a save onto a name the view renamed away.
+
+### Flaw 146, 2026-12-20: a copy whose old name holds a folder holds its file's rename for good
+
+Found by the random test (seed 43683), then reduced to acts made directly alone, and in v0.1.1 too. On one disk a film is renamed g to h, then removed at h, and a folder is made at g, directly or through the view; the other disks rename the film g to h too. The pass decides the rename, and the job of the first disk's copy, behind at g, finds a folder there at each pass: `changed`, for good. It held the file, so that a change of another copy was never taken in nor copied, and the copy gone still counted, so that no replica was made again. §15.4 said such a copy is only reported.
+
+The candidates: (a) **"gone from the disk"**, recommended: a copy whose old name holds no regular file, and that the walk found nowhere else on its disk, leaves that disk's catalog when its rename looks for it; no deletion is taken anywhere, its file keeps its other copies, a replica is made again, and the folder stays; (b) the rename is dropped, the copy counted still at its old name, so that its file is free but keeps one copy fewer than Atoll counts; (c) a limit. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 22:52 UTC), in specs.md §15.12 (the look at both names), §13.4 and §15.4's limits, and in the code: `jobs.pass.forgetReplaced`, from the rename's look (`lookBefore`), and `catalog.ForgetCopyBehind`, which drops that row alone while it is still behind at that place. `TestACopyWhoseOldNameHoldsAFolderLeavesItsDisk` (`internal/jobs/renamesource_test.go`), four forms, each failing before, on v0.1.1 too. The models need no change: `Rename.tla` has no folder at a file's name.
+
+### Flaw 147, 2026-12-20: the rename of a copy found elsewhere reads its old name, which another file holds
+
+Found by the random test (seed 44139), then reduced, and in v0.1.1 too. On one disk a film is moved directly onto the name of another file, which another disk moved a third file onto, and which that file holds by the passes since; then the other disk renames the film elsewhere, and a new file is put at its old name on the first disk. The walk finds the film's copy at the third file's name, `moved`, a name its file cannot take; its rename, behind at its old name, read that name at each pass, found the new file there, and ended `changed`, for good, holding the film.
+
+The candidates: (a) **"wait"**, recommended: while the walk finds the copy at a third name, neither where its row says it sits nor its target, no rename runs, as a source waits (§13.4); the two names wait as §15.12's limit of a swap on one disk says, and the file is no longer held; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 22:52 UTC), in specs.md §15.12 (the look at both names) and in the code (`lookBefore`): a copy found where its row says it sits, as a folder's rename the row took since leaves it, still runs, as `TestAFileRenamedOntoAnotherInAFolderRenamedBeforeReplacesIt` asks. `TestARenameWaitsForACopyTheWalkFoundElsewhere` (`internal/jobs/renamesource_test.go`), failing before, on v0.1.1 too. The models need no change: `Rename.tla` takes no file onto another's name on one disk while another disk renames it.
+
+### Observation 35, 2026-12-20: a scoped pass leaves the file it renamed short of a copy until the rescan
+
+Found by the random test (seed 24261), then reduced. A film renamed through the view onto another on one disk, which then leaves the pool, `retired`, while a third disk's copy of the film was removed directly: the passes that follow, each limited to what may have changed (specs.md §15.13), decide the other film deleted, then the rename, and take it to the disk left; none of them plans the film at its new name, which none of their looks read, so that its replica, the film short of a copy since its disk left, waited for the next whole pass, the rescan. Nothing is lost.
+
+The candidates: (a) **"plan at once"**, recommended: a scoped pass plans the files it decided, or renamed a copy of, too; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-20 (about 23:10 UTC), in specs.md §15.13 (its plan) and in the code: `jobs.pass.planOnly` adds `decidedNow` and `renamedNow` to the plan's files, and `settleAgain` keeps them. `TestAPassPlansTheFileItRenamed` (`internal/jobs/nextpass_test.go`), its `retired` form failing before; a `failed` disk makes every pass plan every file, as §15.13 says.
+
+### Observation 34, 2026-12-20: a failed disk refuses the folders' renames through the view
+
+Found writing the tests of flaw 136. The gate (specs.md §21.2) asks for a handle on every disk that holds the folder, and for nothing of it left to decide. A disk declared `failed` keeps its rows until it leaves the pool, and has no handle: each folder it held answered `EXDEV` or `EIO` through the view, its files copied again elsewhere long since. The candidates: (a) **"a lost disk holds no folder"**, recommended: its rows hold nothing back, and follow the rename as flaw 81's remedy has them; (b) a limit, until `atoll disk remove`. The remedy, (a), chosen by the maintainer on 2026-12-20, in §21.2 (The gate) and in the code: `catalog.FolderWaits`, `writer.gate`, the lost disks kept last among the folder's holders (`internal/jobs/folderlost_test.go`).
+
+### Observation 33, 2026-12-20: a name that is a folder or a symbolic link on one disk and a file on another
+
+Two ways there, both seen: a symbolic link made through the view is renamed through it onto a film three disks hold, whose copy goes to t1's trash, the link standing there while t2 and t3 keep the film; and a film renamed through the view on t1, removed there directly, then a folder made through the view at its old name, where t2 and t3 still hold it. Nothing is lost, and §15.4 reports the name, but the operation of the view is never taken in, so that a folder's rename above that name answers `EXDEV` until the user removes one of the two. The candidates: (a) a limit, written in §21.2, recommended, as the two things cannot both have the name, and only the user can say which stays; (b) the film's other copies go to the trash, as replaced, at the next pass. Chosen by the maintainer on 2026-12-20 (about 19:20 UTC): (a), the limit, written in §21.2. Since flaw 143's remedy, the operation is let go a day later, both things staying where they are, reported.
+
+### Observation 26's second, third and fourth forms, 2026-12-20: what a decision leaves to the next pass
+
+The rule "next pass at once" (the maintainer, 2026-12-19) asked for a pass only where a file waited for a name. The random test found four other things a pass leaves ready that no event tells of, and the same rule now covers each (§15.12, The next pass, at once; `internal/jobs/nextpass_test.go`; `CONFIRM.md`, line 263 for the last; the others confirmed by the maintainer on 2026-12-20, line 261 then):
+
+- a file put at a name that a copy this pass decided of left, as a program that keeps a backup saves: the old version renamed, then the new one made at its name;
+- a stale copy whose trash job went with those of its file as the decision was recorded;
+- a copy moved to another file's name, its own file just decided deleted, the other copies all gone or on disks never read again: no trash job runs there, whose end would have asked for the pass;
+- a file at a name that two files' rows both said was theirs, each of which then stayed at its own, or below a folder a look found renamed. One rule covers it and the first: each file a look found and left with no row is looked at again (`watch.Report.NoRow`).
+
+Each waited for the next event there, or for the rescan.
+
+### Observation 30, 2026-12-20: a disk taken out of the pool between a replacement's journal and its trash
+
+A replacement across two disks, made on t2, its trash on t1: the view journals it, then sends t1's copy to its trash, then renames on t2, each within a few milliseconds. `atoll disk fail t1`, `atoll disk remove t1` and a pass, all between the journal and the trash, undo the planned operation, as it may never run; the view then moves the copy all the same, finds the operation undone and stops before its rename. The file replaced ends in the trash of each of its disks, at least one entry listed, and the file renamed keeps its name. Seen in the model, whose instances that fail a disk under a replacement across two disks reach it, and made in the code by a probe that stops the view at that instant. A look at the journal right before the move would make the window shorter, not close it. A limit, written in specs.md §21.2 (the maintainer, 2026-12-20); `ViewReadableBack` excuses it.
+
+### Observation 31, 2026-12-20: a file renamed, then saved over by a version its disk loses, takes its old name back
+
+Found writing the tests of flaw 132's remedy (`TestASaveThroughTheViewLostWithItsDiskLeavesTheVersionBefore`, "over a file renamed there just before"):
+
+1. g, on t1 and t2, is renamed n through the view: t1's copy takes that name, and t2's waits for a pass.
+2. Before one, n is saved over through the view by a temporary file made on t4: t1's copy goes to its trash.
+3. t4 fails, or leaves the pool, before a pass takes those operations in.
+4. The save replaced nothing ("the version before stays"), and that version is on t2, at g, where it stays and is copied up to its level. The view presents it at g, and nothing at n.
+
+No version is lost, and §21.2 says that it stays "where a disk still holds it". But the rename the user made before the save is lost with the one copy it had reached. Candidates, the maintainer's to choose: (a) a limit, written in §21.2, recommended, as it takes a rename, a save and a disk lost for good within one settle; (b) the rename carried out on the other disks from the journal, the file going to n on t2: a copy unreplaced that the view had renamed gives its file the name it had there (`carriedOut`, `solver.PropCopy`, a vector). Chosen by the maintainer on 2026-12-20 (about 19:20 UTC): (a), the limit, written in §21.2.
 
 ### Observation 29, 2026-12-19: a copy still to make of a file in conflict whose source its user edits ends with no copy, after two whole reads
 
@@ -2307,6 +2566,8 @@ Four instances with the gate, at bounds no instance without it reaches, each pas
 
 Two more on 2026-12-19, of flaw 121 (below), each with three folders, D/x and F/y on both disks, the view renaming D to E first, then F/y alone put in D made again: `GateViewPutSinceLive`, liveness, put there through the view, which makes D first (2,391 states, 18 s), violated before the remedy, neither operation ever taken in; and `GateViewPutSince`, put there by a user directly on one disk, `atoll mount` stopped once and a disk lost once (78,317 states, 32 s), which passed before too, the flaw's direct form taking a third disk, which the module does not have.
 
+Three more on 2026-12-20, of flaws 132, 134 and 135 (below), each liveness, a disk lost once, then failed and taken out, no pass before: `ViewFailedReplaceAloneLive` and `ViewFailedReplaceAloneRestoreLive`, D/x on both disks and D/y on disk 2 alone, one replacement, `deletes.direct` at either value (7,484 states in 15 s and 7,488 in 14 s), which check `LostReplacesNothing` too, a version lost with its disk taking no copy of the one before to the trash; and `ViewFailedBeforeLive`, D/x on disk 2 alone and D/y on disk 1 alone, a second folder, two renames or replacements (32,248 states, 37 s). Those and `ViewFailedReplaceTrashLive` check `ViewReadableBack`, `ViewReadable` but for observation 30. With the remedies of flaws 132, 134 and 135, the other `ViewFailed*` instances give what they expect: `ViewFailedLive` 45,333 states, `ViewFailedFoldersLive` 9,700, `ViewFailedFoldersRemovedLive` 12,254, `ViewFailedMkdirLive` 16,504, `ViewFailedReplaceLive` and `ViewFailedReplaceRestoreLive` 22,470 each, `ViewFailedReplaceTrashLive` 7,431.
+
 ### Behind the gate, 2026-12-10
 
 The maintainer's decision 16 of 2026-12-09, on what the gate leaves of §21.2 and §15.12: "the text marks the rules the gate makes unreachable, the code stays as a defense, and the instances without the gate leave the CI, runnable by hand". Built on 2026-12-10: no flaw of TLC's, no behaviour changed, the code untouched. `specs.md` §21.2 has the paragraph "Behind the gate" and, with §15.12, the mark "behind the gate, never" at each rule below; the module has the invariant `BehindTheGate`; 53 instances are marked `\* by hand: `, 54 since observation 20's remedy of the same day, each with a twin with the gate that the CI runs in its place.
@@ -2971,9 +3232,11 @@ These still pass with the remedy named taken out alone, held by another part of 
 
 Ten of them read on 2026-12-15, an eleventh in part (`FlawViewFolderChainMoot`, above), in copies of the module not kept (`test/tla/run.sh`, 2 workers), each probe's part also taken out of the module's history commit by commit to find when what holds it came in. `FlawViewWaitedOldName` finds flaw 53 again without `waited-move` and `own-since`, `ViewReadable` at 2,752,339 states (3 min 36 s), the model having changed since; it passed so with 6,661,911. `FlawViewFolderMadeAgainOnMaker`, flaw 48's other form, is held away by four parts, each alone: `keyed-rename`, flaw 54's `found-waits` (`TFound`), flaw 53's `waited-move` and flaw 56's remedy (a), the take-in reading a folder made again on the journal's own disk as undoing only once decided. The four out together, it fails `UserFolderKept` at 16,179 states; any three out, it passes, 18,665 to 20,019. A bisection of the module's history found the two commits that brought those parts in: flaw 53's, `4fe07e23` (with `keyed-rename` alone out, the instance fails before it and passes after), then flaw 56's, `302e906b` (the same with the three parts of `4fe07e23` out too). `FlawViewFileBackInFolderLive`, flaw 43, is held away by the walk's wait at each name of an operation of the view planned when the pass began (`PlannedAtStart`, `jobs.viewPlannedOn`, a modelling mistake's fix of 2026-12-05, observation 1's commit `64d93689`), as by `journaled-since`: both out, liveness fails at 27,579 states. `FlawViewFolderMadeAgainMissed`, observation 2, is held away by `keyed-rename`, flaw 48's remedy (`03f07aae`): with `holder-keys` read only on a holder that holds at the new name the folder the journal names for it, and `keyed-rename` out, `UserFolderKept` fails at 2,814 states. `FlawViewFileThenFolder`, flaw 36, finds `ViewReadable` with the take-in's part of `follow` out alone, a file's rename read as undone only where none of the places its later renames put it holds it (20,228 states); the walk's part, `Follows`, was the one taken out before. `FlawViewFolderThenFileLive`, flaw 37, is held away by `follow`, its two parts, and by the walk taking a file to where a copy behind it was found moved, as the code's solver does (a modelling mistake fixed in `64d93689`), each alone: all three out, its liveness fails at 115,197 states. `FlawViewFolderLaterInside` and `FlawViewFolderLaterInsideLive` are the instances of the later operation inside a folder (above), not of flaws 36 and 37: with that remedy out (`08bdfe19`: an operation strictly inside the folder no longer passed in `ChainOn`, `ViewHoldsBack` and `HoldsBy`), `ViewNamesSettled` fails, at 270,903 and 272,019 states. `FlawViewFolderPlannedLive`, flaw 39, finds its liveness at 181,250 states with the remedy out as it stood before `48fe4785` (a holder lost before the view named it marks the rename, left planned when it moved nothing), where naming a lost holder all the same had passed; `FlawViewFolderBornAfterLive` passes so (224,672), its user acting once, short of flaw 39, as its header says.
 
+The remedies of 2026-12-19 and 2026-12-20 for a disk failed, each taken out on its own in a copy of the module not kept: flaw 132's, `LostReplacesNothing` in `ViewFailedReplaceAloneLive` and `ViewFailedReplaceAloneRestoreLive` (4,878 and 4,876 states); flaw 135's wait (`TrashWaits`), liveness in `ViewFailedBeforeLive` (33,614); which copy went (`WentFor`), `LostReplacesNothing` in the first two (7,587 and 7,593); the replacement lost that waits for nothing, liveness there (7,442 and 7,446).
+
 ### What it leaves out
 
-The daemon's own journal and its crashes (each of its operations one step here; `Folders.tla` and `Replication.tla` have their steps); the guards and the settle; two copies of a file found moved to two names in one pass, which the code decides together, the second a file of its own (`ActOtherTarget`), where the model decides them a disk at a time (flaw 23, why its (b) holds in the model and not in the code; flaw 43, a file split in two in the code and not in the model); what a user makes new being recorded as a file of its own; the power cut (every name durable as it is made); refused and colliding names; folders below folders; the view's other operations (`Replication.tla`'s and `ViewMove.tla`'s); more than two disks; a folder's mode; a folder's rename of the view from before migration 0028, which names no holders, as every instance's journals them; a walk's waits at the view's operations under way, which the model reads as they stand at each walk and the code as they stood when its pass began (`viewPlannedOn`): the model's walk waits too at an operation journaled since, which the code's does not, and no longer at one ended since, at which the code's still waits.
+The daemon's own journal and its crashes (each of its operations one step here; `Folders.tla` and `Replication.tla` have their steps); the guards and the settle; two copies of a file found moved to two names in one pass, which the code decides together, the second a file of its own (`ActOtherTarget`), where the model decides them a disk at a time (flaw 23, why its (b) holds in the model and not in the code; flaw 43, a file split in two in the code and not in the model); what a user makes new being recorded as a file of its own; the power cut (every name durable as it is made); refused and colliding names; folders below folders; the view's other operations (`Replication.tla`'s and `ViewMove.tla`'s); more than two disks, so that of flaw 132 the copy in another disk's trash beside one that stays, of flaw 110 its second form, and of flaws 131 and 133 a save from a disk with no copy of the file, are the code's tests' alone; a file's contents, and so a change of one copy beside a replacement of another (flaw 131); two operations of the view during one step of a pass (flaw 135, its form during a pass); a name in conflict (flaw 98) and `atoll trash restore`; a folder's mode; a folder's rename of the view from before migration 0028, which names no holders, as every instance's journals them; a walk's waits at the view's operations under way, which the model reads as they stand at each walk and the code as they stood when its pass began (`viewPlannedOn`): the model's walk waits too at an operation journaled since, which the code's does not, and no longer at one ended since, at which the code's still waits.
 
 ## Folders below folders, and names a disk refuses: Nested.tla
 

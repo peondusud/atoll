@@ -25,7 +25,10 @@
 # TrashCorrupt and FlawTrashRestoreEdited and FlawTrashRotRoom, of flaws 104 and 105, the same day, likewise, then
 # TrashCorrupt again with the restore in place, and FlawTrashRotConflict, of flaw 105's second form, likewise, then
 # both again with that form's remedy, TrashCorrupt with restore --to back, likewise, and on 2026-12-19 ViewDeleteUnread,
-# ViewDeleteHalfRename, GateViewPutSince and GateViewPutSinceLive, of observation 28 and flaws 119 and 121, likewise.
+# ViewDeleteHalfRename, GateViewPutSince and GateViewPutSinceLive, of observation 28 and flaws 119 and 121, likewise,
+# and from 2026-12-19 to 2026-12-20 for ConflictsStale and ConflictsStaleLive, of flaws 125 and 126, for the two
+# FlawViewMadeAgainElsewhere of flaw 106, FlawViewReplaceTakenLive of flaw 108, GateViewPutSinceOther, and the three
+# ViewFailed* of flaws 134 and 135, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -75,6 +78,8 @@
 15 ConflictsCorrupt
 6 ConflictsCorruptLive
 29 ConflictsCorruptWideLive
+7 ConflictsStale
+88 ConflictsStaleLive
 126 Copy
 187 AsideRewrite
 2 DisksBackLive
@@ -152,6 +157,10 @@
 1 FlawTransferUnseen
 3 FlawTransferWritten
 322 FlawTrashClockBehind
+1 FlawViewMadeAgainElsewhere
+2 FlawViewMadeAgainElsewhereLive
+392 FlawViewReplaceTakenLive
+11 GateViewPutSinceOther
 289 TrashClockKilled
 3 FlawTrashRebalanced
 4 FlawTrashRestoreEdited
@@ -401,10 +410,13 @@
 14 ViewDeleteLinkEdit
 5 ViewDeleteLost
 26 ViewDeleteUnread
+37 ViewFailedBeforeLive
 15 ViewFailedFoldersLive
 20 ViewFailedFoldersRemovedLive
 23 ViewFailedLive
 21 ViewFailedMkdirLive
+15 ViewFailedReplaceAloneLive
+14 ViewFailedReplaceAloneRestoreLive
 33 ViewFailedReplaceLive
 25 ViewFailedReplaceRestoreLive
 7 ViewFailedReplaceTrashLive

@@ -30,6 +30,7 @@ type modVector struct {
 		Restored bool         `json:"restored"`
 		Moved    bool         `json:"mtime_moved"`
 		Unread   bool         `json:"unreadable"`
+		ViewRepl bool         `json:"view_replaced"`
 		Hash     *string      `json:"hash"`
 	} `json:"copies"`
 	Decision *struct {
@@ -63,7 +64,7 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
 			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, Restored: c.Restored, MtimeMoved: c.Moved, Unreadable: c.Unread,
-			Hash: hashOf(c.Hash),
+			ViewReplaced: c.ViewRepl, Hash: hashOf(c.Hash),
 		})
 	}
 	return in
@@ -113,11 +114,13 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		in := &ModInput{State: StateOK, Size: int64(next(3)), Hash: hashes[next(3)], Running: next(10) == 0}
 		for p := range next(4) + 1 {
 			v := verdicts[next(len(verdicts))]
-			in.Copies = append(in.Copies, ModCopy{
+			c := ModCopy{
 				Disk: string(rune('a' + p)), Position: p, Verdict: v, Other: v == VerdictReplaced && next(5) == 0,
 				State: states[next(len(states))], Size: int64(next(3)), Due: next(5) != 0, Readable: next(5) != 0, Hash: hashes[next(3)],
 				Aside: next(3) == 0, Chosen: next(3) == 0, Restored: next(3) == 0, MtimeMoved: next(3) == 0,
-			})
+			}
+			c.ViewReplaced = (v == VerdictEdited || v == VerdictReplaced) && !c.Other && next(3) == 0
+			in.Copies = append(in.Copies, c)
 		}
 		d, err := Modify(in)
 		if err != nil {
@@ -185,7 +188,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			unread++
 		}
 		for _, c := range changed {
-			if !c.Due || c.State == CopyStale || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced) || c.Other {
+			if !c.Due || c.State == CopyStale && !c.ViewReplaced || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced) || c.Other {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 			// Another size, or another content than the reference: what goes stale is never what stays.

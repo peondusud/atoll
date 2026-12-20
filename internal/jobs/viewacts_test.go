@@ -3,12 +3,13 @@ package jobs
 import (
 	"cmp"
 	"fmt"
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/trash"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/trash"
 )
 
 // viewAct is an act of a user through the view, its gate in place (specs.md §21.2): to "" deletes the file from names.

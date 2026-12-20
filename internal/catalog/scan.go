@@ -181,10 +181,12 @@ type Walk struct {
 // file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
 // the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). So is one whose
 // file Atoll's own view deleted and then made again on that disk, the view's journal saying so, before a pass decided
-// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2). Its row holds what
-// the walk found but its file key and its change time, NULL: every look finds it replaced, and no read takes it for
-// the file's (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the
-// walk found, the look of a copy replaced that the pass decides on.
+// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2), or replaced
+// there by a file renamed onto its name on that disk, a save whose temporary file was made where no copy of it was (his
+// remedy of 2026-12-19 for flaw 133, "as on one disk"). Its row holds what the walk found but its file key and its
+// change time, NULL: every look finds it replaced, and no read takes it for the file's (watch.matchesRow), until the
+// modification gives it what its look found. CtimeNS and Nlink are what the walk found, the look of a copy replaced that
+// the pass decides on.
 type MadeAgain struct {
 	FileID  int64
 	CtimeNS int64
@@ -304,6 +306,10 @@ func writeModes(ctx context.Context, tx *sql.Tx, disk string, modes []CopyMode) 
 	return nil
 }
 
+// lostFileSQL says whether every copy of a file is on a disk never read again, failed or taken out of the pool.
+const lostFileSQL = `SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state <> 'pending') AND NOT EXISTS(SELECT 1 FROM copies c
+	JOIN disks d ON d.id = c.disk_id WHERE c.file_id = ?1 AND c.state <> 'pending' AND d.state NOT IN ('failed', 'retired'))`
+
 // writeCopies records copies new to their disk. Given again, a walk's, it takes the file made again for a change of it,
 // which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
 func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, again *[]MadeAgain) error {
@@ -311,13 +317,16 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	// whether its deletion is decided and waits for a trash job (made-again-replaces); or the view's journal, whether it
 	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
 	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
-	// (the view's journal, flaw 107).
+	// (the view's journal, flaw 107), whatever put it there, a file made, moved there for room, renamed or linked; or
+	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133).
 	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
-		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.lpath = u.lpath AND c.id > u.id
+		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL)
+		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
+			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
-			AND c.kind = 'create' AND c.disk_id = ? AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
-		FROM files f WHERE f.lpath = ?`)
+			AND c.disk_id = ?1 AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
+		FROM files f WHERE f.lpath = ?2`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -391,7 +400,28 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
 			made = again != nil && leaving
-			if !made && size != c.Size {
+			lost := false
+			if !made && again != nil {
+				if err := tx.QueryRowContext(ctx, lostFileSQL, id).Scan(&lost); err != nil {
+					return fmt.Errorf("%q: copies: %w", c.Path, err)
+				}
+			}
+			if lost {
+				// No disk of the pool holds the file that had this name any more: this one takes it.
+				if _, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ?", id); err != nil {
+					return fmt.Errorf("%q: copies: %w", c.Path, err)
+				}
+				if err := dropFileIfEmpty(ctx, tx, id); err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				result, err := addFile.ExecContext(ctx, []byte(c.Path), keyOf(c.Path), c.Size, c.MtimeNS, nowNS, nowNS)
+				if err != nil {
+					return fmt.Errorf("%q: file: %w", c.Path, err)
+				}
+				if id, err = result.LastInsertId(); err != nil {
+					return fmt.Errorf("%q: file: %w", c.Path, err)
+				}
+			} else if !made && size != c.Size {
 				if _, err := conflict.ExecContext(ctx, nowNS, id); err != nil {
 					return fmt.Errorf("%q: conflict: %w", c.Path, err)
 				}

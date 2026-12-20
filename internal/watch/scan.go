@@ -61,6 +61,10 @@ type Report struct {
 	// the limit of its mergerfs branch while their folder's is not (specs.md §15.8). Nothing is concluded of them or of
 	// what is below them, and while there is one, a copy the walk found nowhere is uncertain, never gone: it may be there.
 	TooLong []string
+	// NoRow holds the names of the files the walk found and left with no row, as another copy's says that name is its
+	// own, though it went from there, or as a folder above was found renamed and its move is not decided yet: each gets
+	// a row of its own by a look once that is (specs.md §15.12, The next pass, at once).
+	NoRow []string
 	// Seen holds the verdict about each copy that is not as its row says, by file id, and FolderMoves
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
@@ -734,6 +738,7 @@ func freshFile(c *config.Config, f *FoundFile, r *Report, out *catalog.Walk, top
 	// folder is that one sits below its new name, and a new file must not pass for that. Nor in a folder made
 	// again at its old name, where it would read as a copy left behind, and the folder would wait for good.
 	if atOrBelow(tops, f.Path) || isStrictlyBelow(out.Kept, f.Path) {
+		r.NoRow = append(r.NoRow, f.Path)
 		found(f)
 		return
 	}

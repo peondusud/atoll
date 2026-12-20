@@ -497,6 +497,9 @@ func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 		c.r.Whole = c.r.Whole || whole
 	}
 	seen.Verdict = v
+	if o.at != nil && o.at.claims != 1 && (v == solver.VerdictMoved || v == solver.VerdictGone || v == solver.VerdictUncertain) {
+		c.r.NoRow = append(c.r.NoRow, o.at.Path)
+	}
 	switch v {
 	case solver.VerdictReplaced:
 		c.r.Changed = append(c.r.Changed, k.Path)

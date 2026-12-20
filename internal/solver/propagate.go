@@ -132,6 +132,10 @@ type PropCopy struct {
 	// again only what was deleted; its deletion propagates whatever deletes.direct says, and the rename is followed
 	// (specs.md §15.5; conformance/models/README.md, flaw 76, the maintainer's remedy of 2026-12-12, as at propagate).
 	Overwritten bool
+	// Unreplaced says that the copy is in the trash for a version Atoll's own view put at its name on another disk, lost
+	// with that disk since: gone, and no deletion of its file, which what is left of it keeps (specs.md §21.2;
+	// conformance/models/README.md, flaw 132, the maintainer's remedy of 2026-12-19, "the version before stays").
+	Unreplaced bool
 	// Left says that the copy is left as it is, at a wildcard name on a disk of the type ntfs: a restore reads it only
 	// when no other copy is there, and the trash refuses its job of a deletion, which its file then waits for (specs.md
 	// §15.8).
@@ -173,7 +177,10 @@ type PropFile struct {
 	// its copies left wait for the trash: what moved to its name joins nothing there, and follows once they are gone
 	// (specs.md §15.12, Rivals; §21.2).
 	Leaving bool
-	Copies  []PropCopy
+	// Lost says that no disk of the pool holds a copy of it any more, each being failed or taken out: it keeps its name
+	// only until another file comes to it (specs.md §15.12).
+	Lost   bool
+	Copies []PropCopy
 	// short is the name it takes before the one the view presents it at, which a file that stays holds (handovers).
 	short string
 }
@@ -259,7 +266,14 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	}
 	slices.SortFunc(files, func(a, b PropFile) int { return cmp.Compare(a.Path, b.Path) })
 	handed := handovers(files, in.Taken, in.Direct)
+	for i := range files {
+		// Its row stays until the file that comes to its name is due there.
+		if f := &files[i]; f.Lost && slices.ContainsFunc(files, func(o PropFile) bool { return isRenameCandidate(&o) && slices.Contains(movedTargets(&o), f.Path) }) {
+			handed[f.Path] = PropDecision{Path: f.Path, Kind: PropGone, Copies: everyCopy(f, ActDrop)}
+		}
+	}
 	rival := rivals(files, in.Taken, handed)
+	waitForDeletions(files, handed, rival)
 	targets := assignTargets(files, in.Taken, rival)
 	out := make([]PropDecision, 0, len(files))
 	for i := range files {
@@ -461,6 +475,28 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 	return choice, "", ""
 }
 
+// waitForDeletions has a file wait for a name another leaves by a deletion made through the view there (deletedAt) that
+// is not due yet, as one whose file a pass had found moved there, with its folder, before the view deleted it or renamed
+// another onto it: once due, the one deleted goes to that name, then from it, before another takes it (chooseTargets).
+// Before, the first to be due took the name alone: its other copies waited for it where those of the one deleted sat,
+// and those for their file to have it, for good, the view presenting neither (flaw 141 of conformance/models/README.md).
+func waitForDeletions(files []PropFile, handed, rival map[string]PropDecision) {
+	awaited := map[string]bool{}
+	for i := range files {
+		if f := &files[i]; mustWait(f) && deletedAt(f, f.ViewPath) {
+			awaited[f.ViewPath] = true
+		}
+	}
+	for i := range files {
+		f := &files[i]
+		_, isHanded := handed[f.Path]
+		_, isRival := rival[f.Path]
+		if !isHanded && !isRival && isRenameCandidate(f) && slices.ContainsFunc(wanted(f), func(t string) bool { return awaited[t] }) {
+			rival[f.Path] = PropDecision{Path: f.Path, Kind: PropWait, Copies: everyCopy(f, ActStay)}
+		}
+	}
+}
+
 // deletedAt says that the view deleted a file where its renames had taken it: a copy of it went through the view to the
 // trash, and those that moved to that name, where the view presents the file, did by the view's renames alone, as with
 // their folder. The file goes there with its copies gone still so, and its deletion is decided at the next pass, as of any
@@ -590,6 +626,8 @@ func decideRest(f *PropFile, direct string) PropDecision {
 			left = append(left, c)
 		}
 	}
+	// What a deletion took: a copy gone for a version lost since is none.
+	taken := slices.DeleteFunc(slices.Clone(gone), func(c *PropCopy) bool { return c.Unreplaced })
 	switch {
 	case len(gone) == 0:
 		return PropDecision{Path: f.Path, Kind: PropNone, Copies: everyCopy(f, ActStay)}
@@ -597,8 +635,8 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		return PropDecision{Path: f.Path, Kind: PropHeld, Copies: everyCopy(f, ActStay)}
 	case len(left) == 0:
 		return PropDecision{Path: f.Path, Kind: PropGone, Copies: everyCopy(f, ActDrop)}
-	case (direct == "propagate" || slices.ContainsFunc(gone, isThroughView) || slices.ContainsFunc(gone, isOverwritten)) &&
-		(isDeletion(f, gone, left) || replacedByMove(f, gone, left)):
+	case len(taken) > 0 && (direct == "propagate" || slices.ContainsFunc(taken, isThroughView) || slices.ContainsFunc(taken, isOverwritten)) &&
+		(isDeletion(f, taken, left) || replacedByMove(f, taken, left)):
 		d := PropDecision{Path: f.Path, Kind: PropDeletion, Src: gone[0].Disk}
 		for i := range f.Copies {
 			action := ActTrash
@@ -612,7 +650,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: laterThanWhatWent(gone, left) || noneVerified(left)}
 	// With restore, what a deletion would have sent to the trash stays, and what went is made again in its place, from
 	// the first copy found there by position (specs.md §15.5).
-	if direct == "restore" && isDeletion(f, gone, left) {
+	if direct == "restore" && len(taken) > 0 && isDeletion(f, taken, left) {
 		// A copy left as it is, at a wildcard name on the type ntfs, is read only when no other is there (specs.md §15.8).
 		at := slices.IndexFunc(left, func(c *PropCopy) bool { return c.Verdict == VerdictThere && !c.Left })
 		if at < 0 {

@@ -1063,19 +1063,36 @@ ViewMovedFrom(d, pl) ==
    too", flaw 79). A chain that brings the copy back to its place leaves it there (the maintainer, 2026-12-12, "there
    and back", flaw 83). *)
 CarriedOps == {w \in OpenOps : vops[w].st = "done" /\ ("top" \notin DOMAIN pc \/ w < pc.top)}
+(* "The version before stays" (the maintainer, 2026-12-19, flaw 132; jobs.replacementsOf): a replacement done on a disk
+   never read again, no other disk holding a copy of the file it renamed, went with that disk and replaced nothing. The
+   copy of the file at its new name there is not carried out as gone, and that file's other copies stay. Before, they all
+   went to the trash for a version no disk held. The other part of that remedy, a copy such a replacement sent to the
+   trash of a disk still read, which is no deletion of its file, needs a third disk, to hold a copy that stays. *)
+LostOp(w) ==
+    LET o == vops[w] IN
+    /\ o.k = "replace" /\ o.st = "done" /\ Never(o.d)
+    /\ ~\E g \in FileIds : /\ cc[g][o.d].st # "none" /\ cc[g][o.d].obj = o.key
+                           /\ \E e \in Disks \ {o.d} : ~Never(e) /\ cc[g][e].st \notin {"none", "pending"}
+(* That a file's copy on the disk d is what the replacement w sent to the trash there (jobs.went, 2026-12-20): the very
+   object, or one the catalog held before it, but of the file the replacement put at that name, which the passes may
+   have taken there since, while the replacement waits for its trash. Before, that file's copy read as the one that went,
+   and the file the user renamed went to the trash of every disk (ViewFailedReplaceAloneLive, LostReplacesNothing). *)
+WentFor(w, f, d) == LET o == vops[w] IN
+    \/ cc[f][d].obj = o.tkey
+    \/ cc[f][d].obj <= o.nb /\ ~(cc[f][o.d].st # "none" /\ cc[f][o.d].obj = o.key)
 RECURSIVE CarriedOn(_, _, _)
 CarriedOn(d, w, acc) ==
     IF w > MaxView \/ acc.v = "gone" THEN acc
     ELSE LET o == vops[w] IN
          IF w \in CarriedOps /\ o.k = "mvdir" /\ dstat[d] = "failed" /\ d \in o.h /\ acc.at[1] = o.p[1]
          THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = <<o.q[1], acc.at[2]>>, !.v = "moved"])
-         ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace"} THEN CarriedOn(d, w + 1, acc)
-         ELSE IF o.d # d THEN IF o.k = "replace" /\ o.td = d /\ o.q = acc.at THEN [acc EXCEPT !.v = "gone"]
+         ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace"} \/ LostOp(w) THEN CarriedOn(d, w + 1, acc)
+         ELSE IF o.d # d THEN IF o.k = "replace" /\ o.td = d /\ o.q = acc.at /\ WentFor(w, acc.f, d) THEN [acc EXCEPT !.v = "gone"]
                               ELSE CarriedOn(d, w + 1, acc)
-         ELSE IF o.k = "replace" /\ o.q = acc.at THEN [acc EXCEPT !.v = "gone"]
+         ELSE IF o.k = "replace" /\ o.q = acc.at /\ (acc.v = "moved" \/ WentFor(w, acc.f, d)) THEN [acc EXCEPT !.v = "gone"]
          ELSE IF o.p = acc.at THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = o.q, !.v = "moved"])
          ELSE CarriedOn(d, w + 1, acc)
-CarriedSeen(f, d) == LET c0 == CarriedOn(d, 1, [at |-> Place(f, d), v |-> "there"])
+CarriedSeen(f, d) == LET c0 == CarriedOn(d, 1, [at |-> Place(f, d), v |-> "there", f |-> f])
                          c == IF c0.v = "moved" /\ c0.at = Place(f, d) THEN [c0 EXCEPT !.v = "there"] ELSE c0
                      IN [v |-> c.v, to |-> IF c.v = "moved" THEN c.at ELSE None, by |-> 0]
 
@@ -2182,8 +2199,8 @@ PassOps == {v \in OpenOps : v < pc.top}
    disk holds, no copy of that file with its clock running or on its way to the trash, and the one on the operation's
    disk, if any, where its row says (README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled";
    view.Tree.refilled). Before, the view presenting nothing there, the operation was never taken in. *)
-Refilled(x) ==
-    LET ws == {w \in PassOps : AtOrBelow(x, vops[w].p) \/ (vops[w].q # None /\ AtOrBelow(x, vops[w].q))}
+Refilled(x, os) ==
+    LET ws == {w \in os : AtOrBelow(x, vops[w].p) \/ (vops[w].q # None /\ AtOrBelow(x, vops[w].q))}
         c == PresentFileK(x, {}, {})
     IN /\ x[2] # 0 /\ ws # {} /\ c.k = "file"
        /\ LET o == vops[CHOOSE w \in ws : \A y \in ws : y <= w]
@@ -2396,16 +2413,40 @@ BackTo(i, w, at) ==
          ELSE BackTo(i, w + 1, at)
 CameBack(i) == BackTo(i, i + 1, vops[i].q) = vops[i].p
 
+(* "Waits for its trash" (flaw 135, the maintainer's remedy of 2026-12-20, README.md; jobs.trashWaits): a replacement
+   waits while the catalog still holds what went to its trash (WentFor), on that disk, at its new name, or where the later
+   renames of the view took that name there, and no look finds it there: the disk away or not walked by this pass, nothing there, or
+   another file where the catalog holds the very copy that went. No pass has decided yet what became of its file, and
+   only the view's journal tells it was replaced. Before, the replacement was taken in once the view and the catalog
+   presented the same there, nothing as nothing (ViewFailedBeforeLive, EventuallySettled). *)
+TrashWaits(i) == LET o == vops[i] IN
+    /\ o.k = "replace"
+    \* lost with its disk, the trash with it: it replaced nothing, and nothing more is decided of that copy
+    /\ ~(LostOp(i) /\ Never(o.td))
+    /\ \E f \in FileIds : /\ cc[f][o.td].st \notin {"none", "pending"} /\ Place(f, o.td) \in Trail(o.q, i + 1, o.td, OpenOps)
+                          /\ WentFor(i, f, o.td)
+                          /\ LET seen == Up(o.td) /\ \E w \in pc.wk : w[1] = o.td
+                                 there == IF seen THEN At(o.td, Place(f, o.td)) ELSE 0
+                             IN there = 0 \/ (cc[f][o.td].obj = o.tkey /\ there # o.tkey)
+
 (* "carried out on the other disks" (jobs.carriedOutAll): a file's operation of the view done on a disk never read
    again is taken in once the catalog holds no copy on that disk at the name it emptied, its old name, as the pass
    decided it from the journal (CarriedSeen), rather than compared with what the view presents from a disk no look reads,
-   which never agrees. *)
-CarriedMoot(i) == \/ /\ vops[i].k \in {"rename", "replace"} /\ Never(vops[i].d)
-                     /\ \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+   which never agrees; a replacement lost with its disk (LostOp) is taken in as it is. Either waits for its trash first
+   (TrashWaits). *)
+CarriedMoot(i) == \/ /\ vops[i].k \in {"rename", "replace"} /\ Never(vops[i].d) /\ ~TrashWaits(i)
+                     /\ \/ LostOp(i)
+                        \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
                         \/ CameBack(i)
                   \* "gone with its disk" (the maintainer, 2026-12-12, flaw 80; jobs.goneWithDisk): a folder the view made
                   \* on a disk failed or taken out went with it
                   \/ vops[i].k = "mkdir" /\ Never(vops[i].d)
+
+(* "Gone with its disk", for the operations before too (the maintainer, 2026-12-19, flaw 134; view.TakenIn, apart): what
+   the view did on a disk never read again, once settled, is not laid over the catalog where the operations before it, at
+   a name it emptied or took, are compared. Before, the view presented that name from that disk, which no look reads, and
+   neither was ever taken in. *)
+LaidOps == {w \in PassOps : ~(vops[w].st = "done" /\ CarriedMoot(w))}
 
 RECURSIVE TakeSet(_, _, _)
 TakeSet(i, held, taken) ==
@@ -2414,8 +2455,8 @@ TakeSet(i, held, taken) ==
     ELSE LET o == vops[i]
              ps == {o.p, o.q} \ {None}
              blocked == \E x \in ps, h \in held : AtOrBelow(x, h) \/ AtOrBelow(h, x)
-         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i) /\ ~TFound(i)
-               /\ (TMoot(i) \/ Pair(i) \/ CarriedMoot(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, PassOps) \/ Refilled(x)))
+         IN IF /\ ~blocked /\ o.st = "done" /\ i \in pc.dn /\ ~TMissed(i) /\ ~TAway(i) /\ ~TUnder(i) /\ ~TFound(i) /\ ~TrashWaits(i)
+               /\ (TMoot(i) \/ Pair(i) \/ CarriedMoot(i) \/ (~TBelow(i) /\ \A x \in ComparedAt(i) : Agrees(x, LaidOps) \/ Refilled(x, LaidOps)))
             THEN TakeSet(i + 1, held, taken \cup {i})
             ELSE TakeSet(i + 1, held \cup ps, taken)
 
@@ -2481,6 +2522,14 @@ NoUserDataLost == \A v \in ghost.written \ ghost.udest : Held(v)
    when it did not, so that the view presents, and a pass waits at, what is there. *)
 ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
 
+(* §21.2, "the version before stays" (flaw 132, the maintainer's remedy of 2026-12-19): what the passes read of a disk
+   never read again from the view's journal sends a file's other copies to the trash only for another file that a disk
+   still read holds, never for a version lost with that disk. A property of the steps: a pass that decided the
+   replacement while its disk was there deleted the file, whatever comes of that disk after. *)
+LostReplacesNothing == [][pc.ph = "walk" /\ Never(pc.d) =>
+                              \A f \in FileIds, e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ cc'[f][e].st = "del" =>
+                                  \E g \in FileIds \ {f}, h \in Disks : ~Never(h) /\ cc[g][h].st = "ok"]_vars
+
 (* §21.2, "a copy the view sent to the trash", and §15.5: a walk reads a copy gone as the view's own, whose file's
    deletion propagates whatever deletes.direct says, only of a copy the view sent to the trash (ThroughView). So with
    deletes.direct at restore a walk takes a copy that was ok out of the catalog only when the trash of its disk holds
@@ -2527,6 +2576,12 @@ Openable(p) ==
                              holding == {e \in Disks : InSyncThrough(f, e, ThAt(y, p, s.th)) /\ Up(e)}
                          IN holding = {} \/ \E e \in holding : \E i \in 1..Len(s.ps) : At(e, s.ps[i]) # 0
 ViewReadable == (vpc = VIdle /\ ~ghost.direct /\ \A v \in VIds : vops[v].st # "planned") => \A p \in Paths : Openable(p)
+(* The same, but while the copy of a replacement undone is in the trash. One the view gave up, its disk taken out between
+   its trash and its rename, goes back at the next reprise of a command or of the daemon (§21.2, GivenBack), its name
+   opening nothing meanwhile; one whose disk was taken out between its journal and its trash stays there (observation 30,
+   README.md). The instances that fail a disk under a replacement across two disks check it. *)
+ViewReadableBack ==
+    (\A v \in VIds : vops[v].k = "replace" /\ vops[v].st = "undone" => vops[v].tkey \notin trash[vops[v].td]) => ViewReadable
 
 (* Behind the gate (specs.md §21.2; the maintainer's decision 16 of 2026-12-09): the view journals no folder's rename
    while an operation of its own that no pass has taken in is at one of its names. So, of two operations of the view

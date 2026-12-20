@@ -1,250 +1,232 @@
 package jobs
 
 import (
-	"database/sql"
 	"fmt"
 	"slices"
 	"testing"
 
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/solver"
-	"github.com/peondusud/atoll/internal/watch"
+	"github.com/peondusud/atoll/internal/trash"
 )
 
-// asTheDaemon runs a pass of a scope, then, as the daemon does while nothing else happens, the next for as long as one
-// asks for it, each looking at what the one before left (specs.md §15.13). It gives their outcomes.
-func (b *bench) asTheDaemon(scope Scope) []*Outcome {
-	b.t.Helper()
-	var outs []*Outcome
-	for range 12 {
-		p := newPass(b.db, b.config, b, true, nil, nil)
-		p.scope = scope
-		out, err := p.run(b.t.Context())
-		if err != nil {
-			b.t.Fatal(err)
-		}
-		if outs = append(outs, out); !out.NextDue.Valid {
-			return outs
-		}
-		b.now = max(b.now, out.NextDue.Int64)
-		scope = Scope{}
-		for id, names := range out.Again {
-			scope.Add(id, names)
-		}
-		for _, id := range slices.Concat(out.WaitDisks, out.Whole) {
-			scope[id] = Whole
-		}
+// A program that keeps a backup saves so: the old version renamed, then the new one made at its name. The pass that
+// takes the rename asks for the next at once, which gives the new file its row and makes its copies, and then for none
+// (specs.md §15.12, The next pass, at once; conformance/models/README.md, observation 26, its second form). Before, the
+// new file waited for the next event there, or for the rescan: one copy of it alone, in no row of the catalog.
+func TestANewFileAtANameARenameFreedIsTakenInAtOnce(t *testing.T) {
+	const name, backup = "A/g.mkv", "A/g.old.mkv"
+	for _, form := range []struct {
+		name string
+		act  func(b *bench)
+		left string // what every disk then holds at the name of the backup
+	}{
+		{"renamed directly", func(b *bench) {
+			b.rename("t1", name, backup)
+			b.write("t1", name, "the version saved")
+		}, "film A/g"},
+		{"renamed through the view", func(b *bench) {
+			if err := b.gatedView().Rename(t.Context(), name, backup, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			saveThroughView(t, b, "t1", name, "the version saved")
+		}, "film A/g"},
+		{"deleted through the view", func(b *bench) {
+			if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			saveThroughView(t, b, "t1", name, "the version saved")
+		}, "absent"},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2")
+			for _, id := range b.ids() {
+				b.write(id, name, "film A/g")
+			}
+			b.scan(true)
+			b.passes(1)
+			pastTick()
+			b.realClock()
+			form.act(b)
+			pastTick()
+			restsAsTheDaemon(t, b)
+			for _, id := range b.ids() {
+				if got := b.readMedia(id, name); got != "the version saved" {
+					t.Errorf("%s holds %q at %s", id, got, name)
+				}
+				if got := b.readMedia(id, backup); got != form.left {
+					t.Errorf("%s holds %q at %s, want %q", id, got, backup, form.left)
+				}
+			}
+		})
 	}
-	b.t.Fatalf("the passes do not end: the last decides %+v", outs[len(outs)-1].Decisions)
-	return nil
 }
 
-// A file edited and renamed on one disk before a pass, in either order: its rename goes first, and its edit reaches the
-// other copy right after, with no event nor rescan to bring a pass (specs.md §15.13; conformance/models/README.md, flaw
-// 120, the maintainer's remedy of 2026-12-19, "next pass at once"). Before, the other copy kept the version before the
-// edit, said ok, until the next event there or the weekly rescan: the disk of the edit lost meanwhile, the edit was too.
-func TestAnEditWithARenameReachesTheOtherCopyWithoutAnEvent(t *testing.T) {
-	for _, edit := range []string{"before", "after", "on the other disk"} {
-		for _, whole := range []bool{false, true} {
-			t.Run(fmt.Sprintf("edited %s, the disk walked whole %v", edit, whole), func(t *testing.T) {
-				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2")
-				b.write("t1", "a", "film")
-				b.write("t2", "a", "film")
+// So does the pass that renames a file one of whose copies is behind, its trash job dropped with those of its file as the
+// decision is recorded: the next sends that copy to the trash, and makes it again (specs.md §15.4). Before, it stayed in
+// media/ with the version before until the next event or rescan, where mergerfs may present it (invariant 14).
+func TestAStaleCopyARenameTookGoesToTheTrashAtOnce(t *testing.T) {
+	const name, to = "A/g.mkv", "A/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2")
+	for _, id := range b.ids() {
+		b.write(id, name, "film A/g")
+	}
+	b.scan(true)
+	b.passes(1)
+	pastTick()
+	b.write("t2", name, "the version edited")
+	pastTick()
+	b.realClock()
+	b.ro = map[string]bool{b.dirs["t1"]: true}
+	b.passes(2)
+	b.ro = nil
+	if n := b.count("SELECT count(*) FROM copies WHERE disk_id = 't1' AND state = 'stale'"); n != 1 {
+		t.Fatalf("%d copies of t1 are stale: %s", n, b.filesLine())
+	}
+	b.rename("t1", name, to)
+	pastTick()
+	restsAsTheDaemon(t, b)
+	for _, id := range b.ids() {
+		if got := b.readMedia(id, to); got != "the version edited" {
+			t.Errorf("%s holds %q at %s", id, got, to)
+		}
+	}
+}
+
+// So does the pass that decides a file deleted, one copy of it gone and another moved to the name of another file, when
+// the last is on a disk failed or taken out: no trash job runs there, whose end would have asked for the next, which
+// gives the copy that moved to the file of its new name (specs.md §15.12, Rivals). Before, the two films at that name
+// were told as a conflict at the next event there or rescan alone.
+func TestACopyOntoAnotherNameIsDecidedAtOnceWithItsFilesOtherCopiesLost(t *testing.T) {
+	const name, to = "A/g.mkv", "A/h.mkv"
+	for _, how := range []string{"failed", "retired"} {
+		for _, direct := range []string{"propagate", "restore"} {
+			t.Run(how+" "+direct, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+				for _, id := range b.ids() {
+					b.write(id, name, "film A/g")
+				}
+				b.write("t3", to, "film A/h")
 				b.scan(true)
-				b.settle()
-				b.realClock()
+				b.passes(1)
 				pastTick()
-				names := []watch.Named{{Path: "a"}, {Path: "b"}}
-				scope := Scope{"t1": {Names: names}}
-				switch edit {
-				case "before":
-					b.write("t1", "a", "edited film")
-					b.rename("t1", "a", "b")
-				case "after":
-					b.rename("t1", "a", "b")
-					b.write("t1", "b", "edited film")
-				default:
-					b.rename("t1", "a", "b")
-					b.write("t2", "a", "edited film")
-					scope.Add("t2", names)
+				b.rename("t1", name, to)
+				b.remove("t3", name)
+				pastTick()
+				b.neverReadAgain(how, "t2")
+				restsAsTheDaemon(t, b)
+				if state := b.text("SELECT state FROM files WHERE lpath = CAST('" + to + "' AS BLOB)"); state != "conflict" {
+					t.Errorf("%s is %q: %s", to, state, b.filesLine())
 				}
-				if whole {
-					scope = Scope{"t1": Whole, "t2": Whole}
-				}
-				b.realClock()
-				b.now += settleNS + 60_000_000_000
-				outs := b.asTheDaemon(scope)
-				for _, disk := range []string{"t1", "t2"} {
-					if b.exists(disk, "media/a") || !b.exists(disk, "media/b") || b.readMedia(disk, "b") != "edited film" {
-						t.Errorf("%s does not hold the edit at its new name alone, after %d passes", disk, len(outs))
-					}
-				}
-				// Nothing is left for a pass that walks every disk.
-				if out := b.pass(); len(out.Decisions)+len(out.Operations) != 0 {
-					t.Errorf("the rescan still decides %+v and runs %+v", out.Decisions, out.Operations)
+				if got1, got3 := b.readMedia("t1", to), b.readMedia("t3", to); got1 != "film A/g" || got3 != "film A/h" {
+					t.Errorf("t1 holds %q and t3 %q at %s", got1, got3, to)
 				}
 			})
 		}
 	}
 }
 
-// seenOn gives a pass that walked t1 and found there, of file 1, whose copy sits there, what is said.
-func seenOn(seen watch.CopySeen) (*pass, *catalog.FileRow) {
-	seen.FileID = 1
-	p := &pass{walked: map[string]bool{"t1": true}, seen: map[string][]watch.CopySeen{"t1": {seen}}, decidedNow: map[int64]bool{}, decidedFiles: map[int64]bool{}}
-	return p, &catalog.FileRow{ID: 1, Path: "a", Copies: []catalog.CopyRow{{Disk: "t1"}}}
-}
-
-// What takes a file further, and asks for the next pass while something waits: a decision that renames it, deletes it or
-// lets its copies go, never one that only waits, nor a deletion that leaves a copy moved to another file's name, which
-// each pass decides again until that name is free (specs.md §15.13).
-func TestWhatTakesAFileFurther(t *testing.T) {
-	stay := []solver.PropCopyAction{{Disk: "t1", Action: solver.ActStay}}
-	for _, tc := range []struct {
-		name    string
-		kind    solver.PropKind
-		copies  []solver.PropCopyAction
-		verdict solver.CopyVerdict
-		want    bool
+// So does the pass that leaves a file its look found in no row: two files' rows said they had gone to its name, and both
+// were kept at their own, or a folder above it was renamed, and that pass alone decided the move. The next gives it a
+// row and makes its replica (specs.md §15.12, The next pass, at once; conformance/models/README.md, observation 26, its
+// fourth form). Before, it stayed in one copy, in no row of the catalog, until the next event there or the rescan.
+func TestAFileFoundInNoRowIsTakenInAtOnce(t *testing.T) {
+	const name, between, to = "A/g.mkv", "B/h.mkv", "C/h.mkv"
+	for _, form := range []struct {
+		name  string
+		act   func(b *bench)
+		found string // the file in no row
 	}{
-		{"renamed", solver.PropRename, nil, solver.VerdictMoved, true},
-		{"kept", solver.PropKept, nil, solver.VerdictGone, true},
-		{"gone", solver.PropGone, nil, solver.VerdictGone, true},
-		{"rival", solver.PropRival, nil, solver.VerdictMoved, true},
-		{"deleted", solver.PropDeletion, []solver.PropCopyAction{{Disk: "t1", Action: solver.ActTrash}}, solver.VerdictThere, true},
-		{"deleted, its copy moved and sent to the trash", solver.PropDeletion, []solver.PropCopyAction{{Disk: "t1", Action: solver.ActTrash}}, solver.VerdictMoved, true},
-		{"deleted, a copy that did not move stays", solver.PropDeletion, stay, solver.VerdictThere, true},
-		{"deleted, a copy that moved stays", solver.PropDeletion, stay, solver.VerdictMoved, false},
-		{"gives way", solver.PropGiveWay, nil, solver.VerdictThere, false},
-		{"held", solver.PropHeld, nil, solver.VerdictGone, false},
-		{"path taken", solver.PropPathTaken, nil, solver.VerdictMoved, false},
-		{"waits", solver.PropWait, nil, solver.VerdictGone, false},
-		{"nothing", solver.PropNone, nil, solver.VerdictThere, false},
+		{"two files' name", func(b *bench) {
+			b.rename("t1", name, between)
+			pastTick()
+			if err := b.viewOf().Rename(b.t.Context(), between, to, false, viewer); err != nil {
+				b.t.Fatal(err)
+			}
+		}, to},
+		{"below a folder renamed", func(b *bench) {
+			b.rename("t1", "A", "D")
+			b.write("t1", "D/new.mkv", "a new film")
+		}, "D/new.mkv"},
 	} {
-		p, f := seenOn(watch.CopySeen{Verdict: tc.verdict})
-		p.noteMoved(&solver.PropDecision{Kind: tc.kind, Copies: tc.copies}, f)
-		if p.moved != tc.want || p.decidedNow[1] != tc.want {
-			t.Errorf("%s: further %v, decided now %v, want %v", tc.name, p.moved, p.decidedNow[1], tc.want)
-		}
+		t.Run(form.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+			for _, id := range b.ids() {
+				b.write(id, "rest.mkv", "the rest")
+				b.write(id, between, "film B/h")
+			}
+			b.write("t1", name, "film A/g")
+			b.write("t2", name, "film A/g")
+			b.write("t1", to, "film C/h")
+			b.write("t2", to, "film C/h")
+			b.scan(true)
+			settlesThroughView(t, b)
+			pastTick()
+			form.act(b)
+			pastTick()
+			restsAsTheDaemon(t, b)
+			if n := b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST('" + form.found + "' AS BLOB) AND c.state = 'ok'"); n != 2 {
+				t.Errorf("%d copies at %s: %s", n, form.found, b.filesLine())
+			}
+		})
 	}
 }
 
-// What a look found changed of a file waits for the next pass when this one decided its rename or its deletion, and not
-// the change itself.
-func TestAChangeARenameWentBeforeWaits(t *testing.T) {
-	for _, tc := range []struct {
-		verdict          solver.CopyVerdict
-		decided, changed bool
-		want             bool
-	}{
-		{solver.VerdictEdited, true, false, true},
-		{solver.VerdictReplaced, true, false, true},
-		{solver.VerdictThere, true, false, false},
-		{solver.VerdictMoved, true, false, false},
-		{solver.VerdictEdited, false, false, false},
-		{solver.VerdictReplaced, false, false, false},
-		{solver.VerdictEdited, true, true, false},
-	} {
-		p, _ := seenOn(watch.CopySeen{Verdict: tc.verdict})
-		p.decidedNow[1], p.decidedFiles[1] = tc.decided, tc.changed
-		if got := p.leftChanged("t1"); got != tc.want {
-			t.Errorf("%s, renamed %v, its change decided %v: waits %v, want %v", tc.verdict, tc.decided, tc.changed, got, tc.want)
-		}
-		if p.leftChanged("t2") {
-			t.Errorf("%s: waits for a disk nothing was found on", tc.verdict)
-		}
+// restsAsTheDaemon runs passes as the daemon does on a quiet pool, until none asks for another: a pass of every disk
+// then has nothing left to do.
+func restsAsTheDaemon(t *testing.T, b *bench, lost ...string) {
+	t.Helper()
+	b.realClock()
+	b.now += settleNS + 60_000_000_000
+	list := b.asTheDaemon(t)
+	for i, out := range list {
+		t.Logf("pass %d: %+v %+v, the next due %+v", i, out.Decisions, out.Operations, out.NextDue)
+	}
+	if last := list[len(list)-1]; last.NextDue.Valid {
+		t.Error("the passes never end")
+	}
+	out := b.pass()
+	// What is still to do on a disk lost for good answers at each pass, until that disk leaves the pool.
+	out.Operations = slices.DeleteFunc(out.Operations, func(o Operation) bool {
+		return slices.Contains(lost, o.Disk) && o.Outcome == trash.OutcomeDiskUnavailable
+	})
+	if len(out.Decisions)+len(out.Operations) > 0 {
+		t.Errorf("a whole pass still decides %+v and does %+v", out.Decisions, out.Operations)
 	}
 }
 
-// A clock that has run out, to the nanosecond, is no time a file waits for.
-func TestAClockThatHasRunOut(t *testing.T) {
-	for _, tc := range []struct {
-		gone sql.NullInt64
-		want bool
-	}{
-		{sql.NullInt64{}, false},
-		{sql.NullInt64{Int64: 69, Valid: true}, true},
-		{sql.NullInt64{Int64: 70, Valid: true}, true},
-		{sql.NullInt64{Int64: 71, Valid: true}, false},
-	} {
-		p := &pass{now: 100, debounce: 30}
-		if got := p.hasDueClock(&catalog.FileRow{Copies: []catalog.CopyRow{{Disk: "t1"}, {Disk: "t2", GoneNS: tc.gone}}}); got != tc.want {
-			t.Errorf("gone %+v: run out %v, want %v", tc.gone, got, tc.want)
-		}
-	}
-}
-
-// A trash job says the view deleted its file only of a deletion, and only for a copy that is gone: one the view deleted
-// before at a name a file took since says nothing of that file (specs.md §15.5; flaw 115).
-func TestWhatSaysTheViewDeletedAFile(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		kind    solver.PropKind
-		verdict solver.CopyVerdict
-		through bool
-		want    bool
-	}{
-		{"deleted through the view", solver.PropDeletion, solver.VerdictGone, true, true},
-		{"deleted directly", solver.PropDeletion, solver.VerdictGone, false, false},
-		{"a copy at a name the view deleted before", solver.PropDeletion, solver.VerdictThere, true, false},
-		{"a copy that makes way", solver.PropGiveWay, solver.VerdictGone, true, false},
-	} {
-		p, f := seenOn(watch.CopySeen{Verdict: tc.verdict})
-		if tc.through {
-			p.trashedAt = map[string]int64{"t1\x00a": 1}
-		}
-		if got := p.changeOf(&solver.PropDecision{Path: "a", Kind: tc.kind}, f).ThroughView; got != tc.want {
-			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-// The copies edited as they moved, once the pass took them at their new name: not one found at the date its row says,
-// nor one whose file no row holds any more, whose copy there is gone, or whose row holds what the look found.
-func TestTheCopiesEditedAsTheyMoved(t *testing.T) {
-	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2")
-	b.write("t1", "a", "film")
-	b.write("t2", "a", "film")
-	b.scan(true)
-	b.settle()
-	id := b.count("SELECT id FROM files WHERE lpath = CAST('a' AS BLOB)")
-	ctime := int64(b.count("SELECT ctime_ns FROM copies WHERE disk_id = 't1'"))
-	names := func(s watch.CopySeen) []watch.Named {
-		t.Helper()
-		p := newPass(b.db, b.config, b, true, nil, nil)
-		p.seen = map[string][]watch.CopySeen{"t1": {s}}
-		out, err := p.editedAsMoved(t.Context(), "t1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	moved := watch.CopySeen{FileID: int64(id), Verdict: solver.VerdictMoved, Target: "a", CtimeNS: ctime + 1}
-	here := []watch.Named{{Path: "a"}}
-	if got := names(moved); !slices.Equal(got, here) {
-		t.Errorf("edited as it moved: %+v, want %+v", got, here)
-	}
-	joined := moved
-	joined.FileID = int64(id) + 1000
-	if got := names(joined); !slices.Equal(got, here) {
-		t.Errorf("joined the file at its new name: %+v, want %+v", got, here)
-	}
-	for name, change := range map[string]func(*watch.CopySeen){
-		"the same date":           func(s *watch.CopySeen) { s.SameDate = true },
-		"its row holds it":        func(s *watch.CopySeen) { s.CtimeNS = ctime },
-		"it did not move":         func(s *watch.CopySeen) { s.Verdict = solver.VerdictEdited },
-		"no file at its new name": func(s *watch.CopySeen) { s.FileID, s.Target = int64(id)+1000, "b" },
-	} {
-		s := moved
-		change(&s)
-		if got := names(s); len(got) != 0 {
-			t.Errorf("%s: %+v, want none", name, got)
-		}
-	}
-	if _, err := b.db.ExecContext(t.Context(), "UPDATE copies SET gone_ns = 1 WHERE disk_id = 't1'"); err != nil {
-		t.Fatal(err)
-	}
-	if got := names(moved); len(got) != 0 {
-		t.Errorf("its copy gone since: %+v, want none", got)
+// A file renamed through the view onto another, the disk that took the rename then taken out of the pool: the pass that
+// follows the rename on the other disk, a pass limited to what may have changed, plans the file it renamed there, short
+// of a copy since, and makes its replica (specs.md §15.13; conformance/models/README.md, observation
+// 35, the maintainer's remedy of 2026-12-20, "plan at once"). Before, that pass planned no file at a name it had not
+// read, and the replica waited for the next whole pass, the rescan.
+func TestAPassPlansTheFileItRenamed(t *testing.T) {
+	for _, how := range []string{"retired", "failed"} {
+		t.Run(how, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+			for _, id := range b.ids() {
+				for i := range 8 {
+					b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+				}
+			}
+			for _, id := range []string{"t1", "t2"} {
+				b.write(id, "Films/g.mkv", "film g")
+				b.write(id, "Films/h.mkv", "film h")
+			}
+			b.write("t3", "Films/g.mkv", "film g")
+			b.scan(true)
+			b.passesLater(2)
+			b.remove("t3", "Films/g.mkv")
+			pastTick()
+			b.realClock()
+			if err := b.gatedView().Rename(t.Context(), "Films/g.mkv", "Films/h.mkv", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			t.Logf("view ops %s", b.text("SELECT COALESCE(group_concat(kind || ' ' || disk_id || ' ' || CAST(lpath AS TEXT), ' | '), '') FROM view_ops"))
+			b.neverReadAgain(how, "t1")
+			restsAsTheDaemon(t, b, "t1")
+			b.holdsEverywhere("Films/h.mkv", "film g", 2)
+		})
 	}
 }

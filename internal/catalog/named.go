@@ -134,6 +134,20 @@ func KnownCopiesByKey(ctx context.Context, db *sql.DB, disk string, keys []strin
 	return out, nil
 }
 
+// CopiesPlacedAt gives the copies of a disk the catalog places at a path (CopyPlacedOn), but for one to be made there.
+func CopiesPlacedAt(ctx context.Context, db *sql.DB, disk, path string) ([]KnownCopy, error) {
+	var out []KnownCopy
+	err := eachKnown(ctx, db, true, &out, `
+		SELECT COALESCE(c.old_lpath, f.lpath), `+knownColumns+`, f.lpath
+		FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND (c.old_lpath = ?2 OR c.old_lpath IS NULL AND f.lpath = ?2) AND c.state <> 'pending'
+		ORDER BY f.id`, disk, []byte(path))
+	if err != nil {
+		return nil, fmt.Errorf("copies of %q: %w", disk, err)
+	}
+	return out, nil
+}
+
 // EachFolderRowAt is EachFolderRow for the folders at or below some names of a disk, in byte order.
 func EachFolderRowAt(ctx context.Context, db *sql.DB, disk string, names []string, fn func(*EntryIdentity)) error {
 	var list []EntryIdentity

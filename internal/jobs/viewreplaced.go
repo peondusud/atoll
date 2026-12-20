@@ -129,10 +129,7 @@ func replacedVersions(open []catalog.ViewOp) []*viewVersion {
 // the view replaced it, by its change time, stays, and the two are a conflict, as before. One whose disk cannot send it
 // now counts as gone, as it would be, the view's operations at its name being taken in once it is.
 func (p *pass) sendReplaced(ctx context.Context) error {
-	for _, l := range replacedVersions(p.viewOps) {
-		if p.takenOut(l.disk) {
-			continue
-		}
+	for _, l := range replacedVersions(standingOps(p.viewOps, p.replacements)) {
 		keeps, err := p.replacedStays(ctx, l)
 		if err != nil {
 			return err
@@ -153,6 +150,9 @@ func (p *pass) sendReplaced(ctx context.Context) error {
 // replacedStays sends a version the view replaced to the trash of its disk, or says that it stays, a version of its
 // own, as no replacement of the view's.
 func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) {
+	if p.takenOut(l.disk) {
+		return p.lostReplaced(ctx, l)
+	}
 	st, away, err := p.findVersion(ctx, l, l.key)
 	if err != nil {
 		return false, err
@@ -199,12 +199,44 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 		}
 		p.replacedOps = append(p.replacedOps, op)
 	}
-	// It went through the view, as what the replacement sent to the trash itself.
+	p.wentReplaced(l)
+	return false, nil
+}
+
+// lostReplaced is replacedStays for a version on a disk failed or out of the pool, which no look reads any more: once the
+// last is where the view left it, or the view deleted it, that version reads there as one sent to the trash
+// (carriedOut), and its file is deleted on the other disks.
+func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
+	if last := l.last(); !last.deleted && !p.takenOut(last.disk) {
+		there, away, err := p.findVersion(ctx, last, "")
+		if err != nil {
+			return false, err
+		}
+		if away {
+			l.waits = true
+			return false, nil
+		}
+		if there == nil {
+			return true, nil
+		}
+	}
+	if p.replacedLost == nil {
+		p.replacedLost = map[int64]map[string]bool{}
+	}
+	if p.replacedLost[l.by] == nil {
+		p.replacedLost[l.by] = map[string]bool{}
+	}
+	p.replacedLost[l.by][l.disk] = true
+	p.wentReplaced(l)
+	return false, nil
+}
+
+// wentReplaced records that a version went through the view, as what its replacement sent to the trash itself.
+func (p *pass) wentReplaced(l *viewVersion) {
 	if l.key != "" {
 		p.throughView[l.disk+"\x00"+l.key] = max(p.throughView[l.disk+"\x00"+l.key], l.atNS)
 	}
 	p.trashedAt[l.disk+"\x00"+l.name] = max(p.trashedAt[l.disk+"\x00"+l.name], l.atNS)
-	return false, nil
 }
 
 // sendVersion sends to the trash of its disk the file a look just found at a name, and says what became of it.
