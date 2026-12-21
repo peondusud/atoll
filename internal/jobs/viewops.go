@@ -449,8 +449,16 @@ func (p *pass) backRenames(ctx context.Context, d *config.Disk, handle *ops.Disk
 		if !p.session.Writable(d.ID) {
 			return nil
 		}
+		made := p.folderRenames
 		if err := p.runFolderJob(ctx, d, handle, &jobs[i]); err != nil {
 			return err
+		}
+		// One it could not make yet, as a copy below the old name whose file's path another file holds, which this pass
+		// may send to the trash, is the next pass's, at once when this one took something further (nextGoesOn; specs.md
+		// §15.12; conformance/models/README.md, flaw 151, the maintainer's remedy of 2026-12-21, "rename at once").
+		// Before, the passes came to rest, and the disk kept the folder at its old name until the rescan.
+		if p.folderRenames == made {
+			p.waits = true
 		}
 	}
 	return nil

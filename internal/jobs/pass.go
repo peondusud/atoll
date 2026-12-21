@@ -320,6 +320,9 @@ type pass struct {
 	// trash, and waits that a file it read still waits for what another pass may give it once this one is over: both,
 	// and the next pass is asked for at once (asksNext).
 	moved, waits bool
+	// folderRenames counts the folders this pass renamed (runFolderJob): a rename of a disk that missed a folder's rename
+	// of the view, which it could not make yet, waits (backRenames).
+	folderRenames int
 	// decidedNow holds the files this pass decided something of, and recorded it.
 	decidedNow map[int64]bool
 	// renamedNow holds the files a copy of which a rename of this pass took to its file's name, or found there.

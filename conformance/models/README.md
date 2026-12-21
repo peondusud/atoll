@@ -1195,6 +1195,19 @@ The candidates: (a) **"two files"**, recommended, as for flaw 145: the view's jo
 
 No model needs a change: `ViewNames.tla` makes no file through the view, and `Replication.tla` has one name by file.
 
+### Flaw 151, 2026-12-21: a folder's rename the view missed on a disk waits for the rescan
+
+Found by the random test of the passes (seed 73580), and in v0.1.1 too.
+
+1. Through the view, Shows/A (on t1 and t3) is renamed Shows/C: the rename goes through on t1 and fails on t3 with an I/O error, the view answering the caller as done.
+2. Through the view, Shows/C/h.mkv is saved: a temporary file made on t2, then renamed onto h.mkv, which sends t1's copy of the film to its trash.
+3. The pass that takes the save in decides the film's old copy on t3, at Shows/A/h.mkv, gone to the trash, and records the save. It tries to rename t3's Shows/A to Shows/C, as flaw 23's remedy makes a rename a disk missed, but cannot yet: the film's copy below it would land at Shows/C/h.mkv, which the save holds (`landsBadly`). That same pass then sends that copy to the trash, and asks for no other pass.
+4. The passes come to rest, and t3 keeps Shows/A, empty, which mergerfs presents, until the next whole pass, the rescan, which renames it. Nothing is lost.
+
+The candidates: (a) **"rename at once"**, recommended: the pass that takes the view's rename in makes it on the disks that missed it, or asks for the next pass at once to do so, as for observation 35; (b) a limit, the empty folder waiting for the rescan. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 15:40 UTC), in specs.md §15.12 (The next pass, at once) and in the code: a rename of a disk that missed a folder's rename of the view (`backRenames`) that the pass could not make yet says that something waits (`pass.waits`), and a pass that took something further asks for the next at once (`nextGoesOn`), which makes it. `TestAFolderRenameTheViewMissedOnADiskIsMadeThereAtOnce` (`internal/jobs/viewfoldermissed_test.go`), failing before. A choice made alone: line 277 of `CONFIRM.md`.
+
+No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
+
 ### Observation 35, 2026-12-20: a scoped pass leaves the file it renamed short of a copy until the rescan
 
 Found by the random test (seed 24261), then reduced. A film renamed through the view onto another on one disk, which then leaves the pool, `retired`, while a third disk's copy of the film was removed directly: the passes that follow, each limited to what may have changed (specs.md §15.13), decide the other film deleted, then the rename, and take it to the disk left; none of them plans the film at its new name, which none of their looks read, so that its replica, the film short of a copy since its disk left, waited for the next whole pass, the rescan. Nothing is lost.

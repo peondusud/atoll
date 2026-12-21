@@ -490,6 +490,7 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	}
 	p.session.MarkChanged()
 	p.session.Left(d.ID, job.From)
+	p.folderRenames++
 	p.record(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeRenamed})
 	return nil
 }
