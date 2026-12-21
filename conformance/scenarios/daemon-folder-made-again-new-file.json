@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.10, \u00a715.12",
-  "description": "The same, with a new file in the folder made again: it gets no row until the folder is decided, as it would otherwise read as a copy left below the old name, and the folder would wait for good.",
+  "description": "The same, with a new file in the folder made again: it gets no row until the folder is decided, as it would otherwise read as a copy left below the old name, and the folder would wait for good. The pass that decides the folder asks for the next at once, which takes the new file in (the maintainer, 2026-12-19, \"next pass at once\"; specs.md \u00a715.13).",
   "disks": [
     {
       "id": "t1",
@@ -170,7 +170,7 @@
         ],
         "guards": [],
         "waiting": 0,
-        "next_due": null
+        "next_due": "2026-01-01T00:01:30.000000000Z"
       }
     },
     {

@@ -2737,11 +2737,14 @@ func (p *pass) findWaits(ctx context.Context) error {
 			return err
 		}
 		edited = append(edited, found...)
-		changed, err := p.leftChanged(ctx, id)
+		// What the look found and the catalog does not hold: the disk is looked at again (WaitDisks). The next pass comes
+		// at once only for a change this pass left behind its file's rename or deletion (leftChanged): one that waits for
+		// settle, for a guard's answer, or that Atoll's own operation of this pass took further, has its own time.
+		changed, err := p.leftUnheld(ctx, id)
 		if err != nil {
 			return err
 		}
-		p.waits = p.waits || len(edited) > 0 || changed
+		p.waits = p.waits || len(edited) > 0 || p.leftChanged(id)
 		if p.partial[id] {
 			// What waits there is at names this look read: the next pass reads those again, not the whole disk.
 			if err := p.lookAgainAt(ctx, id, edited); err != nil {
@@ -2764,10 +2767,19 @@ func (p *pass) findWaits(ctx context.Context) error {
 	return nil
 }
 
-// leftChanged says that a look of this pass found a copy changed, on a disk, whose row does not hold what it found: a
-// rename or a deletion of its file goes first, or what an earlier change of it left to do, and the change is the next
-// pass's (specs.md §15.4; flaw 120).
-func (p *pass) leftChanged(ctx context.Context, id string) (bool, error) {
+// leftChanged says that a look of this pass found a copy changed, on a disk, of a file this pass decided something else
+// of and not the change: a rename or a deletion of its file goes first, and the change is the next pass's (specs.md
+// §15.4; flaw 120).
+func (p *pass) leftChanged(id string) bool {
+	return slices.ContainsFunc(p.seen[id], func(s watch.CopySeen) bool {
+		return p.decidedNow[s.FileID] && (s.Verdict == solver.VerdictEdited || s.Verdict == solver.VerdictReplaced) && !p.decidedFiles[s.FileID]
+	})
+}
+
+// leftUnheld says that a look of this pass found a copy changed, on a disk, whose row does not hold what it found: one
+// that waits for settle, for its read or for a guard's answer, what a rename or a deletion of its file left to the next
+// pass, or a change Atoll's own operation took further since; a later look sees it again (specs.md §15.13).
+func (p *pass) leftUnheld(ctx context.Context, id string) (bool, error) {
 	for i := range p.seen[id] {
 		s := &p.seen[id][i]
 		if s.Verdict != solver.VerdictEdited && s.Verdict != solver.VerdictReplaced {

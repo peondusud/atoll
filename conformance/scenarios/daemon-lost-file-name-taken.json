@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md §15.12, §18",
-  "description": "Two names that only a disk failed and taken out of the pool held: a file renamed directly to the first takes it, as a new file of another size put at the second does, neither path-taken nor in conflict with a file nobody can read. The file lost beside them, whose name nothing takes, stays in the catalog, unavailable (flaw 138).",
+  "description": "Two names that only a disk failed and taken out of the pool held: a file renamed directly to the first takes it, as a new file of another size put at the second does, neither for good path-taken nor in conflict with a file nobody can read. The file lost beside them, whose name nothing takes, stays in the catalog, unavailable (flaw 138). The pass whose clock lets the rename go decides that the file lost leaves its name, and the rename path-taken, asking for the next pass at once, which gives the name to the rename (propagation.json).",
   "disks": [
     {
       "id": "t1",
@@ -125,6 +125,48 @@
     {
       "do": "advance",
       "by": "1h"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "B/h.mkv",
+            "decision": "gone"
+          },
+          {
+            "path": "F/g.mkv",
+            "decision": "path-taken",
+            "to": "B/h.mkv"
+          }
+        ],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": "2026-10-26T14:01:00.000000000Z"
+      }
     },
     {
       "do": "atoll",
