@@ -1210,6 +1210,19 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Flaw 152, 2026-12-21: a modification that waited on a stale copy waits for the rescan once that copy goes
+
+Found by the random test of the passes (seed 81545), and in v0.1.1 too.
+
+1. A file on t1, t2 and t3, `replicas = 1`, is changed on t1 while t2 is away. A pass decides the modification by its size alone, nothing read, so that the file has no hash: t2's copy is stale, its trash job waiting for t2, t3's surplus goes to the trash, and a replica to t3 is queued.
+2. The file is changed on t1 again, to the same size, while that pass runs, before the replica is made: the replica ends `changed`.
+3. t2 is back. The next pass finds t1's copy changed, of the file's size: with no hash, it needs a copy in sync to compare the change with, and the only other copy is stale. The modification waits. That pass then sends t2's stale copy to the trash, which would let the change be decided, as no other copy is left to compare with, and the replica ends `changed` again.
+4. The pass asks for no other: the passes come to rest, and the file's new version stays in one copy until the next whole pass, the rescan. Nothing is lost.
+
+The candidates: (a) **"next pass at once"**, recommended: a modification that waits for a copy a job of the same pass then changes counts as a file that still waits, and the pass asks for the next one at once, which decides the change and makes the replica; (b) a limit, the change waiting for the rescan. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 16:56 UTC), in specs.md §15.12 (The next pass, at once) and in the code: a file whose modification waited in a pass, of which a job of that pass then sent a stale copy to the trash or made a copy, makes the pass one that took something further while a file still waits (`gaveToAWait`, `internal/jobs/modify.go`); the next pass looks at the changed copy again, as any change a row does not hold. `TestAModificationThatWaitedGoesOnOnceAJobOfItsFileRan` (`internal/jobs/modwaits_test.go`), failing before, through the view and directly.
+
+No model needs a change: no model has a pass at rest, nor a modification decided by size alone.
+
 ### Observation 36, 2026-12-21: a copy replaced by a link, the last source, holds its replica for good
 
 Found by the random test of the passes (seed 61305), and in v0.1.1 too. A file on t1 and t3, at one replica: on t3, a user replaces the copy directly by a symbolic link, which §15.4's limit only reports, the copy still counting; then t1 fails, or leaves the pool. The plan wants a replica on t2, from t3, the only source left; the copy finds a link there, no other copy to read from (flaw 129's "another source"), and ends `changed` at each pass, for good. The file's content went with t1, which keeps it.

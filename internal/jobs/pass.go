@@ -323,6 +323,8 @@ type pass struct {
 	// notFiles holds, by disk, the files whose copy this pass's walk found replaced by what is no regular file, and
 	// nowhere else, kept once the walks' findings go for the plan (forgetReplacedSource).
 	notFiles map[string]map[int64]bool
+	// modWaited holds the files whose modification waited in this pass for a copy of theirs (gaveToAWait).
+	modWaited map[int64]bool
 	// folderRenames counts the folders this pass renamed (runFolderJob): a rename of a disk that missed a folder's rename
 	// of the view, which it could not make yet, waits (backRenames).
 	folderRenames int

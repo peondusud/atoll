@@ -286,6 +286,10 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	if d.Kind == solver.ModWait {
 		p.unsettle(in)
+		if p.modWaited == nil {
+			p.modWaited = map[int64]bool{}
+		}
+		p.modWaited[f.ID] = true
 	}
 	if d.Kind == solver.ModNone {
 		p.decidedFile(f.ID)
@@ -307,6 +311,17 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	// What the change made of it says whether another file that waits for its name may have it.
 	p.moved = true
 	return nil
+}
+
+// gaveToAWait says that a job of this pass changed a copy of a file whose modification waited in it, for a copy in sync
+// to compare its change with: a stale copy that went to the trash, or a copy made. That file still waits, and the pass
+// took something further, so that the next pass comes at once and decides it (specs.md §15.12; flaw 152 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "next pass at once"). Before, the passes came to
+// rest, and the change waited for the rescan, its version in one copy.
+func (p *pass) gaveToAWait(fileID int64, outcome string) {
+	if p.modWaited[fileID] && (outcome == trash.OutcomeTrashed || outcome == OutcomeReplicated) {
+		p.waits, p.moved = true, true
+	}
 }
 
 // recordVersions records what each changed copy of a file nothing is decided of holds now, as a look finds it. Of a file

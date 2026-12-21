@@ -79,6 +79,7 @@ func (p *pass) copies(ctx context.Context) error {
 		}
 		p.ranFile(job.FileID)
 		p.record(Operation{Disk: job.Dst, Kind: KindReplicate, Path: job.Path, Source: job.Src, Outcome: outcome})
+		p.gaveToAWait(job.FileID, outcome)
 		if outcome == trash.OutcomeChanged {
 			if err := p.forgetReplacedSource(ctx, job); err != nil {
 				return err

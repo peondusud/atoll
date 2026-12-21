@@ -1241,6 +1241,7 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		}
 	}
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
+	p.gaveToAWait(job.FileID, outcome)
 	return nil
 }
 
