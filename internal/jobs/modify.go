@@ -206,7 +206,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		if kind == solver.ModWait {
 			p.unsettle(in)
 		}
-		if kind == solver.ModNone {
+		if kind == solver.ModNone && !p.changeLeft(f) {
 			p.decidedFile(f.ID)
 		}
 		return err
@@ -291,7 +291,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		p.modWaited[f.ID] = true
 	}
-	if d.Kind == solver.ModNone {
+	if d.Kind == solver.ModNone && !p.changeLeft(f) {
 		p.decidedFile(f.ID)
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
@@ -311,6 +311,25 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	// What the change made of it says whether another file that waits for its name may have it.
 	p.moved = true
 	return nil
+}
+
+// changeLeft says that a copy of a file this pass's look found changed sits in no row of that file any more: a decision of
+// this pass, a rename of the file, left it at its name, a file of its own. Its change is left to the next pass, which
+// comes at once (leftChanged; specs.md §15.12, flaw 120's "next pass at once"); the file is not one whose change this
+// pass decided. Before, it was: the passes came to rest, and the change, a save the view made, waited for the rescan,
+// its version in one copy (the random test of the passes, seed 80349).
+func (p *pass) changeLeft(f *catalog.FileRow) bool {
+	for disk, list := range p.seen {
+		if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk }) {
+			continue
+		}
+		if slices.ContainsFunc(list, func(s watch.CopySeen) bool {
+			return s.FileID == f.ID && (s.Verdict == solver.VerdictEdited || s.Verdict == solver.VerdictReplaced)
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // gaveToAWait says that a job of this pass changed a copy of a file whose modification waited in it, for a copy in sync
