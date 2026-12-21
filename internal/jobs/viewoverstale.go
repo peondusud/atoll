@@ -7,6 +7,7 @@ import (
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/solver"
+	"github.com/peondusud/atoll/internal/view"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -34,9 +35,51 @@ func (p *pass) presentedWhen(path string, id int64) string {
 // through the view, made the save another file's, and the rename that followed it ended changed until the net.
 func (p *pass) replacedFile(v *catalog.ViewOp, id int64, path string) bool {
 	if v.Presented.Valid {
+		if v.Presented.Int64 == 0 {
+			return p.adopted[v.ID] == id && id != 0
+		}
 		return v.Presented.Int64 == id
 	}
 	return p.presentedWhen(path, v.ID) == v.Path2
+}
+
+// adoptedOf gives, of each replacement of the view not taken in that journaled no file of the catalog presented, the
+// file a pass took in since what it presented as a copy of: what the view presented at the name it landed on was its
+// own, on the replacement's own disk, as the operations of the view before it say, which it sent to the trash there; a
+// pass that took that inode in since as a copy of a file, at that name, as a file made again, made it that file (specs.md
+// §21.2; flaw 156 of conformance/models/README.md, the maintainer's remedy of 2026-12-21, "by the inode"). Before, a
+// save through the view onto a file the view had made at a name, which a pass took in as that name's file made again,
+// read as replacing another file, and the copy it replaced as gone: the file held one copy, its replica changed at
+// every pass.
+func (p *pass) adoptedOf(ctx context.Context) (map[int64]int64, error) {
+	var out map[int64]int64
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		key := sentToTrash(v)
+		if v.Kind != catalog.ViewReplace || v.Folder || !v.Presented.Valid || v.Presented.Int64 != 0 || key == "" || v.TrashDisk() != v.Disk {
+			continue
+		}
+		before := make([]view.Op, 0, i)
+		for j := range p.viewOps[:i] {
+			before = append(before, view.OpOf(&p.viewOps[j]))
+		}
+		if s := view.Resolve(before, v.Path2); s.Kind != view.FromDisk || s.Disk != v.Disk {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, p.db, v.Disk, []string{key})
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		for _, k := range known {
+			if k.Path == v.Path2 {
+				if out == nil {
+					out = map[int64]int64{}
+				}
+				out[v.ID] = k.FileID
+			}
+		}
+	}
+	return out, nil
 }
 
 // replacedByView says that what a look found at a copy's place, of the inode key, is the file a replacement of the

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/peondusud/atoll/internal/catalog"
@@ -75,10 +76,14 @@ func (t *Tree) Lookup(ctx context.Context, path string) (*Node, error) {
 // FileAt gives the file of the catalog the view presents at a path, its files.id, 0 when it presents none there, or
 // what it made itself (specs.md §21.2; flaw 148 of conformance/models/README.md, the maintainer's remedy of 2026-12-21,
 // "journal the file presented"), which a replacement journals: the file the catalog's rows present there; or, where an
-// operation of the view decides what the path presents, the file it carried there, along the operations before it. A
-// file renamed there is the file renamed; one renamed onto it too, unless the view made it itself, as the temporary
-// file of a save, which leaves the file it replaced at that name, in a version of its own; one written or given an
-// extended attribute there stays the file it was; anything made, linked or moved there for room is the view's own.
+// operation of the view decides what the path presents, the file whose copy the disk it presents from holds there, by
+// its inode, the catalog's copy of that disk with that file key (flaw 156, the maintainer's remedy of 2026-12-21, "by
+// the inode"). Where the catalog knows no copy by that inode, or that disk cannot be looked at now, it is the file the
+// operation carried there, along the operations before it: a file renamed there is the file renamed; one renamed onto
+// it too, unless the view made it itself, as the temporary file of a save, which leaves the file it replaced at that
+// name, in a version of its own; one written or given an extended attribute there stays the file it was; anything
+// made, linked or moved there for room is the view's own. Before, the operations alone said it, and a rename of the
+// view left planned by an error, which never ran, made the save that followed it another file's.
 func (t *Tree) FileAt(ctx context.Context, path string) (int64, error) {
 	disks, err := t.disks(ctx)
 	if err != nil {
@@ -97,6 +102,9 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) 
 	case Absent:
 		return 0, nil
 	case FromDisk:
+		if id, err := t.fileByKey(ctx, s.Disk, path); err != nil || id != 0 {
+			return id, err
+		}
 		if s.Via == 0 {
 			return 0, nil
 		}
@@ -123,6 +131,35 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) 
 		return 0, err
 	}
 	return n.FileID, nil
+}
+
+// fileByKey gives the file of the catalog whose copy a disk holds at a path, by the inode a look finds there: the copy
+// of that disk the catalog knows by that file key, of the same birth time where both are known, as an inode reused is
+// another file's; the one the catalog places at that path where two have that key. It gives 0 where the disk holds no
+// regular file there, where the catalog knows none or two at other paths, and where the disk cannot be looked at now.
+func (t *Tree) fileByKey(ctx context.Context, disk, path string) (int64, error) {
+	var st fsx.Stat
+	found := false
+	err := t.roots.Root(disk, func(root fsx.Dir) error {
+		return walk(root, path, func(dir fsx.Dir, name string) error {
+			s, err := dir.Stat(name)
+			if err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			st, found = s, true
+			return nil
+		})
+	})
+	if err != nil || !found || st.Kind != fsx.KindFile {
+		return 0, nil
+	}
+	born, hasBorn, bornErr := solver.CreationTimeNS(st.Birth.Sec, st.Birth.Nsec)
+	hasBorn = hasBorn && st.HasBirth && bornErr == nil
+	id, err := catalog.FileOfKey(ctx, t.db, disk, path, strconv.FormatUint(st.Ino, 10), born, hasBorn)
+	if err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	return id, nil
 }
 
 // present says what a path presents from what it resolves to: from the catalog, the rows at the first of its paths

@@ -211,7 +211,10 @@ type pass struct {
 	unreplacedAt map[string]bool
 	// leftFor holds, by disk and inode, the copies a replacement of the view sent to the trash that were no copies of the
 	// file it replaced: gone, and no change nor deletion of their file (leftForAnother; flaw 145).
-	leftFor   map[string]bool
+	leftFor map[string]bool
+	// adopted holds, by their id, the replacements of the view that journaled no file of the catalog presented, as what
+	// the view presented there was its own, which a pass took in since as a file's copy: that file (adoptedOf; flaw 156).
+	adopted   map[int64]int64
 	viewSince int64
 	// replaced holds the versions the view replaced on other disks than its replacements', and replacedOps what the pass
 	// did of them before its walks (sendReplaced).

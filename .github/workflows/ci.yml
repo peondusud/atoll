@@ -35,8 +35,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The tests with the race detector, in four parts (test/ci/race.sh): every package but internal/jobs, then
-  # internal/jobs's tests shared out, as one runner's 45 minutes no longer hold them all.
+  # The tests with the race detector, in six parts (test/ci/race.sh): every package but internal/jobs, then
+  # internal/jobs's tests shared out in five, as one runner's 45 minutes no longer hold them all (2026-12-21: in three,
+  # one ran 43 minutes, and another, on the next commit, past its 45).
   race-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -47,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +62,7 @@ jobs:
           restore-keys: go-race-${{ runner.arch }}-
       - run: make test-race
         env:
-          RACE_PART: ${{ matrix.part }}/4
+          RACE_PART: ${{ matrix.part }}/6
 
   # The check the branch's protection asks for, by its name: it passes only when every part did, and fails, rather than
   # being skipped, when one did not.

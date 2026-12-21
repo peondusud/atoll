@@ -49,7 +49,11 @@ type Look func(ctx context.Context, disk, path string) (*Node, bool, error)
 // 2026-11-24). apart names those among them done on a disk never read again, which the operations before them are
 // compared without: what they left went with that disk, or is on the others, where the catalog alone presents it.
 // Before, the view presented the name from that disk, no look reads it, and neither they nor any operation before them
-// there were taken in: the view hid what the other disks hold at that name, for good (flaw 134).
+// there were taken in: the view hid what the other disks hold at that name, for good (flaw 134). One of those is taken
+// in even where an operation before it waits at the name of a file in conflict, which stands until someone resolves
+// it: the view presents nothing of its own, and laid over the others it presented that name from a disk never read
+// again, which answered an error until the conflict was resolved (flaw 155, the maintainer's remedy of 2026-12-21, "as
+// flaw 132"). Any other wait holds it back, as a pass reads from it, while it is open, what it left on the others.
 func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot, apart map[int64]bool) ([]int64, error) {
 	t := &Tree{db: db, cacheInView: cacheInView}
 	disks, err := t.disks(ctx)
@@ -66,7 +70,9 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	if t.unheld, err = unheldOf(ctx, db, open); err != nil {
 		return nil, err
 	}
-	var held []string
+	// held holds the paths of the operations not taken in, and hard those of them not at the name of a file in
+	// conflict, which alone hold back an operation done on a disk never read again (flaw 155).
+	var held, hard []string
 	var taken []int64
 	for i := range open {
 		v := &open[i]
@@ -74,8 +80,12 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 		if v.Path2 != "" {
 			paths = append(paths, v.Path2)
 		}
+		holding := held
+		if apart[v.ID] {
+			holding = hard
+		}
 		blocked := slices.ContainsFunc(paths, func(p string) bool {
-			return slices.ContainsFunc(held, func(h string) bool { return at(p, h) || at(h, p) })
+			return slices.ContainsFunc(holding, func(h string) bool { return at(p, h) || at(h, p) })
 		})
 		ok := !blocked && v.State == catalog.OpDone && (!v.Folder || walkedAll)
 		compare := paths
@@ -94,11 +104,34 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 		}
 		if ok {
 			taken = append(taken, v.ID)
-		} else {
-			held = append(held, paths...)
+			continue
+		}
+		held = append(held, paths...)
+		if len(apart) == 0 {
+			continue
+		}
+		conflict, err := t.atConflict(ctx, paths)
+		if err != nil {
+			return nil, err
+		}
+		if !conflict {
+			hard = append(hard, paths...)
 		}
 	}
 	return taken, nil
+}
+
+// atConflict says whether one of an operation's paths is the name of a file the catalog holds in conflict, which stands
+// until someone resolves it: what it holds back at its paths, an operation done on a disk never read again passes
+// (TakenIn; flaw 155).
+func (t *Tree) atConflict(ctx context.Context, paths []string) (bool, error) {
+	rows, err := catalog.ViewRowsOf(ctx, t.db, paths)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return rows[p].File != nil && rows[p].File.State == string(solver.StateConflict)
+	}), nil
 }
 
 // carriedOn gives the paths of a file's operation of the view and each place the later folders' renames of the view

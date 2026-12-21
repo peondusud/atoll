@@ -279,8 +279,12 @@ func TakeBack(ctx context.Context, db *sql.DB, nowNS, fileID int64, disk string)
 		if err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return fmt.Errorf("copy on %q: no stale copy to take back (%d, %v)", disk, n, err)
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("copy on %q: %w", disk, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("copy on %q: %d stale copies to take back", disk, n)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE files SET blake3 = NULL, updated_ns = ?3,
 			size = (SELECT size FROM copies WHERE file_id = ?1 AND disk_id = ?2),

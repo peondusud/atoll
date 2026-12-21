@@ -35,6 +35,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	}
 	p.throughView, p.trashedAt = throughViewOf(standingOps(open, p.replacements))
 	p.unreplacedAt = unreplacedOf(open, p.replacements)
+	if p.adopted, err = p.adoptedOf(ctx); err != nil {
+		return err
+	}
 	if len(p.throughView)+len(p.trashedAt) > 0 {
 		if p.asideStates, err = p.diskStates(ctx); err != nil {
 			return err

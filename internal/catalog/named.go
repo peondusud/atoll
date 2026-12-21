@@ -134,6 +134,43 @@ func KnownCopiesByKey(ctx context.Context, db *sql.DB, disk string, keys []strin
 	return out, nil
 }
 
+// FileOfKey gives the file whose copy on a disk has an inode, its files.id, 0 for none: of the copies of that disk with
+// that file key, but one to be made, those of the same birth time where both are known, an inode reused being another
+// file's; the one placed at path where there are several, and none when none of them is (Tree.FileAt).
+func FileOfKey(ctx context.Context, db *sql.DB, disk, path, key string, bornNS int64, hasBorn bool) (int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT c.file_id, COALESCE(c.old_lpath, f.lpath), c.btime_ns
+		FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ? AND c.file_key = ? AND c.state <> 'pending' ORDER BY c.file_id`, disk, key)
+	if err != nil {
+		return 0, fmt.Errorf("copies of %q: %w", disk, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	var at int64
+	for rows.Next() {
+		var id int64
+		var place []byte
+		var btime sql.NullInt64
+		if err := rows.Scan(&id, &place, &btime); err != nil {
+			return 0, fmt.Errorf("copies of %q: %w", disk, err)
+		}
+		if hasBorn && btime.Valid && btime.Int64 != bornNS {
+			continue
+		}
+		ids = append(ids, id)
+		if string(place) == path {
+			at = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("copies of %q: %w", disk, err)
+	}
+	if len(ids) == 1 {
+		return ids[0], nil
+	}
+	return at, nil
+}
+
 // CopiesPlacedAt gives the copies of a disk the catalog places at a path (CopyPlacedOn), but for one to be made there.
 func CopiesPlacedAt(ctx context.Context, db *sql.DB, disk, path string) ([]KnownCopy, error) {
 	var out []KnownCopy
