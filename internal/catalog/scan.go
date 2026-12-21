@@ -196,15 +196,18 @@ type MadeAgain struct {
 // WriteWalk writes what the walk of one disk found, in one transaction, so a walk is written whole
 // or not at all (specs.md §15.10). Files new to the catalog take their ids in the order given. A
 // copy of another size than its file makes that file a conflict, but for the file made again, which it gives back,
-// by the order of the copies given (MadeAgain).
-func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) ([]MadeAgain, error) {
-	var again []MadeAgain
+// by the order of the copies given (MadeAgain), and for a copy at a name the view renamed its file away from, which it
+// leaves with no row (Written).
+func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) (*Written, error) {
+	out := &Written{}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		// A transaction tried again starts over.
+		out.Again, out.NoRow = nil, nil
 		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
 		if err != nil {
 			return err
 		}
-		if err := writeCopies(ctx, tx, disk, nowNS, looked, w.Copies, &again); err != nil {
+		if err := writeCopies(ctx, tx, disk, nowNS, looked, w.Copies, out); err != nil {
 			return err
 		}
 		if err := writeClocks(ctx, tx, disk, nowNS, w.Clocks); err != nil {
@@ -221,7 +224,18 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 	if err != nil {
 		return nil, fmt.Errorf("walk of %q: %w", disk, err)
 	}
-	return again, nil
+	return out, nil
+}
+
+// Written is what WriteWalk says of the copies it wrote: the files made again (MadeAgain), and in NoRow, in the order
+// given, the names of the copies new to their disk it left with no row, as Atoll's own view renamed the file at that
+// name, or a folder above it, away by an operation no pass took in yet: such a copy is another file, which the next
+// pass, at once, records at that name once the rename is taken in (the maintainer, 2026-12-21, "two files", flaw 150
+// of conformance/models/README.md; specs.md §15.10). Before, it joined the file renamed away, still at that name in the
+// catalog, of another size a conflict.
+type Written struct {
+	Again []MadeAgain
+	NoRow []string
 }
 
 // DisksWithGoneCopies gives the disks holding a copy whose row says it went or moved, by id: the clock of each runs
@@ -312,14 +326,16 @@ const lostFileSQL = `SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND s
 
 // writeCopies records copies new to their disk. Given again, a walk's, it takes the file made again for a change of it,
 // which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
-func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, again *[]MadeAgain) error {
+func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, out *Written) error {
 	// The file's state says whether it is in conflict, or corrupt, which holds the conflict (specs.md §4), and the jobs
 	// whether its deletion is decided and waits for a trash job (made-again-replaces); or the view's journal, whether it
 	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
 	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
 	// (the view's journal, flaw 107), whatever put it there, a file made, moved there for room, renamed or linked; or
 	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133); or
-	// one that replaced it elsewhere on this disk and the view brought back there since (carriedSave, flaw 149).
+	// one that replaced it elsewhere on this disk and the view brought back there since (carriedSave, flaw 149). Of none
+	// of these, the view's journal may say it renamed that file away, and no pass took that in yet: this copy is another
+	// file, which waits with no row (Written, flaw 150). Only a walk's copies, out given, are read so.
 	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL)
@@ -400,14 +416,24 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			}
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
-			made = again != nil && leaving
-			if !made && again != nil && settled {
+			made = out != nil && leaving
+			if !made && out != nil && settled {
 				if made, err = carriedSave(ctx, tx, disk, id, c.Path, c.FileKey); err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
 				}
 			}
+			if !made && out != nil {
+				away, err := renamedAway(ctx, tx, c.Path)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if away {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			lost := false
-			if !made && again != nil {
+			if !made && out != nil {
 				if err := tx.QueryRowContext(ctx, lostFileSQL, id).Scan(&lost); err != nil {
 					return fmt.Errorf("%q: copies: %w", c.Path, err)
 				}
@@ -453,7 +479,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			if _, err := addAgain.ExecContext(ctx, id, disk, c.Nlink, c.Size, c.MtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID); err != nil {
 				return fmt.Errorf("%q: copy: %w", c.Path, err)
 			}
-			*again = append(*again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
+			out.Again = append(out.Again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
 			continue
 		}
 		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID, looked); err != nil {
@@ -461,6 +487,31 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		}
 	}
 	return nil
+}
+
+// renamedAway says that Atoll's own view renamed the file at a name, or a folder above it, away: a rename or a
+// replacement from that name, done, that no pass took in yet (flaw 150). One only planned moved nothing.
+func renamedAway(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT lpath, folder FROM view_ops WHERE kind IN ('rename', 'replace') AND state = 'done' AND taken_ns IS NULL
+		AND (lpath = ? OR folder)`, []byte(path))
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var from []byte
+		var folder bool
+		if err := rows.Scan(&from, &folder); err != nil {
+			return false, fmt.Errorf("view journal: %w", err)
+		}
+		if !folder && string(from) == path || folder && strings.HasPrefix(path, string(from)+"/") {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return false, nil
 }
 
 // carriedSave says that a copy a walk found at a file's path, new to its disk, is a save of that file the view made

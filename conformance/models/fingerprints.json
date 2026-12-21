@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "9ea0bddb376f1a638a108c7b498e4c751f3f3fe778ce74fa42e51b89100ce8b7"
+      "sha256": "4eb05a12f84b55f3e2e9b1c2eead6f0c60341581ead78398fa9e889069adb232"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "b79ca05cf76c468bd2978ed111b1d48f4b2da2682330d26b65babc83f1e44230"
+      "sha256": "f69d8a11a51788887e2b1a45c8953f9637991a99f5ed5a361f61e14fdf2db2d8"
     },
     {
       "section": "15.13",

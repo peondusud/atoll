@@ -1182,6 +1182,19 @@ The candidates: (a) **"follow the save"**, recommended: the view's journal says 
 
 No model needs a change: `ViewNames.tla` makes no file through the view, and `Replication.tla` has one name by file.
 
+### Flaw 150, 2026-12-21: a new file saved through the view at a name it renamed away joins the file renamed
+
+Found by the random test of the passes (seed 73118), and in v0.1.1 too, in its simplest form.
+
+1. Through the view, the film h.mkv (on t2 and t3) is renamed onto g.mkv (on t1 and t2): g's copies go to the trash, h's copy on t2 takes g's name, and t3, behind, still holds the film at h.mkv.
+2. Through the view, g.mkv is deleted.
+3. Through the view, a new file is saved as h.mkv: the view presents nothing there, so it is made on t1, which held no copy of the film (flaw 106's rule, "elsewhere").
+4. The walk of t1 finds at h.mkv a copy where t1 has no row, of another size than the film the catalog still holds there: a conflict between the new file and the film's old copy on t3, which the user has to resolve, though one person did all of it through the view alone. In the seed's longer form, a second save during the pass that takes the first in ended the same.
+
+The candidates: (a) **"two files"**, recommended, as for flaw 145: the view's journal says h.mkv was renamed away, then deleted; the new h.mkv is a file of its own, and the film's copies follow the rename, then the deletion, to the trash; (b) a limit, the conflict resolved by `atoll conflicts resolve`. Nothing is lost either way. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 15:40 UTC), in specs.md §15.10 and in the code: `catalog.writeCopies` gives no row to a copy new to its disk at a name the view renamed a file, or a folder above it, away from, by an operation `done` that no pass has taken in, on any disk (`renamedAway`), and gives its name back (`Written.NoRow`); the walk reports it with no row (`watch.Report.NoRow`), and the pass that takes the rename in asks for the next at once, which records it. Tests: `TestAFileSavedThroughTheViewAtANameItRenamedAwayIsAFileOfItsOwn` (`internal/jobs/viewrenamedaway_test.go`), three forms, two failing before (the third, to a free name, guards the rule's reach); `TestACopyAtANameTheViewRenamedAwayWaitsWithNoRow` (`internal/catalog/renamedaway_test.go`), nine cases. Choices made alone: line 276 of `CONFIRM.md`.
+
+No model needs a change: `ViewNames.tla` makes no file through the view, and `Replication.tla` has one name by file.
+
 ### Observation 35, 2026-12-20: a scoped pass leaves the file it renamed short of a copy until the rescan
 
 Found by the random test (seed 24261), then reduced. A film renamed through the view onto another on one disk, which then leaves the pool, `retired`, while a third disk's copy of the film was removed directly: the passes that follow, each limited to what may have changed (specs.md §15.13), decide the other film deleted, then the rename, and take it to the disk left; none of them plans the film at its new name, which none of their looks read, so that its replica, the film short of a copy since its disk left, waited for the next whole pass, the rescan. Nothing is lost.

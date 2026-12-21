@@ -466,14 +466,18 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	}
 	if look.Write {
 		found.StampNS = stamp
-		again, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
+		written, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
+		// A copy at a name the view renamed its file away from, which no pass took in yet, is another file: it waits with
+		// no row, and the next pass, at once, records it once the rename is taken in (flaw 150).
+		r.NoRow = append(r.NoRow, written.NoRow...)
+		r.New -= len(written.NoRow)
 		// The file made again at the path of one whose deletion waits is a change of that file, which the pass decides
 		// once due, as it does an atomic save's: what it looks at is a copy replaced by a regular file, at the change
 		// time the walk found (made-again-replaces; specs.md §15.10).
-		for _, a := range again {
+		for _, a := range written.Again {
 			r.Seen = append(r.Seen, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
 		}
 	}
