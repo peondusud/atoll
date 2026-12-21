@@ -1694,14 +1694,20 @@ func (p *pass) leftRemovalAt(disk, name string, st *fsx.Stat) *catalog.ViewOp {
 //
 // apart holds those among them done on a disk never read again, gone with it or carried out on the others: the view
 // presents nothing of theirs, and an operation before one at its name is compared without it (view.TakenIn; flaw 134).
+//
+// A judgment that looked at a disk did so after the journal was read: an operation of the view journaled since may be
+// what it found, which no user undid. While the journal holds one, those judgments wait for the next pass, asked at
+// once, which reads it with them (lookedSince; specs.md §21.2; flaw 135, the maintainer's remedy of 2026-12-20, "waits
+// for its trash": one made during the pass undoes nothing).
 func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (moot, apart map[int64]bool, err error) {
 	moot, apart = map[int64]bool{}, map[int64]bool{}
+	var looked []int64
 	for i := range open {
 		v := &open[i]
 		if v.State != catalog.OpDone {
 			continue
 		}
-		var undone, gone bool
+		var undone, gone, looks bool
 		l := p.replacedOf(v)
 		switch {
 		case p.replacements[v.ID].lost:
@@ -1721,10 +1727,13 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (moot, ap
 			gone = true
 		case v.Kind == catalog.ViewReplace, v.Kind == catalog.ViewRename && !v.Folder:
 			undone, err = p.fileUndone(ctx, v)
+			looks = true
 		case v.Kind == catalog.ViewRename:
 			undone, err = p.folderUndone(ctx, v)
+			looks = true
 		case v.Kind == catalog.ViewMkdir:
 			undone, err = p.makeMissed(ctx, v)
+			looks = true
 		}
 		if err != nil {
 			return nil, nil, err
@@ -1732,9 +1741,39 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (moot, ap
 		if undone {
 			moot[v.ID] = true
 			apart[v.ID] = gone
+			if looks {
+				looked = append(looked, v.ID)
+			}
+		}
+	}
+	if len(looked) > 0 {
+		since, err := p.lookedSince(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if since {
+			for _, id := range looked {
+				delete(moot, id)
+				delete(apart, id)
+			}
+			p.asksNext()
 		}
 	}
 	return moot, apart, nil
+}
+
+// lookedSince says that the journal holds an operation of the view journaled since the take-in read it (viewNow): the
+// looks that came after that read may have found its doing (mootViewOps). Before, a deletion through the view made
+// between that read and the look at a rename's new name read as a user's undoing of that rename, which was taken in,
+// and its file came back at its first name on every disk (flaw 135; the random test's seed 65564).
+func (p *pass) lookedSince(ctx context.Context) (bool, error) {
+	now, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return slices.ContainsFunc(now, func(w catalog.ViewOp) bool {
+		return !slices.ContainsFunc(p.viewNow, func(v catalog.ViewOp) bool { return v.ID == w.ID })
+	}), nil
 }
 
 // makeMissed says that the view's make of a folder is moot: a later folder's rename of the view, done, from the make's

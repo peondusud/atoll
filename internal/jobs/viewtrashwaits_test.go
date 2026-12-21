@@ -337,3 +337,56 @@ func (b *bench) putBack(name string) {
 		b.t.Fatal(err)
 	}
 }
+
+// A file renamed through the view, then deleted through it while the pass after runs, at each of that pass's calls on the
+// disk of its copy: a deletion made during the pass undoes nothing, and the file stays deleted on every disk (specs.md
+// §21.2; flaw 135 of conformance/models/README.md, the maintainer's remedy of 2026-12-20, "waits for its trash": one
+// made during the pass undoes nothing). Before, one made between the pass's read of the journal and its look at the new
+// name read as a user's undoing of the rename, which was taken in: the file came back at its first name on every disk.
+func TestAFileRenamedThroughTheViewThenDeletedDuringAPassStaysDeleted(t *testing.T) {
+	const from, to = "Shows/B/g.mkv", "Films/g.mkv"
+	for calls := range 14 {
+		t.Run(fmt.Sprint(calls), func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+			for _, id := range b.ids() {
+				for i := range 8 {
+					b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+				}
+				b.write(id, from, "film g")
+				b.write(id, "Films/h.mkv", "film h")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			pastTick()
+			b.realClock()
+			if err := b.gatedView().Rename(t.Context(), from, to, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			n := calls
+			b.fail = map[string]func(call, name string) error{b.dirs["t1"]: func(string, string) error {
+				if n--; n == -1 {
+					b.fail = map[string]func(call, name string) error{}
+					b.realClock()
+					if err := b.gatedView().Unlink(t.Context(), to, viewer); err != nil {
+						t.Errorf("the deletion through the view: %v", err)
+					}
+				}
+				return nil
+			}}
+			b.passesLater(1)
+			b.fail = map[string]func(call, name string) error{}
+			if n >= 0 {
+				t.Skip("the pass made fewer calls on t1")
+			}
+			restsAsTheDaemon(t, b)
+			for _, id := range b.ids() {
+				for _, name := range []string{from, to} {
+					if got := b.readMedia(id, name); got != "absent" {
+						t.Errorf("%s holds %q at %s, which the user deleted through the view; files %s", id, got, name, b.filesLine())
+					}
+				}
+			}
+		})
+	}
+}
