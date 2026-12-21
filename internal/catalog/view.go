@@ -72,6 +72,9 @@ type ViewCopy struct {
 
 // ViewFile is the file at a path, for the view.
 type ViewFile struct {
+	// ID is files.id: a replacement of the view journals the file it presented at the name it landed on (migration
+	// 0039; specs.md §21.2).
+	ID              int64
 	State, Original string
 	ConflictHeld    bool
 	Size, MtimeNS   int64
@@ -132,7 +135,7 @@ func ViewRowsOf(ctx context.Context, db *sql.DB, paths []string) (map[string]Vie
 }
 
 func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out map[string]ViewAt) error {
-	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
+	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.id, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
 			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.ctime_ns, c.first_seen_ns,
 			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
 			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL,
@@ -151,7 +154,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		var firstSeen sql.NullInt64
 		var oldPath []byte
 		var verified, deleted sql.NullBool
-		if err := rows.Scan(&path, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
+		if err := rows.Scan(&path, &f.ID, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
 			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &c.CtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified, &deleted); err != nil {
 			return fmt.Errorf("files: %w", err)
 		}

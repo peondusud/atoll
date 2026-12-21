@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "d9a3b49a5e8ce3b68c34f7d721f03924ef7cd70ca1bde168b8bb4c8f61cdcf0a"
+      "sha256": "520aee909b5c0f2d420bda48baa39dd59a9a3d16df3eb0a5492cce2b68f925fc"
     },
     {
       "section": "10",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "6f1715e035806858ae4749b609380ee9c5a104733ce04288f32bca28336771b5"
+      "sha256": "eefd0d9d8e0e0ac99da466c1dbe0beb589f2def3e7f947f8f16a57ddcc3ff9f6"
     },
     {
       "section": "15.5",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "b8f5e66d94dcc8856c77cc9ca66a0a3ef31d2f616a9619004f9f87d15d69b98b"
+      "sha256": "2de46d07bf989d887fe20bfc3da8bc2403c72f0cb83de805090ad5caa3281ab5"
     },
     {
       "section": "22",

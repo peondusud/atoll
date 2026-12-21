@@ -35,7 +35,7 @@ func (b *bench) holdsEverywhere(name, text string, n int) {
 // through the view, at that time, is the same replacement, and so is the second save while a disk is away.
 func TestASaveThroughTheViewOverACopyMadeStaleIsAModification(t *testing.T) {
 	const name, other = "A/a.txt", "A/b.txt"
-	for _, form := range []string{"save on t3", "save on t1", "rename onto it on t3", "save on t3 with t1 away"} {
+	for _, form := range []string{"save on t3", "save on t1", "rename onto it on t3", "save on t3 with t1 away", "save on t3, journaled before migration 0039"} {
 		t.Run(form, func(t *testing.T) {
 			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
 			for _, id := range b.ids() {
@@ -50,6 +50,15 @@ func TestASaveThroughTheViewOverACopyMadeStaleIsAModification(t *testing.T) {
 			switch form {
 			case "save on t1":
 				second = "t1"
+			case "save on t3, journaled before migration 0039":
+				// Rows that name no file presented: the pass reads it from the journal and the catalog, as before (flaw 148).
+				save = func(t *testing.T, b *bench, disk, name, text string) {
+					t.Helper()
+					saveThroughView(t, b, disk, name, text)
+					if _, err := b.db.ExecContext(t.Context(), "UPDATE view_ops SET presented_id = NULL"); err != nil {
+						t.Fatal(err)
+					}
+				}
 			case "save on t3 with t1 away":
 				// t1 unplugged, the view and the daemon without it, until the passes that follow.
 				first, second = "t3", "t2"
@@ -198,4 +207,31 @@ func TestASaveThroughTheViewBeforeADirectRenameIsDecidedFollowsIt(t *testing.T) 
 			}
 		})
 	}
+}
+
+// A film saved through the view, the save landing on t1, then its name swapped directly with another film's on the two
+// other disks before a pass: the save replaced the film the view presented at that name when it ran, which the passes
+// then follow to the other name, and the other film takes the first (specs.md §21.2; flaw 148 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "journal the file presented"). Before, the
+// pass read the save as the other film's, now at that name in the catalog: the rename of t1's copy ended changed at
+// every pass, and the save was replicated only once the net let go of the view's operation, a day later.
+func TestASaveThroughTheViewBeforeADirectSwapIsTheFilmsChange(t *testing.T) {
+	const f, a = "Films/g.mkv", "Shows/A/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"propagate\"\n", "t1", "t2", "t3")
+	for _, id := range b.ids() {
+		for i := range 8 {
+			b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+		}
+		for _, name := range []string{f, a, "Shows/B/h.mkv"} {
+			b.write(id, name, "film "+name)
+		}
+	}
+	b.scan(true)
+	b.passesLater(2)
+	saveThroughView(t, b, "t1", f, "saved "+f)
+	b.rename("t3", f, a)
+	b.rename("t2", a, f)
+	restsAsTheDaemon(t, b)
+	b.holdsEverywhere(a, "saved "+f, 2)
+	b.holdsEverywhere(f, "film "+a, 2)
 }

@@ -64,8 +64,13 @@ type ViewOp struct {
 	// before that migration. ThroughTmp asks the journal for one, written in the transaction of the row.
 	RenameOp   int64
 	ThroughTmp bool
-	State      string
-	AtNS       int64
+	// Presented is, of a replacement, the file of the catalog the view presented at the name it landed on when it ran,
+	// its files.id, 0 when what it presented there was no file of the catalog but its own (view_ops.presented_id,
+	// migration 0039; specs.md §9, §21.2; flaw 148, the maintainer's remedy of 2026-12-21, "journal the file
+	// presented"). Not valid for any other operation, nor for a replacement from before that migration.
+	Presented sql.NullInt64
+	State     string
+	AtNS      int64
 	// Disk2 is, for a move, the full disk the file leaves; OpKind the kind of the operation of ops OpID names,
 	// OpFileKey its file_key and OpDisk its disk, as OpenViewOps reads them: of a replacement, the inode of the copy it
 	// sent to the trash, and the disk of that trash, which is another than Disk where the rename's disk held no copy at
@@ -120,8 +125,8 @@ func (v *ViewOp) AtSource() bool {
 }
 
 const insertViewOpSQL = `
-	INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, rename_op_id, state, at_ns, disk2_id, uid, pid)
-	VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0), ?, ?, NULLIF(?, ''), ?, ?)`
+	INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, rename_op_id, state, at_ns, disk2_id, uid, pid, presented_id)
+	VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0), ?, ?, NULLIF(?, ''), ?, ?, ?)`
 
 func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 	var path2 any
@@ -146,7 +151,13 @@ func insertViewOp(ctx context.Context, tx *sql.Tx, v *ViewOp) error {
 		}
 	}
 	uid, pid := askerArgs(v.Asker)
-	result, err := tx.ExecContext(ctx, insertViewOpSQL, v.Kind, v.Disk, []byte(v.Path), path2, v.Folder, v.FileKey, v.OpID, v.RenameOp, v.State, v.AtNS, disk2, uid, pid)
+	// The file a replacement replaced, a replacement's alone (migration 0039).
+	var presented any
+	if v.Kind == ViewReplace && v.Presented.Valid {
+		presented = v.Presented.Int64
+	}
+	result, err := tx.ExecContext(ctx, insertViewOpSQL, v.Kind, v.Disk, []byte(v.Path), path2, v.Folder, v.FileKey, v.OpID, v.RenameOp, v.State, v.AtNS, disk2, uid, pid,
+		presented)
 	if err != nil {
 		return fmt.Errorf("view journal: %w", err)
 	}
@@ -808,7 +819,7 @@ const openViewOpsSQL = `
 	SELECT id, kind, disk_id, lpath, COALESCE(lpath2, x''), folder, COALESCE(file_key, ''), COALESCE(op_id, 0), state, at_ns,
 		COALESCE(disk2_id, ''), COALESCE((SELECT o.kind FROM ops o WHERE o.id = view_ops.op_id), ''),
 		COALESCE((SELECT o.file_key FROM ops o WHERE o.id = view_ops.op_id), ''), uid, pid,
-		COALESCE((SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id), ''), COALESCE(rename_op_id, 0)
+		COALESCE((SELECT o.disk_id FROM ops o WHERE o.id = view_ops.op_id), ''), COALESCE(rename_op_id, 0), presented_id
 	FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' ORDER BY id`
 
 // viewOpsOnSinceSQL is openViewOpsSQL for every operation on a disk journaled at or after a time, taken in or not,
@@ -896,7 +907,7 @@ func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]
 		var v ViewOp
 		var path, path2 []byte
 		var uid, pid sql.NullInt64
-		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid, &v.OpDisk, &v.RenameOp); err != nil {
+		if err := rows.Scan(&v.ID, &v.Kind, &v.Disk, &path, &path2, &v.Folder, &v.FileKey, &v.OpID, &v.State, &v.AtNS, &v.Disk2, &v.OpKind, &v.OpFileKey, &uid, &pid, &v.OpDisk, &v.RenameOp, &v.Presented); err != nil {
 			return nil, fmt.Errorf("view journal: %w", err)
 		}
 		v.Path, v.Path2 = string(path), string(path2)

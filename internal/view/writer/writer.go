@@ -1625,12 +1625,19 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		return ErrNoHandle
 	}
 	trash := n.Disk
-	if replace && t.Disk != n.Disk {
-		if trash, err = w.replacedOn(ctx, a, n.Disk, to, t); err != nil {
-			return err
+	// The file the view presents at the name, which a replacement journals (flaw 148).
+	var presented int64
+	if replace {
+		if presented, err = w.tree.FileAt(ctx, to); err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		if t.Disk != n.Disk {
+			if trash, err = w.replacedOn(ctx, a, n.Disk, to, t); err != nil {
+				return err
+			}
 		}
 	}
-	return w.renameFile(ctx, n.Disk, trash, from, to, replace, who, a)
+	return w.renameFile(ctx, n.Disk, trash, from, to, replace, presented, who, a)
 }
 
 // replacedOn gives the disk whose copy a rename onto a name presented from another disk than its source's sends to the
@@ -1771,7 +1778,7 @@ func (w *Writer) collidesOn(a *asker, id string, d *config.Disk, from, to string
 // renameFile renames, on its disk, the file a's checks found at from; with replace, onto a name the view presents, a
 // copy of whose file goes to the trash first on the disk trash names: the one the checks found at to on the rename's
 // disk, or the one they found there on another, where the rename's disk holds nothing at to.
-func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, replace bool, who Caller, a *asker) error {
+func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, replace bool, presented int64, who Caller, a *asker) error {
 	c := a.checked(disk)
 	return w.handles.Use(disk, func(d *ops.Disk) error {
 		st, found, err := d.StatRoot(from)
@@ -1799,7 +1806,7 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 			return err
 		}
 		if trash == disk {
-			return w.replace(ctx, d, d, from, to, key, who, c, c)
+			return w.replace(ctx, d, d, from, to, key, presented, who, c, c)
 		}
 		// The copy presented goes, on its own disk: this one still holds nothing at the name, as the rename's checks
 		// found, so that the rename lands on nothing once that copy is in the trash; nor does it hold, at the name of
@@ -1817,7 +1824,7 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 			return fmt.Errorf("%w: %s holds no folder on the way to %s", ops.ErrPathTaken, disk, to)
 		}
 		return w.handles.Use(trash, func(t *ops.Disk) error {
-			return w.replace(ctx, d, t, from, to, key, who, c, a.checked(trash))
+			return w.replace(ctx, d, t, from, to, key, presented, who, c, a.checked(trash))
 		})
 	})
 }
@@ -1827,8 +1834,11 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 // presented, on its own disk t, journaled as the replacement's operation of ops on that disk (specs.md §21.2; the
 // maintainer's decision 8 of 2026-12-09). c is what the rename's checks found on d, and ct what they found on t. A
 // rename that fails once the copy is in the trash is resolved at once when its disk says it cannot be made (unmade),
-// and otherwise leaves the operation planned, for the view's reprise.
-func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key string, who Caller, c, ct ops.Checked) error {
+// and otherwise leaves the operation planned, for the view's reprise. presented is the file of the catalog the view
+// presents at to, 0 for its own, which the operation journals: the passes read by it which file the replacement
+// replaced, whatever name a rename they decide since gives it (view_ops.presented_id; specs.md §21.2; flaw 148 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "journal the file presented").
+func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key string, presented int64, who Caller, c, ct ops.Checked) error {
 	st, found, err := t.StatRoot(to)
 	switch {
 	case err != nil:
@@ -1851,7 +1861,7 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 	}
 	now := w.now()
 	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker(),
-		ThroughTmp: d.MovesThroughTmp()}
+		ThroughTmp: d.MovesThroughTmp(), Presented: sql.NullInt64{Int64: presented, Valid: true}}
 	op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
 		Disk: t.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: "overwritten", NowNS: now,
 		ExpiresNS: expires(now, w.retention),

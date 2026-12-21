@@ -66,6 +66,9 @@ type Source struct {
 	// Through are the disks of the folders' renames of the view that carried the path to a row's path but its own: the
 	// disks it renamed the folder on, each of which holds the path at the path itself (explained).
 	Through []string
+	// Via is, from a disk, the operation that decided it, its index among the operations given plus one: which file it
+	// presents is that operation's to say (Tree.FileAt).
+	Via int
 }
 
 // at says whether path is p or below it, by whole components.
@@ -99,7 +102,7 @@ func Resolve(ops []Op, path string) Source {
 		switch o.Kind {
 		case OpCreate, OpMkdir, OpSymlink, OpWrite, OpXattr:
 			if q == o.Path {
-				return Source{Kind: FromDisk, Disk: o.Disk}
+				return Source{Kind: FromDisk, Disk: o.Disk, Via: i + 1}
 			}
 		case OpUnlink:
 			if q == o.Path {
@@ -123,20 +126,20 @@ func Resolve(ops []Op, path string) Source {
 			case o.Folder && at(q, o.Path):
 				return Source{Kind: Absent}
 			case !o.Folder && q == o.Path2:
-				return Source{Kind: FromDisk, Disk: o.Disk}
+				return Source{Kind: FromDisk, Disk: o.Disk, Via: i + 1}
 			case !o.Folder && q == o.Path:
 				return Source{Kind: Absent}
 			}
 		case OpLink:
 			if q == o.Path2 {
-				return Source{Kind: FromDisk, Disk: o.Disk}
+				return Source{Kind: FromDisk, Disk: o.Disk, Via: i + 1}
 			}
 		case OpMove:
 			if q == o.Path {
 				if o.Planned {
-					return Source{Kind: FromDisk, Disk: o.Disk2}
+					return Source{Kind: FromDisk, Disk: o.Disk2, Via: i + 1}
 				}
-				return Source{Kind: FromDisk, Disk: o.Disk}
+				return Source{Kind: FromDisk, Disk: o.Disk, Via: i + 1}
 			}
 		}
 	}

@@ -72,6 +72,59 @@ func (t *Tree) Lookup(ctx context.Context, path string) (*Node, error) {
 	return t.present(disks, s, path, rows)
 }
 
+// FileAt gives the file of the catalog the view presents at a path, its files.id, 0 when it presents none there, or
+// what it made itself (specs.md §21.2; flaw 148 of conformance/models/README.md, the maintainer's remedy of 2026-12-21,
+// "journal the file presented"), which a replacement journals: the file the catalog's rows present there; or, where an
+// operation of the view decides what the path presents, the file it carried there, along the operations before it. A
+// file renamed there is the file renamed; one renamed onto it too, unless the view made it itself, as the temporary
+// file of a save, which leaves the file it replaced at that name, in a version of its own; one written or given an
+// extended attribute there stays the file it was; anything made, linked or moved there for room is the view's own.
+func (t *Tree) FileAt(ctx context.Context, path string) (int64, error) {
+	disks, err := t.disks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	ops, err := t.ops(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return t.fileAt(ctx, disks, ops, path)
+}
+
+func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) (int64, error) {
+	s := Resolve(ops, path)
+	switch s.Kind {
+	case Absent:
+		return 0, nil
+	case FromDisk:
+		if s.Via == 0 {
+			return 0, nil
+		}
+		o, before := &ops[s.Via-1], ops[:s.Via-1]
+		switch o.Kind {
+		case OpRename, OpReplace:
+			id, err := t.fileAt(ctx, disks, before, o.Path)
+			if err != nil || id != 0 || o.Kind == OpRename {
+				return id, err
+			}
+			return t.fileAt(ctx, disks, before, o.Path2)
+		case OpWrite, OpXattr:
+			return t.fileAt(ctx, disks, before, path)
+		}
+		return 0, nil
+	case FromCatalog:
+	}
+	rows, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
+	if err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	n, err := t.present(disks, s, path, rows)
+	if err != nil || n == nil {
+		return 0, err
+	}
+	return n.FileID, nil
+}
+
 // present says what a path presents from what it resolves to: from the catalog, the rows at the first of its paths
 // that presents something; from a disk, what a look finds there.
 func (t *Tree) present(disks []Disk, s Source, path string, rows map[string]catalog.ViewAt) (*Node, error) {
@@ -253,7 +306,7 @@ func fileOf(f *catalog.ViewFile) *File {
 	if f == nil {
 		return nil
 	}
-	out := &File{State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS, FirstSeenNS: f.FirstSeenNS}
+	out := &File{ID: f.ID, State: solver.State(f.State), Original: f.Original, ConflictHeld: f.ConflictHeld, Size: f.Size, MtimeNS: f.MtimeNS, FirstSeenNS: f.FirstSeenNS}
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		out.Copies = append(out.Copies, Copy{

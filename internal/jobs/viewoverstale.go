@@ -26,6 +26,19 @@ func (p *pass) presentedWhen(path string, id int64) string {
 	return path
 }
 
+// replacedFile says that a replacement of the view replaced a file: the one its journal names, the file the view
+// presented at the name it landed on when it ran (view_ops.presented_id, migration 0039; specs.md §21.2; flaw 148 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "journal the file presented"); for a row from
+// before that migration, the file whose path, carried along the renames of the view before it, is that name. Before,
+// that path alone said it: a rename a pass decided since, as of a user's swap of two names made directly after a save
+// through the view, made the save another file's, and the rename that followed it ended changed until the net.
+func (p *pass) replacedFile(v *catalog.ViewOp, id int64, path string) bool {
+	if v.Presented.Valid {
+		return v.Presented.Int64 == id
+	}
+	return p.presentedWhen(path, v.ID) == v.Path2
+}
+
 // replacedByView says that what a look found at a copy's place, of the inode key, is the file a replacement of the
 // view, done and not taken in, put there over that copy's file, which the view presented at that name when it ran: the
 // version presented replaced, whatever version that disk held, as the view never presents a stale copy (specs.md §15.4,
@@ -38,7 +51,7 @@ func (p *pass) replacedByView(f *catalog.FileRow, c *catalog.CopyRow, key string
 	for i := range open {
 		v := &open[i]
 		if v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Disk == c.Disk && v.Path2 == place &&
-			v.FileKey == key && p.presentedWhen(f.Path, v.ID) == place {
+			v.FileKey == key && p.replacedFile(v, f.ID, f.Path) {
 			return true
 		}
 	}
@@ -67,12 +80,16 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 		}
 		for _, k := range known {
 			s := watch.SeenOf(p.seen[v.Disk], k.FileID)
-			if k.Path != v.Path2 || s == nil || s.Verdict != solver.VerdictReplaced || p.presentedWhen(k.FilePath, v.ID) == v.Path2 {
+			if k.Path != v.Path2 || s == nil || s.Verdict != solver.VerdictReplaced || p.replacedFile(v, k.FileID, k.FilePath) {
 				continue
 			}
-			other, err := p.anotherAt(ctx, v, k.FileID)
-			if err != nil {
-				return err
+			// The journal names another file than this one's (flaw 148); a row from before it, read as below.
+			other := v.Presented.Valid
+			if !other {
+				var err error
+				if other, err = p.anotherAt(ctx, v, k.FileID); err != nil {
+					return err
+				}
 			}
 			if !other {
 				continue
