@@ -364,9 +364,18 @@ type FileChange struct {
 
 // ApplyDecisions writes the decisions of one page in one transaction, with what the pass said before
 // anything runs on a disk (specs.md §15.12). Rows that hold each other's target pass through a value
-// holding a NUL byte, which no path can, so it never outlives the transaction.
+// holding a NUL byte, which no path can, so it never outlives the transaction. A file that goes, no copy of it left, and
+// keeps its name goes first: another file of the page may take that name (the random test of the passes, seed 83283).
 func ApplyDecisions(ctx context.Context, db *sql.DB, nowNS int64, list []FileChange) error {
+	goesFirst := func(c *FileChange) bool { return c.DropFile && c.NewPath == "" }
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for i := range list {
+			if c := &list[i]; goesFirst(c) {
+				if err := applyFile(ctx, tx, nowNS, c); err != nil {
+					return fmt.Errorf("file %q: %w", c.Path, err)
+				}
+			}
+		}
 		for i := range list {
 			if c := &list[i]; c.NewPath != "" {
 				if _, err := tx.ExecContext(ctx, "UPDATE files SET lpath = ? WHERE id = ?", []byte(fmt.Sprintf("\x00%d", c.ID)), c.ID); err != nil {
@@ -382,8 +391,10 @@ func ApplyDecisions(ctx context.Context, db *sql.DB, nowNS int64, list []FileCha
 			}
 		}
 		for i := range list {
-			if err := applyFile(ctx, tx, nowNS, &list[i]); err != nil {
-				return fmt.Errorf("file %q: %w", list[i].Path, err)
+			if c := &list[i]; !goesFirst(c) {
+				if err := applyFile(ctx, tx, nowNS, c); err != nil {
+					return fmt.Errorf("file %q: %w", c.Path, err)
+				}
 			}
 		}
 		return nil

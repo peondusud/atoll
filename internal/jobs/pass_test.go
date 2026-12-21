@@ -29,6 +29,8 @@ type bench struct {
 	db     *sql.DB
 	config *config.Config
 	dirs   map[string]string
+	// trace is what a random scenario did so far, which a pass that fails prints.
+	trace *strings.Builder
 	// spaces gives, by mount, the capacity and the free space a disk reports, when it is not the one every disk has.
 	spaces map[string][2]int64
 	// spaceErr makes the free space of a disk, by mount, fail to be read.

@@ -86,6 +86,7 @@ func (u *user) play(seed int) {
 	viewOnly, loses := seed%2 == 0, seed%3 == 0
 	u.rules = fmt.Sprintf("[defaults]\nsettle = \"0s\"\nreplicas = %d\n[deletes]\ndirect = %q\n", replicas, direct)
 	u.b = newBenchWith(u.t, u.rules, settleDisks...)
+	u.b.trace = &u.log
 	u.say("direct %s, replicas %d, view alone %v", direct, replicas, viewOnly)
 	u.fill()
 	u.passes(2)
@@ -242,6 +243,10 @@ func (u *user) directly() {
 	default:
 		to := u.target()
 		if from == to {
+			return
+		}
+		// A rename onto a folder, which the view may have made at a file's name, moves nothing: rename(2) refuses it.
+		if st, err := os.Lstat(filepath.Join(u.b.dirs[id], "media", to)); err == nil && st.IsDir() {
 			return
 		}
 		u.say("on %s, %s -> %s", id, from, to)
@@ -464,6 +469,9 @@ func (b *bench) asTheDaemon(t *testing.T) []*Outcome {
 		p.scope = scope
 		out, err := p.run(t.Context())
 		if err != nil {
+			if b.trace != nil {
+				t.Fatalf("%v\n%s", err, b.trace.String())
+			}
 			t.Fatal(err)
 		}
 		if list = append(list, out); !out.NextDue.Valid {
