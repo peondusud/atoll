@@ -313,6 +313,89 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	return nil
 }
 
+// takeBack gives a file whose copies in sync are all gone, the last one taken by another file's move onto its name or
+// lost with its disk, failed or out of the pool, its version before back: its newest stale copy this pass can read, as
+// its walk found it where its row says, becomes its version, read again as an unverified copy, presented and
+// replicated, and its copies of the version gone become stale (specs.md §15.4; conformance/models/README.md, flaws 153
+// and 154, the maintainer's remedies of 2026-12-21, "the old one comes back", "the old one stays"). Before, that copy
+// stayed hidden by Atoll's own view for good, or went to the trash for a refresh nothing could make. A file with a copy
+// in sync on a disk that may come back, missing or read-only, waits for it; one in conflict keeps every version.
+func (p *pass) takeBack(ctx context.Context) error {
+	ids, err := catalog.FilesWithStale(ctx, p.db)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	positions, err := p.positions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		f, err := catalog.FileByID(ctx, p.db, id)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || f.State == string(solver.StateConflict) {
+			continue
+		}
+		if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+			return (c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus) || c.State == string(solver.CopyCorrupt)) && !p.takenOut(c.Disk)
+		}) {
+			continue
+		}
+		best := -1
+		for i := range f.Copies {
+			c := &f.Copies[i]
+			if c.State != string(solver.CopyStale) || !c.FileKey.Valid || !c.Size.Valid || !c.MtimeNS.Valid || c.GoneNS.Valid || c.OldPath != nil ||
+				p.takenOut(c.Disk) || !p.session.Readable(c.Disk) || !p.looked(c.Disk) || !foundAtItsRow(p.verdictOf(f, c), c.Place(f)) {
+				continue
+			}
+			if best < 0 || c.MtimeNS.Int64 > f.Copies[best].MtimeNS.Int64 ||
+				c.MtimeNS.Int64 == f.Copies[best].MtimeNS.Int64 && positions[c.Disk] < positions[f.Copies[best].Disk] {
+				best = i
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		p.decided(Decision{Path: f.Path, Kind: string(solver.ModModified)})
+		p.decidedFile(f.ID)
+		if !p.apply {
+			continue
+		}
+		disk := f.Copies[best].Disk
+		slog.Warn("a file with no copy in sync left takes back its version before", "path", f.Path, "disk", disk)
+		if err := catalog.TakeBack(ctx, p.db, p.now, f.ID, disk); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+// foundAtItsRow says that the look of this pass found a copy where its row now says it is: there, or moved to the name a
+// rename this pass decided gave its file.
+func foundAtItsRow(s *watch.CopySeen, place string) bool {
+	return s.Verdict == solver.VerdictThere || s.Verdict == solver.VerdictMoved && s.Target == place
+}
+
+// refreshable says whether a stale copy of a file can go to the trash for its refresh now: a copy ok or surplus to
+// make it again from is on a disk this pass can read, or there is none at all, and the job then goes (jobStands).
+// Until then the stale copy may be the one version of its file the pool can read, and it waits (specs.md §17;
+// conformance/models/README.md, flaw 154, the maintainer's remedy of 2026-12-21, "the old one stays").
+func (p *pass) refreshable(f *catalog.FileRow) bool {
+	sources := false
+	for i := range f.Copies {
+		o := &f.Copies[i]
+		if o.State != string(solver.CopyOK) && o.State != string(solver.CopySurplus) {
+			continue
+		}
+		if p.session.Readable(o.Disk) {
+			return true
+		}
+		sources = true
+	}
+	return !sources
+}
+
 // changeLeft says that a copy of a file this pass's look found changed sits in no row of that file any more: a decision of
 // this pass, a rename of the file, left it at its name, a file of its own. Its change is left to the next pass, which
 // comes at once (leftChanged; specs.md §15.12, flaw 120's "next pass at once"); the file is not one whose change this

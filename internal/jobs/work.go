@@ -1223,6 +1223,12 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeHeld})
 		return nil
 	}
+	// A stale copy's refresh waits while no copy to make it again from can be read (flaw 154): it reports the disk that
+	// cannot be read, as its replicate job does.
+	if job.Reason == catalog.ReasonOverwritten && c.State == string(solver.CopyStale) && !p.refreshable(f) {
+		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeUnavailable})
+		return nil
+	}
 	stands, err := p.stillStands(ctx, d, job, f, c)
 	if err != nil {
 		return err

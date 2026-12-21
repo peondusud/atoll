@@ -239,6 +239,70 @@ func QueueOverwrite(ctx context.Context, db *sql.DB, fileID int64, src, disk str
 	return nil
 }
 
+// FilesWithStale gives the files that hold a stale copy, through the index of the stale copies, by id, but those a
+// trash job for another reason than a refresh stands for, as a deletion's: those a pass looks at for one with no copy in
+// sync left (specs.md §15.4).
+func FilesWithStale(ctx context.Context, db *sql.DB) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT c.file_id FROM copies c WHERE c.state = 'stale'
+		AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.file_id = c.file_id AND j.kind = 'trash' AND j.state IN (?, ?) AND j.reason <> ?)
+		ORDER BY c.file_id`, JobQueued, JobRunning, ReasonOverwritten)
+	if err != nil {
+		return nil, fmt.Errorf("stale copies: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("stale copies: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("stale copies: %w", err)
+	}
+	return ids, nil
+}
+
+// TakeBack gives a file whose copies in sync are all gone the version its stale copy on disk holds, in one
+// transaction: that copy is ok, unverified, as its row found it, the file takes its size and modification time and
+// loses its hash, to be read again, the copies of the version gone, all on disks failed or out of the pool, are stale,
+// and the queued jobs of the file go, with the pending copies they made, as the next plan decides again (specs.md
+// §15.4; conformance/models/README.md, flaws 153 and 154, the maintainer's remedies of 2026-12-21, "the old one comes
+// back", "the old one stays").
+func TakeBack(ctx context.Context, db *sql.DB, nowNS, fileID int64, disk string) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL WHERE file_id = ? AND state IN ('ok', 'surplus', 'corrupt')", fileID); err != nil {
+			return fmt.Errorf("copies: %w", err)
+		}
+		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale' AND size IS NOT NULL AND mtime_ns IS NOT NULL", fileID, disk)
+		if err != nil {
+			return fmt.Errorf("copy on %q: %w", disk, err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return fmt.Errorf("copy on %q: no stale copy to take back (%d, %v)", disk, n, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE files SET blake3 = NULL, updated_ns = ?3,
+			size = (SELECT size FROM copies WHERE file_id = ?1 AND disk_id = ?2),
+			mtime_ns = (SELECT mtime_ns FROM copies WHERE file_id = ?1 AND disk_id = ?2) WHERE id = ?1`, fileID, disk, nowNS); err != nil {
+			return fmt.Errorf("file: %w", err)
+		}
+		if err := setChunks(ctx, tx, fileID, nil); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM job_chunks WHERE job_id IN (SELECT id FROM jobs WHERE file_id = ? AND state = ?)", fileID, JobQueued); err != nil {
+			return fmt.Errorf("chunks: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ? AND state = ?", fileID, JobQueued); err != nil {
+			return fmt.Errorf("jobs: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+jobThere, fileID); err != nil {
+			return fmt.Errorf("pending copies: %w", err)
+		}
+		return nil
+	})
+}
+
 // applyMetadata records a metadata-only change, once its time has reached each copy it could (specs.md §15.4).
 func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification) error {
 	for i := range m.Changed {

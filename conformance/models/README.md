@@ -1210,6 +1210,26 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Flaw 154, 2026-12-21: the version before goes to the trash once the disk of the one in sync is lost
+
+Found while reducing flaw 153, and in v0.1.1 too. A film on t1 and t2 is edited directly on t1 while t2 is away: t2's copy is stale, its refresh queued, the trash first, then a copy from t1. t1 fails, or leaves the pool, before the new version reaches another disk. Back, t2 sends its copy to the trash all the same: the film is presented nowhere, its new version gone with t1, its version before only in t2's trash. It is flaw 132's case, "the version before stays", for a modification made directly.
+
+The candidates: (a) **"the old one stays"**, recommended: a stale copy's refresh sends it to the trash only once a copy to make it again from can be read, and once the disk of the last copy in sync is declared failed or taken out, the file takes back its newest stale copy as its version, as flaw 153's remedy; (b) a limit, `atoll trash restore` bringing the version before back. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 21:14 UTC), in specs.md §15.4 and §15.12 (Trash jobs) and in the code: `jobs.pass.refreshable` holds the trash job of a stale copy, reported `disk-unavailable`, while its file's copies `ok` or `surplus` are all on disks this pass cannot read, and `jobs.pass.takeBack`, below, does the rest. `TestAFileWhoseLastCopyInSyncWentWithItsDiskKeepsItsVersionBefore` (`internal/jobs/oldcomesback_test.go`), its three forms, `failed`, `retired` and `missing, then failed`, failing before.
+
+No model needs a change: `Replication.tla` loses no disk, and `Copies.tla` none that holds a version another does not.
+
+### Flaw 153, 2026-12-21: a file whose last copy in sync another file's move overwrote stays hidden for good
+
+Found by the random test of the passes (seed 83567), reduced to acts made directly, and in v0.1.1 too.
+
+1. On t1, the film B is moved directly onto the name A; t1 is then unplugged. On t3, B is edited.
+2. The pass that takes the edit in decides it once its look read t3; while it runs, on t3, another file, H, is moved directly onto B, over the edit. The edit was B's one version in sync, and t2's copy went to the trash for its refresh.
+3. What is left of B is its version before, on t1, at A, stale: the passes follow t1's move, and B's copy stays there, which Atoll's own view never presents (mergerfs does), for good, with no replica made. Nothing is deleted. With no pass between the acts, the same acts give A, B's version before, on every disk.
+
+The candidates: (a) **"the old one comes back"**, recommended: a file with no copy in sync left, the last taken by another file's move onto its name, takes back its newest stale copy as its version, read, presented, replicated, as the same acts give with no pass between them; (b) the stale copy to the trash, the file gone, which removes a file's last copy implicitly; (c) a limit. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 21:07 UTC), in specs.md §15.4 (A stale copy) and in the code: `jobs.pass.takeBack`, a step of the pass between the decisions and the stale copies' trash jobs, gives each file with a stale copy (`catalog.FilesWithStale`), no deletion of it standing, that is not in `conflict` and has no copy `ok`, `surplus` or `corrupt` on a disk not failed nor out of the pool, the version of its newest stale copy that this pass found as its row says, on a disk it can read (`catalog.TakeBack`): that copy `ok`, unverified, the file's size and modification time its, no hash, the copies of the version gone `stale`, the file's queued jobs gone with the pending copies they made; the pass reports it `modified`, and the plan places its copies. `TestAFileWhoseLastCopyInSyncAnotherOverwroteTakesBackItsVersionBefore` (`internal/jobs/oldcomesback_test.go`), failing before.
+
+No model needs a change: `Replication.tla` and `Rename.tla` have no overwriting move of another file during a pass.
+
 ### Flaw 152, 2026-12-21: a modification that waited on a stale copy waits for the rescan once that copy goes
 
 Found by the random test of the passes (seed 81545), and in v0.1.1 too.
