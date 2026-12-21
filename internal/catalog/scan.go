@@ -469,6 +469,20 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		default:
 			return fmt.Errorf("%q: file: %w", c.Path, err)
 		}
+		if made {
+			// The file's copy on this disk still sits behind a rename, at another name: one disk holds one row of a file.
+			// What the view made at the file's path waits with no row until that copy's rename, or its way to the trash,
+			// lets go of the row (the random test of the passes, seed 82942). Before, a second row for the file on the
+			// disk failed the walk, and every pass with it.
+			var behind bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)", id, disk).Scan(&behind); err != nil {
+				return fmt.Errorf("%q: copy: %w", c.Path, err)
+			}
+			if behind {
+				out.NoRow = append(out.NoRow, c.Path)
+				continue
+			}
+		}
 		if _, err := dropPending.ExecContext(ctx, id, disk); err != nil {
 			return fmt.Errorf("%q: pending copy: %w", c.Path, err)
 		}
