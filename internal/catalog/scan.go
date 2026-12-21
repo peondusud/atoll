@@ -318,8 +318,9 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
 	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
 	// (the view's journal, flaw 107), whatever put it there, a file made, moved there for room, renamed or linked; or
-	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133).
-	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
+	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133); or
+	// one that replaced it elsewhere on this disk and the view brought back there since (carriedSave, flaw 149).
+	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL)
 		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
@@ -386,8 +387,8 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	for i := range copies {
 		c := &copies[i]
 		var id, size int64
-		var leaving, made bool
-		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &leaving)
+		var settled, leaving, made bool
+		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &settled, &leaving)
 		switch {
 		case err == nil:
 			var running bool
@@ -400,6 +401,11 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
 			made = again != nil && leaving
+			if !made && again != nil && settled {
+				if made, err = carriedSave(ctx, tx, disk, id, c.Path, c.FileKey); err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+			}
 			lost := false
 			if !made && again != nil {
 				if err := tx.QueryRowContext(ctx, lostFileSQL, id).Scan(&lost); err != nil {
@@ -455,6 +461,71 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		}
 	}
 	return nil
+}
+
+// carriedSave says that a copy a walk found at a file's path, new to its disk, is a save of that file the view made
+// elsewhere on that disk and brought back there: a replacement of the view on the disk that replaced the file, as its
+// journal names it (view_ops.presented_id, migration 0039), then renames of the view on that disk that carried what it
+// put there, the same inode, from name to name to the file's path, none taken in, and nothing else of the view's at
+// those names between (specs.md §15.10; flaw 149 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-21, "follow the save"). Before, the copy was one more of another size, a conflict with the version the save
+// replaced. A replacement journaled before that migration names no file, and reads as before.
+func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, path, key string) (bool, error) {
+	if key == "" {
+		return false, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, kind, lpath, COALESCE(lpath2, x''), COALESCE(file_key, ''), presented_id FROM view_ops
+		WHERE disk_id = ? AND NOT folder AND state = 'done' AND taken_ns IS NULL AND kind IN ('replace', 'rename', 'unlink', 'create', 'link', 'move')
+		ORDER BY id`, disk)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	type op struct {
+		kind, from, to, key string
+		presented           sql.NullInt64
+	}
+	var list []op
+	for rows.Next() {
+		var o op
+		var id int64
+		var from, to []byte
+		if err := rows.Scan(&id, &o.kind, &from, &to, &o.key, &o.presented); err != nil {
+			_ = rows.Close()
+			return false, fmt.Errorf("view journal: %w", err)
+		}
+		o.from, o.to = string(from), string(to)
+		list = append(list, o)
+	}
+	if err := rows.Close(); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	for i := range list {
+		r := &list[i]
+		if r.kind != "replace" || r.key != key || !r.presented.Valid || r.presented.Int64 != fileID {
+			continue
+		}
+		at := r.to
+		for j := i + 1; j < len(list) && at != path; j++ {
+			o := &list[j]
+			switch {
+			case (o.kind == "rename" || o.kind == "replace") && o.from == at && o.key == key:
+				at = o.to
+			case o.from == at || o.to == at:
+				// Something else of the view's at the name: what it holds is no longer the save.
+				at = ""
+			}
+			if at == "" {
+				break
+			}
+		}
+		if at == path && at != r.to {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // writeEntries makes the entries of a disk match a walk. A folder Atoll created stays its own, as

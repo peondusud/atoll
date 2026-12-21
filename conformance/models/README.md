@@ -1169,6 +1169,19 @@ The candidates: (a) **"journal the file presented"**, recommended: a v1 migratio
 
 No model needs a change: `ViewNames.tla` holds one file, and `Rename.tla` no view; a swap of two files with a save through the view between is what each lacks.
 
+### Flaw 149, 2026-12-21: a film renamed through the view onto another, saved there, then renamed back, is a conflict
+
+Found by the random test of the passes (seed 62710), a regression of flaw 113's remedy (`de6d673a`), never released: v0.1.1 gave the right result, by chance, as the other file's row there followed the rename back.
+
+1. Through the view, F (on t2 and t3) is renamed onto G (on t1): G's copy goes to t1's trash, F's copy on t2 takes G's name, and t3 is away or behind.
+2. Through the view, G is saved: a temporary file made on t1, which has the most room, then renamed onto G, which sends t2's copy to its trash.
+3. Through the view, G is renamed back to F, on t1.
+4. The walk of t1 finds at F a copy where t1 has no row, of another size than F's: a conflict between the save and F's old copy on t3, which the user has to resolve. Since flaw 113's remedy, G's row in t1's trash, rightly, no longer claims the save; nothing else did.
+
+The candidates: (a) **"follow the save"**, recommended: the view's journal says the save replaced F's version at G (flaw 148's `presented_id`), then the view brought it back to F: a change of F, its other copies to the trash, the save replicated, as flaw 133 reads a save made at F itself; (b) a limit, the conflict resolved by `atoll conflicts resolve`. Nothing is lost either way. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 00:40 UTC), in specs.md §15.10 and in the code: `catalog.carriedSave`, which `writeCopies` asks where flaw 133's rule does not hold. Tests: `TestASaveThroughTheViewCarriedBackToItsFilesNameIsItsChange` (`internal/jobs/viewsavecarried_test.go`), in three forms, failing before; `TestACarriedSaveFollowsTheViewsRenamesOfItsInodeAlone` (`internal/catalog/carriedsave_test.go`), twelve cases.
+
+No model needs a change: `ViewNames.tla` makes no file through the view, and `Replication.tla` has one name by file.
+
 ### Observation 35, 2026-12-20: a scoped pass leaves the file it renamed short of a copy until the rescan
 
 Found by the random test (seed 24261), then reduced. A film renamed through the view onto another on one disk, which then leaves the pool, `retired`, while a third disk's copy of the film was removed directly: the passes that follow, each limited to what may have changed (specs.md §15.13), decide the other film deleted, then the rename, and take it to the disk left; none of them plans the film at its new name, which none of their looks read, so that its replica, the film short of a copy since its disk left, waited for the next whole pass, the rescan. Nothing is lost.
