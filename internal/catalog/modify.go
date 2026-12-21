@@ -379,7 +379,7 @@ func takeLook(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *ChangedCo
 			verify_began_ns = CASE WHEN ?9 IS NULL THEN verify_began_ns ELSE ?12 END,
 			created_by = CASE WHEN ?10 THEN 'user' ELSE created_by END,
 			first_seen_ns = CASE WHEN ?11 THEN ?12 ELSE first_seen_ns END,
-			mode = ?13, uid = ?14, gid = ?15, looked_ns = coalesce(?16, looked_ns)
+			mode = ?13, uid = ?14, gid = ?15, looked_ns = coalesce(?16, looked_ns), gone_ns = NULL, gone_kind = NULL
 		WHERE file_id = ?1 AND disk_id = ?2`,
 		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, verifiedNS, makeUser, c.Replaced, nowNS, c.Mode, c.UID, c.GID,
 		looked)
@@ -399,7 +399,7 @@ func takeLookUnread(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *Cha
 	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE copies SET file_key = ?3, nlink = ?4, size = ?5, mtime_ns = ?6, ctime_ns = ?7, btime_ns = ?8, mode = ?9, uid = ?10, gid = ?11,
-			looked_ns = coalesce(?12, looked_ns)
+			looked_ns = coalesce(?12, looked_ns), gone_ns = NULL, gone_kind = NULL
 		WHERE file_id = ?1 AND disk_id = ?2`,
 		fileID, c.Disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, c.Mode, c.UID, c.GID, looked)
 	if err != nil {
