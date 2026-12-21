@@ -1748,8 +1748,8 @@ func TestAFileMovedBelowAPlannedName(t *testing.T) {
 	}
 }
 
-// A dry run reads a file it decided as still there when it did not leave, across its pages. zz is in conflict, so that
-// it cannot give way to y0000 (flaw 99).
+// A dry run reads a file it decided as still there when it did not leave, across its pages. zz is corrupt, its one
+// copy found so, so that it cannot give way to y0000 (flaw 99; one in conflict gives way since flaw 157).
 func TestADryRunOfAFileThatStayed(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for i := range 1002 {
@@ -1759,7 +1759,7 @@ func TestADryRunOfAFileThatStayed(t *testing.T) {
 	}
 	b.write("t2", "zz", "other")
 	b.scan(false)
-	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("zz"))
+	b.corruptAll("zz")
 	b.rename("t1", "y0000", "zz")
 	b.rename("t1", "y1001", "y0000")
 	out, err := Run(t.Context(), b.db, b.config, b, false)
@@ -2130,8 +2130,9 @@ func TestAFolderRenamedDuringItsWalk(t *testing.T) {
 	}
 }
 
-// A file decided path-taken on one page, and wanted by a file on a later one: it stays, and is told of once. zz is in
-// conflict, so that it cannot give way to y0000 (flaw 99).
+// A file decided path-taken on one page, and wanted by a file on a later one: it stays, and is told of once. zz is
+// corrupt, its one copy found so, so that it cannot give way to y0000 (flaw 99; one in conflict gives way since flaw
+// 157).
 func TestAFileThatStayedIsToldOfOnce(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for i := range 1002 {
@@ -2141,7 +2142,7 @@ func TestAFileThatStayedIsToldOfOnce(t *testing.T) {
 	}
 	b.write("t2", "zz", "other")
 	b.scan(false)
-	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("zz"))
+	b.corruptAll("zz")
 	b.rename("t1", "y0000", "zz")
 	for i := 1; i < 1000; i++ {
 		b.rename("t1", fmt.Sprintf("y%04d", i), fmt.Sprintf("w%04d", i))

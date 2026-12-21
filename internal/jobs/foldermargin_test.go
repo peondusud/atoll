@@ -12,6 +12,15 @@ func (b *bench) filesOf() string {
 	return b.text("SELECT coalesce(group_concat(CAST(lpath AS TEXT), ', '), '') FROM (SELECT lpath FROM files ORDER BY lpath)")
 }
 
+// corruptAll marks a file corrupt, its copies found so: a file that holds its name, giving way to no copy another file
+// moved there (specs.md §15.12, Rivals).
+func (b *bench) corruptAll(path string) {
+	b.t.Helper()
+	id := b.fileID(path)
+	b.exec("UPDATE copies SET state = 'corrupt' WHERE file_id = ?", id)
+	b.exec("UPDATE files SET state = 'corrupt' WHERE id = ?", id)
+}
+
 // A copy moved to a name below the old name of a folder renamed on its disk, while that folder waits for a clock of a
 // copy below it on another disk, waits with it, as it would otherwise take that name before the folder's copies leave
 // it; it goes once the folder no longer waits (readHeld, holdLanding; specs.md §15.12). On t1, Shows/D goes to Shows/E,
@@ -54,7 +63,8 @@ func TestACopyMovedBelowTheOldNameOfAFolderThatWaitsWaitsWithIt(t *testing.T) {
 
 // A folder renamed on its disk goes past a copy that moved out of it to a name another file holds, which no pass can
 // take from there and so holds it back for nothing: t2's folder follows (cannotLeave; specs.md §15.12). The file holding
-// that name is in conflict, so that it cannot give way (flaw 99).
+// that name is corrupt, its one copy found so, so that it cannot give way (flaw 99; one in conflict gives way since
+// flaw 157).
 func TestAFolderRenamedGoesPastACopyStuckOutOfIt(t *testing.T) {
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2")
 	b.write("t1", "Shows/D/e1.mkv", "the episode")
@@ -62,7 +72,7 @@ func TestAFolderRenamedGoesPastACopyStuckOutOfIt(t *testing.T) {
 	b.write("t2", "Shows/D/e1.mkv", "the episode")
 	b.write("t2", "Other/s.mkv", "another s, longer")
 	b.scan(true)
-	b.exec("UPDATE files SET state = 'conflict' WHERE id = ?", b.fileID("Other/s.mkv"))
+	b.corruptAll("Other/s.mkv")
 	b.now += 60_000_000_000
 	b.rename("t1", "Shows/D", "Shows/E")
 	b.mkdir("t1", "Other")

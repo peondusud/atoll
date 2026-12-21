@@ -885,7 +885,7 @@ func splits(files []PropFile, direct string, out map[string]PropDecision) map[st
 // isSplit says that a file's copies moved to two names or more, all due, and that nothing else is to be said of it first:
 // as a rival (isRivalAt), and none of its copies gone held by a guard.
 func isSplit(f *PropFile) bool {
-	if len(movedTargets(f)) < 2 || !isRenameCandidate(f) || f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" ||
+	if len(movedTargets(f)) < 2 || !isRenameCandidate(f) || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" ||
 		deletedAt(f, f.ViewPath) {
 		return false
 	}
@@ -1036,16 +1036,17 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 	return out
 }
 
-// givesWay says that a file holding a name can take in the copies other files moved there on these disks: it is in no
-// conflict and not corrupt, follows no folder, no job of it runs, none of its copies moved or went (so the view presents
-// it nowhere else, a path it does going with a copy it moved), and one at the name is as its row says; on each of these disks it has no copy, or one behind, as its
-// row says, that a read verified and that is not stale. A copy behind goes to the trash only once a read verified one at
-// the name too, so that its bytes are there: until then, the files that moved there wait for the name, as before, a
-// copy a user moved there being read again first (flaw 99). Nor does one the view deleted or replaced there take any in
-// while a copy of it is still to go to the trash (Leaving): the file renamed onto it would otherwise be decided its
-// rival after a fault, a disk lost or a stop between the two, and its own copies go to the trash, not to the new name.
+// givesWay says that a file holding a name can take in the copies other files moved there on these disks: it is not
+// corrupt, holds no conflict as a corrupt file does, follows no folder, no job of it runs, none of its copies moved or
+// went (so the view presents it nowhere else, a path it does going with a copy it moved), and one at the name is as its
+// row says; on each of these disks it has no copy, or one behind, as its row says, that a read verified and that is not
+// stale. A copy behind goes to the trash only once a read verified one at the name too, so that its bytes are there:
+// until then, the files that moved there wait for the name, as before, a copy a user moved there being read again first
+// (flaw 99). Nor does one the view deleted or replaced there take any in while a copy of it is still to go to the trash
+// (Leaving): the file renamed onto it would otherwise be decided its rival after a fault, a disk lost or a stop between
+// the two, and its own copies go to the trash, not to the new name.
 func givesWay(h *PropFile, disks []string) bool {
-	if h.State == StateConflict || h.State == StateCorrupt || h.ConflictHeld || h.Follow != "" || h.Running || h.Leaving {
+	if h.State == StateCorrupt || h.ConflictHeld || h.Follow != "" || h.Running || h.Leaving {
 		return false
 	}
 	if slices.ContainsFunc(h.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved || goneLike(c.Verdict) }) {
@@ -1130,13 +1131,17 @@ func movedTargets(f *PropFile) []string {
 	return list
 }
 
-// isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none of them one
-// the view sent to the trash, one a user moved on past where the view put it, nor one caught up with the file's own
-// path; it is in no conflict and not corrupt, follows no folder, and the view did not delete it there (deletedAt). One the view moved is a rival as one a user moved
-// does, where the view presents its file (flaw 110 of conformance/models/README.md, the maintainer's remedy of
-// 2026-12-18, "rivals through the view too").
+// isRivalAt says that a file may be a rival at a name, once due: every copy of it that moved went there, none of them
+// one the view sent to the trash, one a user moved on past where the view put it, nor one caught up with the file's own
+// path; it is not corrupt, holds no conflict as a corrupt file does, follows no folder, and the view did not delete it
+// there (deletedAt). A file in conflict is one as any other, its versions all kept in the file at the name, and so is
+// one in conflict that holds the name (givesWay; flaw 157 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-21, "the conflict takes in": before, a file moved onto the name of a file in conflict, or a file in conflict
+// its folder brought onto another's name, waited path-taken at every pass, for good, its copy there hidden by the
+// view). One the view moved is a rival as one a user moved does, where the view presents its file (flaw 110 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-18, "rivals through the view too").
 func isRivalAt(f *PropFile, target string) bool {
-	if f.State == StateConflict || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || (f.ViewPath != "" && f.ViewPath != target) ||
+	if f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || (f.ViewPath != "" && f.ViewPath != target) ||
 		deletedAt(f, target) {
 		return false
 	}

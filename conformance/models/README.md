@@ -1210,6 +1210,18 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Flaw 157, 2026-12-21: a file moved onto the name of a file in conflict waits there for good
+
+Found by the random test of the passes (seed 92435), reduced to acts made directly, and in v0.1.1 too.
+
+1. B/h, on t2, is in conflict: on t3, a user moved B/g's copy onto B/h's name, where t3 held no copy of B/h, and B/g was edited on t1; the copy joined B/h, as flaw 99's remedy says, both versions kept.
+2. On t1, where B/h has no copy, the film F/g is moved directly onto B/h's name.
+3. A file in conflict was neither a rival nor a holder that gives way: each pass decided F/g `path-taken`, for good, its copy at B/h on t1 hidden by Atoll's own view, the passes never at rest, an edit of F/g no longer followed. With B's folder then renamed through the view, a disk missing it, B/h followed its folder onto A/h, the name F/g's copy took on t1, and both files waited for that name, for good.
+
+Nothing is lost. The candidates: (a) **"the conflict takes in"**, recommended: a file in conflict counts as any other at a name (flaw 99's "conflict at the name, too"), what moved there joining it as one more version, every version kept, what the file that moved left at its own path going to the trash first, as for a holder in no conflict, a copy changed since staying a file of its own; (b) a limit, F/g waiting until `atoll conflicts resolve`. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 22:50 UTC), in specs.md §15.12 (Rivals) and in the code: `solver.isRivalAt`, `solver.givesWay` and `solver.isSplit` no longer leave out a file in conflict, but one corrupt or holding a conflict as a corrupt file does; `catalog.joinRival` keeps the file at the name in conflict where a rival in conflict joins it, whatever its row's hash. The propagation vectors of flaws 98 and 99 that wrote this as a limit say the new decisions, and two more give a holder in conflict its file that moved. `TestAFileMovedOntoTheNameOfAFileInConflictJoinsIt` (`internal/jobs/conflicttakesin_test.go`), its three forms, failing before. Four tests that took a file in conflict for a holder that cannot give way take a corrupt one now, its copy found so (`corruptAll`).
+
+No model needs a change: `Folders.tla` and `Nested.tla` leave conflicts out, and `Replication.tla` and `Conflicts.tla` move no file onto another's name.
+
 ### Flaw 156, 2026-12-21: the journal names the wrong file a save through the view replaced
 
 Found by the random test of the passes (seeds 90150 and 90446), a regression of flaw 148's remedy as first built, never released. The journal of a replacement names the file the view presented at its name (`view_ops.presented_id`), which the view read along its operations before it. Two forms name the wrong one:

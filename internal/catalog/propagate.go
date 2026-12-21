@@ -628,10 +628,12 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 // step, no file holding that name when the pass decided (flaw 98), or the one holding it, with no copy on those disks
 // once its copies behind there went (flaw 99). One file holds their versions, in conflict unless both held one hash,
 // each copy read against another version's hash no longer verified, as a modification's conflict leaves them (specs.md
-// §15.12, Rivals).
+// §15.12, Rivals). A rival in conflict holds versions of its own, whatever its row's hash: the file is in conflict
+// then, and so it stays where it was (flaw 157).
 func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *OwnFile, id int64) error {
 	var same bool
-	err := tx.QueryRowContext(ctx, "SELECT coalesce(a.blake3 IS NOT NULL AND a.blake3 = b.blake3, 0) FROM files a, files b WHERE a.id = ? AND b.id = ?", id, c.ID).Scan(&same)
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(a.blake3 IS NOT NULL AND a.blake3 = b.blake3 AND b.state <> 'conflict', 0)
+		FROM files a, files b WHERE a.id = ? AND b.id = ?`, id, c.ID).Scan(&same)
 	if err != nil {
 		return fmt.Errorf("file %q: %w", o.Path, err)
 	}
