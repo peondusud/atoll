@@ -1208,6 +1208,14 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Observation 36, 2026-12-21: a copy replaced by a link, the last source, holds its replica for good
+
+Found by the random test of the passes (seed 61305), and in v0.1.1 too. A file on t1 and t3, at one replica: on t3, a user replaces the copy directly by a symbolic link, which §15.4's limit only reports, the copy still counting; then t1 fails, or leaves the pool. The plan wants a replica on t2, from t3, the only source left; the copy finds a link there, no other copy to read from (flaw 129's "another source"), and ends `changed` at each pass, for good. The file's content went with t1, which keeps it.
+
+The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's: when the copy finds anything but a regular file at its source, with no other source, and the walk found the copy nowhere else on that disk, the copy leaves that disk's catalog, no deletion taken anywhere, nothing tried again; (b) a limit, the copy tried at each pass, nothing lost and nothing done. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 15:40 UTC), in specs.md §14.2 and §15.4's limits, and in the code: `jobs.pass.forgetReplacedSource`, on a copy of the pass that ends `changed`, from what the pass's walks found (`notFiles`), and `catalog.ForgetSourceReplaced`. `TestACopyReplacedByALinkThatIsTheLastSourceLeavesItsDisk` (`internal/jobs/symlinksource_test.go`), in three forms: the other disk retired, failed, and there, which keeps the copy as §15.4 says; the first two failing before. A choice made alone: line 278 of `CONFIRM.md`.
+
+No model needs a change: `Replication.tla` replaces no copy by what is no file.
+
 ### Observation 35, 2026-12-20: a scoped pass leaves the file it renamed short of a copy until the rescan
 
 Found by the random test (seed 24261), then reduced. A film renamed through the view onto another on one disk, which then leaves the pool, `retired`, while a third disk's copy of the film was removed directly: the passes that follow, each limited to what may have changed (specs.md §15.13), decide the other film deleted, then the rename, and take it to the disk left; none of them plans the film at its new name, which none of their looks read, so that its replica, the film short of a copy since its disk left, waited for the next whole pass, the rescan. Nothing is lost.

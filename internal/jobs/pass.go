@@ -320,6 +320,9 @@ type pass struct {
 	// trash, and waits that a file it read still waits for what another pass may give it once this one is over: both,
 	// and the next pass is asked for at once (asksNext).
 	moved, waits bool
+	// notFiles holds, by disk, the files whose copy this pass's walk found replaced by what is no regular file, and
+	// nowhere else, kept once the walks' findings go for the plan (forgetReplacedSource).
+	notFiles map[string]map[int64]bool
 	// folderRenames counts the folders this pass renamed (runFolderJob): a rename of a disk that missed a folder's rename
 	// of the view, which it could not make yet, waits (backRenames).
 	folderRenames int

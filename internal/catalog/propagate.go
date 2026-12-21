@@ -1265,6 +1265,42 @@ func ForgetCopyBehind(ctx context.Context, db *sql.DB, fileID int64, disk, place
 	return n > 0, nil
 }
 
+// ForgetSourceReplaced takes out of the catalog the copy of a file on a disk that sits at a place that holds no regular
+// file, the walk of that disk having found it nowhere else, when it was the only source a copy of its file could be made
+// from: nothing of it is on its disk. Nothing is deleted or decided of its file, and what stands at the place stays
+// (specs.md §14.2, §15.4; conformance/models/README.md, observation 36, the maintainer's remedy of 2026-12-21, "gone from
+// the disk", as for flaw 146: ForgetCopyBehind). A copy no longer at that place stays as it is. It says whether the copy
+// went.
+func ForgetSourceReplaced(ctx context.Context, db *sql.DB, fileID int64, disk, place string) (forgot bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	res, err := tx.ExecContext(ctx, `DELETE FROM copies WHERE file_id = ?1 AND disk_id = ?2
+		AND COALESCE(old_lpath, (SELECT lpath FROM files WHERE id = ?1)) = ?3`, fileID, disk, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	if n > 0 {
+		if err := dropFileIfEmpty(ctx, tx, fileID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
+	}
+	return n > 0, nil
+}
+
 // PendingRenames gives the copies of a disk that have not followed a rename, by where they sit.
 func PendingRenames(ctx context.Context, db *sql.DB, disk string, after string, limit int) ([]RenameRow, error) {
 	rows, err := db.QueryContext(ctx, `
