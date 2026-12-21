@@ -328,6 +328,9 @@ type pass struct {
 	notFiles map[string]map[int64]bool
 	// modWaited holds the files whose modification waited in this pass for a copy of theirs (gaveToAWait).
 	modWaited map[int64]bool
+	// viewLeft holds, by disk, the new names of folders the view renamed that this pass's walk found renamed there, empty,
+	// whose rename the next pass takes in from the journal (viewFolderLeft).
+	viewLeft map[string][]string
 	// folderRenames counts the folders this pass renamed (runFolderJob): a rename of a disk that missed a folder's rename
 	// of the view, which it could not make yet, waits (backRenames).
 	folderRenames int
@@ -2270,7 +2273,7 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 		if err := catalog.FolderRow(ctx, p.db, disk, move.From, move.To, nil); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
-		return nil
+		return p.viewFolderLeft(ctx, disk, move)
 	}
 	// Before anything follows: what goes alone, its operation can no longer carry.
 	waits, err := p.folderWaits(ctx, disk, move, positions)
@@ -2524,6 +2527,33 @@ func (p *pass) folderWaits(ctx context.Context, disk string, move watch.FolderMo
 	}
 }
 
+// viewFolderLeft asks for the next pass at once, with the disk looked at again, when the folder this pass found renamed
+// there, and says nothing of, is one the view renamed that the next pass takes in from its journal: the files below its
+// old name have their copies elsewhere only, as on a disk failed, taken out or unplugged since, and only that pass
+// follows the rename with them, once this one wrote the folder's entry at the new name (viewFolderMoves; specs.md
+// §15.13, §21.2; observation 26 of conformance/models/README.md, the maintainer's choice of 2026-12-19, "next pass at
+// once"). Before, the daemon's passes stopped there, the files at the old name and the operation open until the next
+// rescan (the random test of the passes, seed 97554).
+func (p *pass) viewFolderLeft(ctx context.Context, disk string, move watch.FolderMove) error {
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.Kind != catalog.ViewRename || !v.Folder || v.State != catalog.OpDone || v.Disk != disk || v.Path != move.From || v.Path2 != move.To {
+			continue
+		}
+		missed, err := p.missedBy(ctx, v)
+		if err != nil || !missed {
+			return err
+		}
+		if p.viewLeft == nil {
+			p.viewLeft = map[string][]string{}
+		}
+		p.viewLeft[disk] = append(p.viewLeft[disk], move.To)
+		p.asksNext()
+		return nil
+	}
+	return nil
+}
+
 // follow gives a new path to each file below a folder renamed with copies on other disks only.
 func (p *pass) follow(ctx context.Context, disk string, move watch.FolderMove, positions map[string]int) error {
 	reader := catalog.NewFileReader(p.db)
@@ -2758,12 +2788,15 @@ func (p *pass) findWaits(ctx context.Context) error {
 		p.waits = p.waits || len(edited) > 0 || p.leftChanged(id)
 		if p.partial[id] {
 			// What waits there is at names this look read: the next pass reads those again, not the whole disk.
+			for _, name := range p.viewLeft[id] {
+				edited = append(edited, watch.Named{Path: name})
+			}
 			if err := p.lookAgainAt(ctx, id, edited); err != nil {
 				return err
 			}
 			continue
 		}
-		waits := changed || len(p.waited[id])+len(p.held[id])+len(p.unfound[id]) > 0
+		waits := changed || len(p.waited[id])+len(p.held[id])+len(p.unfound[id])+len(p.viewLeft[id]) > 0
 		// A copy found at neither its name nor another is at no name to look at again.
 		waits = waits || len(edited) > 0 && slices.ContainsFunc(p.seen[id], func(s watch.CopySeen) bool { return s.Verdict == solver.VerdictUncertain })
 		switch {

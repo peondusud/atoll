@@ -150,7 +150,10 @@ func (t *Tree) fileByKey(ctx context.Context, disk, path string) (int64, error) 
 			return nil
 		})
 	})
-	if err != nil || !found || st.Kind != fsx.KindFile {
+	if err != nil {
+		return 0, nil //nolint:nilerr // a disk that cannot be looked at now names no file
+	}
+	if !found || st.Kind != fsx.KindFile {
 		return 0, nil
 	}
 	born, hasBorn, bornErr := solver.CreationTimeNS(st.Birth.Sec, st.Birth.Nsec)

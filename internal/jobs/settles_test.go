@@ -65,10 +65,12 @@ type user struct {
 	sure bool
 	// around says that an act was made on a disk, around the view: two files may then wait for one name for good.
 	around bool
-	rules  string // the configuration but for its disks
-	away   string // a disk unplugged for now
-	lost   string // a disk failed or taken out of the pool
-	texts  int
+	// taken holds the files the last pass told path-taken: each waits for a name another file holds.
+	taken []string
+	rules string // the configuration but for its disks
+	away  string // a disk unplugged for now
+	lost  string // a disk failed or taken out of the pool
+	texts int
 }
 
 func (u *user) say(format string, args ...any) { fmt.Fprintf(&u.log, format+"\n", args...) }
@@ -431,6 +433,12 @@ func (u *user) settle() {
 	}
 	// Two files two acts on the disks gave one name wait for it for good, and each pass says so (specs.md §15.3).
 	u.quiet("the last pass", last, u.around)
+	u.taken = nil
+	for _, d := range last.Decisions {
+		if d.Kind == "path-taken" {
+			u.taken = append(u.taken, d.Path)
+		}
+	}
 	if n, _ := u.open(); n != 0 {
 		u.fault("%d operations of the view no pass took in", n)
 	}
@@ -547,10 +555,20 @@ func (u *user) look() {
 
 // behind says that a copy waits at its file's old name on a disk where something else has the new one: each pass says so,
 // path-taken, the view presents the file at its new name, and only the user can tell which of the two stays there
-// (specs.md §15.4, §21.2; observations 25 and 33 of conformance/models/README.md).
+// (specs.md §15.4, §21.2; observations 25 and 33 of conformance/models/README.md). So does a copy moved directly to a
+// name of a file that waits, path-taken, for a name another file moved there holds, which waits for it in turn: three
+// files moved onto one another's names, observation 25's written limit (specs.md §15.12; seed 98255).
 func (u *user) behind(id, name string) bool {
+	if !u.around {
+		return false
+	}
 	path := u.b.text("SELECT COALESCE(max(CAST(f.lpath AS TEXT)), '') FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = '" + id + "' AND c.old_lpath = CAST('" + name + "' AS BLOB)")
-	return u.around && path != "" && u.b.exists(id, "media/"+path)
+	if path != "" && u.b.exists(id, "media/"+path) {
+		return true
+	}
+	key := strconv.FormatUint(u.b.statOf(id, name).Ino, 10)
+	moved := u.b.text("SELECT COALESCE(group_concat(CAST(f.lpath AS TEXT), char(10)), '') FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = '" + id + "' AND c.gone_kind = 'moved' AND c.file_key = '" + key + "'")
+	return slices.ContainsFunc(strings.Split(moved, "\n"), func(p string) bool { return p != "" && slices.Contains(u.taken, p) })
 }
 
 // files lists the files of a disk below one of its folders, links among them.
