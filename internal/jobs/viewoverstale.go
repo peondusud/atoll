@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/solver"
@@ -69,6 +70,13 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 			if k.Path != v.Path2 || s == nil || s.Verdict != solver.VerdictReplaced || p.presentedWhen(k.FilePath, v.ID) == v.Path2 {
 				continue
 			}
+			other, err := p.anotherAt(ctx, v, k.FileID)
+			if err != nil {
+				return err
+			}
+			if !other {
+				continue
+			}
 			s.Verdict = solver.VerdictGone
 			if p.leftFor == nil {
 				p.leftFor = map[string]bool{}
@@ -78,4 +86,47 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// anotherAt says that a replacement of the view landed on a name where the view presented another file than the one
+// whose copy it sent to the trash: the view replaces only what it presents, and answers a rename onto a name it
+// presents nothing at, which a disk holds, as across two filesystems. What the view presented there had gone elsewhere
+// through the view before the replacement; or another file came there through the view before it; or a disk walked
+// holds there a file the catalog does not know; or the catalog holds another file at that name. Otherwise it presented
+// the file itself there, whose path a pass changed since, deciding a rename a user made directly on another disk: the
+// replacement is that file's, which follows its rename (flaw 140).
+func (p *pass) anotherAt(ctx context.Context, v *catalog.ViewOp, fileID int64) (bool, error) {
+	if p.presentedWhen(v.Path2, v.ID) != v.Path2 {
+		return true, nil
+	}
+	for i := range p.viewOps {
+		u := &p.viewOps[i]
+		if u.ID >= v.ID {
+			break
+		}
+		if u.State == catalog.OpDone && !u.Folder && broughtTo(u) == v.Path2 {
+			return true, nil
+		}
+	}
+	for disk, names := range p.noRow {
+		if disk != v.Disk && slices.Contains(names, v.Path2) {
+			return true, nil
+		}
+	}
+	f, err := catalog.FileAt(ctx, p.db, v.Path2)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return f != nil && f.ID != fileID, nil
+}
+
+// broughtTo gives the name an operation of the view put a file at, "" for one that put none.
+func broughtTo(u *catalog.ViewOp) string {
+	switch u.Kind {
+	case catalog.ViewCreate, catalog.ViewSymlink, catalog.ViewMove:
+		return u.Path
+	case catalog.ViewRename, catalog.ViewReplace, catalog.ViewLink:
+		return u.Path2
+	}
+	return ""
 }

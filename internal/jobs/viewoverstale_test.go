@@ -166,3 +166,36 @@ func TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile(t *testing.
 		}
 	}
 }
+
+// A file saved through the view on one disk, while a user renamed it directly on another and no pass had seen that
+// yet: the view presented the file at its name, and the save is its new version, which follows the rename the passes
+// then decide (flaw 140). What the save sent to the trash is the file's copy behind that rename, not the copy of a file
+// the view had moved away: no other file came to that name, through the view or the catalog or a disk (flaw 145's
+// remedy, as built on 2026-12-20, read the file's path the passes had given it since, and took the save for another
+// file: the rename behind it ended changed at each pass, a day long, until the net let the save go). Found by the
+// random test, seed 63919, then reduced.
+func TestASaveThroughTheViewBeforeADirectRenameIsDecidedFollowsIt(t *testing.T) {
+	const name, to = "Shows/A/g.mkv", "Shows/A/h.mkv"
+	for _, on := range []string{"t2", "t3"} {
+		t.Run("saved on "+on, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
+			for _, id := range b.ids() {
+				b.write(id, name, "the film")
+				b.write(id, "Shows/A/rest.txt", "the rest")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			b.rename("t1", name, to)
+			pastTick()
+			saveThroughView(t, b, on, name, "saved through the view")
+			pastTick()
+			restsAsTheDaemon(t, b)
+			b.holdsEverywhere(to, "saved through the view", 3)
+			for _, id := range b.ids() {
+				if got := b.readMedia(id, name); got != "absent" {
+					t.Errorf("%s still holds %q at %s", id, got, name)
+				}
+			}
+		})
+	}
+}
