@@ -3,6 +3,7 @@ package jobs
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 // lostSourceBench gives a film t1 and t2 hold in sync, below its level, with its third copy queued in the day for the
@@ -21,12 +22,18 @@ func lostSourceBench(t *testing.T, held ...string) *bench {
 	return b
 }
 
-const threeHours = 3 * 3600_000_000_000
-
-// inTheWindow runs passes inside the window of lostSourceBench, which opens three hours later.
-func inTheWindow(b *bench, later int64) *Outcome {
+// inTheWindow runs passes inside the window of lostSourceBench, windowClosed: from its opening, the first one after the
+// bench's clock, when open is true. Three hours later would not do: the window opens at the hour three hours after the
+// test binary started, and a bench made late in an hour, or in the next one, would run its passes past its close.
+func inTheWindow(b *bench, open bool) *Outcome {
 	b.t.Helper()
-	b.now += later
+	if open {
+		at := time.Unix(0, b.now).UTC().Truncate(time.Hour)
+		for at.Hour() != (hour+3)%24 || at.UnixNano() <= b.now {
+			at = at.Add(time.Hour)
+		}
+		b.now = at.UnixNano() + 60_000_000_000
+	}
 	var out *Outcome
 	for range 3 {
 		b.now += settleNS + 60_000_000_000
@@ -48,7 +55,7 @@ func TestACopyQueuedFromADiskLostIsReadFromAnother(t *testing.T) {
 			} else {
 				b.neverReadAgain(how, "t1")
 			}
-			inTheWindow(b, threeHours)
+			inTheWindow(b, true)
 			if got := b.readMedia("t3", "Films/a.mkv"); got != "the film" {
 				t.Errorf("t3 holds %q: %s, the jobs %s", got, b.filesLine(), b.jobsLine())
 			}
@@ -70,14 +77,14 @@ func TestACopyOfAFileOnlyALostDiskHoldsIsNoLongerQueued(t *testing.T) {
 			} else {
 				b.neverReadAgain(how, "t1")
 			}
-			out := inTheWindow(b, threeHours)
+			out := inTheWindow(b, true)
 			jobs, pending := b.count("SELECT count(*) FROM jobs"), b.count("SELECT count(*) FROM copies WHERE state = 'pending'")
 			if how == "away" {
 				if jobs != 2 || pending != 2 {
 					t.Errorf("%d jobs and %d copies pending, want both waiting: %s", jobs, pending, b.filesLine())
 				}
 				b.gone = map[string]bool{}
-				inTheWindow(b, 0)
+				inTheWindow(b, false)
 				if got := b.readMedia("t3", "Films/a.mkv"); got != "the film" {
 					t.Errorf("t3 holds %q once its source is back: %s", got, b.filesLine())
 				}

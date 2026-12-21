@@ -474,12 +474,13 @@ func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, pat
 	if key == "" {
 		return false, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, kind, lpath, COALESCE(lpath2, x''), COALESCE(file_key, ''), presented_id FROM view_ops
+	rows, err := tx.QueryContext(ctx, `SELECT kind, lpath, COALESCE(lpath2, x''), COALESCE(file_key, ''), presented_id FROM view_ops
 		WHERE disk_id = ? AND NOT folder AND state = 'done' AND taken_ns IS NULL AND kind IN ('replace', 'rename', 'unlink', 'create', 'link', 'move')
 		ORDER BY id`, disk)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
+	defer func() { _ = rows.Close() }()
 	type op struct {
 		kind, from, to, key string
 		presented           sql.NullInt64
@@ -487,17 +488,12 @@ func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, pat
 	var list []op
 	for rows.Next() {
 		var o op
-		var id int64
 		var from, to []byte
-		if err := rows.Scan(&id, &o.kind, &from, &to, &o.key, &o.presented); err != nil {
-			_ = rows.Close()
+		if err := rows.Scan(&o.kind, &from, &to, &o.key, &o.presented); err != nil {
 			return false, fmt.Errorf("view journal: %w", err)
 		}
 		o.from, o.to = string(from), string(to)
 		list = append(list, o)
-	}
-	if err := rows.Close(); err != nil {
-		return false, fmt.Errorf("view journal: %w", err)
 	}
 	if err := rows.Err(); err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
