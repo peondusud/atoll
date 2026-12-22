@@ -568,13 +568,28 @@ func renamedAway(ctx context.Context, tx *sql.Tx, path string, fileID int64) (bo
 // name was taken again (specs.md §21.2; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
 // "in order"). Before, a save there took the name first, and the file the view had replaced there followed its folder's
 // rename on the other disks instead of going to the trash, then waited for that name, at each pass, for good.
+//
+// But a file the view had taken from that name before, by a rename or a replacement done of a copy of it, and not
+// brought back there since: the copy the view sent to the trash there was that file's, left behind its rename for the
+// passes to carry, never the one the view presented (flaw 145's "left for"). The copy new to its disk is another file,
+// as flaw 145's remedy has it. Before, a third save through the view at the old name of a film the view had renamed
+// waited, and the film's copies the saves replaced read as the film deleted through the view, which then went to the
+// trash on its last disk too.
 func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 	var waits bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id
 		JOIN copies c ON c.disk_id = CASE WHEN v.kind = 'replace' AND o.disk_id IS NOT NULL THEN o.disk_id ELSE v.disk_id END
 			AND c.file_key = CASE WHEN v.kind = 'unlink' THEN v.file_key ELSE o.file_key END
 		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
-			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash'))`,
+			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash')
+			AND NOT EXISTS (SELECT 1 FROM view_ops r JOIN copies k ON k.file_id = c.file_id AND k.disk_id = r.disk_id
+					AND k.file_key = r.file_key
+				WHERE r.id < v.id AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder
+					AND r.kind IN ('rename', 'replace') AND r.lpath = ?1 AND r.lpath2 <> ?1
+					AND NOT EXISTS (SELECT 1 FROM view_ops b JOIN copies m ON m.file_id = c.file_id AND m.disk_id = b.disk_id
+							AND m.file_key = b.file_key
+						WHERE b.id > r.id AND b.id < v.id AND b.state = 'done' AND b.taken_ns IS NULL AND NOT b.folder
+							AND b.kind IN ('rename', 'replace') AND b.lpath2 = ?1)))`,
 		[]byte(path)).Scan(&waits)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)

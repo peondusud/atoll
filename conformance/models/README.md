@@ -1233,6 +1233,8 @@ The random test of the passes then found a gap in that remedy (seed 114984, the 
 
 Five more forms of `TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder`, the last two failing before; the 32 seeds of the random test known since 2026-12-19 pass with them. No model needs a change, for the same reasons.
 
+The unit tests of that fix then found two regressions of this branch, never released, both against flaw 145's remedy, "two files": `TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile` failed in its ten forms since `62969f0e` (flaw 156's "by the inode" read the film's copy the view had left behind its rename, which a save replaced, as the file that save replaced, a version of the film), and in its two forms of three saves since `7b0b1861` (`catalog.deletedThere` made the third save wait for the film to go from the old name, and the film's copies the saves replaced read as the film deleted through the view, which went to the trash on its last disk too). A file the view had taken from that name before, by a rename or a replacement of a copy of it done, not brought back there since, is now never the file a replacement of the view replaced there by the inode (`jobs.pass.leftThereBefore`, which takes in `replacedThereBefore`), nor one a copy new to its disk waits for there (`catalog.deletedThere`): its copy there was left behind that rename, never presented (`CONFIRM.md`, line 299). No model needs a change: `ViewNames.tla` has no inode.
+
 ### Flaw 159, 2026-12-22: a view's rename of an inode another row holds makes two rows follow one file
 
 Found by the random test of the passes (seed 103931), a regression of this branch, never released: v0.1.1 left the rename to the next whole pass, the rescan.

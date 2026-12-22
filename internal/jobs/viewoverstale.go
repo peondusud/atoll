@@ -92,13 +92,15 @@ func (p *pass) adoptedOf(ctx context.Context) (map[int64]int64, error) {
 }
 
 // trashedOwnerOf gives, of each replacement of the view not taken in that sent a copy on its own disk to the trash, the
-// file whose row on that disk holds that copy's inode at the name it landed on (replacedFile). But a file an earlier
-// replacement of the view replaced at that name, which its journal names: the view presented the file that replaced it
-// there since, never that copy, left on its disk for the replacement to find (flaw 145's "left for"; flaw 160 of
-// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in order"). Before, a save through the view
-// over a file the view had renamed onto another's name read as a version of the file it had replaced there first, once
-// a pass took that file to that name, and the file it was a version of waited for that name for good (the random test
-// of the passes, seed 114984).
+// file whose row on that disk holds that copy's inode at the name it landed on (replacedFile). But a file the view had
+// taken from that name before, by operations done: one an earlier replacement of the view replaced there, which its
+// journal names, or one it renamed away from there, as the inode it moved says, unless it brought it back there since.
+// The view presented another file there, or none, never that copy, left on its disk for the replacement to find
+// (flaw 145's "left for"; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in
+// order"). Before, a save through the view over a file the view had renamed onto another's name read as a version of
+// the file it had replaced there first, once a pass took that file to that name, and the file it was a version of
+// waited for that name for good (the random test of the passes, seed 114984); and a new file saved at the old name of a
+// film the view had renamed read as the film modified, as before flaw 145's remedy.
 func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 	var out map[int64]int64
 	for i := range p.viewOps {
@@ -112,7 +114,14 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
 		for _, k := range known {
-			if k.Path == v.Path2 && !p.replacedThereBefore(i, v.Path2, k.FileID) {
+			if k.Path != v.Path2 {
+				continue
+			}
+			left, err := p.leftThereBefore(ctx, i, v.Path2, k.FileID)
+			if err != nil {
+				return nil, err
+			}
+			if !left {
 				if out == nil {
 					out = map[int64]int64{}
 				}
@@ -123,17 +132,32 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 	return out, nil
 }
 
-// replacedThereBefore says that a replacement of the view done before the i-th operation of the view replaced a file at
-// a name, as its journal names the file it presented there.
-func (p *pass) replacedThereBefore(i int, name string, id int64) bool {
+// leftThereBefore says that the operations of the view done before the i-th took a file from a name: a replacement
+// that replaced it there, as its journal names it, or a rename or a replacement that moved it away from there, as the
+// inode it moved is a copy of it on its disk, with no rename or replacement bringing it back there since.
+func (p *pass) leftThereBefore(ctx context.Context, i int, name string, id int64) (bool, error) {
+	left := false
 	for j := range p.viewOps[:i] {
 		r := &p.viewOps[j]
-		if r.Kind == catalog.ViewReplace && !r.Folder && r.State == catalog.OpDone && r.Path2 == name && r.Presented.Valid &&
-			r.Presented.Int64 == id {
-			return true
+		if r.Folder || r.State != catalog.OpDone || (r.Kind != catalog.ViewReplace && r.Kind != catalog.ViewRename) {
+			continue
+		}
+		if r.Kind == catalog.ViewReplace && r.Path2 == name && r.Presented.Valid && r.Presented.Int64 == id {
+			left = true
+			continue
+		}
+		if (r.Path != name && r.Path2 != name) || r.FileKey == "" {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, p.db, r.Disk, []string{r.FileKey})
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if slices.ContainsFunc(known, func(k catalog.KnownCopy) bool { return k.FileID == id }) {
+			left = r.Path == name
 		}
 	}
-	return false
+	return left, nil
 }
 
 // replacedByView says that what a look found at a copy's place, of the inode key, is the file a replacement of the
