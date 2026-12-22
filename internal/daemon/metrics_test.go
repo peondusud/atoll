@@ -148,14 +148,22 @@ func TestTheMetricsFollowTheDaemon(t *testing.T) {
 	// A disk that goes: the check says so, and the pass it brings works out its alert, which no channel is set to send.
 	machine.take(c.Disks[1].Mount)
 	waitMetrics(t, rec, "t2 gone", `atoll_disk_state{disk="t2",state="missing"} 1`, `atoll_alert{alert="disk-missing",disk="t2"} 1`)
-	// A pass that fails is counted: its catalog cannot be opened.
-	for _, name := range []string{file, file + "-wal", file + "-shm"} {
-		if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+	// A pass that fails is counted: its catalog cannot be opened. A pass that starts between the removal and the folder
+	// makes the catalog again (the CI on arm64, 2026-12-22): removed again, until the folder stands.
+	for try := 0; ; try++ {
+		for _, name := range []string{file, file + "-wal", file + "-shm"} {
+			if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		}
+		err := os.Mkdir(file, 0o755)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) || try == 100 {
 			t.Fatal(err)
 		}
-	}
-	if err := os.Mkdir(file, 0o755); err != nil {
-		t.Fatal(err)
+		time.Sleep(10 * time.Millisecond)
 	}
 	if err := os.WriteFile(filepath.Join(c.Disks[0].Mount, "media", "c"), []byte("zzz"), 0o644); err != nil {
 		t.Fatal(err)
