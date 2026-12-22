@@ -134,15 +134,15 @@ func (p *pass) unreplaced(disk, fileKey, place string) bool {
 }
 
 // trashWaits says that an operation of the view that sent a copy to the trash waits: the catalog still holds a copy of
-// that disk at its name, or where the later renames of the view took that name there, and no look finds it there, the
-// disk away among them. No pass has decided yet what became of its file, and only the view's journal tells that the user
-// deleted or replaced it (specs.md §21.2; conformance/models/README.md, flaw 135, the maintainer's remedy of 2026-12-20,
-// "waits for its trash"). Before, such an operation was taken in once the view and the catalog presented the same there,
-// nothing as nothing: a file replaced, whose replacement was then renamed away through the view, came back with
-// deletes.direct = "restore", or once the disk of its trash failed. One another file took the place of is no wait, but
-// while the catalog still holds the very copy that went; nor one put back there, as atoll trash restore does. Nor does a
-// replacement lost with its disk wait for a trash that went with it: it replaced nothing, and no pass will decide more
-// of that copy.
+// that disk at its name, or where the later renames of the view took that name there, or, by the inode it sent, where
+// an earlier rename of the view brought it from, and no look finds it there, the disk away among them. No pass has
+// decided yet what became of its file, and only the view's journal tells that the user deleted or replaced it (specs.md
+// §21.2; conformance/models/README.md, flaw 135, the maintainer's remedy of 2026-12-20, "waits for its trash"). Before,
+// such an operation was taken in once the view and the catalog presented the same there, nothing as nothing: a file
+// replaced, whose replacement was then renamed away through the view, came back with deletes.direct = "restore", or
+// once the disk of its trash failed. One another file took the place of is no wait, but while the catalog still holds
+// the very copy that went; nor one put back there, as atoll trash restore does. Nor does a replacement lost with its
+// disk wait for a trash that went with it: it replaced nothing, and no pass will decide more of that copy.
 func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	key := sentToTrash(v)
 	if key == "" || v.State != catalog.OpDone || p.replacements[v.ID].lost && p.takenOut(v.TrashDisk()) {
@@ -173,6 +173,31 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 			return false, err
 		}
 		if !found || strconv.FormatUint(st.Ino, 10) != key && slices.ContainsFunc(held, func(k catalog.KnownCopy) bool { return k.FileKey.String == key }) {
+			return true, nil
+		}
+	}
+	// The very inode it sent, which an earlier rename of the view brought to that name: the catalog may still hold it
+	// at the name it had before, its file not decided yet, a disk away among its copies. It waits so too (the random
+	// test of the passes, seed 122476). Before, it was taken in with no word left of that file, which came back from its
+	// copy on the disk away with deletes.direct = "restore", though the user had renamed it then removed it through the
+	// view. Only at such a name: a row that places that inode anywhere else, as at the name a rename of the view on
+	// another disk gave its file since, waits for nothing this operation explains (flaw 145: the copy a save replaced at
+	// its file's old name, the passes having taken its file to its new one, went with that save).
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, disk, []string{key})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	before := slices.DeleteFunc(slices.Clone(p.viewNow), func(w catalog.ViewOp) bool { return w.ID >= v.ID })
+	for _, k := range known {
+		if slices.ContainsFunc(moved, func(m catalog.KnownCopy) bool { return m.FileID == k.FileID }) ||
+			!slices.Contains(trailIn(before, k.Path, disk, 0, false)[1:], v.Path2OrPath()) {
+			continue
+		}
+		st, found, _, err := p.statLooked(ctx, disk, k.Path)
+		if err != nil {
+			return false, err
+		}
+		if !found || strconv.FormatUint(st.Ino, 10) != key {
 			return true, nil
 		}
 	}

@@ -1278,6 +1278,37 @@ func ForgetCopyBehind(ctx context.Context, db *sql.DB, fileID int64, disk, place
 	return n > 0, nil
 }
 
+// PlaceCopyAt says that the copy of a file on a disk, behind its file's name at a place, sits at another, where a walk
+// found it, the very inode: its rename goes from there (specs.md §15.12; flaw 161 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-22, "from where it is"). A copy no longer behind at that place, or of another inode,
+// stays as it is. It says whether the copy's place changed.
+func PlaceCopyAt(ctx context.Context, db *sql.DB, fileID int64, disk, place, found, fileKey string) (bool, error) {
+	result, err := db.ExecContext(ctx, `UPDATE copies SET old_lpath = ?1, old_lpath_key = ?2
+		WHERE file_id = ?3 AND disk_id = ?4 AND file_key = ?5 AND old_lpath = ?6`,
+		[]byte(found), keyOf(found), fileID, disk, fileKey, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	return n > 0, nil
+}
+
+// AwaitedAt says whether a disk holds the copy of another file than fileID behind its file's name, which is the path: a
+// copy that sits at that path holds that file's rename there (flaw 161 of conformance/models/README.md).
+func AwaitedAt(ctx context.Context, db *sql.DB, disk, path string, fileID int64) (bool, error) {
+	var awaited bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.old_lpath IS NOT NULL AND f.lpath = ?2 AND c.file_id <> ?3)`,
+		disk, []byte(path), fileID).Scan(&awaited)
+	if err != nil {
+		return false, fmt.Errorf("copies: %w", err)
+	}
+	return awaited, nil
+}
+
 // ForgetSourceReplaced takes out of the catalog the copy of a file on a disk that sits at a place that holds no regular
 // file, the walk of that disk having found it nowhere else, when it was the only source a copy of its file could be made
 // from: nothing of it is on its disk. Nothing is deleted or decided of its file, and what stands at the place stays

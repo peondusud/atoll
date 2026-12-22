@@ -977,12 +977,15 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return "", false, err
 	}
 	// A copy this pass's walk found elsewhere, at a name that is neither the one its rename starts from, as a folder's
-	// rename the row took since leaves it, nor the one it goes to, is not at its name: its rename waits for its file's
-	// decision, as a source does, and reads nothing at its name (specs.md §13.4, §15.12; flaw 147 of
-	// conformance/models/README.md, the maintainer's remedy of 2026-12-20, "wait"). Before, a name another file took
-	// since ended the rename changed at each pass, for good, and held the file.
+	// rename the row took since leaves it, nor the one it goes to, is not at its name: its rename goes from where it
+	// is, its file's name free on its disk (fromWhereFound), or waits for its file's decision, as a source does, and
+	// reads nothing at its name (specs.md §13.4, §15.12; flaw 147 of conformance/models/README.md, the maintainer's
+	// remedy of 2026-12-20, "wait"). Before, a name another file took since ended the rename changed at each pass, for
+	// good, and held the file.
 	if s := watch.SeenOf(p.seen[d.ID], r.FileID); s != nil && s.Verdict == solver.VerdictMoved && s.Target != r.Target && s.Target != r.Place {
-		return "", false, nil
+		if from, err := p.fromWhereFound(ctx, d, handle, r, s.Target); err != nil || !from {
+			return "", false, err
+		}
 	}
 	// Left as it is where it sits: its driver cannot move it without setting its volume read-only (specs.md §15.8).
 	if p.leftAsItIs(d.ID, r.Place, r.Target) {
@@ -1023,7 +1026,7 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return "", false, fmt.Errorf("%w: %w", errLook, err)
 	}
 	if taken {
-		if targetThere && target.Kind == fsx.KindFile && p.savedOver(d.ID, r, &target) {
+		if r.Place != r.Target && targetThere && target.Kind == fsx.KindFile && p.savedOver(d.ID, r, &target) {
 			return p.sendBefore(ctx, d.ID, r, &source)
 		}
 		return trash.OutcomePathTaken, false, nil
@@ -1031,10 +1034,80 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 	return "", true, nil
 }
 
+// fromWhereFound takes the place of a copy behind to where this pass's walk found it, at a third name, the very inode,
+// when that name is the one another file's copy behind on that disk is to come to, and its own file's name is free
+// there: its rename then goes from there, and the other's after it (specs.md §15.12; flaw 161 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "from where it is"). Its row says where it sits
+// from then on, which is so: a crash before the rename leaves it true. A dry run says the same of it, its row as it
+// was. With its file's name taken, it waits, as flaw 147's remedy has it. So does a copy at a name no copy of that disk
+// waits for: a user's move onto a name another file holds, which §15.12 keeps where it is, path-taken, or a version of
+// that file in conflict (flaw 124); one the catalog holds as another file's too; and one an operation of the view not
+// taken in put there (flaw 76).
+// Before, it waited at a name another file's rename needed, whose copy held a third's name, each rename path-taken at
+// every pass, for good, the disk keeping the files at shifted names (the random test of the passes, seed 121013; in
+// v0.1.1 too).
+func (p *pass) fromWhereFound(ctx context.Context, d *config.Disk, handle *ops.Disk, r *catalog.RenameRow, found string) (bool, error) {
+	if r.FileKey.String == "" {
+		return false, nil
+	}
+	st, there, err := handle.StatRoot(found)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errLook, err)
+	}
+	if !there || !ops.IsSameFile(rowOfRename(r), &st) {
+		return false, nil
+	}
+	awaited, err := catalog.AwaitedAt(ctx, p.db, d.ID, found, r.FileID)
+	if err != nil || !awaited {
+		return false, err //nolint:wrapcheck // the catalog says what failed
+	}
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, d.ID, []string{r.FileKey.String})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if slices.ContainsFunc(known, func(k catalog.KnownCopy) bool { return k.FileID != r.FileID }) {
+		return false, nil
+	}
+	// Nor does a copy the view brought there itself, by an operation no pass has taken in yet: the user's act, which the
+	// passes take in as such, never one to undo (flaw 76: the version the view put at a name another took stays there,
+	// in conflict).
+	now, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if slices.ContainsFunc(now, func(v catalog.ViewOp) bool {
+		return v.Disk == d.ID && (v.Path2 == found || v.Folder && strings.HasPrefix(found, v.Path2+"/"))
+	}) {
+		return false, nil
+	}
+	taken, _, err := handle.LookAt(r.Target, found)
+	switch {
+	case errors.Is(err, ops.ErrNameRefused):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w: %w", errLook, err)
+	case taken:
+		return false, nil
+	}
+	if !p.apply {
+		r.Place = found
+		return true, nil
+	}
+	placed, err := catalog.PlaceCopyAt(ctx, p.db, r.FileID, d.ID, r.Place, found, r.FileKey.String)
+	if err != nil || !placed {
+		return false, err //nolint:wrapcheck // the catalog says what failed
+	}
+	p.session.MarkChanged()
+	r.Place = found
+	return true, nil
+}
+
 // savedOver says that what stands at a rename's target is what a replacement of Atoll's own view, done on that disk and
 // not taken in, put there in place of the very file the rename moves, as its journal names it: a save of that file
 // through the view, which landed there after the view had brought it there on another disk, the rename that brings its
-// copy of this disk there coming after it, as its disk is lost (specs.md §21.2).
+// copy of this disk there coming after it, as its disk is lost (specs.md §21.2). Its caller asks it only of a copy at
+// another name than the target: a copy at its target is no copy behind, and what the view put there is no version it
+// replaced (the random test of the passes, seed 121312: the file the view renamed onto that name went to the trash).
 func (p *pass) savedOver(disk string, r *catalog.RenameRow, target *fsx.Stat) bool {
 	found, err := watch.FileFrom(r.Target, target)
 	if err != nil || found.FileKey == "" {

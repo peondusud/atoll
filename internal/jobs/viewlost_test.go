@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"syscall"
 	"testing"
 
 	"github.com/peondusud/atoll/internal/config"
@@ -312,5 +313,178 @@ func TestAChangeAfterADeletionThroughTheViewStaysOnceItsDiskIsNeverReadAgain(t *
 				})
 			}
 		}
+	}
+}
+
+// Through the view, all on t1 before a pass: F renamed onto B, which goes to the trash; A, on t1 alone, renamed onto F's
+// new name; a new file saved at A's old name, on t2; then that name renamed back to F's old one. t1 then fails, or
+// leaves the pool. A's version went with t1, and its replacement of F replaced nothing: F, the version before, stays,
+// and the rename back, made after it, stands, F back at its old name (flaw 132, "the version before stays"). The passes
+// carry it all out on the other disks, in the order of the journal (flaw 160, "in order"): B goes, F stays where t3
+// holds it, the save is a file of its own, and every operation of the view is taken in. Before, F's renames there and
+// back were never carried out, as the replacement lost with t1 read as the end of their chain; they stayed open, with
+// the save that waited for them, until the net let go of them a day later (the random test of the passes, seed
+// 127806; in v0.1.1 too).
+func TestALostSavesRenameBackIsCarriedOutInOrder(t *testing.T) {
+	for _, how := range []string{"failed", "retired"} {
+		for _, passFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, a pass with it away first %v", how, passFirst), func(t *testing.T) {
+				const fg, sag, sbg = "Films/g.mkv", "Shows/A/g.mkv", "Shows/B/g.mkv"
+				const rules = "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \"propagate\"\n"
+				b := newBenchWith(t, rules, "t1", "t2", "t3")
+				for _, id := range []string{"t1", "t2", "t3"} {
+					for i := range 8 {
+						b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+					}
+					b.write(id, sbg, "film B")
+				}
+				b.write("t1", fg, "film F")
+				b.write("t3", fg, "film F")
+				b.write("t1", sag, "film A")
+				b.scan(true)
+				b.passesLater(2)
+				w := b.gatedView()
+				for _, r := range [][2]string{{fg, sbg}, {sag, sbg}} {
+					pastTick()
+					b.realClock()
+					if err := w.Rename(t.Context(), r[0], r[1], false, viewer); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pastTick()
+				b.spaces = map[string][2]int64{b.dirs["t1"]: {1 << 41, 1 << 39}, b.dirs["t2"]: {1 << 41, 1 << 40}, b.dirs["t3"]: {1 << 41, 1 << 39}}
+				b.realClock()
+				f, _, err := w.Create(t.Context(), sag+".save", 0o644, viewer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.WriteAt([]byte("saved A"), 0); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				b.realClock()
+				if err := w.Rename(t.Context(), sag+".save", sag, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				if got := b.readMedia("t2", sag); got != "saved A" {
+					t.Fatalf("the save landed elsewhere than t2: t2 holds %q", got)
+				}
+				pastTick()
+				b.realClock()
+				if err := w.Rename(t.Context(), sbg, fg, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				if passFirst {
+					b.gone = map[string]bool{b.dirs["t1"]: true}
+					b.passesLater(1)
+					b.gone = map[string]bool{}
+				}
+				// Out of the configuration, the disk leaves its rules there, as atoll disk remove does.
+				b.base += rules
+				b.neverReadAgain(how, "t1")
+				restsAsTheDaemon(t, b, "t1")
+				if open := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL"); open > 0 {
+					t.Errorf("%d operations of the view are not taken in: %s", open, b.filesLine())
+				}
+				for id, want := range map[string]string{"t2": "absent", "t3": "film F"} {
+					if got := b.readMedia(id, fg); got != want {
+						t.Errorf("%s holds %q at F's name, not %q: %s", id, got, want, b.filesLine())
+					}
+				}
+				for _, id := range []string{"t2", "t3"} {
+					if got := b.readMedia(id, sbg); got != "absent" {
+						t.Errorf("%s holds %q at B's name: %s", id, got, b.filesLine())
+					}
+				}
+				if got := b.readMedia("t2", sag); got != "saved A" {
+					t.Errorf("t2 holds %q at A's old name, not the save", got)
+				}
+				if n := b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST('" + sag + "' AS BLOB) AND c.disk_id = 't2'"); n != 1 {
+					t.Errorf("the save has %d rows on t2: %s", n, b.filesLine())
+				}
+				if b.count("SELECT count(*) FROM files WHERE state = 'conflict'") > 0 {
+					t.Errorf("a conflict: %s", b.filesLine())
+				}
+			})
+		}
+	}
+}
+
+// A file renamed through the view onto another, the rename failing on a disk or not, a pass between, then removed
+// through the view at its new name, one of its disks unplugged or not, with deletes.direct = "restore": what the view
+// sent to the trash is the very inode the earlier rename brought there, which the catalog may still hold at the name it
+// had before. That removal waits for the rename to be taken in, and the file stays removed (specs.md §21.2). Before, it
+// was taken in with no word left of that file, which came back from its copy on the disk away, though the user had
+// renamed it then removed it through the view (the random test of the passes, seed 122476, reduced).
+func TestAFileTheViewRenamedThenRemovedStaysRemoved(t *testing.T) {
+	for _, form := range []string{"fail-away", "fail-here", "away", "here"} {
+		t.Run(form, func(t *testing.T) {
+			const sag, sah, sbh = "Shows/A/g.mkv", "Shows/A/h.mkv", "Shows/B/h.mkv"
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+			for _, id := range []string{"t1", "t2", "t3"} {
+				for i := range 8 {
+					b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+				}
+				b.write(id, sag, "film "+sag)
+				b.write(id, sah, "film "+sah)
+			}
+			b.write("t1", sbh, "film "+sbh)
+			b.write("t2", sbh, "film "+sbh)
+			b.scan(true)
+			for range 2 {
+				b.realClock()
+				b.now += settleNS + 60_000_000_000
+				b.pass()
+			}
+			pastTick()
+			if form == "fail-away" || form == "fail-here" {
+				b.fail[b.dirs["t3"]] = func(call, _ string) error {
+					if call == "rename" {
+						return syscall.EIO
+					}
+					return nil
+				}
+			}
+			b.realClock()
+			err := b.gatedView().Rename(t.Context(), sbh, sah, false, viewer)
+			delete(b.fail, b.dirs["t3"])
+			if err != nil && form != "fail-away" && form != "fail-here" {
+				t.Fatal(err)
+			}
+			b.realClock()
+			b.now += settleNS + 60_000_000_000
+			b.pass()
+			pastTick()
+			away := form == "fail-away" || form == "away"
+			b.realClock()
+			if away {
+				err = b.viewWithout("t2").Unlink(t.Context(), sah, viewer)
+			} else {
+				err = b.gatedView().Unlink(t.Context(), sah, viewer)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			if away {
+				b.gone = map[string]bool{b.dirs["t2"]: true}
+			}
+			b.realClock()
+			b.now += settleNS + 60_000_000_000
+			b.pass()
+			b.gone = map[string]bool{}
+			if err := b.gatedView().Reprise(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			restsAsTheDaemon(t, b)
+			for _, id := range []string{"t1", "t2", "t3"} {
+				if a, h := b.readMedia(id, sah), b.readMedia(id, sbh); a != "absent" || h != "absent" {
+					t.Errorf("%s holds A/h=%q B/h=%q, which the view's user removed: %s", id, a, h, b.filesLine())
+				}
+			}
+		})
 	}
 }

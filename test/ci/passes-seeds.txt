@@ -1,0 +1,47 @@
+# The seeds of the random test of the passes (internal/jobs/settles_test.go) that once failed, each fixed since:
+# test/ci/passes.sh plays them each night beside new ones, so that none comes back unseen. One per line; a seed that
+# fails today goes here once its fix is in. Their flaws and gaps are in conformance/models/README.md and DONE.md.
+24261
+43683
+44139
+44912
+45338
+61305
+62710
+65564
+71111
+73118
+73580
+80349
+80576
+80997
+81545
+82942
+83283
+83567
+84336
+84519
+90150
+90446
+90873
+92435
+97554
+98255
+103931
+105083
+105499
+105794
+105894
+114984
+118715
+119160
+120424
+121312
+121560
+122119
+119798
+122476
+124039
+121013
+127806
+130342

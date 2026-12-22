@@ -8,7 +8,8 @@
 #   SEEDS=200 FIRST=80000 bash test/ci/passes.sh
 #   make passes SEEDS=200
 #
-# A failure prints its seed and its trace; one seed alone plays again with
+# It also plays, in one part more, the seeds that once failed (test/ci/passes-seeds.txt), so that none comes back
+# unseen. A failure prints its seed and its trace; one seed alone plays again with
 #   ATOLL_SETTLE_SEED=<seed> ATOLL_SETTLE_SEEDS=1 go test -count=1 -run '^TestThePassesComeToRest' ./internal/jobs
 # Each part's whole output is in bin/passes/, for a CI's artifact. The exit code is 0 when every seed passed, 1 when one
 # failed or a part could not run, 2 for a wrong value.
@@ -65,6 +66,16 @@ while [ "$from" -lt "$last" ]; do
 	from=$((from + n))
 	i=$((i + 1))
 done
+# The seeds that once failed, in one part more.
+known=$(grep -v '^#' test/ci/passes-seeds.txt | tr '\n' ' ')
+if [ -n "${known// /}" ]; then
+	log="$PWD/$out/known.log"
+	(cd internal/jobs && GOMAXPROCS=1 ATOLL_SETTLE_LIST="$known" \
+		"../../$out/jobs.test" -test.count=1 -test.run '^TestThePassesComeToRestWhateverTheUserDid$' \
+		-test.timeout 50m >"$log" 2>&1) &
+	pids+=($!)
+	logs+=("$log")
+fi
 
 status=0
 for k in "${!pids[@]}"; do
@@ -81,7 +92,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 	{
 		echo "### The random test of the passes"
 		echo
-		echo "Seeds $first to $((last - 1)), in $parts parts."
+		echo "Seeds $first to $((last - 1)), in $parts parts, and the seeds that once failed (test/ci/passes-seeds.txt)."
 		if [ -n "$failed" ]; then
 			echo
 			echo "Failing seeds: $failed"

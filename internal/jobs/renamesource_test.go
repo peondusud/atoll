@@ -132,6 +132,59 @@ func TestARenameWaitsForACopyTheWalkFoundElsewhere(t *testing.T) {
 	}
 }
 
+// On one disk, a copy moved directly onto another file's name; then, before a pass follows that move, another disk moves
+// the same file elsewhere, a third disk moves a second file onto the name the first copy took, and a third file takes
+// the second's name: the passes follow those last moves. The walk finds the first copy at the name the second file
+// holds by then, and its own file's name free on its disk: its rename goes from there, which frees that name for the
+// second file's copy, and the second's name for the third's (specs.md §15.12; conformance/models/README.md, flaw 161,
+// the maintainer's remedy, 2026-12-22, "from where it is"). Before, it waited there, as a copy found at a third name
+// does (flaw 147), and the two renames it held ended path-taken at each pass, for good: the disk kept the three files
+// at shifted names (the random test of the passes, seed 121013; in v0.1.1 too).
+func TestARenameGoesFromWhereTheWalkFoundItsCopy(t *testing.T) {
+	for _, form := range []string{"overwrite", "free"} {
+		for _, direct := range []string{"propagate", "restore"} {
+			t.Run(form+"/"+direct, func(t *testing.T) {
+				const fh, ag, ah, bh, bg = "Films/h.mkv", "Shows/A/g.mkv", "Shows/A/h.mkv", "Shows/B/h.mkv", "Shows/B/g.mkv"
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+				for _, id := range []string{"t1", "t2", "t3"} {
+					for i := range 8 {
+						b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+					}
+					b.write(id, fh, "film F")
+					b.write(id, ag, "film G")
+					if form == "overwrite" {
+						b.write(id, ah, "film H")
+					}
+				}
+				b.write("t1", bh, "film B")
+				b.write("t2", bh, "film B")
+				b.scan(true)
+				b.passesLater(2)
+				b.rename("t2", ag, ah)
+				if form == "overwrite" {
+					b.passesLater(2)
+				}
+				b.rename("t1", ag, bg)
+				b.rename("t3", fh, ah)
+				b.rename("t1", bh, fh)
+				restsAsTheDaemon(t, b)
+				for _, id := range []string{"t1", "t2", "t3"} {
+					for name, wrong := range map[string]string{fh: "film F", ah: "film G", bh: "film B", ag: "film G"} {
+						if got := b.readMedia(id, name); got == wrong {
+							t.Errorf("%s still holds %q at %s: %s", id, got, name, b.filesLine())
+						}
+					}
+				}
+				for _, text := range []string{"film F", "film G", "film B"} {
+					if !b.holdsSomewhere(text) {
+						t.Errorf("%q is on no disk: %s", text, b.filesLine())
+					}
+				}
+			})
+		}
+	}
+}
+
 // holdsSomewhere says that a disk holds a text at some name under its root, or in its trash.
 func (b *bench) holdsSomewhere(text string) bool {
 	b.t.Helper()

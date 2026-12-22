@@ -450,6 +450,21 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 					return fmt.Errorf("%q: copies: %w", c.Path, err)
 				}
 			}
+			if !lost && out != nil {
+				// The file's copy on this disk still sits behind a rename, at another name: one disk holds one row of a
+				// file. What a walk found at the file's path waits with no row until that copy's rename, or its way to
+				// the trash, lets go of the row, whether the view made it there again or not (the random test of the
+				// passes, seeds 82942 and 124039). Before, a second row for the file on the disk failed the walk, and
+				// every pass with it.
+				var behind bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)", id, disk).Scan(&behind); err != nil {
+					return fmt.Errorf("%q: copy: %w", c.Path, err)
+				}
+				if behind {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			if lost {
 				// No disk of the pool holds the file that had this name any more: this one takes it.
 				if _, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ?", id); err != nil {
@@ -495,20 +510,6 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			}
 		default:
 			return fmt.Errorf("%q: file: %w", c.Path, err)
-		}
-		if made {
-			// The file's copy on this disk still sits behind a rename, at another name: one disk holds one row of a file.
-			// What the view made at the file's path waits with no row until that copy's rename, or its way to the trash,
-			// lets go of the row (the random test of the passes, seed 82942). Before, a second row for the file on the
-			// disk failed the walk, and every pass with it.
-			var behind bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)", id, disk).Scan(&behind); err != nil {
-				return fmt.Errorf("%q: copy: %w", c.Path, err)
-			}
-			if behind {
-				out.NoRow = append(out.NoRow, c.Path)
-				continue
-			}
 		}
 		if _, err := dropPending.ExecContext(ctx, id, disk); err != nil {
 			return fmt.Errorf("%q: pending copy: %w", c.Path, err)
@@ -601,8 +602,10 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 // view put there after it brought another file there, by operations done that no pass took in yet, the view's journal
 // naming the file each replacement presented (view_ops.presented_id, migration 0039): its replacement or its rename
 // onto that name came after the view replaced there the file now there, then deleted or replaced there another; or,
-// with no file there, it replaced there a file the catalog still holds, which the view brought there by a rename. The
-// copy is no version of the file now there, nor a file of its own: it waits with no row until the file the view
+// with no file there, it replaced there a file the catalog still holds, which the view brought there by a rename of a
+// copy the catalog holds of it: a save of that file before, or a rename of a copy the catalog no longer holds, brought
+// no other file there (the random test of the passes, seeds 118715, 119160, 120424 and 122119: before, such a save
+// waited with no row for good, Atoll's own view hiding it). The copy is no version of the file now there, nor a file of its own: it waits with no row until the file the view
 // presented there has come there, and what the view replaced or deleted there before it has gone, as the view's
 // journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
 // "in order"). Before, it joined the file the view replaced there first, which the passes took there first, as a
@@ -617,7 +620,9 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 		WHERE s.kind = 'replace' AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder AND s.lpath2 = ?1
 			AND s.file_key = ?3
 			AND EXISTS (SELECT 1 FROM view_ops r WHERE r.id < s.id AND r.kind IN ('replace', 'rename') AND r.state = 'done'
-				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3))
+				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3
+				AND EXISTS (SELECT 1 FROM copies k WHERE k.file_id = s.presented_id AND k.disk_id = r.disk_id
+					AND k.file_key = r.file_key)))
 	ELSE EXISTS (SELECT 1 FROM view_ops r JOIN view_ops s ON s.id > r.id
 		WHERE r.kind = 'replace' AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1
 			AND r.presented_id = ?2

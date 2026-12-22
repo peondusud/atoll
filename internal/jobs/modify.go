@@ -239,6 +239,18 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
 		// A replacement of the view replaced the version it presented, whatever that disk held (flaw 144).
 		mc.ViewReplaced = mc.Verdict == solver.VerdictReplaced && p.replacedByView(f, row, look.FileKey)
+		if mc.Verdict == solver.VerdictReplaced && !mc.ViewReplaced {
+			// A replacement of the view journaled since this pass read the journal may be what the look found: the
+			// file waits for the next pass, at once, which reads it.
+			since, err := p.replacedSince(ctx, f, row)
+			if err != nil || since {
+				p.unsettle(in)
+				if since {
+					p.asksNext()
+				}
+				return err
+			}
+		}
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {

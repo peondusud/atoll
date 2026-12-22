@@ -601,7 +601,27 @@ func (w *Writer) free(ctx context.Context, path string) error {
 	case n != nil:
 		return ErrExists
 	}
-	return w.heldName(ctx, path)
+	if err := w.heldName(ctx, path); err != nil {
+		return err
+	}
+	return w.heldAway(ctx, path)
+}
+
+// heldAway says, ErrNoHandle, that the name it presents nothing at is a file's whose copy is on a disk held missing: a
+// missing disk is never empty, and nothing is made or renamed there while it is away, as before a pass found it missing,
+// when the view presented that file from it and could not write there (invariant 4; specs.md §21.2;
+// conformance/models/README.md, flaw 162, the maintainer's remedy of 2026-12-22, "refuse"). Before, what the view put
+// there landed on another disk, and was in conflict with the file once the disk came back, the view presenting the
+// version before (the random test of the passes, seed 130342; in v0.1.1 too).
+func (w *Writer) heldAway(ctx context.Context, path string) error {
+	held, err := catalog.HeldOnMissing(ctx, w.db, path)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w", err)
+	case held:
+		return ErrNoHandle
+	}
+	return nil
 }
 
 // knownBelow says, ErrNotEmpty, that the catalog holds a file whose row the view's operations place below a folder,
@@ -1596,6 +1616,11 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	}
 	if err := w.heldName(ctx, to); err != nil {
 		return err
+	}
+	if !replace {
+		if err := w.heldAway(ctx, to); err != nil {
+			return err
+		}
 	}
 	var holders []string
 	if n.Kind == view.NodeDir {

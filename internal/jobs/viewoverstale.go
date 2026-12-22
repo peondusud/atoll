@@ -179,6 +179,24 @@ func (p *pass) replacedByView(f *catalog.FileRow, c *catalog.CopyRow, key string
 	return false
 }
 
+// replacedSince says that the view's journal holds, journaled since this pass read it, a replacement of the view on a
+// copy's disk at its place, under way or done: what a look found replaced there may be that replacement, which this
+// pass did not read, a change of the version the view presented (specs.md §15.4, §21.2; flaw 144 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-20, "the last counts"). The file waits for the next
+// pass, at once, which reads it. Before, a save through the view that landed while the look ran, on a disk walked after
+// it, read as a version of its own, and its file a conflict, though its user saved it twice through the view alone (the
+// random test of the passes, seed 119798).
+func (p *pass) replacedSince(ctx context.Context, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	now, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	place := c.Place(f)
+	return slices.ContainsFunc(now, func(w catalog.ViewOp) bool {
+		return w.ID >= p.viewNext && w.Kind == catalog.ViewReplace && !w.Folder && w.Disk == c.Disk && w.Path2 == place
+	}), nil
+}
+
 // leftForAnother reads, of each replacement of the view done and not taken in, the copy its own disk held at its new
 // name that is no copy of the file the view presented there when it ran: the copy of a file the view had renamed away
 // from that name before, which waited there for a pass to follow that rename. The replacement sent that copy to the

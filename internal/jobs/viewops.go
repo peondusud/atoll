@@ -1588,6 +1588,14 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	if err := catalog.TakeViewOps(ctx, p.db, taken, p.now); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	// A copy a walk of this pass left with no row may have waited for these operations of the view, as their journal
+	// said it was a version of another file or that file still to come there (catalog.savedForAnother, deletedThere):
+	// the next pass, at once, takes it in, as nothing else may bring that pass (specs.md §15.12). Before, where the
+	// name still held another file's row, a copy whose record that copy no longer was, the copy waited for the next
+	// whole pass (the random test of the passes, seed 121560).
+	if len(taken) > 0 && slices.ContainsFunc(slices.Collect(maps.Values(p.noRow)), func(names []string) bool { return len(names) > 0 }) {
+		p.asksNext()
+	}
 	return nil
 }
 
@@ -1950,7 +1958,8 @@ func (p *pass) cameBack(v *catalog.ViewOp) bool {
 	place := v.Path2
 	for i := range p.viewOps {
 		w := &p.viewOps[i]
-		if w.ID <= v.ID || w.State != catalog.OpDone || w.Folder || w.Disk != v.Disk {
+		// A replacement whose version went with its disk replaced nothing, as carriedOut reads it (flaw 132).
+		if w.ID <= v.ID || w.State != catalog.OpDone || w.Folder || w.Disk != v.Disk || p.replacements[w.ID].lost {
 			continue
 		}
 		switch {

@@ -24,10 +24,26 @@ import (
 // §21.2). Flaws 109 to 135 of conformance/models/README.md were found so, or by TLC beside it.
 //
 // The seeds are fixed, so that go test ./... plays the same scenarios on every run. ATOLL_SETTLE_SEED and
-// ATOLL_SETTLE_SEEDS play others: the first seed, and how many from there; a failure prints its seed and its trace.
+// ATOLL_SETTLE_SEEDS play others: the first seed, and how many from there; ATOLL_SETTLE_LIST plays those it names
+// alone, separated by commas or spaces, as test/ci/passes.sh does with the seeds that once failed
+// (test/ci/passes-seeds.txt). A failure prints its seed and its trace.
 func TestThePassesComeToRestWhateverTheUserDid(t *testing.T) {
 	from, n := settleEnv("ATOLL_SETTLE_SEED", 1), settleEnv("ATOLL_SETTLE_SEEDS", 24)
+	seeds := make([]int, 0, n)
 	for seed := from; seed < from+n; seed++ {
+		seeds = append(seeds, seed)
+	}
+	if list := strings.FieldsFunc(os.Getenv("ATOLL_SETTLE_LIST"), func(r rune) bool { return r == ',' || r == ' ' }); len(list) > 0 {
+		seeds = seeds[:0]
+		for _, s := range list {
+			seed, err := strconv.Atoi(s)
+			if err != nil {
+				t.Fatalf("ATOLL_SETTLE_LIST: %q is no seed", s)
+			}
+			seeds = append(seeds, seed)
+		}
+	}
+	for _, seed := range seeds {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
 			u := &user{t: t, r: rand.New(rand.NewPCG(uint64(seed), 0)), sure: true} //nolint:gosec // scenarios, not secrets
 			u.play(seed)
