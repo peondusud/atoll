@@ -1212,6 +1212,18 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Flaw 160, 2026-12-22: what the view did below a folder it renamed is carried out out of order
+
+Found by the random test of the passes (seed 105894), and in v0.1.1 too.
+
+1. Shows/A/g is on t1, t2 and t3, and Shows/A/h on t1 and t3. Through the view, all before a pass: the folder Shows/A is renamed to Shows/B; Shows/B/g is renamed onto Shows/B/h, on t1, which sends h's copy there to the trash; in some forms Shows/B/h is then deleted; and a new file is saved at Shows/B/h on t2.
+2. The pass gave the name Shows/B/h first to the save, which its walk of t2 took in as a file of its own: h, deleted at that name by the view, then waited for it, `path-taken`, at each pass, for good, its copy on t3 moved there by the folder's rename never sent to the trash, and mergerfs could present it rather than the save.
+3. With t1 failed or taken out of the pool before the pass, worse where t1 left the pool: the view's operations below the folder's new name were never carried out on the other disks, as the copies' rows were at the old names, and g and h ended in `conflict`, or the passes never came to rest.
+
+The maintainer's question said t1 was lost; the reduction showed the same with t1 in service, the save alone taking the name first. Nothing is lost. The candidates: (a) **"in order"**, recommended: what the view did is carried out on the other disks in the order of its journal, below a folder it had just renamed too, the disk failed or taken out alike; the file replaced goes to the trash before its name is taken again, the one deleted too, and the save stays a file of its own; (b) a limit: the old file stays on the other disks, the passes never at rest, mergerfs presenting it rather than the save. The remedy, (a), chosen by the maintainer on 2026-12-22 (about 01:43 UTC), in specs.md §15.10 and §21.2 and in the code, in two parts. A copy a walk finds at a name no file of the catalog holds, where the view deleted or replaced a file by an operation done and not taken in, whose copy sent to the trash the catalog still holds, of a file at another name, waits with no row until a pass took those operations in, then is recorded at once by the next pass (`catalog.deletedThere`). And on a disk taken out of the pool, a copy follows the view's folder renames in `jobs.pass.carriedOut`, so that the file operations after them at the new names are carried out, the folder's rename alone moving nothing as before, and `jobs.pass.startTakenOut` finds the copy at its name before those renames (`beforeFolders`). `TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder` (`internal/jobs/viewinorder_test.go`), its six forms, with t1 in service, failed or taken out, failing before.
+
+No model needs a change: `ViewNames.tla` has no disk failed or taken out of the pool, and no walk recording a copy new to its disk.
+
 ### Flaw 159, 2026-12-22: a view's rename of an inode another row holds makes two rows follow one file
 
 Found by the random test of the passes (seed 103931), a regression of this branch, never released: v0.1.1 left the rename to the next whole pass, the rescan.

@@ -459,6 +459,16 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 				}
 			}
 		case isNoRows(err):
+			if out != nil {
+				waits, err := deletedThere(ctx, tx, c.Path)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if waits {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			result, err := addFile.ExecContext(ctx, []byte(c.Path), keyOf(c.Path), c.Size, c.MtimeNS, nowNS, nowNS)
 			if err != nil {
 				return fmt.Errorf("%q: file: %w", c.Path, err)
@@ -532,6 +542,27 @@ func renamedAway(ctx context.Context, tx *sql.Tx, path string, fileID int64) (bo
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	return false, nil
+}
+
+// deletedThere says that Atoll's own view deleted a file at a name, or replaced it there, by an operation done that no
+// pass took in yet, and that the catalog still holds the copy it sent to the trash, of a file not at that name: one the
+// view had brought there, by a folder's rename of its own, that the passes have yet to take there, then from there. A
+// copy new to its disk at that name waits with no row until that file went, as the view's journal had it go before the
+// name was taken again (specs.md §21.2; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
+// "in order"). Before, a save there took the name first, and the file the view had replaced there followed its folder's
+// rename on the other disks instead of going to the trash, then waited for that name, at each pass, for good.
+func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
+	var waits bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id
+		JOIN copies c ON c.disk_id = CASE WHEN v.kind = 'replace' AND o.disk_id IS NOT NULL THEN o.disk_id ELSE v.disk_id END
+			AND c.file_key = CASE WHEN v.kind = 'unlink' THEN v.file_key ELSE o.file_key END
+		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
+			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash'))`,
+		[]byte(path)).Scan(&waits)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return waits, nil
 }
 
 // carriedSave says that a copy a walk found at a file's path, new to its disk, is a save of that file the view made

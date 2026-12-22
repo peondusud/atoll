@@ -863,19 +863,22 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 			places = append(places, at{v.OpDisk, v.Path2})
 		}
 		for _, pl := range places {
-			if pl.path == "" || seen[pl.disk+"\x00"+pl.path] {
-				continue
-			}
-			seen[pl.disk+"\x00"+pl.path] = true
-			f, err := catalog.FileAt(ctx, p.db, pl.path)
-			if err != nil {
-				return fmt.Errorf("catalog: %w", err)
-			}
-			if f == nil {
-				continue
-			}
-			if c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == pl.path }); c >= 0 {
-				carry(pl.disk, f, c)
+			// And where the catalog still holds it below a folder the view renamed on that disk before (flaw 160).
+			for _, path := range slices.Compact([]string{pl.path, p.beforeFolders(i, pl.disk, pl.path)}) {
+				if path == "" || seen[pl.disk+"\x00"+path] {
+					continue
+				}
+				seen[pl.disk+"\x00"+path] = true
+				f, err := catalog.FileAt(ctx, p.db, path)
+				if err != nil {
+					return fmt.Errorf("catalog: %w", err)
+				}
+				if f == nil {
+					continue
+				}
+				if c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == path }); c >= 0 {
+					carry(pl.disk, f, c)
+				}
 			}
 		}
 	}
@@ -894,6 +897,19 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// beforeFolders gives a name an operation of the view, the i-th, found on a disk, as it was before the folders' renames
+// of the view done before it on that disk that held them: where the catalog still holds a copy there that no pass
+// moved along yet.
+func (p *pass) beforeFolders(i int, disk, path string) string {
+	for j := i - 1; j >= 0; j-- {
+		v := &p.viewOps[j]
+		if v.Folder && v.Kind == catalog.ViewRename && v.State == catalog.OpDone && v.HeldOn(disk) && strings.HasPrefix(path, v.Path2+"/") {
+			path = v.Path + path[len(v.Path2):]
+		}
+	}
+	return path
 }
 
 // dropDeletedTakenOut drops the copies of files deleted on a disk failed or taken out of the pool, whose trash jobs no
@@ -1016,9 +1032,11 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 		}
 		if v.Folder {
 			// A folder's rename of the view, done on every disk that held the folder, this one among them, failed since,
-			// carried the copy below it along (carryFolders; flaw 81, "carried out, folders too").
-			if v.Kind == catalog.ViewRename && v.HeldOn(c.Disk) && p.failed(c.Disk) && strings.HasPrefix(place, v.Path+"/") {
-				place, moved = v.Path2+place[len(v.Path):], true
+			// carried the copy below it along (carryFolders; flaw 81, "carried out, folders too"). On a disk taken out of
+			// the pool, which settles as it did, it moves nothing alone, but what the view did below it after, at its new
+			// names, is carried out all the same (flaw 160, "in order").
+			if v.Kind == catalog.ViewRename && v.HeldOn(c.Disk) && strings.HasPrefix(place, v.Path+"/") {
+				place, moved = v.Path2+place[len(v.Path):], moved || p.failed(c.Disk)
 			}
 			continue
 		}
