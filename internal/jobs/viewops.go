@@ -1260,6 +1260,47 @@ func carriedBy(v *catalog.ViewOp, path, disk string) (string, bool) {
 	return "", false
 }
 
+// carriedFrom gives the place an operation of the view took a path from, on any disk, as carriedBy says where it takes one.
+func carriedFrom(v *catalog.ViewOp, path string) (string, bool) {
+	switch {
+	case !v.Folder && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && path == v.Path2:
+		return v.Path, true
+	case v.Folder && v.Kind == catalog.ViewRename && strings.HasPrefix(path, v.Path2+"/"):
+		return v.Path + path[len(v.Path2):], true
+	}
+	return "", false
+}
+
+// viewedAt gives the files the renames of the view no pass has taken in bring to a name, a copy of theirs found moved
+// short of it, but those a page holds already. They are decided with what moved to that name, as the view's name is one
+// they want: the pass would otherwise give it to the others on their page, and they would wait for it for good where no
+// other copy of theirs comes there (solver.Decide's rivals and waitForDeletions; flaws 98 and 141 of
+// conformance/models/README.md).
+func (p *pass) viewedAt(ctx context.Context, name string, page map[string]*catalog.FileRow) ([]int64, error) {
+	names := []string{name}
+	for i := range slices.Backward(p.viewOps) {
+		for _, at := range names {
+			if from, ok := carriedFrom(&p.viewOps[i], at); ok && !slices.Contains(names, from) {
+				names = append(names, from)
+			}
+		}
+	}
+	var out []int64
+	for _, from := range names[1:] {
+		if page[from] != nil {
+			continue
+		}
+		f, err := catalog.FileAt(ctx, p.db, from)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && slices.Contains(targetsOf(p, f), name) {
+			out = append(out, f.ID)
+		}
+	}
+	return out, nil
+}
+
 // viewMoved says that a copy found moved went where the renames of the view no pass has taken in put it on its disk,
 // from its row's place or from its file's path, or to a name they passed on the way there along a chain, none of them
 // back to a name passed, every one done when the pass began, as on a disk that missed a later rename of the chain: the
@@ -1411,11 +1452,17 @@ func (p *pass) viewPath(path string) string {
 // to since, by later operations of the view, and it takes this one nowhere (as for flaw 159, the maintainer's remedy of
 // 2026-12-22, "by the inode"; the random test of the passes, seed 144564). Before, a file renamed through the view
 // away from a name, then another renamed onto it, with their disk failed before the pass took the second in, was
-// presented where the first went, and its rename waited for a name taken, for good.
+// presented where the first went, and its rename waited for a name taken, for good. Nor through a replacement whose
+// version went with its disk, which replaced nothing, as carriedOut reads it (flaw 132): before, a file renamed through
+// the view, then renamed onto another, on a disk lost since, waited for the other's name, which nothing would free, for
+// good (seed 202158).
 func (p *pass) viewPathOf(f *catalog.FileRow) string {
 	path := f.Path
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
+		if p.replacements[v.ID].lost {
+			continue
+		}
 		if !v.Folder && v.FileKey != "" {
 			if id, ok := p.keyFiles[v.Disk+"\x00"+v.FileKey]; ok && id != f.ID {
 				continue
@@ -2323,19 +2370,12 @@ func (p *pass) lookForView(ctx context.Context, disk, path string) (*view.Node, 
 	if err != nil || handle == nil {
 		return nil, false, err //nolint:wrapcheck // the session says what failed
 	}
-	st, found, err := handle.StatRoot(path)
+	st, target, found, err := handle.LookRoot(path)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w", err)
 	}
 	if !found {
 		return nil, true, nil
-	}
-	target := ""
-	if st.Kind == fsx.KindSymlink {
-		target, err = handle.ReadLinkRoot(path)
-		if err != nil {
-			return nil, false, fmt.Errorf("%w", err)
-		}
 	}
 	return view.NodeOfStat(disk, &st, target), true, nil
 }

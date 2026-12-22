@@ -493,25 +493,34 @@ func keyOf(st *fsx.Stat) string {
 // stat looks at a name, and says whether it is there. Only an error that says it is not there means
 // that: any other says nothing about it (invariant 4).
 func (d *Disk) stat(path []string) (fsx.Stat, bool, error) {
+	st, _, found, err := d.look(path, func(parent fsx.Dir, name string) (fsx.Stat, string, error) {
+		st, err := parent.Stat(name)
+		return st, "", err //nolint:wrapcheck // look classifies it
+	})
+	return st, found, err
+}
+
+// look looks at a path through at, given the folder that holds it and its last name.
+func (d *Disk) look(path []string, at func(parent fsx.Dir, name string) (fsx.Stat, string, error)) (fsx.Stat, string, bool, error) {
 	parent, err := d.open(path[:len(path)-1])
 	switch {
 	case fsx.IsAbsent(err):
-		return fsx.Stat{}, false, nil
+		return fsx.Stat{}, "", false, nil
 	case err != nil:
-		return fsx.Stat{}, false, classify(err)
+		return fsx.Stat{}, "", false, classify(err)
 	}
 	defer parent.close()
-	st, err := parent.Stat(path[len(path)-1])
+	st, target, err := at(parent, path[len(path)-1])
 	switch {
 	case fsx.IsAbsent(err):
-		return fsx.Stat{}, false, nil
+		return fsx.Stat{}, "", false, nil
 	case err != nil:
-		return fsx.Stat{}, false, classify(err)
+		return fsx.Stat{}, "", false, classify(err)
 	}
 	if err := d.withoutOwn(&st); err != nil {
-		return fsx.Stat{}, false, err
+		return fsx.Stat{}, "", false, err
 	}
-	return st, true, nil
+	return st, target, true, nil
 }
 
 // StatRoot looks at a logical path on this disk.

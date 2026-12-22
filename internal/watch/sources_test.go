@@ -149,6 +149,115 @@ func TestAFilesystemMarkGivesWhatWaits(t *testing.T) {
 	}
 }
 
+// A filesystem mark asks the kernel for the folder a handle names through the root, opened for that alone and closed
+// again, with a descriptor that no program Atoll starts inherits, for a path alone; and gives the name's path from where
+// that folder is now. A root that is a link or a file now is not opened: the folder cannot be told (specs.md §15.1).
+func TestAFilesystemMarkResolvesAHandle(t *testing.T) {
+	top := t.TempDir()
+	root := filepath.Join(top, "media")
+	if err := os.MkdirAll(filepath.Join(root, "Films", "A"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info := &fanInfo{kind: infoDFIDName, handleType: 7, handle: []byte("films"), name: "a.mkv"}
+	mountFD, asked := -1, 0
+	open := func(fd int, handle unix.FileHandle, flags int) (int, error) {
+		mountFD = fd
+		asked++
+		if handle.Type() != 7 || string(handle.Bytes()) != "films" {
+			t.Errorf("asked for the handle %d %q", handle.Type(), handle.Bytes())
+		}
+		if flags != unix.O_PATH|unix.O_CLOEXEC {
+			t.Errorf("opened with the flags %#x", flags)
+		}
+		if got, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err != nil || got&unix.FD_CLOEXEC == 0 {
+			t.Errorf("the root's descriptor passes to the programs started: %#x, %v", got, err)
+		}
+		return unix.Open(filepath.Join(root, "Films", "A"), flags, 0)
+	}
+	s := &filesystemSource{group: -1, root: root, openHandle: open}
+	if path, where := s.resolve(info); path != "Films/A/a.mkv" || where != inside || asked != 1 {
+		t.Errorf("a handle of a folder below the root: %q, %v, asked %d times", path, where, asked)
+	}
+	if _, err := unix.FcntlInt(uintptr(mountFD), unix.F_GETFD, 0); !errors.Is(err, unix.EBADF) {
+		t.Errorf("the root's descriptor is still open: %v", err)
+	}
+	link, file := filepath.Join(top, "link"), filepath.Join(top, "file")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []string{link, file} {
+		s := &filesystemSource{group: -1, root: other, openHandle: func(int, unix.FileHandle, int) (int, error) {
+			t.Errorf("asked through %s", other)
+			return -1, unix.EBADF
+		}}
+		if path, where := s.resolve(info); path != "" || where != unknown {
+			t.Errorf("through %s: %q, %v", other, path, where)
+		}
+	}
+	s.openHandle = func(int, unix.FileHandle, int) (int, error) { return -1, unix.ESTALE }
+	if path, where := s.resolve(info); path != "" || where != unknown {
+		t.Errorf("a handle that went: %q, %v", path, where)
+	}
+}
+
+// readHead gives a file's first bytes, all of a short one, and says what failed.
+func TestTheHeadOfAFile(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(name, []byte("fanotify flags:10"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for size, want := range map[int]string{4096: "fanotify flags:10", 8: "fanotify"} {
+		fd, err := unix.Open(name, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := readHead(fd, size); err != nil || string(got) != want {
+			t.Errorf("the first %d bytes: %q, %v", size, got, err)
+		}
+		_ = unix.Close(fd)
+	}
+	if got, err := readHead(-1, 8); err == nil {
+		t.Errorf("a descriptor that cannot be read gave %q", got)
+	}
+}
+
+// A watch folder by folder keeps its tree as folders move, by the events of folders alone: one that left is outside,
+// with what happens below it, and one a listing found already stays where it is when a late event says that a file of
+// its name left. No overflow among them, the watch goes on (specs.md §15.1).
+func TestAWatchFolderByFolderFollowsTheFoldersThatMove(t *testing.T) {
+	p := newPipe(t)
+	defer func() { _ = unix.Close(p[1]) }()
+	key := func(name string) string { return handleKey(1, []byte(name)) }
+	s := &foldersSource{group: p[0], root: t.TempDir(), tree: newFolderTree(key("root"))}
+	defer func() { _ = s.close() }()
+	s.tree.add(s.tree.root, "gone", key("gone"))
+	s.tree.add(s.tree.root, "kept", key("kept"))
+	var batch []byte
+	for _, e := range [][]byte{
+		fanEvent(fanMovedFrom|fanOnDir, 42, fanHandle(infoDFIDName, "root", "gone")),
+		fanEvent(fanMovedFrom, 42, fanHandle(infoDFIDName, "root", "kept")),
+		fanEvent(fanCloseWrite, 42, fanHandle(infoDFIDName, "gone", "a")),
+		fanEvent(fanCloseWrite, 42, fanHandle(infoDFIDName, "kept", "b")),
+	} {
+		batch = append(batch, e...)
+	}
+	writeAll(t, p[1], batch)
+	out, _, err := s.drain(make([]byte, 4096))
+	if err != nil {
+		t.Errorf("the watch ended with %v, with no overflow", err)
+	}
+	var paths []string
+	for _, c := range out {
+		paths = append(paths, c.path)
+	}
+	if want := []string{"gone", "kept", "kept/b"}; !slices.Equal(paths, want) {
+		t.Errorf("heard at %q, want %q", paths, want)
+	}
+}
+
 // startMergerfs starts a process whose executable is named mergerfs, with args on its command line, as the view's
 // mergerfs is told by those: a copy of a shell under that name, that says it runs, then waits for its input to end.
 func startMergerfs(t *testing.T, args ...string) int {

@@ -206,7 +206,16 @@ func marked(group int) bool {
 	defer func() { _ = unix.Close(fd) }()
 	// The descriptor's own lines, the group's, then one line a mark: the first mark is within the first lines,
 	// however many follow.
-	buf := make([]byte, 4096)
+	head, err := readHead(fd, 4096)
+	if err != nil {
+		return true
+	}
+	return hasMarks(head)
+}
+
+// readHead gives the first bytes a descriptor reads, size of them at most.
+func readHead(fd, size int) ([]byte, error) {
+	buf := make([]byte, size)
 	n := 0
 	for n < len(buf) {
 		got, err := unix.Read(fd, buf[n:])
@@ -214,14 +223,14 @@ func marked(group int) bool {
 		case errors.Is(err, unix.EINTR):
 			continue
 		case err != nil:
-			return true
+			return nil, err
 		}
 		if got <= 0 {
 			break
 		}
 		n += got
 	}
-	return hasMarks(buf[:n])
+	return buf[:n], nil
 }
 
 // hasMarks says whether what /proc/self/fdinfo lists of a fanotify group names a mark: a line of fanotify's that is
@@ -517,6 +526,8 @@ func openSource(ctx context.Context, root string, inotifyOnly bool, opened func(
 type filesystemSource struct {
 	group int
 	root  string
+	// openHandle stands in for open_by_handle_at, which needs a privilege a test has not; nil for the kernel's.
+	openHandle func(mountFD int, handle unix.FileHandle, flags int) (int, error)
 }
 
 func openFilesystem(root string) (*filesystemSource, error) {
@@ -567,7 +578,11 @@ func (s *filesystemSource) resolve(info *fanInfo) (string, place) {
 	if err != nil {
 		return "", unknown
 	}
-	fd, err := unix.OpenByHandleAt(mountFD, unix.NewFileHandle(info.handleType, info.handle), unix.O_PATH|unix.O_CLOEXEC)
+	open := s.openHandle
+	if open == nil {
+		open = unix.OpenByHandleAt
+	}
+	fd, err := open(mountFD, unix.NewFileHandle(info.handleType, info.handle), unix.O_PATH|unix.O_CLOEXEC)
 	_ = unix.Close(mountFD)
 	if err != nil {
 		return "", unknown

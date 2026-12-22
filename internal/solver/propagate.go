@@ -158,6 +158,9 @@ type PropCopy struct {
 	// Aside says that the copy is set aside (SetAside): no read ever said what it holds, and it keeps a file the view
 	// deleted (specs.md §15.12; conformance/models/README.md, observation 28, the maintainer, 2026-12-19).
 	Aside bool
+	// DiskLost says that its disk is never read again, failed or taken out of the pool: that it moved, the view's journal
+	// says, and what it holds nobody reads (specs.md §15.12, §21.2; keepNames).
+	DiskLost bool
 }
 
 // PropFile is one file to decide about. Follow is the new path it takes because a folder above it was
@@ -267,6 +270,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		slices.SortFunc(files[i].Copies, func(a, b PropCopy) int { return cmp.Compare(a.Position, b.Position) })
 	}
 	slices.SortFunc(files, func(a, b PropFile) int { return cmp.Compare(a.Path, b.Path) })
+	kept := keepNames(files)
 	handed := handovers(files, in.Taken, in.Direct)
 	for i := range files {
 		// Its row stays until the file that comes to its name is due there.
@@ -292,9 +296,66 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 			out = append(out, decideRename(f, targets))
 			continue
 		}
-		out = append(out, decideRest(f, in.Direct))
+		d := decideRest(f, in.Direct)
+		if moved := kept[f.Path]; moved != nil && d.Kind == PropNone {
+			d = decideRename(moved, targetChoice{main: map[string]string{f.Path: f.Path}})
+		}
+		out = append(out, d)
 	}
 	return out, nil
+}
+
+// keepNames has a file keep its name when the view took it to another on disks never read again alone, and another file
+// is at that one: moved there, its debounce over, or holding it on a disk still read. The view's rename went with its
+// disk, as a user's direct one there does, which no walk ever says. Its copies there read as unknown for what the others
+// decide, and their rows follow them there, behind a file that stays; it gives the files it did so of, as they came, by
+// path (specs.md §15.12, Rivals; conformance/models/README.md, flaw 98). Before, both were rivals, or the first joined
+// the other, in conflict: what was left of the first went to the trash, "its bytes at the name on the other disk", a
+// disk nobody reads.
+func keepNames(files []PropFile) map[string]*PropFile {
+	kept := map[string]*PropFile{}
+	for i := range files {
+		f := &files[i]
+		if !isRenameCandidate(f) || !wentWithDisks(f) ||
+			!slices.ContainsFunc(files, func(o PropFile) bool { return o.Path != f.Path && isAt(&o, f.ViewPath) }) {
+			continue
+		}
+		before := *f
+		before.Copies = slices.Clone(f.Copies)
+		kept[f.Path] = &before
+	}
+	for path := range kept {
+		f := &files[slices.IndexFunc(files, func(f PropFile) bool { return f.Path == path })]
+		f.ViewPath = ""
+		for j := range f.Copies {
+			if c := &f.Copies[j]; c.Verdict == VerdictMoved && c.DiskLost {
+				c.Verdict, c.Target, c.ViewMoved = VerdictUnknown, "", false
+			}
+		}
+	}
+	return kept
+}
+
+// wentWithDisks says that the view presents a file at another name than its own, where its copies on disks never read
+// again alone went, and did not delete it there: a copy moved on a disk still read is a user's, moved elsewhere.
+func wentWithDisks(f *PropFile) bool {
+	return f.ViewPath != "" && f.ViewPath != f.Path && !deletedAt(f, f.ViewPath) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool {
+			return c.Verdict == VerdictMoved && !c.DiskLost && (c.ViewMoved || c.Target == f.ViewPath)
+		})
+}
+
+// isAt says that a file is at a name: a copy of it moved there, its file about to take a new name, or it holds that name
+// on a disk still read, none of its copies moved or gone, and the view did not send it to the trash there (Leaving).
+func isAt(f *PropFile, name string) bool {
+	if isRenameCandidate(f) {
+		return !deletedAt(f, name) && slices.ContainsFunc(f.Copies, func(c PropCopy) bool {
+			return c.Verdict == VerdictMoved && c.Target == name
+		})
+	}
+	return f.Path == name && !f.Leaving &&
+		slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return !c.DiskLost && c.OldPath == nil }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved || goneLike(c.Verdict) })
 }
 
 func goneLike(v CopyVerdict) bool {
@@ -443,11 +504,13 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 	used := map[string]string{}
 	// A main target first, for every file, then what is left for the others; and first of all for one the view deleted at
 	// its target, which is gone from there at the next pass, and which another then takes (flaw 112): of those, in the
-	// order the view deleted them, the first replaced at a name going there first (flaw 160, "in order").
-	for _, deleted := range []bool{true, false} {
-		for _, i := range inDeletionOrder(files, deleted) {
+	// order the view deleted them, the first replaced at a name going there first (flaw 160, "in order"). Then for one the
+	// view presents where no copy of it was found (presentedAt): what moved there joins it at the next pass, while it, with
+	// no copy there to join another by, would wait for that name for good, or until its disk comes back (flaw 98).
+	for round := range 3 {
+		for _, i := range inDeletionOrder(files, round == 0) {
 			f := &files[i]
-			if !in[f.Path] || deletedAt(f, f.ViewPath) != deleted {
+			if !in[f.Path] || roundOf(f) != round {
 				continue
 			}
 			free := slices.DeleteFunc(wanted(f), func(t string) bool { return !isFree(t, f, holder, in, taken) })
@@ -476,6 +539,24 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 		}
 	}
 	return choice, "", ""
+}
+
+// roundOf gives the round of chooseTargets a file has its main target in: 0 for one the view deleted there, 1 for one it
+// presents where no copy of it was found, 2 for any other.
+func roundOf(f *PropFile) int {
+	switch {
+	case deletedAt(f, f.ViewPath):
+		return 0
+	case presentedAt(f, f.ViewPath):
+		return 1
+	}
+	return 2
+}
+
+// presentedAt says that the view presents a file at a name where no copy of it was found: on a disk away, or gone from
+// there since.
+func presentedAt(f *PropFile, name string) bool {
+	return name != "" && f.ViewPath == name && !slices.Contains(movedTargets(f), name)
 }
 
 // inDeletionOrder gives the indices of the files, for the round of those the view deleted at their target in the order
@@ -997,7 +1078,12 @@ func decideSplit(f *PropFile, files []PropFile, joins []join) PropDecision {
 // holder's copies behind on those disks go to the trash, as renamed, their bytes at the name on its other disks. The
 // copies that moved join once nothing is left to go; a copy left that changed stays, its file a file of its own there.
 // A file a handover settled is none; where one of the files that moved there could be no rival, or the holder could
-// not give way, the first by path takes the name, as before.
+// not give way, the first by path takes the name, as before. Nor are there any where the view presents one more file at a
+// name no file holds, no copy of it found there (presentedAt): that file takes the name first (chooseTargets), once due
+// when the view deleted it there (waitForDeletions), and the others are decided once it has. Before, they joined one file
+// there as that one took the name, in one pass, which the catalog refused: the pass ended in an error, and each one after
+// it as well; or they joined it while the one deleted waited, which then waited for the name for good (flaws 98 and 141 of
+// conformance/models/README.md).
 func rivals(files []PropFile, taken []string, handed map[string]PropDecision) map[string]PropDecision {
 	holds := make(map[string]int, len(files))
 	for i := range files {
@@ -1023,6 +1109,9 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 			need = 1
 		}
 		if len(list) < need || slices.ContainsFunc(list, func(i int) bool { return !isRivalAt(&files[i], t) }) {
+			continue
+		}
+		if !held && slices.ContainsFunc(files, func(f PropFile) bool { return presentedAt(&f, t) }) {
 			continue
 		}
 		var disks []string

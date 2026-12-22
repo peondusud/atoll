@@ -77,6 +77,27 @@ func TestAFileResidentForAMonthWaits(t *testing.T) {
 	}
 }
 
+// Of several files resident on the cache, CacheWaits counts those that wait, wherever one that leaves now comes among
+// them, and says when the first of them may leave, the one in ten days, not the one in thirty (specs.md §15.12, §19).
+func TestTheFirstFileThatMayLeaveTheCacheSaysWhen(t *testing.T) {
+	b := filledCache(t, "c", "t1", "t2")
+	for _, d := range []string{"c", "t1", "t2"} {
+		b.write(d, "keep/k.mkv", "kept")
+		b.write(d, "sooner/s.mkv", "kept less")
+	}
+	hour := time.Unix(0, b.now).UTC().Hour()
+	b.reconfigure("timezone = \"UTC\"\n", "engine = \"atoll\"\n", map[string]string{"c": "role = \"cache\"\n"},
+		fmt.Sprintf("[defaults]\nsettle = \"0s\"\n[replication]\nwindow = \"%02d:00-%02d:00\"\n[cache]\nenabled = true\nmin_age = \"0s\"\n"+
+			"[[rule]]\nlabel = \"kept\"\npath = \"keep/**\"\ncache_min_age = \"30d\"\n"+
+			"[[rule]]\nlabel = \"sooner\"\npath = \"sooner/**\"\ncache_min_age = \"10d\"\n", hour, (hour+2)%24))
+	b.scan(Options{Full: true})
+	const day = 24 * int64(time.Hour)
+	n, at, err := CacheWaits(t.Context(), b.db, b.config, b.now)
+	if err != nil || n != 2 || !at.Valid || at.Int64 < b.now+10*day || at.Int64 > b.now+12*day {
+		t.Errorf("%d wait, the first until %v (now %d), %v: want two, the first in ten days", n, at, b.now, err)
+	}
+}
+
 // Each file that leaves the cache gets its transfer, whatever order the files resident come in beside it: asked
 // again and again, as a map gives them in an order of its own each time. keep/k.mkv stays resident for a month.
 func TestEachFileLeavingTheCacheIsATransferWhateverComesBeside(t *testing.T) {

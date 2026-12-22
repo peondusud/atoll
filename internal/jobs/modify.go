@@ -205,6 +205,12 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
 		if kind == solver.ModWait {
 			p.unsettle(in)
+			// What the view's journal alone says went from a disk never read again has it wait for the decision of the
+			// file the view put there, which no look nor any job's end follows: the next pass comes at once where this
+			// one takes something further (nextGoesOn; the random test of the passes, seed 209703).
+			p.waits = p.waits || slices.ContainsFunc(in.Copies, func(c solver.ModCopy) bool {
+				return c.Verdict == solver.VerdictGone && p.takenOut(c.Disk)
+			})
 		}
 		if kind == solver.ModNone && !p.changeLeft(f) {
 			p.decidedFile(f.ID)

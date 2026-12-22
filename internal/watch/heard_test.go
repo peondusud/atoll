@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -48,6 +49,20 @@ func TestHeardNamesVectors(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", v.Note, got, want)
+		}
+	}
+}
+
+// What more groups ask is added for each of their disks, one walked whole as the others.
+func TestHeardAddsUpOnEveryDisk(t *testing.T) {
+	into, more := map[string]Heard{}, map[string]Heard{}
+	for i := range 8 {
+		more[fmt.Sprintf("t%d", i)] = Heard{Whole: true}
+	}
+	AddHeard(into, more, 3)
+	for id := range more {
+		if !into[id].Whole {
+			t.Errorf("%s is not to walk whole: %+v", id, into)
 		}
 	}
 }

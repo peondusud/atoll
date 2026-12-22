@@ -361,9 +361,14 @@ func TestAReadFailingOnAMountPutBackIsTheDisks(t *testing.T) {
 		return bad.wrap(id, d)
 	}
 	all := func(string) bool { return true }
-	_ = ReadReplicas(t.Context(), b.db, b.config, b, b.now+int64(time.Minute), all, all)
+	if err := ReadReplicas(t.Context(), b.db, b.config, b, b.now+int64(time.Minute), all, all); err != nil {
+		t.Errorf("the reads ended with %v, want t2 left as missing", err)
+	}
 	if got := b.copyStates("a"); got != "t1 ok,t2 ok" || b.corruptEvents() != "" {
 		t.Errorf("the copies: %s, the corrupt events %q", got, b.corruptEvents())
+	}
+	if got := b.count("SELECT count(*) FROM disks WHERE state = 'missing' AND id = 't2'"); got != 1 {
+		t.Error("t2 is not recorded as missing")
 	}
 }
 

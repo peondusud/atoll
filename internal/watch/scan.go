@@ -86,6 +86,21 @@ type Report struct {
 	// longer found, which a walk of the whole disk must look for.
 	Looked []string
 	Whole  bool
+	// unread holds the files whose copy the look found changed, moved or gone: a full scan reads none of these.
+	unread map[int64]bool
+}
+
+// notAsTheirRows gives the files whose copy a look found other than its row says, by their id: by its name, the copy of
+// another file there, as one a user moved onto it, would be left unread too, and the files that wait for a read of it
+// would wait on (specs.md §15.12, Rivals; the random test of the passes, seed 204625).
+func notAsTheirRows(seen []CopySeen) map[int64]bool {
+	out := map[int64]bool{}
+	for i := range seen {
+		if v := seen[i].Verdict; v != solver.VerdictThere && v != solver.VerdictUnknown {
+			out[seen[i].FileID] = true
+		}
+	}
+	return out
 }
 
 // MovedCopy is a copy found at a new name.
@@ -146,6 +161,9 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
+		}
+		if opts.Full {
+			report.unread = notAsTheirRows(report.Seen)
 		}
 		// What the look found of each copy is for a pass to decide on, and a scan reports none of it: held through
 		// the plan, it is one more entry for each copy of a disk renamed whole (specs.md §26).
@@ -1599,7 +1617,7 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		if !report.Walked {
 			continue
 		}
-		reader := &diskReader{report: report, skip: pathSet(report.Changed, report.Absent, movedFrom(report)),
+		reader := &diskReader{report: report, skip: report.unread,
 			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong), machine: m}
 		if d := diskOf(c, report.ID); d != nil {
 			reader.disk = d
@@ -1675,7 +1693,7 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		if verdicts[i].State == disks.Missing || d.State == config.DiskFailed {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{},
+		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[int64]bool{}, notReached: map[string]bool{},
 			disk: d, machine: m}
 		if reader.root, err = m.OpenRoot(d.Mount, d.Root); err != nil {
 			reader.fail(err)
@@ -1750,14 +1768,6 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 	}
 }
 
-func movedFrom(r *Report) []string {
-	list := make([]string, 0, len(r.Moved))
-	for i := range r.Moved {
-		list = append(list, r.Moved[i].Path)
-	}
-	return list
-}
-
 func diskOf(c *config.Config, id string) *config.Disk {
 	for i := range c.Disks {
 		if c.Disks[i].ID == id {
@@ -1771,7 +1781,7 @@ func diskOf(c *config.Config, id string) *config.Disk {
 type diskReader struct {
 	report *Report
 	root   fsx.Dir
-	skip   map[string]bool
+	skip   map[int64]bool // the files whose copy there is not as its row says, by id
 	// notReached holds what the walk did not get to. A path through another mount would even
 	// lead to a file of that mount.
 	notReached map[string]bool
@@ -1824,7 +1834,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		if !readable(d.ID) {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
+		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[int64]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
 		root, err := m.OpenRoot(d.Mount, d.Root)
 		if err != nil {
 			reader.fail(err)
@@ -1923,7 +1933,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
-		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
+		if reader == nil || reader.failed || reader.skip[f.ID] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
 			continue
 		}
 		var going *copyReading

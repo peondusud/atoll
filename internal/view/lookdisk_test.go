@@ -39,6 +39,26 @@ func TestWhatTheViewMadeIsLookedAtOnItsDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A link that a file takes the name of between the look and the read of its target is that file.
+	mustWrite(t, filepath.Join(top, "t1", "Films", "over.mkv"), "a film")
+	reads := 0
+	roots.Set("t1", fsx.Fault(dir, func(c, name string) error {
+		if c == "readlink" && name == "l" {
+			if reads++; reads == 1 {
+				return os.Rename(filepath.Join(top, "t1", "Films", "over.mkv"), filepath.Join(top, "t1", "Films", "l"))
+			}
+		}
+		return nil
+	}))
+	if n, err := tree.Lookup(t.Context(), "Films/l"); err != nil || n == nil || n.Kind != NodeFile || n.Size != 6 || reads != 1 {
+		t.Errorf("the link replaced under the look: %+v, %v, read %d times", n, err, reads)
+	}
+	if err := os.Remove(filepath.Join(top, "t1", "Films", "l")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a.mkv", filepath.Join(top, "t1", "Films", "l")); err != nil {
+		t.Fatal(err)
+	}
 	for _, call := range []string{"stat", "readlink"} {
 		roots.Set("t1", fsx.Fault(dir, func(c, name string) error {
 			if c == call && name == "l" {

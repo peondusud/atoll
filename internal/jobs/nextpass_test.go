@@ -230,3 +230,80 @@ func TestAPassPlansTheFileItRenamed(t *testing.T) {
 		})
 	}
 }
+
+// An edit of a file the view replaced on a disk lost since waits for what becomes of the file the view put there: the
+// pass that finds nothing left of that one, which takes the replacement with it, asks for the next at once, which decides
+// the edit and makes its replica (specs.md §15.12, The next pass, at once; conformance/models/README.md, flaw
+// 131; the random test of the passes, seed 209703). Before, the edit stayed in one copy until the next event there or
+// the rescan, the other copy holding the version before.
+func TestAnEditThatWaitedForWhatTheViewDidOnADiskLostIsDecidedAtOnce(t *testing.T) {
+	const g, h = "Films/g.mkv", "Shows/h.mkv"
+	const rules = "[defaults]\nsettle = \"0s\"\nreplicas = 1\n"
+	for _, how := range []string{"failed", "retired"} {
+		for _, form := range []string{"edited after a pass", "edited before any pass", "edited before the replacement"} {
+			t.Run(how+", "+form, func(t *testing.T) {
+				b := newBenchWith(t, rules, "t1", "t2", "t3")
+				for _, id := range b.ids() {
+					b.write(id, h, "film h")
+				}
+				b.write("t2", g, "film g")
+				b.write("t3", g, "film g")
+				b.scan(true)
+				b.passesLater(2)
+				if on := b.presented(g); on != "t2" {
+					t.Fatalf("%s presented on %s", g, on)
+				}
+				pastTick()
+				b.realClock()
+				edit := func() {
+					b.write("t1", h, "film h, edited")
+					pastTick()
+				}
+				if form == "edited before the replacement" {
+					edit()
+				}
+				if err := b.gatedView().Rename(t.Context(), g, h, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				if form == "edited after a pass" {
+					b.pass()
+				}
+				b.remove("t3", g)
+				if form != "edited before the replacement" {
+					edit()
+				}
+				b.base += rules
+				b.neverReadAgain(how, "t2")
+				restsAsTheDaemon(t, b, "t2")
+				for _, id := range []string{"t1", "t3"} {
+					if got := b.readMedia(id, h); got != "film h, edited" {
+						t.Errorf("%s holds %q at %s: %s", id, got, h, b.filesLine())
+					}
+				}
+			})
+		}
+	}
+}
+
+// An edit of a file one of whose copies just went from a disk still read waits for deletes.debounce, a time: the pass
+// that takes something else further asks for no other at once for it (specs.md §15.12, The next pass, at once).
+func TestAnEditThatWaitsForADelayAsksForNoPassAtOnce(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range b.ids() {
+		b.write(id, "Films/h.mkv", "film h")
+		b.write(id, "Films/k.mkv", "film k")
+	}
+	b.scan(true)
+	b.write("t1", "Films/h.mkv", "film h, edited")
+	b.write("t1", "Films/k.mkv", "film k, edited")
+	b.remove("t2", "Films/h.mkv")
+	b.now = b.ctimeOf("t1", "Films/k.mkv") + settleNS
+	out := b.pass()
+	if want := []Decision{{Path: "Films/k.mkv", Kind: "modified"}}; !slices.Equal(out.Decisions, want) {
+		t.Fatalf("the pass decides %+v, want %+v", out.Decisions, want)
+	}
+	if !out.NextDue.Valid || out.NextDue.Int64 <= b.now {
+		t.Errorf("the next pass is due at %+v, now %d", out.NextDue, b.now)
+	}
+}

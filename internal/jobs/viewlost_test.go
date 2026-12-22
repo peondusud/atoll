@@ -535,3 +535,65 @@ func TestADeletionGoneWithItsDiskFreesItsNameAtOnce(t *testing.T) {
 		t.Errorf("%d operations of the view not taken in", n)
 	}
 }
+
+// A file renamed through the view to a temporary name, which a pass saw or not, then onto another, on one disk; a new file saved
+// or not at its old name, on another disk. That disk then fails, or leaves the pool. The replacement went with it and
+// replaced nothing (flaw 132): the file keeps the temporary name, with the copy lost, the other keeps its version where it
+// has one, and the save is a file of its own, every operation of the view taken in. Before, the pass still gave the file
+// the name it had replaced, which the other held: it waited for it for good, path-taken at each pass, the view presenting
+// the other from the disk lost, which no read reached (the random test of the passes, seed 202158).
+func TestAReplacementLostWithItsDiskGivesNoName(t *testing.T) {
+	for _, how := range []string{"failed", "retired"} {
+		for _, saved := range []bool{false, true} {
+			for form := range 4 {
+				elsewhere, between := form&1 != 0, form&2 == 0
+				t.Run(fmt.Sprintf("%s, a save at the old name %v, the other elsewhere too %v, a pass between %v", how, saved, elsewhere, between), func(t *testing.T) {
+					const rules = "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n"
+					b := newBenchWith(t, rules, "t1", "t2", "t3")
+					for _, id := range b.ids() {
+						for i := range 8 {
+							b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+						}
+					}
+					b.write("t3", "F/g.mkv", "film F")
+					b.write("t3", "S/g.mkv", "film S")
+					want := map[string]string{"t1 F/g.mkv": "absent", "t2 F/g.mkv": "absent", "t1 S/g.mkv": "absent", "t2 S/g.mkv": "absent"}
+					if elsewhere {
+						b.write("t1", "F/g.mkv", "film F")
+						want["t1 F/g.mkv"] = "film F"
+					}
+					b.scan(true)
+					b.passesLater(2)
+					for _, r := range [][2]string{{"S/g.mkv", "F/g.mkv.save"}, {"F/g.mkv.save", "F/g.mkv"}} {
+						pastTick()
+						b.realClock()
+						if err := b.gatedView().Rename(t.Context(), r[0], r[1], false, viewer); err != nil {
+							t.Fatal(err)
+						}
+						pastTick()
+						if between && r[0] == "S/g.mkv" {
+							b.pass()
+						}
+					}
+					if saved {
+						saveWithout(t, b, "", "t2", "S/g.mkv", "saved")
+						want["t2 S/g.mkv"] = "saved"
+						pastTick()
+					}
+					// Out of the configuration, the disk leaves its rules there, as atoll disk remove does.
+					b.base += rules
+					b.neverReadAgain(how, "t3")
+					restsAsTheDaemon(t, b, "t3")
+					for at, version := range want {
+						if got := b.readMedia(at[:2], at[3:]); got != version {
+							t.Errorf("%s: %q, want %q: %s", at, got, version, b.filesLine())
+						}
+					}
+					if open := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done'"); open > 0 {
+						t.Errorf("%d operations of the view are not taken in: %s", open, b.filesLine())
+					}
+				})
+			}
+		}
+	}
+}

@@ -204,15 +204,9 @@ func (t *Tree) look(disk, path string) (*Node, error) {
 	var n *Node
 	err := t.roots.Root(disk, func(root fsx.Dir) error {
 		return walk(root, path, func(dir fsx.Dir, name string) error {
-			st, err := dir.Stat(name)
+			st, target, err := fsx.LookAt(dir, name)
 			if err != nil {
 				return fmt.Errorf("%w", err)
-			}
-			target := ""
-			if st.Kind == fsx.KindSymlink {
-				if target, err = dir.ReadLink(name); err != nil {
-					return fmt.Errorf("%w", err)
-				}
 			}
 			n = NodeOfStat(disk, &st, target)
 			return nil

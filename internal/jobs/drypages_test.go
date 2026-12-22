@@ -75,3 +75,49 @@ func TestARenameOntoAnotherFileIsDecidedTheSameAcrossPages(t *testing.T) {
 		}
 	}
 }
+
+// Two films moved directly onto the two names of a third, its own on t2 and the one its copy on t1 is behind at, and the
+// third edited on t3: a dry run decides them the same, whether they come in one page of the files it reads or in three.
+// The first to have moved, decided on a page before the third's, is passed over there, and the second comes along all the
+// same: its copies left at its own name go to the trash. Without it on that page, the dry run said that it takes the
+// third's name, which a pass does not do.
+func TestTwoFilesMovedOntoTheNamesOfAThirdAreDecidedTheSameAcrossPages(t *testing.T) {
+	run := func(apart bool) ([]Decision, []Operation) {
+		b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n", "t1", "t2", "t3")
+		for _, id := range b.ids() {
+			b.write(id, "Films/a.mkv", "film A")
+			b.write(id, "Films/z.mkv", "film Z")
+			b.write(id, "Films/c.mkv", "film C")
+		}
+		if apart {
+			for i := range 1000 {
+				b.write("t1", fmt.Sprintf("Films/aa/%04d.mkv", i), "f")
+				b.write("t1", fmt.Sprintf("Films/bb/%04d.mkv", i), "f")
+			}
+		}
+		b.scan(true)
+		b.passesLater(2)
+		pastTick()
+		b.gone[b.dirs["t1"]] = true
+		b.rename("t2", "Films/z.mkv", "Films/b.mkv")
+		b.rename("t3", "Films/z.mkv", "Films/b.mkv")
+		pastTick()
+		b.passesLater(2)
+		b.changeAgain("t3", "Films/b.mkv", "film Z, a new version")
+		b.rename("t1", "Films/a.mkv", "Films/z.mkv")
+		b.rename("t2", "Films/c.mkv", "Films/b.mkv")
+		b.gone[b.dirs["t1"]] = false
+		pastTick()
+		b.now += settleNS + 60_000_000_000
+		out := b.dryPass()
+		return out.Decisions, out.Operations
+	}
+	decisions, operations := run(false)
+	want := []Decision{{Path: "Films/a.mkv", Kind: "renamed", To: "Films/z.mkv"}, {Path: "Films/c.mkv", Kind: "deleted"}}
+	if !reflect.DeepEqual(decisions, want) {
+		t.Fatalf("one page decides %+v, want %+v", decisions, want)
+	}
+	if d, o := run(true); !reflect.DeepEqual(d, decisions) || !reflect.DeepEqual(o, operations) {
+		t.Errorf("one page    %+v %+v\npages apart %+v %+v", decisions, operations, d, o)
+	}
+}

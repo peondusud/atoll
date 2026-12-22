@@ -77,9 +77,9 @@ func TestUserOperationsLoseNothingWhereverTheyFail(t *testing.T) {
 						if _, err := d.MakeUserSymlink("Series/latest", "S02", uid, gid, like, nil); err != nil {
 							return err
 						}
-						target, err := d.ReadLinkRoot("Series/latest")
-						if err == nil && target != "S02" {
-							t.Errorf("the link leads to %q", target)
+						st, target, found, err := d.LookRoot("Series/latest")
+						if err == nil && (!found || st.Kind != fsx.KindSymlink || target != "S02") {
+							t.Errorf("the link: %+v to %q, found %v", st, target, found)
 						}
 						return err
 					},

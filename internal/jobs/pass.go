@@ -1206,6 +1206,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
+			DiskLost: p.takenOut(c.Disk),
 		})
 	}
 	// A copy set aside keeps a file the view deleted, which none other does (observation 28).
@@ -1554,10 +1555,15 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			queue = append(queue, mover)
 		}
 		// What else moved to a name this file wants comes along, as rivals are decided together, whatever page each falls
-		// in (solver.Decide's rivals; flaw 98). A file holding a name comes along to what moved there (above): one the pass
-		// takes up on its own has a copy moved or gone, and gives no way.
+		// in (solver.Decide's rivals; flaw 98), and so does what the view presents there with no copy found there (viewedAt).
+		// A file holding a name comes along to what moved there (above): one the pass takes up on its own has a copy moved
+		// or gone, and gives no way.
 		for _, name := range targetsOf(p, queue[i]) {
-			for _, id := range p.movedTo[name] {
+			viewed, err := p.viewedAt(ctx, name, byPath)
+			if err != nil {
+				return err
+			}
+			for _, id := range slices.Concat(p.movedTo[name], viewed) {
 				// A file decided already, on this pass's page or an earlier one, is decided once; one pulled into this page
 				// is there (byPath).
 				if id == queue[i].ID || p.done[id] {
@@ -1657,7 +1663,7 @@ func targetsOf(p *pass, f *catalog.FileRow) []string {
 	// Where the view presents it, which a copy the view moved takes it to. The caller skips the file's own path, and a
 	// path listed twice finds what it found the first time.
 	if viewMoved {
-		list = append(list, p.viewPath(f.Path))
+		list = append(list, p.viewPathOf(f))
 	}
 	return list
 }
@@ -1910,6 +1916,11 @@ func (p *pass) asksNext() {
 func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 	switch d.Kind {
 	case solver.PropRename:
+		// A file that keeps its name, the one the view gave it on a disk lost another file's, was not renamed (keepNames).
+		if behind := lostName(d); behind != "" {
+			p.decided(Decision{Path: d.Path, Kind: string(solver.PropPathTaken), To: behind})
+			return
+		}
 		p.decided(Decision{Path: d.Path, Kind: "renamed", To: d.Target})
 		var told []string
 		for i := range d.Copies {
@@ -1935,6 +1946,18 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 		p.decided(Decision{Path: d.Path, Kind: string(d.Kind)})
 	case solver.PropNone, solver.PropWait, solver.PropHeld, solver.PropGiveWay:
 	}
+}
+
+// lostName gives the name the view gave a file on a disk lost, which another file has: that of a copy behind the file,
+// which keeps its own path, none of its copies having come there; "" for any other rename.
+func lostName(d *solver.PropDecision) string {
+	if d.Target != d.Path || slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool { return a.Action == solver.ActFollow }) {
+		return ""
+	}
+	if i := slices.IndexFunc(d.Copies, func(a solver.PropCopyAction) bool { return a.Action == solver.ActBehind }); i >= 0 {
+		return d.Copies[i].Target
+	}
+	return ""
 }
 
 // movedNames gives the names a look found the copies of a rival moved to, in the order of its copies: what it joins there,
