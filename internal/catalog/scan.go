@@ -414,6 +414,18 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			if running {
 				continue
 			}
+			// What the view saved there for another file than the one there waits for that file (flaw 160, "in order"),
+			// even once the deletion of the one there is decided.
+			if out != nil {
+				another, err := savedForAnother(ctx, tx, c.Path, id, c.FileKey)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if another {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
 			made = out != nil && leaving
@@ -463,6 +475,11 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 				waits, err := deletedThere(ctx, tx, c.Path)
 				if err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if !waits {
+					if waits, err = savedForAnother(ctx, tx, c.Path, 0, c.FileKey); err != nil {
+						return fmt.Errorf("%q: %w", c.Path, err)
+					}
 				}
 				if waits {
 					out.NoRow = append(out.NoRow, c.Path)
@@ -559,6 +576,41 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
 			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash'))`,
 		[]byte(path)).Scan(&waits)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return waits, nil
+}
+
+// savedForAnother says that a copy a walk found at a name, of the file fileID there or of none (0), is what Atoll's own
+// view put there after it brought another file there, by operations done that no pass took in yet, the view's journal
+// naming the file each replacement presented (view_ops.presented_id, migration 0039): its replacement or its rename
+// onto that name came after the view replaced there the file now there, then deleted or replaced there another; or,
+// with no file there, it replaced there a file the catalog still holds, which the view brought there by a rename. The
+// copy is no version of the file now there, nor a file of its own: it waits with no row until the file the view
+// presented there has come there, and what the view replaced or deleted there before it has gone, as the view's
+// journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
+// "in order"). Before, it joined the file the view replaced there first, which the passes took there first, as a
+// version of it, or as that file made again, or it was a file of its own once that one had gone; and the file the view
+// presented there when it saved it waited for that name for good (the random test of the passes, seed 114984).
+func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64, fileKey string) (bool, error) {
+	if fileKey == "" {
+		return false, nil
+	}
+	var waits bool
+	err := tx.QueryRowContext(ctx, `SELECT CASE WHEN ?2 = 0 THEN EXISTS (SELECT 1 FROM view_ops s JOIN files p ON p.id = s.presented_id
+		WHERE s.kind = 'replace' AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder AND s.lpath2 = ?1
+			AND s.file_key = ?3
+			AND EXISTS (SELECT 1 FROM view_ops r WHERE r.id < s.id AND r.kind IN ('replace', 'rename') AND r.state = 'done'
+				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3))
+	ELSE EXISTS (SELECT 1 FROM view_ops r JOIN view_ops s ON s.id > r.id
+		WHERE r.kind = 'replace' AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1
+			AND r.presented_id = ?2
+			AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder
+			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2)
+			AND EXISTS (SELECT 1 FROM view_ops m WHERE m.id >= s.id AND m.kind IN ('replace', 'rename') AND m.state = 'done'
+				AND m.taken_ns IS NULL AND NOT m.folder AND m.lpath2 = ?1 AND m.file_key = ?3)) END`,
+		[]byte(path), fileID, fileKey).Scan(&waits)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}

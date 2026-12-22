@@ -199,12 +199,15 @@ type PendingRead struct {
 type pass struct {
 	// viewOps are the operations of Atoll's own view no pass has taken in, throughView the copies, by disk and inode,
 	// they sent to the trash, and trashedAt the names, by disk, where those done sent one (specs.md §21.2; flaw 75),
-	// each with when the view journaled it, the last time;
+	// each with when the view journaled it, the last time, and in throughViewOp and trashedAtOp the first operation that
+	// did, by its id;
 	// viewSince the smallest id of an operation of the view this pass decides nothing from: the first planned when it
 	// began, or the next to come (flaw 22's remedy).
-	viewOps     []catalog.ViewOp
-	throughView map[string]int64
-	trashedAt   map[string]int64
+	viewOps       []catalog.ViewOp
+	throughView   map[string]int64
+	trashedAt     map[string]int64
+	throughViewOp map[string]int64
+	trashedAtOp   map[string]int64
 	// replacements holds what the view's replacements done with a disk never read again left, by their id, and
 	// unreplacedAt the copies those lost with their disk had sent to the trash of another (viewlost.go; flaw 132).
 	replacements map[int64]replacement
@@ -1195,6 +1198,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: oldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
+			ViewGoneOp:  p.viewGoneOp(c.Disk, c.FileKey.String, c.Place(f)),
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
 			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),

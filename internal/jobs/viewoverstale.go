@@ -92,7 +92,13 @@ func (p *pass) adoptedOf(ctx context.Context) (map[int64]int64, error) {
 }
 
 // trashedOwnerOf gives, of each replacement of the view not taken in that sent a copy on its own disk to the trash, the
-// file whose row on that disk holds that copy's inode at the name it landed on (replacedFile).
+// file whose row on that disk holds that copy's inode at the name it landed on (replacedFile). But a file an earlier
+// replacement of the view replaced at that name, which its journal names: the view presented the file that replaced it
+// there since, never that copy, left on its disk for the replacement to find (flaw 145's "left for"; flaw 160 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in order"). Before, a save through the view
+// over a file the view had renamed onto another's name read as a version of the file it had replaced there first, once
+// a pass took that file to that name, and the file it was a version of waited for that name for good (the random test
+// of the passes, seed 114984).
 func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 	var out map[int64]int64
 	for i := range p.viewOps {
@@ -106,7 +112,7 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
 		for _, k := range known {
-			if k.Path == v.Path2 {
+			if k.Path == v.Path2 && !p.replacedThereBefore(i, v.Path2, k.FileID) {
 				if out == nil {
 					out = map[int64]int64{}
 				}
@@ -115,6 +121,19 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 		}
 	}
 	return out, nil
+}
+
+// replacedThereBefore says that a replacement of the view done before the i-th operation of the view replaced a file at
+// a name, as its journal names the file it presented there.
+func (p *pass) replacedThereBefore(i int, name string, id int64) bool {
+	for j := range p.viewOps[:i] {
+		r := &p.viewOps[j]
+		if r.Kind == catalog.ViewReplace && !r.Folder && r.State == catalog.OpDone && r.Path2 == name && r.Presented.Valid &&
+			r.Presented.Int64 == id {
+			return true
+		}
+	}
+	return false
 }
 
 // replacedByView says that what a look found at a copy's place, of the inode key, is the file a replacement of the

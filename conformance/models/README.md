@@ -1224,6 +1224,15 @@ The maintainer's question said t1 was lost; the reduction showed the same with t
 
 No model needs a change: `ViewNames.tla` has no disk failed or taken out of the pool, and no walk recording a copy new to its disk.
 
+The random test of the passes then found a gap in that remedy (seed 114984, the run of 6,400 seeds on `a83d7c8f`; in v0.1.1 too): h on t1, t2 and t3; through the view, Shows/A renamed to Shows/B, Shows/B/g renamed onto Shows/B/h on t1, then a save at Shows/B/h on t2, the view presenting g there, which sent h's copy left on t2 to the trash; a pass, which sends g's copy on t1 to the trash as the version the save replaced (flaw 117); then t1 failed or taken out. g and h were both deleted at Shows/B/h by the view's journal: the solver gave the name to the first by path, g, while h's copy, which the folder's rename had taken to that name on t3, still stood there, and both waited, `path-taken`, for good. Carried out in the journal's order, as the remedy says, in four parts, choices of implementation, none of design (`CONFIRM.md`, line 298):
+
+1. Of the files the view deleted at one name, the one whose copy the view's journal sent to the trash first takes it first (`solver.inDeletionOrder`, by `PropCopy.ViewGoneOp`, the id of that operation; the vector "two files the view deleted at one name" of `conformance/vectors/propagation.json`).
+2. A copy the view put at a name after it replaced there the file now there, then deleted or replaced there another, waits with no row, and so, with no file there, does a copy that replaced there a file the catalog still holds after the view brought another there (`catalog.savedForAnother`, from `view_ops.presented_id`).
+3. The file a replacement replaced, read by the inode it sent to the trash (flaw 156), is not one an earlier replacement of the view replaced at that name: that copy was left there, never presented (`jobs.pass.replacedThereBefore`).
+4. A rename of a copy behind whose target holds the view's replacement of that very file on that disk sends the copy to the trash as the version that replacement replaced, its row taking the target (`jobs.pass.savedOver`, `sendBefore`); the next look finds the save there, a modification.
+
+Five more forms of `TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder`, the last two failing before; the 32 seeds of the random test known since 2026-12-19 pass with them. No model needs a change, for the same reasons.
+
 ### Flaw 159, 2026-12-22: a view's rename of an inode another row holds makes two rows follow one file
 
 Found by the random test of the passes (seed 103931), a regression of this branch, never released: v0.1.1 left the rename to the next whole pass, the rescan.

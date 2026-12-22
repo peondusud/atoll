@@ -124,9 +124,11 @@ type PropCopy struct {
 	GuardHeld   bool    // the guard of its disk holds what is gone there
 	Size        int64
 	// ThroughView says that the copy went through Atoll's own view, to the trash: the user deleted the file, which
-	// propagates whatever deletes.direct says (specs.md §21.2). ViewGoneNS is when the view journaled that deletion.
+	// propagates whatever deletes.direct says (specs.md §21.2). ViewGoneNS is when the view journaled that deletion, and
+	// ViewGoneOp its place in the view's journal, the id of the first operation that sent it there, 0 when none is known.
 	ThroughView bool
 	ViewGoneNS  int64
+	ViewGoneOp  int64
 	// Overwritten says that the copy lost its name to an overwriting move, another file's copy renamed onto it: a
 	// replacement, a modification and never a deletion (invariant 10), which restore does not make again, as it makes
 	// again only what was deleted; its deletion propagates whatever deletes.direct says, and the rename is followed
@@ -440,9 +442,10 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 	choice = targetChoice{main: map[string]string{}, other: map[string]map[string]bool{}}
 	used := map[string]string{}
 	// A main target first, for every file, then what is left for the others; and first of all for one the view deleted at
-	// its target, which is gone from there at the next pass, and which another then takes (flaw 112).
+	// its target, which is gone from there at the next pass, and which another then takes (flaw 112): of those, in the
+	// order the view deleted them, the first replaced at a name going there first (flaw 160, "in order").
 	for _, deleted := range []bool{true, false} {
-		for i := range files {
+		for _, i := range inDeletionOrder(files, deleted) {
 			f := &files[i]
 			if !in[f.Path] || deletedAt(f, f.ViewPath) != deleted {
 				continue
@@ -473,6 +476,34 @@ func chooseTargets(files []PropFile, holder map[string]*PropFile, in map[string]
 		}
 	}
 	return choice, "", ""
+}
+
+// inDeletionOrder gives the indices of the files, for the round of those the view deleted at their target in the order
+// of the view's deletions, by the first operation of its journal that sent one of their copies to the trash, then as
+// they come, one with no operation known last; for the other round, as they come. Two files a folder's rename of the view took to one name, the view replacing the one
+// there by the other, then the other by a save, are both deleted there: the one replaced first leaves the name first,
+// as the view's journal had it, before the other goes there (specs.md §15.12; flaw 160 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in order"). Before, the first by path took it,
+// and the other waited for it, at each pass, for good.
+func inDeletionOrder(files []PropFile, deleted bool) []int {
+	order := make([]int, len(files))
+	for i := range order {
+		order[i] = i
+	}
+	if !deleted {
+		return order
+	}
+	at := make([]int64, len(files))
+	for i := range files {
+		at[i] = math.MaxInt64
+		for _, c := range files[i].Copies {
+			if c.Verdict == VerdictGone && c.ThroughView && c.ViewGoneOp > 0 {
+				at[i] = min(at[i], c.ViewGoneOp)
+			}
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(at[a], at[b]) })
+	return order
 }
 
 // waitForDeletions has a file wait for a name another leaves by a deletion made through the view there (deletedAt) that

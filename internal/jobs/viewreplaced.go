@@ -235,8 +235,10 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 func (p *pass) wentReplaced(l *viewVersion) {
 	if l.key != "" {
 		p.throughView[l.disk+"\x00"+l.key] = max(p.throughView[l.disk+"\x00"+l.key], l.atNS)
+		firstOp(p.throughViewOp, l.disk+"\x00"+l.key, l.by)
 	}
 	p.trashedAt[l.disk+"\x00"+l.name] = max(p.trashedAt[l.disk+"\x00"+l.name], l.atNS)
+	firstOp(p.trashedAtOp, l.disk+"\x00"+l.name, l.by)
 }
 
 // sendVersion sends to the trash of its disk the file a look just found at a name, and says what became of it.

@@ -34,6 +34,7 @@ func (p *pass) readViewOps(ctx context.Context) error {
 		return err
 	}
 	p.throughView, p.trashedAt = throughViewOf(standingOps(open, p.replacements))
+	p.throughViewOp, p.trashedAtOp = throughViewOpsOf(standingOps(open, p.replacements))
 	p.unreplacedAt = unreplacedOf(open, p.replacements)
 	if p.adopted, err = p.adoptedOf(ctx); err != nil {
 		return err
@@ -1420,6 +1421,47 @@ func throughViewOf(open []catalog.ViewOp) (byKey, byName map[string]int64) {
 		}
 	}
 	return byKey, byName
+}
+
+// throughViewOpsOf gives the same as throughViewOf, each with the id of the first operation that sent it, in the order
+// of the view's journal (flaw 160, "in order").
+func throughViewOpsOf(open []catalog.ViewOp) (byKey, byName map[string]int64) {
+	byKey, byName = map[string]int64{}, map[string]int64{}
+	for i := range open {
+		v := &open[i]
+		key := sentToTrash(v)
+		if key == "" {
+			continue
+		}
+		firstOp(byKey, v.TrashDisk()+"\x00"+key, v.ID)
+		if v.State == catalog.OpDone {
+			firstOp(byName, v.TrashDisk()+"\x00"+v.Path2OrPath(), v.ID)
+		}
+	}
+	return byKey, byName
+}
+
+// firstOp records an operation's id at a key, unless one before it is there; 0, no operation, records nothing.
+func firstOp(m map[string]int64, k string, id int64) {
+	if before, ok := m[k]; id > 0 && (!ok || id < before) {
+		m[k] = id
+	}
+}
+
+// viewGoneOp gives the id of the first operation of the view that sent a copy to the trash (wentThroughView), 0 for
+// none.
+func (p *pass) viewGoneOp(disk, fileKey, place string) int64 {
+	ids := []int64{p.trashedAtOp[disk+"\x00"+place]}
+	if fileKey != "" {
+		ids = append(ids, p.throughViewOp[disk+"\x00"+fileKey])
+	}
+	var out int64
+	for _, id := range ids {
+		if id > 0 && (out == 0 || id < out) {
+			out = id
+		}
+	}
+	return out
 }
 
 // wentThroughView says whether a copy went through the view to the trash: its inode is the one an operation of the

@@ -1023,9 +1023,51 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return "", false, fmt.Errorf("%w: %w", errLook, err)
 	}
 	if taken {
+		if targetThere && target.Kind == fsx.KindFile && p.savedOver(d.ID, r, &target) {
+			return p.sendBefore(ctx, d.ID, r, &source)
+		}
 		return trash.OutcomePathTaken, false, nil
 	}
 	return "", true, nil
+}
+
+// savedOver says that what stands at a rename's target is what a replacement of Atoll's own view, done on that disk and
+// not taken in, put there in place of the very file the rename moves, as its journal names it: a save of that file
+// through the view, which landed there after the view had brought it there on another disk, the rename that brings its
+// copy of this disk there coming after it, as its disk is lost (specs.md §21.2).
+func (p *pass) savedOver(disk string, r *catalog.RenameRow, target *fsx.Stat) bool {
+	found, err := watch.FileFrom(r.Target, target)
+	if err != nil || found.FileKey == "" {
+		return false
+	}
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		v := &open[i]
+		if v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Disk == disk && v.Path2 == r.Target &&
+			v.FileKey == found.FileKey && p.replacedFile(v, r.FileID, r.Target) {
+			return true
+		}
+	}
+	return false
+}
+
+// sendBefore carries out a rename of a copy behind as the view's journal had it, when a save of its file through the
+// view already stands at its target (savedOver): the rename came first, then the save, which replaced the copy there.
+// The copy, a version the save replaced, goes to the trash, as the save would have sent it there (flaw 117's "the last
+// replaces"); its row takes the target, where the next look finds it replaced through the view, a modification
+// (specs.md §21.2; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in order"). Before,
+// the rename found the save there at every pass, the save waited for the rename, and the file waited, for good (the
+// random test of the passes, seed 114984).
+func (p *pass) sendBefore(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat) (outcome string, goOn bool, err error) {
+	sent, err := p.sendVersion(ctx, disk, r.Place, source)
+	if err != nil {
+		return "", false, err
+	}
+	p.record(Operation{Disk: disk, Kind: KindTrash, Path: r.Place, Reason: catalog.ReasonOverwritten, Outcome: sent})
+	if sent != trash.OutcomeTrashed {
+		return sent, false, nil
+	}
+	return OutcomeAlready, false, nil
 }
 
 // forgetReplaced takes a copy behind out of its disk's catalog when its name holds no regular file and this pass's walk

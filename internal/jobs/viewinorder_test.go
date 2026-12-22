@@ -17,10 +17,11 @@ import (
 // the passes, seed 105894; in v0.1.1 too).
 func TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder(t *testing.T) {
 	type form struct {
-		name                 string
-		deleted, saved       bool
-		how                  string
-		wantG, wantH, wantT1 string
+		name                   string
+		deleted, saved         bool
+		how                    string
+		everywhere, passBefore bool
+		wantG, wantH           string
 	}
 	for _, f := range []form{
 		{name: "replaced, then deleted, then saved", deleted: true, saved: true, how: "alive", wantG: "absent", wantH: "saved 1"},
@@ -29,6 +30,11 @@ func TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder(t *testing.
 		{name: "replaced, then deleted, then saved, its disk taken out", deleted: true, saved: true, how: "retired", wantG: "absent", wantH: "saved 1"},
 		{name: "replaced, its disk taken out", how: "retired", wantG: "absent", wantH: "film g"},
 		{name: "replaced, then deleted, its disk taken out", deleted: true, how: "retired", wantG: "absent", wantH: "absent"},
+		{name: "replaced, then saved, its disk failed", saved: true, how: "failed", wantG: "absent", wantH: "saved 1"},
+		{name: "replaced, then saved, its disk taken out", saved: true, how: "retired", wantG: "absent", wantH: "saved 1"},
+		{name: "replaced, then saved over its copy", saved: true, how: "alive", everywhere: true, wantG: "absent", wantH: "saved 1"},
+		{name: "replaced, then saved over its copy, its disk failed after a pass", saved: true, how: "failed", everywhere: true, passBefore: true, wantG: "absent", wantH: "saved 1"},
+		{name: "replaced, then saved over its copy, its disk taken out after a pass", saved: true, how: "retired", everywhere: true, passBefore: true, wantG: "absent", wantH: "saved 1"},
 	} {
 		t.Run(f.name, func(t *testing.T) {
 			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
@@ -40,6 +46,9 @@ func TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder(t *testing.
 			}
 			b.write("t1", "Shows/A/h.mkv", "film h")
 			b.write("t3", "Shows/A/h.mkv", "film h")
+			if f.everywhere {
+				b.write("t2", "Shows/A/h.mkv", "film h")
+			}
 			b.scan(true)
 			b.passesLater(2)
 			pastTick()
@@ -62,6 +71,10 @@ func TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder(t *testing.
 				saveWithout(t, b, "", "t2", "Shows/B/h.mkv", "saved 1")
 				pastTick()
 			}
+			if f.passBefore {
+				b.pass()
+				pastTick()
+			}
 			var lost []string
 			if f.how != "alive" {
 				b.neverReadAgain(f.how, "t1")
@@ -73,7 +86,7 @@ func TestTheViewsOperationsBelowAFolderItRenamedAreCarriedOutInOrder(t *testing.
 					t.Errorf("%s holds %q at B/g: %s", id, got, b.filesLine())
 				}
 				// The save stays where it was made, or reaches t3 as a version of film g, whose copy was there.
-				if got := b.readMedia(id, "Shows/B/h.mkv"); got != f.wantH && !(f.saved && id == "t3" && got == "absent") {
+				if got := b.readMedia(id, "Shows/B/h.mkv"); got != f.wantH && (!f.saved || id != "t3" || got != "absent") {
 					t.Errorf("%s holds %q at B/h, not %q: %s", id, got, f.wantH, b.filesLine())
 				}
 				if got := b.readMedia(id, "Shows/A/h.mkv"); got != "absent" {
