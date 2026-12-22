@@ -1195,6 +1195,8 @@ Found by the random test of the passes (seed 73118), and in v0.1.1 too, in its s
 
 The candidates: (a) **"two files"**, recommended, as for flaw 145: the view's journal says h.mkv was renamed away, then deleted; the new h.mkv is a file of its own, and the film's copies follow the rename, then the deletion, to the trash; (b) a limit, the conflict resolved by `atoll conflicts resolve`. Nothing is lost either way. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 15:40 UTC), in specs.md §15.10 and in the code: `catalog.writeCopies` gives no row to a copy new to its disk at a name the view renamed a file, or a folder above it, away from, by an operation `done` that no pass has taken in, on any disk (`renamedAway`), and gives its name back (`Written.NoRow`); the walk reports it with no row (`watch.Report.NoRow`), and the pass that takes the rename in asks for the next at once, which records it. Tests: `TestAFileSavedThroughTheViewAtANameItRenamedAwayIsAFileOfItsOwn` (`internal/jobs/viewrenamedaway_test.go`), three forms, two failing before (the third, to a free name, guards the rule's reach); `TestACopyAtANameTheViewRenamedAwayWaitsWithNoRow` (`internal/catalog/renamedaway_test.go`), nine cases. Choices made alone: line 276 of `CONFIRM.md`.
 
+The random test of the passes found a gap in that code (seed 105499), never released: with a third file moved directly onto h.mkv's name on a disk behind, the passes took the film to g.mkv, and the file the catalog held at h.mkv was that third one, with no copy on the disk of the view's rename. The new file still waited with no row for the rename to be taken in, which waited for the catalog to present the new file at h.mkv, and the replica of the third file there ended `conflict` at each pass, for good, until the net let go of the view's operations a day later. `renamedAway` now makes the copy wait only while the file the catalog holds at the name has a copy on the disk of the view's rename; otherwise the copy faces that file as any copy does, here a conflict, both versions kept. `TestASaveAtANameTheViewRenamedAwayFacesTheFileThatTookItSince` (`internal/jobs/viewrenamedaway_test.go`), failing before.
+
 No model needs a change: `ViewNames.tla` makes no file through the view, and `Replication.tla` has one name by file.
 
 ### Flaw 151, 2026-12-21: a folder's rename the view missed on a disk waits for the rescan
@@ -1209,6 +1211,30 @@ Found by the random test of the passes (seed 73580), and in v0.1.1 too.
 The candidates: (a) **"rename at once"**, recommended: the pass that takes the view's rename in makes it on the disks that missed it, or asks for the next pass at once to do so, as for observation 35; (b) a limit, the empty folder waiting for the rescan. The remedy, (a), chosen by the maintainer on 2026-12-21 (about 15:40 UTC), in specs.md §15.12 (The next pass, at once) and in the code: a rename of a disk that missed a folder's rename of the view (`backRenames`) that the pass could not make yet says that something waits (`pass.waits`), and a pass that took something further asks for the next at once (`nextGoesOn`), which makes it. `TestAFolderRenameTheViewMissedOnADiskIsMadeThereAtOnce` (`internal/jobs/viewfoldermissed_test.go`), failing before. A choice made alone: line 277 of `CONFIRM.md`.
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
+
+### Flaw 159, 2026-12-22: a view's rename of an inode another row holds makes two rows follow one file
+
+Found by the random test of the passes (seed 103931), a regression of this branch, never released: v0.1.1 left the rename to the next whole pass, the rescan.
+
+1. B/h is on t1, t2 and t3, and A/g on t1. On t1, A/g's copy is moved directly onto B/h's name, overwriting B/h's copy there.
+2. Through the view, which still presents B/h from t1, B/h is renamed onto F/h: what the view moves on t1 is A/g's copy, the inode t1's row of A/g holds.
+3. Flaw 78's rule ("the source too") made B/h's row on t1 follow that rename too, whatever inode its row held: two rows of t1 then claimed the one copy at F/h, and the rename of B/h's copy on t1 to where B/h's other copies went ended `changed` at each pass, for good, the passes never at rest.
+
+Nothing is lost. The candidates: (a) **"by the inode"**, recommended, as for flaw 156: a view's rename makes a copy follow only when no other row of that disk holds the inode it moved, away from that row's name; A/g's copy follows the rename, and B/h, overwritten on t1, is as after a direct `mv`: renamed where its copies moved elsewhere, deleted otherwise, as `deletes.direct` says; (b) a limit, the rename tried at each pass, nothing lost. The remedy, (a), chosen by the maintainer on 2026-12-22 (about 00:15 UTC), in specs.md §21.2 and in the code: `watch.compared.viaView` follows no rename of an inode that the row of another copy of the disk holds, away from its name (`openKeys`). `TestAViewRenameMakesTheCopyWhoseInodeItMovedFollow` (`internal/jobs/viewrenameinode_test.go`), its two forms failing before, and `TestACopyFollowsNoViewRenameOfAnInodeAnotherRowHolds` (`internal/watch/viewrenamed_test.go`).
+
+No model needs a change: `ViewNames.tla` renames names, not inodes, and has no direct move onto a name.
+
+### Flaw 158, 2026-12-22: a copy replaced by a link holds its replica for good while another copy changed
+
+Found by the random test of the passes (seed 105083), and in v0.1.1 too.
+
+1. With `deletes.direct = "restore"`, F/h is on t1, t2 and t3, and A/g on t3. On t3, A/g's copy is moved directly onto F/h, then removed there; through the view, F/h is saved on t3, and A/g's copy on t2 is moved directly onto F/h.
+2. Through the view, the save is renamed onto A/g, and a symbolic link is made at F/h, on t3.
+3. The plan wants F/h's replica on t1 from t3, where a link now stands. Observation 36's remedy ("gone from the disk") lets that copy leave t3's catalog only with no other source, and t2's copy, in sync by its row, counted as one, though the walk found it replaced on its disk: the replica ended `changed` at each pass, for good, F/h a copy short.
+
+Nothing is lost. The candidates: (a) **"as observation 36"**, recommended: a copy the walk found changed or replaced on its disk is no other source; the link's row leaves t3's catalog, t2's change becomes F/h's version and is replicated; (b) a limit, the replica tried at each pass. The remedy, (a), chosen by the maintainer on 2026-12-22 (about 00:15 UTC), in specs.md §14.2 and in the code: `jobs.pass.forgetReplacedSource` counts no copy of `notAsRow`, the files whose copy the pass's walk found changed or replaced on its disk. `TestACopyReplacedByALinkLeavesItsDiskWhenTheOtherCopiesChanged` (`internal/jobs/linksourcechanged_test.go`), failing before.
+
+No model needs a change: `Replication.tla` replaces no copy by what is no file.
 
 ### Flaw 157, 2026-12-21: a file moved onto the name of a file in conflict waits there for good
 

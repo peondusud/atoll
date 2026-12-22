@@ -84,3 +84,59 @@ func TestAFileSavedThroughTheViewAtANameItRenamedAwayIsAFileOfItsOwn(t *testing.
 		})
 	}
 }
+
+// A film renamed through the view onto another file, a third file then moved directly onto the film's old name on a
+// disk behind, and a new file saved through the view at that name, before a pass followed: once the passes have taken
+// the film to its new name, the new file faces the file the catalog holds at that name, which is no longer the film,
+// as any copy does, both versions kept in a conflict (specs.md §15.10, §15.12; conformance/models/README.md, flaw
+// 150). Before, the new file waited with no row for the film's rename to be taken in, which waited for the catalog to
+// present that new file at that name, and the replica of the file there ended conflict at each pass, for good, until
+// the net let go of the view's operations a day later; found by the random test of the passes, seed 105499.
+func TestASaveAtANameTheViewRenamedAwayFacesTheFileThatTookItSince(t *testing.T) {
+	const fh, fs, bg, bh = "Films/h.mkv", "Films/h.mkv.save", "Shows/B/g.mkv", "Shows/B/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes]\ndirect = \"propagate\"\n", "t1", "t2", "t3")
+	for _, id := range b.ids() {
+		for i := range 8 {
+			b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+		}
+		b.write(id, bg, "film g")
+		b.write(id, bh, "film b")
+	}
+	b.write("t1", fh, "film h")
+	b.write("t2", fh, "film h")
+	b.scan(true)
+	b.passesLater(2)
+	pastTick()
+	b.realClock()
+	if err := b.gatedView().Rename(t.Context(), fh, bg, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.passesLater(2)
+	b.rename("t3", bh, fh)
+	pastTick()
+	saveWithout(t, b, "", "t1", fh, "saved h")
+	pastTick()
+	b.realClock()
+	if err := b.gatedView().Rename(t.Context(), bh, fs, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.passesLater(1)
+	restsAsTheDaemon(t, b)
+	if got := b.readMedia("t1", fh); got != "saved h" {
+		t.Errorf("t1 holds %q at %s, want the save: %s", got, fh, b.filesLine())
+	}
+	for _, id := range b.ids() {
+		if got := b.readMedia(id, bg); got != "film h" {
+			t.Errorf("%s holds %q at %s, want the film renamed there: %s", id, got, bg, b.filesLine())
+		}
+		if got := b.readMedia(id, fs); got != "film b" {
+			t.Errorf("%s holds %q at %s, want the file renamed there: %s", id, got, fs, b.filesLine())
+		}
+	}
+	if n := b.count("SELECT count(*) FROM files WHERE lpath = CAST(? AS BLOB) AND state = 'conflict'", fh); n != 1 {
+		t.Errorf("%s is not in conflict: %s", fh, b.filesLine())
+	}
+	if n := b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST(? AS BLOB) AND c.disk_id = 't1'", fh); n != 1 {
+		t.Errorf("t1's save at %s has %d rows: %s", fh, n, b.filesLine())
+	}
+}

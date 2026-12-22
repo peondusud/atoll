@@ -72,6 +72,8 @@ type compared struct {
 	viewRenamed map[string][]ViewRename
 	// viewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in.
 	viewTrashed []ViewTrash
+	// openKeys holds the inodes of the rows whose name does not hold them (viaView).
+	openKeys map[string]bool
 	// behind holds the paths of files whose copy on this disk still sits elsewhere.
 	behind map[string]bool
 	clocks []catalog.CopyClock
@@ -293,6 +295,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		}
 	}
 	gone := map[string]bool{}
+	c.openKeys = make(map[string]bool, len(c.open))
+	for _, o := range c.open {
+		if o.k.fileKey != "" {
+			c.openKeys[o.k.fileKey] = true
+		}
+	}
 	for _, o := range c.open {
 		known := o.k.known()
 		in := solver.VerdictInput{Row: RowLook(&known)}
@@ -400,6 +408,10 @@ func renamedFrom(list []ViewRename) map[string][]ViewRename {
 // (flaw 113, the maintainer's remedy of 2026-12-19, "trashed claims no name"). Before, a file renamed through the view
 // onto another, then renamed again, was two files moved to one name: neither followed, and both were made again at
 // their old names on every disk, the view hiding them.
+// Nor does a copy follow a rename of an inode the row of another copy of this disk holds, whose name does not hold it:
+// that is the copy the view renamed, moved there directly before, and the copy whose name it took was overwritten, as
+// by a direct `mv` (flaw 159, the maintainer's remedy of 2026-12-22, "by the inode", as for flaw 156). Before, both rows
+// followed one file, and the rename of the one overwritten ended changed at each pass, for good.
 func (c *compared) viaView(index map[string]*FoundFile, from, fileKey string) *FoundFile {
 	if c.viewRenamed == nil || fileKey != "" && slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.FileKey == fileKey }) {
 		return nil
@@ -416,6 +428,9 @@ func (c *compared) viaView(index map[string]*FoundFile, from, fileKey string) *F
 		places = places[1:]
 		for _, r := range c.viewRenamed[at.name] {
 			if followed[r.ID] || r.ID <= at.since || slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.Path == at.name && t.ID > at.since && t.ID < r.ID }) {
+				continue
+			}
+			if r.FileKey != fileKey && c.openKeys[r.FileKey] {
 				continue
 			}
 			if f := findFile(index[r.FileKey], r.To); f != nil {

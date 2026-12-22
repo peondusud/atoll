@@ -66,6 +66,30 @@ func TestACopyGoneFromAViewRenamesOldNameWentWhereItTookItsInode(t *testing.T) {
 	}
 }
 
+// A rename of the view of an inode the row of another copy of the disk holds, away from its name, carried that copy: the
+// copy gone from that rename's old name was overwritten there, and follows none of it (specs.md §21.2;
+// conformance/models/README.md, flaw 159, the maintainer's remedy of 2026-12-22, "by the inode").
+func TestACopyFollowsNoViewRenameOfAnInodeAnotherRowHolds(t *testing.T) {
+	moved := &FoundFile{Path: "Films/h.mkv", FileKey: "21"}
+	index := map[string]*FoundFile{"21": moved}
+	renamed := []ViewRename{{ID: 1, From: "Shows/B/h.mkv", To: "Films/h.mkv", FileKey: "21"}}
+	for _, tc := range []struct {
+		name string
+		open map[string]bool
+		key  string
+		want *FoundFile
+	}{
+		{"no other row holds it", map[string]bool{"11": true}, "11", moved},
+		{"another row holds it", map[string]bool{"11": true, "21": true}, "11", nil},
+		{"the copy's own row holds it", map[string]bool{"21": true}, "21", moved},
+	} {
+		c := &compared{viewRenamed: renamedFrom(renamed), openKeys: tc.open}
+		if got := c.viaView(index, "Shows/B/h.mkv", tc.key); got != tc.want {
+			t.Errorf("%s: went to %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // A copy the view sent to the trash went nowhere else: a rename the view made later from its name carried the file that
 // took that name, whether the trash names the inode of the copy's row or what the view found at the name, at the name
 // the row holds as at one an earlier rename of the view took the copy to; a rename made before the copy got to a name

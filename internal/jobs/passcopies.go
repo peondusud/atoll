@@ -25,8 +25,9 @@ func (p *pass) copies(ctx context.Context) error {
 		return nil
 	}
 	// What the walks found has served, and the plan reads every file, or what may have changed; but which copies they
-	// found replaced by what is no regular file, the source of a copy that ends changed may be (forgetReplacedSource).
-	p.notFiles = notFilesOf(p.seen)
+	// found replaced by what is no regular file, the source of a copy that ends changed may be, and which they found
+	// changed, no other source for it (forgetReplacedSource).
+	p.notFiles, p.notAsRow = notFilesOf(p.seen), notAsRowOf(p.seen)
 	p.seen, p.moves = nil, nil
 	if err := p.planOnly(ctx); err != nil {
 		return err
@@ -105,7 +106,10 @@ func (p *pass) copies(ctx context.Context) error {
 // No deletion is taken anywhere, what stands at the name stays, and the copy is tried no more (specs.md §14.2, §15.4;
 // conformance/models/README.md, observation 36, the maintainer's remedy of 2026-12-21, "gone from the disk", as for flaw
 // 146, forgetReplaced). Before, the copy ended changed at each pass, for good. While another source holds the file, a
-// copy so replaced is only reported, and still counts (§15.4's limit).
+// copy so replaced is only reported, and still counts (§15.4's limit). A copy this pass's walk found changed or replaced
+// on its disk is no such source: it is not as its row says, and the change it holds is the next decision's (flaw 158,
+// the maintainer's remedy of 2026-12-22, "as observation 36"). Before, it held the copy that a link replaced in the
+// catalog, the replica ended changed at each pass, for good, and the file was a copy short.
 func (p *pass) forgetReplacedSource(ctx context.Context, job *catalog.ReplicateJob) error {
 	if !p.notFiles[job.Src][job.FileID] {
 		return nil
@@ -119,7 +123,8 @@ func (p *pass) forgetReplacedSource(ctx context.Context, job *catalog.ReplicateJ
 		return nil
 	}
 	if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
-		return c.Disk != job.Src && (c.State == "ok" || c.State == "surplus") && !p.takenOut(c.Disk) && p.session.Readable(c.Disk)
+		return c.Disk != job.Src && (c.State == "ok" || c.State == "surplus") && !p.takenOut(c.Disk) && p.session.Readable(c.Disk) &&
+			!p.notAsRow[c.Disk][f.ID]
 	}) {
 		return nil
 	}
@@ -135,6 +140,22 @@ func (p *pass) forgetReplacedSource(ctx context.Context, job *catalog.ReplicateJ
 		p.moved = true
 	}
 	return nil
+}
+
+// notAsRowOf gives, by disk, the files whose copy a walk found changed or replaced, which is not as its row says.
+func notAsRowOf(seen map[string][]watch.CopySeen) map[string]map[int64]bool {
+	out := map[string]map[int64]bool{}
+	for disk, list := range seen {
+		for i := range list {
+			if s := &list[i]; s.Verdict == solver.VerdictReplaced || s.Verdict == solver.VerdictEdited {
+				if out[disk] == nil {
+					out[disk] = map[int64]bool{}
+				}
+				out[disk][s.FileID] = true
+			}
+		}
+	}
+	return out
 }
 
 // notFilesOf gives, by disk, the files whose copy a walk found replaced by what is no regular file, and nowhere else.

@@ -68,7 +68,7 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "41e88c42f8c52a00e62ed7fb767b80223e695e439a98431655f206e2e6b98c6d"
+      "sha256": "aa47b2a0d46d46b3e4dea7668f3e056e9a3c6ca32713139567bb2add28fba9f6"
     },
     {
       "section": "14.1",
@@ -78,7 +78,7 @@
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "2d1461c0cb352c16efd9576a1e7d85bb418f239cb7ffa99420b0a0b67c926391"
+      "sha256": "f694db6e68bbf833d5aad8467cf874f924044dde2c1da3022e8a27ac8dbc1564"
     },
     {
       "section": "14.3",
@@ -128,7 +128,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "4eb05a12f84b55f3e2e9b1c2eead6f0c60341581ead78398fa9e889069adb232"
+      "sha256": "aa35a612eef0029e4923573429289324c458a279f8ff34c01e826b4f05719210"
     },
     {
       "section": "15.12",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "978abf95e60a7d16d0f2ceca7ee3b519b209c6ae7d51b050c9b1007af22e3fdd"
+      "sha256": "4b9419f998ee7350c4ff03b1e45580e131308a0aec7e78c638e6c899f5906ce7"
     },
     {
       "section": "22",
