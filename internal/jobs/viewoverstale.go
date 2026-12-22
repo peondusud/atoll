@@ -33,7 +33,16 @@ func (p *pass) presentedWhen(path string, id int64) string {
 // before that migration, the file whose path, carried along the renames of the view before it, is that name. Before,
 // that path alone said it: a rename a pass decided since, as of a user's swap of two names made directly after a save
 // through the view, made the save another file's, and the rename that followed it ended changed until the net.
+//
+// A file the catalog holds by the inode the replacement sent to the trash, at the name it landed on, on its disk, is the
+// one it replaced, whatever its journal names: the copy the view read there was that file's, which a pass took in after
+// the journal was written, as a pass that runs while the view writes does (flaw 156's "by the inode"). Before, a second
+// save through the view, while the pass that took the first in as a file of its own ran, read as replacing the file the
+// view's operations named, its replica changed at every pass (the random test of the passes, seed 105794).
 func (p *pass) replacedFile(v *catalog.ViewOp, id int64, path string) bool {
+	if owner, ok := p.trashedOwner[v.ID]; ok {
+		return owner == id
+	}
 	if v.Presented.Valid {
 		if v.Presented.Int64 == 0 {
 			return p.adopted[v.ID] == id && id != 0
@@ -64,6 +73,32 @@ func (p *pass) adoptedOf(ctx context.Context) (map[int64]int64, error) {
 			before = append(before, view.OpOf(&p.viewOps[j]))
 		}
 		if s := view.Resolve(before, v.Path2); s.Kind != view.FromDisk || s.Disk != v.Disk {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, p.db, v.Disk, []string{key})
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		for _, k := range known {
+			if k.Path == v.Path2 {
+				if out == nil {
+					out = map[int64]int64{}
+				}
+				out[v.ID] = k.FileID
+			}
+		}
+	}
+	return out, nil
+}
+
+// trashedOwnerOf gives, of each replacement of the view not taken in that sent a copy on its own disk to the trash, the
+// file whose row on that disk holds that copy's inode at the name it landed on (replacedFile).
+func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
+	var out map[int64]int64
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		key := sentToTrash(v)
+		if v.Kind != catalog.ViewReplace || v.Folder || key == "" || v.TrashDisk() != v.Disk {
 			continue
 		}
 		known, err := catalog.KnownCopiesByKey(ctx, p.db, v.Disk, []string{key})

@@ -135,3 +135,57 @@ func TestASaveAfterARenameOfTheViewThatNeverRanReplacesTheFileTheViewPresented(t
 		}
 	}
 }
+
+// A film renamed through the view onto another, then saved twice there through the view, the second time while the
+// pass that records the first runs, after its look at that disk: when the second save ran, the catalog knew no file by
+// the inode it replaced, and the view's journal named the film renamed, as its operations said; that pass took the first
+// save in as a file of its own, holding that inode. The second save replaced that file, as its inode says, a change of
+// it, replicated (specs.md §21.2; flaw 156 of conformance/models/README.md, the maintainer's remedy of 2026-12-21, "by
+// the inode"). Before, it read as replacing the film, the copy it replaced as left for another: the file's replica
+// ended changed at every pass, until the net, then for good; found by the random test of the passes, seed 105794, a
+// regression of this branch, never released.
+func TestASaveOverOneAPassTookInSinceReplacesTheFileItsInodeNames(t *testing.T) {
+	const ah, bg = "Shows/A/h.mkv", "Shows/B/g.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes]\ndirect = \"propagate\"\n", "t1", "t2", "t3")
+	for _, id := range b.ids() {
+		for i := range 8 {
+			b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+		}
+		b.write(id, ah, "film h")
+	}
+	b.write("t1", bg, "film g")
+	b.scan(true)
+	b.passesLater(2)
+	pastTick()
+	b.realClock()
+	if err := b.gatedView().Rename(t.Context(), ah, bg, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.passesLater(2)
+	pastTick()
+	saveWithout(t, b, "", "t1", bg, "saved 1")
+	pastTick()
+	calls := 4
+	b.fail = map[string]func(call, name string) error{b.dirs["t1"]: func(string, string) error {
+		if calls--; calls == -1 {
+			fail := b.fail
+			b.fail = map[string]func(call, name string) error{}
+			pastTick()
+			saveWithout(t, b, "", "t1", bg, "saved 2")
+			pastTick()
+			b.fail = fail
+		}
+		return nil
+	}}
+	b.passesLater(1)
+	b.fail = map[string]func(call, name string) error{}
+	restsAsTheDaemon(t, b)
+	for _, id := range b.ids() {
+		if got := b.readMedia(id, bg); got != "saved 2" {
+			t.Errorf("%s holds %q at %s: %s", id, got, bg, b.filesLine())
+		}
+		if got := b.readMedia(id, ah); got != "absent" {
+			t.Errorf("%s holds %q at %s: %s", id, got, ah, b.filesLine())
+		}
+	}
+}

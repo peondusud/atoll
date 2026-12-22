@@ -38,6 +38,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	if p.adopted, err = p.adoptedOf(ctx); err != nil {
 		return err
 	}
+	if p.trashedOwner, err = p.trashedOwnerOf(ctx); err != nil {
+		return err
+	}
 	if len(p.throughView)+len(p.trashedAt) > 0 {
 		if p.asideStates, err = p.diskStates(ctx); err != nil {
 			return err
