@@ -321,7 +321,10 @@ func (w *Watcher) run(disk string, src source, dw *diskWatch) {
 	buf := make([]byte, 64<<10)
 	fds := []unix.PollFd{{Fd: int32(src.fd()), Events: unix.POLLIN}, {Fd: int32(dw.wake[0]), Events: unix.POLLIN}}
 	for {
-		if _, err := unix.Poll(fds, -1); err != nil && !errors.Is(err, unix.EINTR) {
+		if _, err := unix.Poll(fds, -1); errors.Is(err, unix.EINTR) {
+			// A signal interrupted the wait, not the source: wait again, asking the source nothing.
+			continue
+		} else if err != nil {
 			dw.err = fmt.Errorf("poll: %w", err)
 			w.send(dw, Event{Disk: disk, Kind: KindOverflow, Origin: OriginUnknown, AtNS: w.now()})
 			return

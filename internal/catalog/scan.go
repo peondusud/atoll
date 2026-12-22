@@ -601,16 +601,20 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 // savedForAnother says that a copy a walk found at a name, of the file fileID there or of none (0), is what Atoll's own
 // view put there after it brought another file there, by operations done that no pass took in yet, the view's journal
 // naming the file each replacement presented (view_ops.presented_id, migration 0039): its replacement or its rename
-// onto that name came after the view replaced there the file now there, then deleted or replaced there another; or,
-// with no file there, it replaced there a file the catalog still holds, which the view brought there by a rename of a
-// copy the catalog holds of it: a save of that file before, or a rename of a copy the catalog no longer holds, brought
-// no other file there (the random test of the passes, seeds 118715, 119160, 120424 and 122119: before, such a save
-// waited with no row for good, Atoll's own view hiding it). The copy is no version of the file now there, nor a file of its own: it waits with no row until the file the view
-// presented there has come there, and what the view replaced or deleted there before it has gone, as the view's
-// journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
-// "in order"). Before, it joined the file the view replaced there first, which the passes took there first, as a
-// version of it, or as that file made again, or it was a file of its own once that one had gone; and the file the view
-// presented there when it saved it waited for that name for good (the random test of the passes, seed 114984).
+// onto that name came after the view replaced there the file now there, then deleted there, or replaced there another
+// the catalog still holds; or, with no file there, it replaced there a file the catalog still holds, which the view
+// brought there by a rename of a copy the catalog holds of it, while that file is at that name or at the one it came
+// from, or at a name an operation of the view before it renamed, the file or a folder above it, which the view's
+// renames may carry there: a save of that file before, or a rename of a copy the catalog no longer holds, brought no other file there (the
+// random test of the passes, seeds 118715, 119160, 120424 and 122119), and a file that left both names since, by a
+// user's rename on a disk, or that the catalog no longer holds, deleted since, never comes there (seeds 144835 and
+// 147677). Before, such a save waited with no row for good, Atoll's own view hiding it, and the view's operations were
+// never taken in. The copy is no version of the file now there, nor a file of its own: it waits with no row until the
+// file the view presented there has come there, and what the view replaced or deleted there before it has gone, as the
+// view's journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-22, "in order"). Before, it joined the file the view replaced there first, which the passes took there first,
+// as a version of it, or as that file made again, or it was a file of its own once that one had gone; and the file the
+// view presented there when it saved it waited for that name for good (the random test of the passes, seed 114984).
 func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64, fileKey string) (bool, error) {
 	if fileKey == "" {
 		return false, nil
@@ -622,12 +626,16 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 			AND EXISTS (SELECT 1 FROM view_ops r WHERE r.id < s.id AND r.kind IN ('replace', 'rename') AND r.state = 'done'
 				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3
 				AND EXISTS (SELECT 1 FROM copies k WHERE k.file_id = s.presented_id AND k.disk_id = r.disk_id
-					AND k.file_key = r.file_key)))
+					AND k.file_key = r.file_key)
+				AND (p.lpath IN (r.lpath, ?1) OR EXISTS (SELECT 1 FROM view_ops o WHERE o.id < s.id AND o.state = 'done'
+					AND o.taken_ns IS NULL AND o.kind IN ('rename', 'replace')
+					AND (NOT o.folder AND o.lpath = p.lpath OR o.folder AND substr(p.lpath, 1, length(o.lpath) + 1) = CAST(o.lpath || x'2f' AS BLOB))))))
 	ELSE EXISTS (SELECT 1 FROM view_ops r JOIN view_ops s ON s.id > r.id
 		WHERE r.kind = 'replace' AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1
 			AND r.presented_id = ?2
 			AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder
-			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2)
+			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2
+				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id)))
 			AND EXISTS (SELECT 1 FROM view_ops m WHERE m.id >= s.id AND m.kind IN ('replace', 'rename') AND m.state = 'done'
 				AND m.taken_ns IS NULL AND NOT m.folder AND m.lpath2 = ?1 AND m.file_key = ?3)) END`,
 		[]byte(path), fileID, fileKey).Scan(&waits)

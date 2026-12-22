@@ -1216,6 +1216,18 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Seeds 144564, 144835 and 147677, 2026-12-22: three regressions of this branch, never released
+
+Found by the random test of the passes (seeds 144100 to 150499), each reduced, each settling in v0.1.1, and each traced by bisection to the commit that broke it. No new choice of the maintainer's: each fix applies a remedy he chose to a case it left out, and is recorded in `CONFIRM.md` (lines 307 to 310).
+
+- **Seed 144564** (first bad: flaw 81's "carried out, folders too"). Through the view, a film F/h is renamed away from its name, then a folder renamed and a film below it renamed onto F/h, all on t1, which fails before a pass takes the last two in. Where the view presents a file, its path carried along the renames of the view, the first rename carried the second film too, by its name alone: the passes decided it `path-taken` at the first film's new name, for good. As flaw 159's "by the inode" has it, a file's rename or replacement of the view now carries only the file whose row of its disk holds the inode it moved (`viewPathOf`, `keyFilesOf` in `internal/jobs/viewops.go`). `TestAViewRenameAwayFromANameTakesNoFileRenamedThereSince` (`internal/jobs/viewpathinode_test.go`), its failed form failing before.
+- **Seed 144835** (first bad: flaw 160's "in order"). Through the view, B/h is renamed onto B/g on t1, then B/g saved, landing on t3; on t1, the copy the view put at B/g is moved directly to B/g.save. The save, made for the file the view presented at B/g, waited for it to come there with no row for good, Atoll's own view hiding it; but that file had left both its names by the user's move. A save waits for that file only while it is at that name or at the one it came from (`savedForAnother` in `internal/catalog/scan.go`). `TestASaveForAFileThatLeftItsNamesSinceIsAFileThere` (`internal/jobs/viewsaveleft_test.go`), both forms failing before.
+- **Seed 147677** (first bad: seed 105794's "by the inode it sent to the trash"; its form at the head from flaw 160's "in order"). On t2, film A is moved directly onto B's name, then back; through the view, B is renamed onto A's name, then that name saved, landing on t3. The save, made for B, waited for B to come there, but B was deleted since: the save waited with no row for good, the view hiding it, and A's replica to t3 ended `conflict` at every pass. A save waits no more for a file the catalog no longer holds: it is taken in, A's name holding the save, A's own copy in the trash as a version replaced, as at flaw 148's commit (`savedForAnother`). `TestASaveForAFileDeletedSinceWaitsNoMore` (`internal/jobs/viewsavegone_test.go`), both forms failing before.
+
+The same run's work found a gap in flaw 162's remedy, never released: the view's refusal of a name whose file is on a disk missing left out a name the view took away itself by renaming a folder above it, but the comparison of the folder's name with the path's, a text with a blob in SQL, never matched (`catalog.HeldOnMissing`; `TestTheViewRefusesNoNameItTookAwayByAFolderRenameFromADiskMissing`, failing before).
+
+No model needs a change: `ViewNames.tla` presents no file at a path carried by renames of the view another file made, and takes in no walk's rows; `Replication.tla`, `Rename.tla` and `Copies.tla` have no view.
+
 ### Flaw 163, 2026-12-22: a save through the view as a pass sends the copy it replaces to the trash keeps that copy's row
 
 Found by the random test of the passes (seed 138768), reduced; in v0.1.1 in another form, the film renamed waiting `path-taken` for good.

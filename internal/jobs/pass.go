@@ -202,8 +202,11 @@ type pass struct {
 	// each with when the view journaled it, the last time, and in throughViewOp and trashedAtOp the first operation that
 	// did, by its id;
 	// viewSince the smallest id of an operation of the view this pass decides nothing from: the first planned when it
-	// began, or the next to come (flaw 22's remedy).
+	// began, or the next to come (flaw 22's remedy); keyFiles the file whose row holds the inode a file's rename or
+	// replacement of the view moved, by its disk and that inode, as the walks left the rows, 0 for more than one file
+	// (viewPathOf).
 	viewOps       []catalog.ViewOp
+	keyFiles      map[string]int64
 	throughView   map[string]int64
 	trashedAt     map[string]int64
 	throughViewOp map[string]int64
@@ -1214,7 +1217,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 	}
 	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
 	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ViewMoved }) {
-		file.ViewPath = p.viewPath(f.Path)
+		file.ViewPath = p.viewPathOf(f)
 	}
 	return file
 }

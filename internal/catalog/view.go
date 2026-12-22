@@ -61,7 +61,7 @@ func HeldOnMissing(ctx context.Context, db *sql.DB, path string) (bool, error) {
 				AND j.state IN ('queued', 'running'))
 			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.taken_ns IS NULL AND v.state IN ('planned', 'done')
 				AND v.kind IN ('unlink', 'rename', 'replace')
-				AND (NOT v.folder AND v.lpath = ?1 OR v.folder AND substr(?1, 1, length(v.lpath) + 1) = v.lpath || x'2f')))`,
+				AND (NOT v.folder AND v.lpath = ?1 OR v.folder AND substr(?1, 1, length(v.lpath) + 1) = CAST(v.lpath || x'2f' AS BLOB))))`,
 		[]byte(path)).Scan(&held)
 	if err != nil {
 		return false, fmt.Errorf("copies: %w", err)

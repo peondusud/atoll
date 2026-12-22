@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,6 +31,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	p.viewOps = open
+	if p.keyFiles, err = keyFilesOf(ctx, p.db, open); err != nil {
+		return err
+	}
 	if p.replacements, err = replacementsOf(ctx, p.db, open, p.takenOut); err != nil {
 		return err
 	}
@@ -1400,6 +1404,56 @@ func (p *pass) pastRenames(ctx context.Context, d *config.Disk, handle *ops.Disk
 func (p *pass) viewPath(path string) string {
 	trail := p.viewTrail(path, "", 0)
 	return trail[len(trail)-1]
+}
+
+// viewPathOf gives where the view presents a file (viewPath), but through no rename or replacement of a file that moved
+// an inode the row of another file holds on its disk: that operation moved that other file, from a name this file came
+// to since, by later operations of the view, and it takes this one nowhere (as for flaw 159, the maintainer's remedy of
+// 2026-12-22, "by the inode"; the random test of the passes, seed 144564). Before, a file renamed through the view
+// away from a name, then another renamed onto it, with their disk failed before the pass took the second in, was
+// presented where the first went, and its rename waited for a name taken, for good.
+func (p *pass) viewPathOf(f *catalog.FileRow) string {
+	path := f.Path
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if !v.Folder && v.FileKey != "" {
+			if id, ok := p.keyFiles[v.Disk+"\x00"+v.FileKey]; ok && id != f.ID {
+				continue
+			}
+		}
+		if to, ok := carriedBy(v, path, ""); ok {
+			path = to
+		}
+	}
+	return path
+}
+
+// keyFilesOf gives the file whose row holds the inode each rename or replacement of a file the view journaled moved,
+// by its disk and that inode, 0 where rows of more than one file hold it (viewPathOf).
+func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) (map[string]int64, error) {
+	files := map[string]int64{}
+	for i := range open {
+		v := &open[i]
+		if v.Folder || v.FileKey == "" || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace {
+			continue
+		}
+		k := v.Disk + "\x00" + v.FileKey
+		if _, ok := files[k]; ok {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, db, v.Disk, []string{v.FileKey})
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		for j := range known {
+			if id, ok := files[k]; !ok {
+				files[k] = known[j].FileID
+			} else if id != known[j].FileID {
+				files[k] = 0
+			}
+		}
+	}
+	return files, nil
 }
 
 // throughViewOf gives what the view sent to the trash, by the operations no pass has taken in: the copies by disk and

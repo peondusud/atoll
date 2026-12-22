@@ -109,3 +109,42 @@ func TestTheViewRefusesTheNameOfAFileWhoseCopiesAreOnADiskMissing(t *testing.T) 
 		})
 	}
 }
+
+// The same file, its folder renamed through the view before its disk went missing, the rename not taken in yet: the view
+// took the file from that name itself, and presents nothing there for its user's act, not for the disk missing; a file
+// made at its old name is made (flaw 162's remedy, "refuse", which leaves out a name the view took away itself). Before,
+// the folder's rename was never read, the comparison of its name with the path's a text with a blob, and the view
+// refused the name.
+func TestTheViewRefusesNoNameItTookAwayByAFolderRenameFromADiskMissing(t *testing.T) {
+	const sag, sah = "Shows/A/g.mkv", "Shows/A/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+	for _, id := range []string{"t1", "t2", "t3"} {
+		for i := range 8 {
+			b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+		}
+		b.write(id, sah, "film "+sah)
+	}
+	b.write("t1", sag, "film "+sag)
+	b.scan(true)
+	b.passesLater(2)
+	b.realClock()
+	if err := b.gatedView().Rename(t.Context(), "Shows/A", "Shows/C", false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	pastTick()
+	b.gone = map[string]bool{b.dirs["t1"]: true}
+	b.passesLater(1)
+	if len(b.openViewOps()) == 0 {
+		t.Fatal("the folder's rename was taken in with its disk missing")
+	}
+	w := b.viewWithout("t1")
+	b.realClock()
+	if _, err := w.Mkdir(t.Context(), "Shows/A", 0o755, viewer); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := w.Create(t.Context(), sag, 0o644, viewer)
+	if err != nil {
+		t.Fatalf("the view refuses a name it took away itself, by a folder's rename: %v", err)
+	}
+	_ = f.Close()
+}
