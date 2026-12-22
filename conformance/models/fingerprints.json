@@ -108,7 +108,7 @@
     {
       "section": "15.5",
       "title": "### 15.5 Deletions directly on one disk",
-      "sha256": "38722fb49f2416711ee87702588ecdc1bf3556cfcddd8acf54736ae5769ac733"
+      "sha256": "68d6b517937a3201a17f6fb63af2e69bce4cfb9f93b6f09194aa87edea68e11f"
     },
     {
       "section": "15.6",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "8fc516c48f6274a3518c6844e7095914bcaa24112299817571356b02e4338ba0"
+      "sha256": "8fcc97a2e1c480731c645e2fbdccc9eea341eda15157dd4affdf5225337a155c"
     },
     {
       "section": "22",

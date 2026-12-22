@@ -1352,11 +1352,18 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeCanceled})
 		return nil
 	}
+	// Before the move, and once it found something else at the copy's place.
+	if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
+		return err
+	}
 	outcome, err := p.session.Send(ctx, f, c, job.Reason)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
 	if outcome == trash.OutcomeChanged {
+		if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
+			return err
+		}
 		if err := catalog.DropJob(ctx, p.db, job.ID); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
@@ -1364,6 +1371,54 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
 	p.gaveToAWait(job.FileID, outcome)
 	return nil
+}
+
+// forgetSentByView ends a trash job whose copy an operation of the view sent to this disk's trash, by its inode: the
+// copy is there already, as the view's journal says, whenever the view did; its row goes, with its trash jobs, the job
+// is reported trashed, and the next pass, at once, takes in what the view left at its place (flaw 163 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "its trash counts"). Before, a replacement
+// through the view after the pass read the view's journal, up to the move itself, left the job to find what the view
+// put there and end changed, the row kept as the copy, until the net let go of the view's operations a day later.
+// A stale copy's refresh is left as it was: its row is what flaw 144's remedy, "the last counts", reads the
+// replacement of the view against, a change of that file, taken in by the next pass once the job ended changed
+// (TestASaveThroughTheViewOverACopyMadeStaleIsAModification).
+func (p *pass) forgetSentByView(ctx context.Context, d *config.Disk, job *catalog.TrashJob, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if job.Reason == catalog.ReasonOverwritten {
+		return false, nil
+	}
+	sent, err := p.sentByView(ctx, d.ID, f, c)
+	if err != nil || !sent {
+		return false, err
+	}
+	forgot, err := catalog.ForgetSentByView(ctx, p.db, f.ID, d.ID, c.FileKey.String)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if !forgot {
+		return false, nil
+	}
+	p.asksNext()
+	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: trash.OutcomeTrashed})
+	p.gaveToAWait(job.FileID, trash.OutcomeTrashed)
+	return true, nil
+}
+
+// sentByView says whether an operation of the view sent a copy to the trash of its disk: one done, that no pass took
+// in, whose journal names the copy's inode as what it sent from the copy's place there, a deletion's or the one a
+// replacement found at its new name (sentToTrash). The view's journal is read again, as the view may have written it
+// since the pass read it (flaw 163 of conformance/models/README.md).
+func (p *pass) sentByView(ctx context.Context, disk string, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if !c.FileKey.Valid || c.FileKey.String == "" {
+		return false, nil
+	}
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	place := c.Place(f)
+	return slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
+		return v.State == catalog.OpDone && v.TrashDisk() == disk && v.Path2OrPath() == place && sentToTrash(&v) == c.FileKey.String
+	}), nil
 }
 
 // jobStands looks at what a job was decided on, as it may have waited long (specs.md §15.12). It only reads.

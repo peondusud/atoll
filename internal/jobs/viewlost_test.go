@@ -488,3 +488,50 @@ func TestAFileTheViewRenamedThenRemovedStaysRemoved(t *testing.T) {
 		})
 	}
 }
+
+// A file renamed through the view onto another, then saved there through the view, the save landing on a third disk,
+// before a pass took them in; one of the disks unplugged at the next pass, then failed: the deletions it held go with
+// it, and the name the file deleted held is free for the save, which the next pass, at once, takes in and replicates
+// (specs.md §15.4; flaw 82 of conformance/models/README.md, "gone with its disk, deletions too"). Before, the pass that
+// let those deletions go asked for no next pass, its walks having come first: the save waited in one copy, the view's
+// operations open, until the next whole pass (the random test of the passes, seed 140088, reduced).
+func TestADeletionGoneWithItsDiskFreesItsNameAtOnce(t *testing.T) {
+	const fh, sbh, saved = "Films/h.mkv", "Shows/B/h.mkv", "saved Shows/B/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+	for _, id := range b.ids() {
+		for i := range 8 {
+			b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+		}
+	}
+	b.write("t1", fh, "film "+fh)
+	b.write("t1", sbh, "film "+sbh)
+	b.write("t2", sbh, "film "+sbh)
+	b.scan(true)
+	b.passesLater(2)
+	pastTick()
+	b.realClock()
+	if err := b.gatedView().Rename(t.Context(), fh, sbh, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	pastTick()
+	saveThroughView(t, b, "t3", sbh, saved)
+	b.passesLater(1)
+	b.gone = map[string]bool{b.dirs["t2"]: true}
+	b.passesLater(1)
+	b.neverReadAgain("failed", "t2")
+	b.gone = map[string]bool{}
+	b.realClock()
+	b.now += settleNS + 60_000_000_000
+	b.asTheDaemon(t)
+	for _, id := range []string{"t1", "t3"} {
+		if got := b.readMedia(id, sbh); got != saved {
+			t.Errorf("%s holds %q at %s, not the save: %s", id, got, sbh, b.filesLine())
+		}
+		if got := b.readMedia(id, fh); got != "absent" {
+			t.Errorf("%s holds %q at %s, which the view's user renamed", id, got, fh)
+		}
+	}
+	if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done'"); n != 0 {
+		t.Errorf("%d operations of the view not taken in", n)
+	}
+}

@@ -917,7 +917,10 @@ func (p *pass) beforeFolders(i int, disk, path string) string {
 // pass can run, with those jobs; a file goes once no copy of it is left, and the name it held is free for the file a
 // move put there (specs.md §15.4; the maintainer's remedy of 2026-12-12, "gone with its disk, deletions too", flaw 82
 // of conformance/models/README.md: before, such a copy kept its file, and its name, for good, its job ending
-// disk-unavailable at every pass). The copy stays on that disk as it is.
+// disk-unavailable at every pass). The copy stays on that disk as it is. What waited for that file to go, as a copy a
+// walk of this pass left with no row at its name, or an operation of the view whose trash it held, the next pass, at
+// once, takes in, as this pass's walks came first (the random test of the passes, seed 140088: before, a save through
+// the view waited in one copy for the next whole pass).
 func (p *pass) dropDeletedTakenOut(ctx context.Context) error {
 	list, err := catalog.QueuedDeletions(ctx, p.db)
 	if err != nil {
@@ -927,8 +930,12 @@ func (p *pass) dropDeletedTakenOut(ctx context.Context) error {
 		if !p.takenOut(q.Disk) {
 			continue
 		}
-		if err := catalog.DropDeletedCopy(ctx, p.db, q.FileID, q.Disk); err != nil {
+		dropped, err := catalog.DropDeletedCopy(ctx, p.db, q.FileID, q.Disk)
+		if err != nil {
 			return fmt.Errorf("catalog: %w", err)
+		}
+		if dropped {
+			p.asksNext()
 		}
 	}
 	return nil

@@ -1216,6 +1216,20 @@ The candidates: (a) **"rename at once"**, recommended: the pass that takes the v
 
 No model needs a change: `ViewNames.tla`'s BackRename may run at any step, and no model has a pass at rest.
 
+### Flaw 163, 2026-12-22: a save through the view as a pass sends the copy it replaces to the trash keeps that copy's row
+
+Found by the random test of the passes (seed 138768), reduced; in v0.1.1 in another form, the film renamed waiting `path-taken` for good.
+
+1. Shows/A/g is on t2 and t3, Shows/B/h on t1, t2 and t3. Through the view, Shows/A/g is renamed onto Shows/B/h; the view does it on t2, and sends B/h's copy there to the trash. A pass decides B/h deleted, the user's through the view.
+2. As that pass sends B/h's copy on t1 to the trash, the name is saved through the view, which presents the film renamed there; the save lands on t1, and the view sends B/h's old copy there to the trash itself.
+3. The pass's trash job finds the save at that place and ends `changed`, and the catalog keeps t1's copy as B/h's.
+
+Until the net let go of the view's operations a day later, the save was in one copy, B/h's old copy stayed on t3 as in sync with it, and the rename of A/g was not followed; with a disk taken out, the save's replica ended `changed` at each pass. Nothing is lost. The candidates: (a) **"its trash counts"**, recommended: where the view's journal says that a replacement sent that very copy, by its inode, to the trash of its disk, it is there already: its row goes, B/h's deletion ends, and the save is the new version of the file the view presented, the film renamed, replicated at once, its old versions to the trash; (b) a limit, all of it settling once the net lets go a day later. The remedy, (a), chosen by the maintainer on 2026-12-22 (about 14:08 UTC), in specs.md §21.2 and in the code: `jobs.pass.forgetSentByView` and `jobs.pass.sentByView`, before a trash job's move and once its move found something else at the copy's place, and `catalog.ForgetSentByView`; a stale copy's refresh is left as it was, its row what flaw 144's remedy reads the replacement against (built first for it too, it made `TestASaveThroughTheViewOverACopyMadeStaleIsAModification` a conflict). Choices of implementation (`CONFIRM.md`, line 306). `TestASaveThroughTheViewDuringTheTrashOfTheCopyItReplacedCounts` (`internal/jobs/viewtrashcounts_test.go`), in two forms, the third disk kept or taken out, failed in both before.
+
+The same run found seed 140088, a gap in flaw 82's "gone with its disk, deletions too", in v0.1.1 too: a deletion's copy on a disk failed, dropped at the next pass, freed a name a save through the view had taken, and that pass asked for no next pass, its walks having come first, so that the save waited in one copy, the view's operations open, for the next whole pass. The pass that drops such a copy now asks for the next one at once (`jobs.pass.dropDeletedTakenOut`; specs.md §15.5; `CONFIRM.md`, line 305). `TestADeletionGoneWithItsDiskFreesItsNameAtOnce` (`internal/jobs/viewlost_test.go`) failed before.
+
+No model needs a change: `Replication.tla`, `Rename.tla` and `Copies.tla` send no copy to the trash through the view, and `ViewNames.tla` takes in no pass's trash job.
+
 ### Flaw 162, 2026-12-22: a save through the view at the name of a file on a disk away is a conflict once that disk is back
 
 Found by the random test of the passes (seed 130342), and in v0.1.1 too.
