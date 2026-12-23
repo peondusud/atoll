@@ -2833,7 +2833,15 @@ func (p *pass) finish(ctx context.Context) error {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	// The copies that wait for settle count too, so that a timer knows when to run the next pass (§15.12).
-	p.out.Waiting, p.out.NextDue = count+p.copiesWaiting, earliest(next, p.copiesDue)
+	grace, err := watch.MissingGraceOf(p.config)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	graceEnd, err := catalog.GraceEnd(ctx, p.db, grace.Nanoseconds(), p.now)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	p.out.Waiting, p.out.NextDue = count+p.copiesWaiting, earliest(earliest(next, p.copiesDue), graceEnd)
 	gone, err := catalog.Unsettled(ctx, p.db, p.debounce.Nanoseconds(), p.now)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)

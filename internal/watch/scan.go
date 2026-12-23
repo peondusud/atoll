@@ -944,7 +944,7 @@ func settle(ctx context.Context, db *sql.DB, c *config.Config, now int64, rep *R
 	if err != nil {
 		return err
 	}
-	grace, err := missingGraceOf(c)
+	grace, err := MissingGraceOf(c)
 	if err != nil {
 		return err
 	}
@@ -1052,7 +1052,7 @@ func (q *copyQueue) flush() error {
 	return err
 }
 
-func missingGraceOf(c *config.Config) (time.Duration, error) {
+func MissingGraceOf(c *config.Config) (time.Duration, error) {
 	text, _ := c.Effective()["health.missing_grace"].(string)
 	grace, err := value.ParseDuration(text)
 	if err != nil {

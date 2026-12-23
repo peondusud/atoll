@@ -157,6 +157,19 @@ func Waiting(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) (count in
 	return count, nextDue, nil
 }
 
+func GraceEnd(ctx context.Context, db *sql.DB, graceNS, nowNS int64) (sql.NullInt64, error) {
+	var end sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT min(last_seen_ns) FROM disks WHERE state = 'missing' AND last_seen_ns > 0 AND last_seen_ns >= ?
+		AND EXISTS(SELECT 1 FROM copies WHERE disk_id = disks.id)`, nowNS-graceNS).Scan(&end)
+	if err != nil {
+		return sql.NullInt64{}, fmt.Errorf("the disks away: %w", err)
+	}
+	if end.Valid {
+		end.Int64 += graceNS + 1
+	}
+	return end, nil
+}
+
 // Unsettled gives, by id in byte order, the disks holding a copy, at its name and not pending, of a file in no conflict
 // and not corrupt, another copy of which a look found moved, gone or uncertain, its clock not run out yet: what becomes
 // of that file is not decided yet, and through mergerfs the user may have renamed or deleted it there (branch-settled,

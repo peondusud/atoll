@@ -80,7 +80,7 @@
         "operations": [],
         "guards": [],
         "waiting": 0,
-        "next_due": null
+        "next_due": "2026-01-02T00:00:00.000000001Z"
       }
     },
     {
@@ -117,7 +117,7 @@
         "operations": [],
         "guards": [],
         "waiting": 0,
-        "next_due": null
+        "next_due": "2026-01-02T00:00:00.000000001Z"
       }
     },
     {

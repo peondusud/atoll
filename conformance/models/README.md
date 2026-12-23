@@ -1318,6 +1318,14 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### Flaw 168, 2026-12-23: nothing brings a pass once the grace of a missing disk is over
+
+Found by reading, while looking for why a loop-device test had failed in the CI; in v0.1.1 too, by its code.
+
+§18 says that after `health.missing_grace` (24 h) the replicas of a missing disk are made again elsewhere. Only a pass does it, and no pass said when that time comes: `next_due` took in the debounce, `settle` and the windows alone. On a pool where nothing changes, the replicas waited for the next pass, whatever its reason, up to the rescan (7 days). With an alert channel set, the reminder of the missing disk, every 24 h, happened to bring it for the grace by default, not for a shorter one. `atoll daemon --until-idle` gave a timer nothing either. Nothing is lost meanwhile, but the files of that disk are one copy short for longer than said. The candidates: (a) **"wake on time"**, recommended: the end of the grace of each missing disk that holds a copy counts in `next_due`; (b) a written limit.
+
+The remedy, (a), chosen by the maintainer on 2026-12-23. `Disks.tla` and the other models that cite §15.12 and §18 are confirmed unchanged: their passes come whenever they may, and none has `next_due`. The test is `internal/jobs/graceend_test.go`, the scenario `daemon-grace-over.json`; 25 scenarios that leave a disk away now say when its grace is over.
+
 ### Flaw 167, 2026-12-23: a new file at the name a copy behind is to take is hidden and never replicated
 
 Found by the random test of the passes, seed 451449, reduced to direct acts; in v0.1.1 too.
