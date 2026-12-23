@@ -28,7 +28,8 @@
 # ViewDeleteHalfRename, GateViewPutSince and GateViewPutSinceLive, of observation 28 and flaws 119 and 121, likewise,
 # and from 2026-12-19 to 2026-12-20 for ConflictsStale and ConflictsStaleLive, of flaws 125 and 126, for the two
 # FlawViewMadeAgainElsewhere of flaw 106, FlawViewReplaceTakenLive of flaw 108, GateViewPutSinceOther, and the three
-# ViewFailed* of flaws 134 and 135, likewise.
+# ViewFailed* of flaws 134 and 135, likewise, and on 2026-12-22 for ViewFailedReplaceOnwardLive, of seed 202158,
+# and on 2026-12-23 for ViewNewFileKept, ViewReplacedGone and ViewReplacedGoneRestore, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -418,6 +419,7 @@
 15 ViewFailedReplaceAloneLive
 14 ViewFailedReplaceAloneRestoreLive
 33 ViewFailedReplaceLive
+2414 ViewFailedReplaceOnwardLive
 25 ViewFailedReplaceRestoreLive
 7 ViewFailedReplaceTrashLive
 151 ViewFolders
@@ -443,6 +445,7 @@
 11 ViewNamesMadePastRmdir
 92 ViewNamesRestore
 286 ViewNamesRmdirLive
+268 ViewNewFileKept
 6 ViewParallel
 88 ViewParallelDelete
 125 ViewParallelLost
@@ -453,3 +456,5 @@
 85 ViewReplaceApartLive
 160 ViewReplaceApartRestore
 27 ViewReplaceDirect
+265 ViewReplacedGone
+119 ViewReplacedGoneRestore

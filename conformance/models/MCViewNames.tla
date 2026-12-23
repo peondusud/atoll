@@ -15,6 +15,11 @@ TwoOn == [f \in {1, 2} |-> {1, 2}]
 \* D/x on both disks, and D/y on disk 2 alone: a folder renamed, disk 2 holding a file the other lacks.
 AlonePath == [f \in {1, 2} |-> <<1, f>>]
 AloneOn == [f \in {1, 2} |-> IF f = 1 THEN {1, 2} ELSE {2}]
+OnwardPath == [f \in {1, 2} |-> <<1, f>>]
+OnwardOn == [f \in {1, 2} |-> IF f = 1 THEN {2} ELSE {1, 2}]
+OnwardDirs == [d \in {1, 2} |-> IF d = 1 THEN {1} ELSE {1, 2}]
+
+FilesKept == TRUE
 
 \* D/x on disk 2 alone and D/y on disk 1 alone: a replacement of one onto the other is made on a disk that holds no
 \* copy at the new name, whichever replaces, the copy presented sent to the trash of the other disk (the maintainer's
