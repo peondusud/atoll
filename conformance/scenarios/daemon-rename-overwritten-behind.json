@@ -1,0 +1,280 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12",
+  "description": "Three files, each moved onto the name of another, on a disk each, the disk where one was overwritten unplugged meanwhile. Back, the copy overwritten there leaves the catalog, and its file gets its replica again. The file moved onto it waits for its name.",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/b",
+          "text": "film b"
+        },
+        {
+          "path": "media/g",
+          "text": "film g"
+        },
+        {
+          "path": "media/h",
+          "text": "film h"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/g",
+          "text": "film g"
+        },
+        {
+          "path": "media/h",
+          "text": "film h"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9b3c5d7e-1f20-4b3c-8d4e-5f6a7b8c9d0e",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/b",
+          "text": "film b"
+        },
+        {
+          "path": "media/g",
+          "text": "film g"
+        },
+        {
+          "path": "media/h",
+          "text": "film h"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9b3c5d7e-1f20-4b3c-8d4e-5f6a7b8c9d0e\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[defaults]\nreplicas = 1\nsettle = \"0s\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "tick"
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/b",
+      "to": "media/g"
+    },
+    {
+      "do": "rename",
+      "disk": "t3",
+      "path": "media/g",
+      "to": "media/h"
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/h",
+      "to": "media/g"
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/g",
+          "text": "film b"
+        },
+        {
+          "path": "media/h",
+          "text": "film h"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/g",
+          "text": "film h"
+        },
+        {
+          "path": "media/h",
+          "text": "film g"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media/b",
+          "text": "film b"
+        },
+        {
+          "path": "media/h",
+          "text": "film g"
+        }
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "b",
+          "t1",
+          "ok",
+          null
+        ],
+        [
+          "b",
+          "t3",
+          "ok",
+          null
+        ],
+        [
+          "g",
+          "t1",
+          "ok",
+          "h"
+        ],
+        [
+          "g",
+          "t2",
+          "ok",
+          null
+        ],
+        [
+          "h",
+          "t2",
+          "ok",
+          null
+        ],
+        [
+          "h",
+          "t3",
+          "ok",
+          null
+        ]
+      ]
+    }
+  ],
+  "clock": "2030-01-01T00:00:00Z"
+}

@@ -1325,3 +1325,15 @@ func TrashFolderListed(ctx context.Context, db *sql.DB, disk, folder string) (bo
 	}
 	return listed, nil
 }
+
+func LastSentToTrash(ctx context.Context, db *sql.DB, disk, fileKey string, sinceNS int64) (bool, error) {
+	var kind string
+	err := db.QueryRowContext(ctx, "SELECT kind FROM ops WHERE disk_id = ? AND file_key = ? AND state = 'done' AND started_ns >= ? ORDER BY id DESC LIMIT 1", disk, fileKey, sinceNS).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("operations: %w", err)
+	}
+	return kind == OpTrash, nil
+}

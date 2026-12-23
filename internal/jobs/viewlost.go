@@ -48,7 +48,40 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 			holds: file != nil && stays && v.Disk == v.TrashDisk(),
 		}
 	}
+	for i := len(open) - 1; i >= 0 && len(out) > 0; i-- {
+		v := &open[i]
+		if v.Kind != catalog.ViewReplace || v.State != catalog.OpDone || v.FileKey == "" || takenOut(v.Disk) || !replacedByLost(open, v, out) {
+			continue
+		}
+		swept, err := catalog.LastSentToTrash(ctx, db, v.Disk, v.FileKey, v.AtNS)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if swept {
+			out[v.ID] = replacement{lost: true}
+		}
+	}
 	return out, nil
+}
+
+func replacedByLost(open []catalog.ViewOp, v *catalog.ViewOp, left map[int64]replacement) bool {
+	place := v.Path2
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		if w.Kind == catalog.ViewUnlink && w.Path == place {
+			return false
+		}
+		if w.Kind == catalog.ViewReplace && w.Path2 == place {
+			return left[w.ID].lost
+		}
+		if to, ok := carriedBy(w, place, ""); ok {
+			place = to
+		}
+	}
+	return false
 }
 
 // movedBy gives the file of the catalog a replacement of the view moved, by the inode of its copy on that disk, at the
@@ -126,6 +159,26 @@ func unreplacedOf(open []catalog.ViewOp, left map[int64]replacement) map[string]
 		}
 	}
 	return out
+}
+
+func (p *pass) readAway(ctx context.Context) error {
+	left, err := replacementsOf(ctx, p.db, p.viewOps, func(disk string) bool { return !p.session.Readable(disk) })
+	if err != nil {
+		return err
+	}
+	p.away, p.awayAt = left, unreplacedOf(p.viewOps, left)
+	return nil
+}
+
+func (p *pass) awaitsItsLast(f *catalog.FileRow) bool {
+	by := p.deletedByView(f.Path)
+	awaited := by != nil && p.away[by.ID].lost
+	return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		if c.State == string(solver.CopyPending) || !isGoneLike(p.verdictOf(f, &c).Verdict) || p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)) {
+			return false
+		}
+		return awaited || c.FileKey.Valid && p.awayAt[c.Disk+"\x00"+c.FileKey.String] || p.awayAt[c.Disk+"\x00/"+c.Place(f)]
+	})
 }
 
 // unreplaced says that a copy gone from a disk is in its trash for a version lost with another disk.

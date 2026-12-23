@@ -51,6 +51,9 @@ func (p *pass) metadataPlan(f *catalog.FileRow, in *solver.ModInput, looks map[s
 	copies := make([]solver.MetaCopy, 0, len(in.Copies))
 	for i := range in.Copies {
 		mc := &in.Copies[i]
+		if mc.Other {
+			continue
+		}
 		row := copyOn(f, mc.Disk)
 		c := solver.MetaCopy{
 			Disk: mc.Disk, Position: mc.Position, Changed: isChanged(mc), State: mc.State, RowMtime: row.MtimeNS.Int64,

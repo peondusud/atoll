@@ -588,6 +588,21 @@ func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) erro
 	return nil
 }
 
+func FollowCopy(ctx context.Context, db *sql.DB, fileID int64, r *RowChange) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := followRow(ctx, tx, fileID, r); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
 func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *OwnFile) error {
 	var id int64
 	// Another file of this step may have taken that path. Its row goes, and the next walk says what that
@@ -1254,7 +1269,7 @@ type RenameRow struct {
 }
 
 // ForgetCopyBehind takes out of the catalog the copy of a file on a disk that is behind its file's name at a place that
-// holds no regular file, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
+// holds no regular file, or another file's copy moved onto it, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
 // deleted or decided of its file, which keeps its other copies, and the plan makes a replica again as its rules want;
 // what stands at the place stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy
 // of 2026-12-20, "gone from the disk"). A copy no longer behind at that place stays as it is. It says whether the copy

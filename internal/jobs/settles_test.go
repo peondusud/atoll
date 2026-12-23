@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/trash"
 	"github.com/peondusud/atoll/internal/view/writer"
 )
@@ -29,9 +30,14 @@ import (
 // (test/ci/passes-seeds.txt). A failure prints its seed and its trace.
 func TestThePassesComeToRestWhateverTheUserDid(t *testing.T) {
 	from, n := settleEnv("ATOLL_SETTLE_SEED", 1), settleEnv("ATOLL_SETTLE_SEEDS", 24)
-	seeds := make([]int, 0, n)
+	seeds := make([]int, 0, 2*n)
 	for seed := from; seed < from+n; seed++ {
 		seeds = append(seeds, seed)
+	}
+	if os.Getenv("ATOLL_SETTLE_SEED") == "" {
+		for seed := settleLater; seed < settleLater+n; seed++ {
+			seeds = append(seeds, seed)
+		}
 	}
 	if list := strings.FieldsFunc(os.Getenv("ATOLL_SETTLE_LIST"), func(r rune) bool { return r == ',' || r == ' ' }); len(list) > 0 {
 		seeds = seeds[:0]
@@ -61,6 +67,8 @@ func settleEnv(name string, def int) int {
 	return def
 }
 
+const settleLater = 400_000
+
 var (
 	settleDisks   = []string{"t1", "t2", "t3"}
 	settleFolders = []string{"Shows/A", "Shows/B", "Shows/C"}
@@ -82,11 +90,15 @@ type user struct {
 	// around says that an act was made on a disk, around the view: two files may then wait for one name for good.
 	around bool
 	// taken holds the files the last pass told path-taken: each waits for a name another file holds.
-	taken []string
-	rules string // the configuration but for its disks
-	away  string // a disk unplugged for now
-	lost  string // a disk failed or taken out of the pool
-	texts int
+	taken  []string
+	aimed  []string
+	kept   []string
+	fresh  map[string]bool
+	surely bool
+	rules  string // the configuration but for its disks
+	away   string // a disk unplugged for now
+	lost   string // a disk failed or taken out of the pool
+	texts  int
 }
 
 func (u *user) say(format string, args ...any) { fmt.Fprintf(&u.log, format+"\n", args...) }
@@ -122,6 +134,9 @@ func (u *user) play(seed int) {
 	}
 	u.say("tree %s", u.tree())
 	versions := u.versions("media", "trash")
+	if seed >= settleLater {
+		u.goesOn(loses)
+	}
 	if loses {
 		u.lose()
 	}
@@ -311,6 +326,7 @@ func (u *user) throughView() {
 		_, err := u.view().Symlink(u.t.Context(), name, to, viewer)
 		u.say("the view links %s: %v", name, err)
 		if err == nil {
+			u.made(name)
 			u.want[name] = "-> " + to
 			u.seen = append(u.seen, name)
 		}
@@ -345,6 +361,7 @@ func (u *user) save(name string) {
 		u.b.realClock()
 		if err = w.Rename(u.t.Context(), tmp, name, false, viewer); err == nil {
 			delete(u.want, tmp)
+			u.made(name)
 			u.want[name] = text
 			u.seen = append(u.seen, name)
 		}
@@ -373,27 +390,59 @@ func (u *user) rename(from, to string) {
 		u.sure = u.sure && (failing == "" || !strings.Contains(err.Error(), syscall.EIO.Error()))
 		return
 	}
-	next := map[string]string{}
+	next, fresh := map[string]string{}, map[string]bool{}
 	for name, text := range u.want {
 		if name != to && !strings.HasPrefix(name, to+"/") && name != from && !strings.HasPrefix(name, from+"/") {
-			next[name] = text
+			next[name], fresh[name] = text, u.fresh[name]
 		}
 	}
 	for name, text := range u.want {
 		if name == from || strings.HasPrefix(name, from+"/") {
-			next[to+name[len(from):]] = text
+			next[to+name[len(from):]], fresh[to+name[len(from):]] = text, u.fresh[name]
 			u.seen = append(u.seen, to+name[len(from):])
 		}
 	}
-	u.want = next
+	u.want, u.fresh = next, fresh
+}
+
+func (u *user) made(name string) {
+	if _, held := u.want[name]; !held {
+		if u.fresh == nil {
+			u.fresh = map[string]bool{}
+		}
+		u.fresh[name] = true
+	}
+}
+
+func (u *user) goesOn(loses bool) {
+	u.surely = u.sure
+	switch {
+	case u.away != "":
+	case loses:
+		if n := u.r.IntN(3); n > 0 {
+			u.passes(n)
+		}
+	case u.r.IntN(2) == 0:
+		u.away = pick(u, settleDisks)
+		u.say("%s unplugged once the acts are done", u.away)
+		u.b.gone = map[string]bool{u.b.dirs[u.away]: true}
+		u.passes(1 + u.r.IntN(4))
+	}
 }
 
 // lose takes a disk from the pool for good: failed, or out of the configuration.
 func (u *user) lose() {
+	u.surely = u.surely && u.sure
 	u.lost, u.sure = pick(u, settleDisks), false
 	if u.away != "" {
 		u.lost = u.away
 	}
+	for name := range u.want {
+		if u.surely && !u.fresh[name] && slices.ContainsFunc(settleDisks, func(id string) bool { return id != u.lost && slices.Contains(u.files(id, "media"), name) }) {
+			u.kept = append(u.kept, name)
+		}
+	}
+	slices.Sort(u.kept)
 	how := pick(u, []string{"failed", "retired"})
 	if u.r.IntN(2) == 0 {
 		u.b.gone = map[string]bool{u.b.dirs[u.lost]: true}
@@ -449,10 +498,10 @@ func (u *user) settle() {
 	}
 	// Two files two acts on the disks gave one name wait for it for good, and each pass says so (specs.md §15.3).
 	u.quiet("the last pass", last, u.around)
-	u.taken = nil
+	u.taken, u.aimed = nil, nil
 	for _, d := range last.Decisions {
 		if d.Kind == "path-taken" {
-			u.taken = append(u.taken, d.Path)
+			u.taken, u.aimed = append(u.taken, d.Path), append(u.aimed, d.To)
 		}
 	}
 	if n, _ := u.open(); n != 0 {
@@ -543,6 +592,12 @@ func (u *user) look() {
 			}
 		}
 	}
+	for _, name := range u.kept {
+		if len(held[name]) == 0 {
+			u.fault("no disk left holds %s, which one did when %s was lost", name, u.lost)
+		}
+	}
+	u.sameContent()
 	_, stand := u.open()
 	names := slices.Concat(u.seen, slices.Collect(maps.Keys(held)))
 	slices.Sort(names)
@@ -565,6 +620,28 @@ func (u *user) look() {
 	for _, name := range slices.Sorted(maps.Keys(u.want)) {
 		if u.sure && len(held[name]) == 0 {
 			u.fault("no disk holds %s, which the view's user left", name)
+		}
+	}
+}
+
+func (u *user) sameContent() {
+	rows := u.b.text(`SELECT COALESCE(group_concat(CAST(f.lpath AS TEXT) || char(9) || c.disk_id || char(9) || CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT), char(10)), '')
+		FROM (SELECT * FROM copies ORDER BY disk_id) c JOIN files f ON f.id = c.file_id WHERE c.state IN ('ok', 'surplus') AND f.state <> 'conflict'`)
+	first := map[string]string{}
+	for row := range strings.SplitSeq(rows, "\n") {
+		parts := strings.Split(row, "\t")
+		if len(parts) != 3 || parts[1] == u.lost || strings.HasPrefix(parts[0], restFolder) || !u.b.exists(parts[1], "media/"+parts[2]) {
+			continue
+		}
+		file, id, place := parts[0], parts[1], parts[2]
+		if slices.Contains(u.taken, file) || slices.Contains(u.aimed, file) || u.b.statOf(id, place).Kind != fsx.KindFile {
+			continue
+		}
+		text := u.read(id, place)
+		if was, seen := first[file]; !seen {
+			first[file] = text
+		} else if was != text {
+			u.fault("%s is in sync with %q on one disk and %q at %s on %s", file, was, text, place, id)
 		}
 	}
 }

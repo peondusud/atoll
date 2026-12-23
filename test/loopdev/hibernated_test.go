@@ -163,6 +163,7 @@ func TestAHibernatedVolumeIsReadOncePerMount(t *testing.T) {
 
 	// Nothing of it is read again: its pages dropped, the next check of the daemon's machine reads nothing from the
 	// device, where a new machine does.
+	quiet(t, v.device)
 	dropPages(t, hiberfil)
 	reads := readsOf(t, v.device)
 	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)

@@ -45,13 +45,15 @@ type ChangedCopy struct {
 
 // Modification is what a pass decided about a file a copy of which changed. Hash is what the file's hash becomes,
 // with its chunks, nil when nothing was read: every changed copy was read when it is not; Reference is the copy read beside, where the file had none; Src is the
-// first changed copy, which stale copies are refreshed from; Priority is the rule's.
+// first changed copy, which stale copies are refreshed from; Priority is the rule's; Gone lists the disks where nothing
+// is left of their copy.
 type Modification struct {
 	FileID    int64
 	Path      string
 	Kind      string
 	Changed   []ChangedCopy
 	Stale     []string
+	Gone      []string
 	Src       string
 	Priority  int64
 	Hash      []byte
@@ -67,6 +69,9 @@ type Modification struct {
 // ApplyModification records a modification in one transaction, before anything runs on a disk (specs.md §15.4).
 func ApplyModification(ctx context.Context, db *sql.DB, nowNS int64, m *Modification) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if err := forgetGone(ctx, tx, m); err != nil {
+			return err
+		}
 		switch m.Kind {
 		case ModModified:
 			return applyModified(ctx, tx, nowNS, m)
@@ -80,6 +85,18 @@ func ApplyModification(ctx context.Context, db *sql.DB, nowNS int64, m *Modifica
 	})
 	if err != nil {
 		return fmt.Errorf("%q: %w", m.Path, err)
+	}
+	return nil
+}
+
+func forgetGone(ctx context.Context, tx *sql.Tx, m *Modification) error {
+	for _, disk := range m.Gone {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ? AND disk_id = ? AND state <> 'pending'", m.FileID, disk); err != nil {
+			return fmt.Errorf("copy on %q: %w", disk, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND dst_disk = ? AND state <> 'running'", m.FileID, disk); err != nil {
+			return fmt.Errorf("job on %q: %w", disk, err)
+		}
 	}
 	return nil
 }

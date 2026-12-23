@@ -933,6 +933,9 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 		}
 	}
 	if !p.apply {
+		for _, disk := range d.Gone {
+			p.planOf(disk).dropped[f.ID] = true
+		}
 		switch d.Kind {
 		case solver.ModModified:
 			p.jobsDropped[f.ID] = true
@@ -953,7 +956,7 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 	}
 	size := f.Size
 	m := &catalog.Modification{
-		FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Stale: stale, Src: src, Hash: d.Hash, Reference: d.Reference,
+		FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Stale: stale, Gone: d.Gone, Src: src, Hash: d.Hash, Reference: d.Reference,
 		Priority: int64(p.config.Policy(f.Path, &size).Priority), Answered: answered,
 	}
 	if d.Hash != nil {
