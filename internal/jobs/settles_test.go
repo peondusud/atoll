@@ -437,8 +437,8 @@ func (u *user) lose() {
 	if u.away != "" {
 		u.lost = u.away
 	}
-	for name := range u.want {
-		if u.surely && !u.fresh[name] && slices.ContainsFunc(settleDisks, func(id string) bool { return id != u.lost && slices.Contains(u.files(id, "media"), name) }) {
+	for name, text := range u.want {
+		if u.surely && !u.fresh[name] && slices.ContainsFunc(settleDisks, func(id string) bool { return id != u.lost && u.read(id, name) == text }) {
 			u.kept = append(u.kept, name)
 		}
 	}

@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -257,5 +260,24 @@ func TestAReadOfTheCopiesNotVerifiedLeavesAStaleOne(t *testing.T) {
 	}
 	if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 0 {
 		t.Error("the stale copy put the file in conflict")
+	}
+}
+
+func TestOnlyACopyBehindOnTheDiskOfTheNewFileStandsInItsWay(t *testing.T) {
+	old := "old"
+	f := &catalog.FileRow{ID: 1, Path: "x", Copies: []catalog.CopyRow{
+		{Disk: "t1", OldPath: &old}, {Disk: "t2", OldPath: &old}, {Disk: "t3"}, {Disk: "t4", OldPath: &old}, {Disk: "t5", OldPath: &old}}}
+	p := &pass{newAt: map[string][]string{"x": {"t2", "t3", "t4", "t5"}, "y": {"t1"}},
+		walked: map[string]bool{"t1": true, "t2": true, "t3": true, "t4": true, "t5": true},
+		seen: map[string][]watch.CopySeen{
+			"t4": {{FileID: 1, Verdict: solver.VerdictReplaced}},
+			"t5": {{FileID: 1, Verdict: solver.VerdictReplaced, Regular: true}},
+		}}
+	var got []string
+	for _, c := range p.behindANewFile(f) {
+		got = append(got, c.Disk)
+	}
+	if !slices.Equal(got, []string{"t2", "t5"}) {
+		t.Errorf("%q stand in its way, want t2 and t5", got)
 	}
 }

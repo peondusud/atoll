@@ -1523,7 +1523,7 @@ func (p *pass) broughtBeside(ctx context.Context, f *catalog.FileRow, positions 
 		if !v.Folder || v.Kind != catalog.ViewRename || !strings.HasPrefix(f.Path, v.Path+"/") {
 			continue
 		}
-		if brought, err := p.markBrought(ctx, f, watch.FolderMove{From: v.Path, To: v.Path2}, p.viewPath(f.Path)); err != nil || brought {
+		if brought, err := p.markBrought(ctx, f, watch.FolderMove{From: v.Path, To: v.Path2}, p.viewPathOf(f)); err != nil || brought {
 			return err
 		}
 	}
@@ -1531,7 +1531,8 @@ func (p *pass) broughtBeside(ctx context.Context, f *catalog.FileRow, positions 
 }
 
 // markBrought says whether copies of a file sit, by their rows, at the name a folder's rename gives it, another file
-// holding that name, or with a copy there on each disk where the file's own went: they then count as moved there
+// holding that name, or with a copy there on each disk where the file's own went, unless the view sent it to the trash
+// from that very name: they then count as moved there
 // (verdictOf). Not one put below the old name since the view renamed that folder, which stays there (putSinceMove).
 func (p *pass) markBrought(ctx context.Context, f *catalog.FileRow, move watch.FolderMove, name string) (bool, error) {
 	var disks, gone []string
@@ -1540,7 +1541,7 @@ func (p *pass) markBrought(ctx context.Context, f *catalog.FileRow, move watch.F
 		switch v := p.verdictOf(f, c).Verdict; {
 		case isGoneLike(v):
 			gone = append(gone, c.Disk)
-		case v == solver.VerdictThere && c.State != string(solver.CopyPending) && c.OldPath != nil && *c.OldPath == name:
+		case (v == solver.VerdictThere || v == solver.VerdictReplaced) && c.State != string(solver.CopyPending) && c.OldPath != nil && *c.OldPath == name:
 			leaving, err := catalog.QueuedTrash(ctx, p.db, f.ID, c.Disk, reasonDeleted)
 			if err != nil {
 				return false, fmt.Errorf("catalog: %w", err)
@@ -1561,7 +1562,7 @@ func (p *pass) markBrought(ctx context.Context, f *catalog.FileRow, move watch.F
 		return false, nil
 	}
 	for _, disk := range gone {
-		if !p.takenThere(disk, name, holder) {
+		if _, sent := p.trashedAt[disk+"\x00"+name]; !sent && !p.takenThere(disk, name, holder) {
 			return false, nil
 		}
 	}

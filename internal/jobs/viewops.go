@@ -1481,7 +1481,7 @@ func (p *pass) viewPath(path string) string {
 // good (seed 202158).
 func (p *pass) viewPathOf(f *catalog.FileRow) string {
 	path := f.Path
-	for i := range p.viewOps {
+	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
 		if p.replacements[v.ID].lost {
 			continue
@@ -1496,6 +1496,16 @@ func (p *pass) viewPathOf(f *catalog.FileRow) string {
 		}
 	}
 	return path
+}
+
+func (p *pass) cameBy(f *catalog.FileRow) int {
+	for i := len(p.viewOps) - 1; i >= 0; i-- {
+		v := &p.viewOps[i]
+		if to, ok := carriedBy(v, v.Path, ""); ok && to == f.Path && !p.replacements[v.ID].lost && p.keyFiles[v.Disk+"\x00"+v.FileKey] == f.ID {
+			return i
+		}
+	}
+	return 0
 }
 
 // keyFilesOf gives the file whose row holds the inode each rename or replacement of a file the view journaled moved,

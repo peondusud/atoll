@@ -541,14 +541,18 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 // renamedAway says that Atoll's own view renamed the file the catalog holds at a name, or a folder above it, away: a
 // rename or a replacement from that name, done, that no pass took in yet, on a disk where that file still has a copy
 // first seen before that rename (flaw 150). One only planned moved nothing. Where the file the catalog holds at that name has no copy on the disk of
-// the view's rename, it is not what the view renamed away: the passes took that one to its new name, and another took
+// the view's rename, or another file has the inode that rename moved at the name it went to, it is not what the view renamed away: the passes took that one to its new name, and another took
 // the name since, which a copy new to its disk faces as any copy does. Before, that copy waited with no row for the
 // rename to be taken in, which waited for the catalog to present that copy at the name, for good (the random test of
 // the passes, seed 105499).
 func renamedAway(ctx context.Context, tx *sql.Tx, path string, fileID int64) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT v.lpath, v.folder FROM view_ops v WHERE v.kind IN ('rename', 'replace') AND v.state = 'done'
-		AND v.taken_ns IS NULL AND (v.lpath = ? OR v.folder)
-		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ? AND c.disk_id = v.disk_id AND c.first_seen_ns <= v.at_ns)`, []byte(path), fileID)
+		AND v.taken_ns IS NULL AND (v.lpath = ?1 OR v.folder)
+		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?2 AND c.disk_id = v.disk_id AND c.first_seen_ns <= v.at_ns)
+		AND NOT EXISTS (SELECT 1 FROM copies o JOIN files g ON g.id = o.file_id
+			JOIN view_ops w ON w.disk_id = o.disk_id AND w.file_key = o.file_key AND w.lpath2 = COALESCE(o.old_lpath, g.lpath)
+			WHERE o.disk_id = v.disk_id AND o.file_key = v.file_key AND o.file_id <> ?2
+				AND w.id >= v.id AND w.kind IN ('rename', 'replace') AND w.state = 'done')`, []byte(path), fileID)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
