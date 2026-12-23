@@ -305,8 +305,29 @@ func (p *pass) replacedOf(v *catalog.ViewOp) *viewVersion {
 	return p.replaced[i]
 }
 
-// replacedWaits says that an operation of the view touched a name where a version it replaced still is, or may be: the
-// operations there are taken in once it is gone, as only they say what it is.
+// replacedUndecided has a version the pass sent to the trash of its disk for a replacement of the view hold the
+// operations at its name while the catalog still holds that very copy, gone, no pass having decided its file yet: only
+// the view's journal says that its user replaced or deleted it (flaw 135 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-20, "waits for its trash", as trashWaits has it for a copy the view sent there itself).
+// Before, a file renamed through the view, then saved over what another disk held at its new name and deleted there,
+// came back at its old name from its copy on a disk away.
+func (p *pass) replacedUndecided(ctx context.Context) error {
+	for _, l := range p.replaced {
+		if l.waits || p.takenOut(l.disk) {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, p.db, l.disk, []string{l.key})
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		l.waits = slices.ContainsFunc(known, func(k catalog.KnownCopy) bool { return k.GoneNS.Valid })
+	}
+	return nil
+}
+
+// replacedWaits says that an operation of the view touched a name where a version it replaced still is, or may be, or
+// went from with its file not decided yet: the operations there are taken in once it is gone, as only they say what it
+// is.
 func (p *pass) replacedWaits(v *catalog.ViewOp) bool {
 	return slices.ContainsFunc(p.replaced, func(l *viewVersion) bool {
 		return l.waits && (l.name == v.Path || l.name == v.Path2)

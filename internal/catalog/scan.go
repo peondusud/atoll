@@ -1381,3 +1381,54 @@ func SharedDevices(list []Disk) map[string]string {
 	}
 	return out
 }
+
+// SavedCopy is a copy of a file a save through Atoll's own view put at the file's path on a disk, which the view moved
+// from there, or sent to the trash, before any walk found it (RecordSaved).
+type SavedCopy struct {
+	FileID int64
+	AtNS   int64
+}
+
+// RecordSaved gives the copies saves through Atoll's own view put on a disk their rows, as a walk between the save and
+// what the view did next would have: the user's, of the size of the version the view presented there, which the save
+// replaced, but with no inode and no times, as the file made again has (writeCopies), so that whatever is found there
+// reads as put in its place, and only the view's journal says where it went. A row of the file there stays, but a stale
+// one, whose copy the save replaced, or a pending one, whose job goes, unless it runs. A file in conflict, or corrupt,
+// gets none: each version it holds is its user's to choose.
+func RecordSaved(ctx context.Context, db *sql.DB, disk string, copies []SavedCopy) error {
+	if len(copies) == 0 {
+		return nil
+	}
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for _, c := range copies {
+			var running bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ? AND state = 'running')", c.FileID, disk).Scan(&running); err != nil {
+				return fmt.Errorf("file %d: job: %w", c.FileID, err)
+			}
+			if running {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO copies(file_id, disk_id, size, created_by, first_seen_ns, state)
+				SELECT id, ?2, size, 'user', ?3, 'ok' FROM files WHERE id = ?1 AND state NOT IN ('conflict', 'corrupt')
+				ON CONFLICT(file_id, disk_id) DO UPDATE SET file_key = NULL, created_by = excluded.created_by,
+					first_seen_ns = excluded.first_seen_ns, state = excluded.state, nlink = NULL, size = excluded.size, mtime_ns = NULL,
+					ctime_ns = NULL, btime_ns = NULL, verified_ns = NULL, verify_began_ns = NULL, looked_ns = NULL, gone_ns = NULL,
+					gone_kind = NULL, mode = NULL, uid = NULL, gid = NULL
+				WHERE copies.state IN ('stale', 'pending') AND copies.old_lpath IS NULL`, c.FileID, disk, c.AtNS)
+			if err != nil {
+				return fmt.Errorf("file %d: copy: %w", c.FileID, err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("file %d: copy: %w", c.FileID, err)
+			}
+			if n == 0 {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ?", c.FileID, disk); err != nil {
+				return fmt.Errorf("file %d: job: %w", c.FileID, err)
+			}
+		}
+		return nil
+	})
+}

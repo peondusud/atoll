@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/solver"
@@ -100,7 +101,11 @@ func (p *pass) adoptedOf(ctx context.Context) (map[int64]int64, error) {
 // order"). Before, a save through the view over a file the view had renamed onto another's name read as a version of
 // the file it had replaced there first, once a pass took that file to that name, and the file it was a version of
 // waited for that name for good (the random test of the passes, seed 114984); and a new file saved at the old name of a
-// film the view had renamed read as the film modified, as before flaw 145's remedy.
+// film the view had renamed read as the film modified, as before flaw 145's remedy. Nor the file of a copy behind there,
+// whose file has another path: the view presents a file at its path alone, and what the journal names says whether that
+// file was there when the replacement ran, a pass having followed a user's rename of it since (flaw 140). Before, a film
+// saved twice through the view at the name another had left, renamed directly while a disk was away, the second time on
+// that disk, read as that other film modified.
 func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 	var out map[int64]int64
 	for i := range p.viewOps {
@@ -114,7 +119,7 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
 		for _, k := range known {
-			if k.Path != v.Path2 {
+			if k.Path != v.Path2 || k.FilePath != v.Path2 {
 				continue
 			}
 			left, err := p.leftThereBefore(ctx, i, v.Path2, k.FileID)
@@ -197,6 +202,53 @@ func (p *pass) replacedSince(ctx context.Context, f *catalog.FileRow, c *catalog
 	}), nil
 }
 
+// savedSince gives the copies on a disk that saves through the view put at their file's path and that the view moved from
+// there, or sent to the trash, by a later operation done, no pass having walked the disk in between: the save landed over
+// something else than a copy in sync of its file, a stale one, a file put there directly, or another file's copy behind,
+// so that no row says the file had that version there (specs.md §21.2; conformance/models/README.md, "Saved over
+// something else, then deleted"). The walk gives each its row first (watch.Look.ViewSaved), and finds it gone, or moved, as it would have had
+// it run in between. Before, nothing said so: the file came back in its version before, from its copies on the other
+// disks, where its user had deleted it, renamed it or put another in its place. A version the same file replaced again
+// at that name is none of these: the last one alone is.
+func (p *pass) savedSince(ctx context.Context, disk string, names []watch.Named) ([]catalog.SavedCopy, error) {
+	var out []catalog.SavedCopy
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		v := &open[i]
+		if v.Kind != catalog.ViewReplace || v.Folder || v.State != catalog.OpDone || v.Disk != disk || v.FileKey == "" ||
+			sentToTrash(v) == "" || v.TrashDisk() != disk || !looksAt(names, v.Path2) {
+			continue
+		}
+		at := slices.IndexFunc(open[i+1:], func(w catalog.ViewOp) bool {
+			return sentToTrash(&w) == v.FileKey && w.TrashDisk() == disk ||
+				!w.Folder && (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && w.Disk == disk && w.FileKey == v.FileKey
+		})
+		if at < 0 || open[i+1+at].State != catalog.OpDone {
+			continue
+		}
+		f, err := catalog.FileAt(ctx, p.db, v.Path2)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || !p.replacedFile(v, f.ID, f.Path) {
+			continue
+		}
+		// Saved again there: what took its place is no copy of a file the catalog knows by its inode.
+		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey && p.keyFiles[disk+"\x00"+w.FileKey] == 0 {
+			continue
+		}
+		out = append(out, catalog.SavedCopy{FileID: f.ID, AtNS: v.AtNS})
+	}
+	return out, nil
+}
+
+// looksAt says that a look limited to names reads a path, at one of them or below it; any path, with no names.
+func looksAt(names []watch.Named, path string) bool {
+	return names == nil || slices.ContainsFunc(names, func(n watch.Named) bool {
+		return n.Path == path || strings.HasPrefix(path, n.Path+"/")
+	})
+}
+
 // leftForAnother reads, of each replacement of the view done and not taken in, the copy its own disk held at its new
 // name that is no copy of the file the view presented there when it ran: the copy of a file the view had renamed away
 // from that name before, which waited there for a pass to follow that rename. The replacement sent that copy to the
@@ -219,7 +271,13 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 		}
 		for _, k := range known {
 			s := watch.SeenOf(p.seen[v.Disk], k.FileID)
-			if k.Path != v.Path2 || s == nil || s.Verdict != solver.VerdictReplaced || p.replacedFile(v, k.FileID, k.FilePath) {
+			if k.Path != v.Path2 || s == nil || p.replacedFile(v, k.FileID, k.FilePath) {
+				continue
+			}
+			// Nothing may be left at the name either, as what the replacement put there went since: that copy is no more a
+			// deletion of its file then.
+			replaced := s.Verdict == solver.VerdictReplaced
+			if !replaced && s.Verdict != solver.VerdictGone {
 				continue
 			}
 			// The journal names another file than this one's (flaw 148); a row from before it, read as below.
@@ -233,13 +291,68 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 			if !other {
 				continue
 			}
-			s.Verdict = solver.VerdictGone
 			if p.leftFor == nil {
 				p.leftFor = map[string]bool{}
 			}
 			p.leftFor[v.Disk+"\x00"+key] = true
-			p.noRow[v.Disk] = append(p.noRow[v.Disk], v.Path2)
+			if err := p.readsGone(ctx, v.Disk, s, k.Path, replaced); err != nil {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+// goneThenTaken reads each copy that the view sent to the trash from the name it presented its file at then
+// (goneFromItsPath), another than the one the catalog places that copy at, which holds something else since: that copy
+// is gone, a deletion of its file or its replacement, and what is at the name the catalog knows is no version of that
+// file, which had left it, but a file of its own, the next pass's at once (specs.md §15.12, §21.2; the second gap of
+// flaw 145's remedy, "two files", conformance/models/README.md). It had left that name with its folder, which the view
+// renamed, no pass having taken that in; or it is behind, its file having followed a rename from another disk. Before, it
+// read as the copy replaced: a film put at the old name of one deleted through the view took the name the folder's
+// rename had given that one, on every disk. What is put at the very name a file was deleted from is that file made
+// again, its next version.
+func (p *pass) goneThenTaken(ctx context.Context) error {
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		key, disk := sentToTrash(&open[i]), open[i].TrashDisk()
+		if key == "" {
+			continue
+		}
+		known, err := catalog.KnownCopiesByKey(ctx, p.db, disk, []string{key})
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		for _, k := range known {
+			s := watch.SeenOf(p.seen[disk], k.FileID)
+			if k.Path == open[i].Path2OrPath() || s == nil || s.Verdict != solver.VerdictReplaced || !p.goneFromItsPath(k.FileID, k.FilePath, disk, key) {
+				continue
+			}
+			if p.takenSince == nil {
+				p.takenSince = map[string]bool{}
+			}
+			p.takenSince[disk+"\x00"+key] = true
+			if err := p.readsGone(ctx, disk, s, k.Path, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readsGone has a copy a look read otherwise read as gone, what is at its place, if anything, being a file of its own,
+// which no row holds. Its file is decided in this pass, though no look found another copy of it moved or gone.
+func (p *pass) readsGone(ctx context.Context, disk string, s *watch.CopySeen, place string, taken bool) error {
+	s.Verdict = solver.VerdictGone
+	if taken {
+		p.noRow[disk] = append(p.noRow[disk], place)
+	}
+	if !p.apply {
+		return nil
+	}
+	clock := []catalog.CopyClock{{FileID: s.FileID, Kind: string(solver.VerdictGone)}}
+	if err := catalog.StartClocks(ctx, p.db, disk, p.now, clock); err != nil {
+		return fmt.Errorf("catalog: %w", err)
 	}
 	return nil
 }

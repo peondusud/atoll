@@ -175,7 +175,7 @@ func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 		t.Errorf("by name %v, want %v", byName, want)
 	}
 	p := &pass{throughView: byKey, trashedAt: byName, viewOps: open}
-	if got, want := p.viewTrashedOn("t2"), []watch.ViewTrash{{ID: 4, Path: "b", FileKey: "12"}, {ID: 5, Path: "d", FileKey: "14"}}; !slices.Equal(got, want) {
+	if got, want := p.viewTrashedOn("t2"), []watch.ViewTrash{{ID: 4, Path: "b", FileKey: "12", Planned: true}, {ID: 5, Path: "d", FileKey: "14"}}; !slices.Equal(got, want) {
 		t.Errorf("sent to t2's trash %+v, want %+v", got, want)
 	}
 	if got, want := p.viewTrashedOn("t1"), []watch.ViewTrash{{ID: 3, Path: "a", FileKey: "11"}}; !slices.Equal(got, want) {

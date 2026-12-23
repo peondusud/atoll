@@ -332,10 +332,12 @@ type ViewRename struct {
 }
 
 // ViewTrash is a copy Atoll's own view sent to the trash of a disk: the name it was at, its inode, and the id of the
-// operation that sent it, a deletion's, or a replacement's, which found it at its new name.
+// operation that sent it, a deletion's, or a replacement's, which found it at its new name. Planned says that this
+// operation is left planned or under way: whether that copy goes, or comes back, only it can say.
 type ViewTrash struct {
 	ID            int64
 	Path, FileKey string
+	Planned       bool
 }
 
 // Look says what a look at a disk may do besides reading it. Write says that it records what it found.
@@ -357,6 +359,10 @@ type Look struct {
 	// ViewLeft holds the places on this disk of versions the view replaced, on another disk, that the pass could not send
 	// to the trash yet, or that a dry run leaves: the look takes each for gone (specs.md §21.2).
 	ViewLeft []string
+	// ViewSaved holds the copies saves through the view put on this disk, over something else than a copy in sync of their
+	// file, and that the view moved or sent to the trash since: a look that writes gives each its row before it compares
+	// anything (specs.md §21.2).
+	ViewSaved []catalog.SavedCopy
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -452,6 +458,11 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	// The look's time, before anything of the disk is looked at: what its copies hold now was stamped no later, and a
 	// change made after it is stamped at it or later (specs.md §9, §15.4).
 	stamp := fsx.StampTime()
+	if err == nil && look.Write {
+		if err := catalog.RecordSaved(ctx, db, d.ID, look.ViewSaved); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+	}
 	if err == nil {
 		found, err = lookAt(ctx, db, c, m, d, r, now, look)
 	}

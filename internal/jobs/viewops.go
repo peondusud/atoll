@@ -1199,13 +1199,14 @@ func (p *pass) viewRenamedOn(disk string) []watch.ViewRename {
 
 // viewTrashedOn gives the copies of a disk the view sent to the trash, by the operations no pass has taken in, in the
 // order of their ids (watch.Look.ViewTrashed; conformance/models/README.md, flaw 113, the maintainer's remedy of
-// 2026-12-19, "trashed claims no name"): one still planned too, as a walk waits at its name until it is told.
+// 2026-12-19, "trashed claims no name"): one still planned too, marked so, as a walk waits at its name, and for that
+// copy wherever its row is, until it is told.
 func (p *pass) viewTrashedOn(disk string) []watch.ViewTrash {
 	var list []watch.ViewTrash
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
 		if key := sentToTrash(v); key != "" && v.TrashDisk() == disk {
-			list = append(list, watch.ViewTrash{ID: v.ID, Path: v.Path2OrPath(), FileKey: key})
+			list = append(list, watch.ViewTrash{ID: v.ID, Path: v.Path2OrPath(), FileKey: key, Planned: v.State == catalog.OpPlanned})
 		}
 	}
 	// What it replaced on another disk than its replacement's, which the pass sent there for it (sendReplaced).
@@ -1601,6 +1602,24 @@ func (p *pass) viewGone(disk, fileKey, place string) (int64, bool) {
 	return byName, named
 }
 
+// goneFromItsPath says that a copy went to the trash from the name the view presented its file at then: the file's own
+// path, or the one the renames of the view made before took it to. The view deleted that very file there, or replaced it,
+// by an operation no pass has taken in. The catalog may place the copy at another name, one the file has left: its
+// folder was renamed through the view since the catalog wrote it; or the copy is behind, as a pass that found the
+// operation half done said nothing of it, while its file followed that rename from another disk. Its going is a
+// deletion of the file, as of a copy at its file's path (specs.md §15.12, §21.2): before, one behind read as gone from a
+// name the file had left, and the file, replaced through the view, was kept, in conflict with the one that took its name.
+// A replacement whose journal names another file as the one the view presented there replaced that one, and this file is
+// kept. A copy behind that went from the name it was left at is no such copy, and its file is kept: the view swept it
+// there for another file, or its user deleted it there while renaming the file directly on another disk, a rename, which
+// keeps a file.
+func (p *pass) goneFromItsPath(id int64, path, disk, fileKey string) bool {
+	return fileKey != "" && slices.ContainsFunc(standingOps(p.viewOps, p.replacements), func(v catalog.ViewOp) bool {
+		return sentToTrash(&v) == fileKey && v.TrashDisk() == disk && p.presentedWhen(path, v.ID) == v.Path2OrPath() &&
+			(v.Kind != catalog.ViewReplace || p.replacedFile(&v, id, path))
+	})
+}
+
 // deletedThroughView says whether the view deleted the file at a path, or replaced it, which no pass has taken in yet:
 // its deletion stands whatever deletes.direct says (specs.md §21.2). The file is followed from its path along the
 // view's renames of it and of its folders, in the order of their ids, to the name that deletion names (flaw 114, the
@@ -1659,6 +1678,9 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	// A folder's rename a disk may have missed waits, as one under way does, whatever the catalog presents.
 	missed, byFiles, err := p.missedViewOps(ctx, open)
 	if err != nil {
+		return err
+	}
+	if err := p.replacedUndecided(ctx); err != nil {
 		return err
 	}
 	for i := range open {

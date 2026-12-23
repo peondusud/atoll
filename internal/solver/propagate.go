@@ -178,9 +178,9 @@ type PropFile struct {
 	// ViewPath is where the view presents the file, its path followed through every rename of the view no pass took in,
 	// when a copy moved where those renames put it (ViewMoved): the file goes there, and nowhere else such a copy is.
 	ViewPath string
-	// Leaving says that the view deleted or replaced the file at its path, an operation no pass has taken in, and that
-	// its copies left wait for the trash: what moved to its name joins nothing there, and follows once they are gone
-	// (specs.md §15.12, Rivals; §21.2).
+	// Leaving says that the view deleted or replaced the file at its path, an operation no pass has taken in, or that an
+	// earlier pass decided its deletion, and that its copies left wait for the trash: what moved to its name joins
+	// nothing there, and follows once they are gone (specs.md §15.12, Rivals; §21.2).
 	Leaving bool
 	// Lost says that no disk of the pool holds a copy of it any more, each being failed or taken out: it keeps its name
 	// only until another file comes to it (specs.md §15.12).

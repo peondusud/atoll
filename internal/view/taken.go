@@ -54,11 +54,19 @@ type Look func(ctx context.Context, disk, path string) (*Node, bool, error)
 // it: the view presents nothing of its own, and laid over the others it presented that name from a disk never read
 // again, which answered an error until the conflict was resolved (flaw 155, the maintainer's remedy of 2026-12-21, "as
 // flaw 132"). Any other wait holds it back, as a pass reads from it, while it is open, what it left on the others.
+// Nor does what the catalog holds on a disk failed count in what is compared, as one retired presents nothing: no pass
+// changes that, so nothing at that name waits for it. Before, a film's copy left on such a disk alone, which the catalog
+// presents last, never agreed with a name the view had emptied or taken on another disk (a gap of flaw 134's remedy).
 func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot, apart map[int64]bool) ([]int64, error) {
 	t := &Tree{db: db, cacheInView: cacheInView}
 	disks, err := t.disks(ctx)
 	if err != nil {
 		return nil, err
+	}
+	for i := range disks {
+		if disks[i].State == solver.DiskFailed {
+			disks[i].State = solver.DiskRetired
+		}
 	}
 	ops := make([]Op, 0, len(open))
 	laid := make([]catalog.ViewOp, 0, len(open))

@@ -205,6 +205,9 @@ func TestACopyMovedFromANameTheViewEmptiedSinceIsMoved(t *testing.T) {
 	if c.trashedByView(&knownRow{path: "Films/b.mkv"}) {
 		t.Error("a row with no inode was taken for a copy whose inode the journal does not say")
 	}
+	if (&compared{viewTrashed: []ViewTrash{{ID: 1, Path: "Films/q.mkv", Planned: true}}}).halfTrashed("") {
+		t.Error("a row with no inode was taken for a copy an operation under way sent to the trash with none in its journal")
+	}
 }
 
 // A copy whose name holds a folder, or a symbolic link, is gone when the view sent it to the trash, by its row's inode or
@@ -252,6 +255,69 @@ func TestACopyTheViewSentToTheTrashIsGoneWhateverIsAtItsNameSince(t *testing.T) 
 			}
 			if absent, changed := slices.Contains(r.Absent, "Films/b.mkv"), slices.Contains(r.Changed, "Films/b.mkv"); absent != tc.gone || changed == tc.gone {
 				t.Errorf("absent %q, changed %q: want it gone %v", r.Absent, r.Changed, tc.gone)
+			}
+		})
+	}
+}
+
+// A copy an operation of the view left planned or under way sent to the trash, whose row is at the name an earlier
+// rename of the view took it from, says nothing yet, whether that name holds nothing or another file since: only that
+// operation can say whether it goes. Once the operation is done, or of another copy, the look says what it finds
+// (specs.md §15.12; conformance/models/README.md, flaw 45, a gap in its rule).
+func TestACopySentToTheTrashByAnOperationOfTheViewUnderWaySaysNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		planned   bool
+		same      bool
+		file      bool
+		noInode   bool
+		wantGone  bool
+		wantOther bool
+	}{
+		{"under way, nothing at its name", true, true, false, false, false, false},
+		{"under way, another file at its name", true, true, true, false, false, false},
+		{"done, nothing at its name", false, true, false, false, true, false},
+		{"done, another file at its name", false, true, true, false, false, true},
+		{"under way, another copy's", true, false, false, false, true, false},
+		{"under way, its inode unknown", true, false, false, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t, "t1")
+			b.write("t1", "Films/b.mkv", "film")
+			b.scan(Options{})
+			full := filepath.Join(b.media("t1"), "Films", "b.mkv")
+			var st syscall.Stat_t
+			if err := syscall.Stat(full, &st); err != nil {
+				t.Fatal(err)
+			}
+			// Kept elsewhere on the disk, as in its trash, so that no new file takes its inode.
+			if err := os.Rename(full, filepath.Join(filepath.Dir(b.media("t1")), "sent")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file {
+				b.write("t1", "Films/b.mkv", "another film")
+			}
+			key := "1"
+			if tc.same {
+				key = fmt.Sprint(st.Ino)
+			}
+			if tc.noInode {
+				key = ""
+				if _, err := b.db.ExecContext(t.Context(), "UPDATE copies SET file_key = NULL"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			verdicts, err := disks.CheckAll(t.Context(), b, b.config.Disks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			look := &Look{Write: true, ViewTrashed: []ViewTrash{{ID: 2, Path: "Shows/b.mkv", FileKey: key, Planned: tc.planned}}}
+			r, err := LookAtDisk(t.Context(), b.db, b.config, b, &b.config.Disks[0], verdicts[0], b.now, look)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gone, other := slices.Contains(r.Absent, "Films/b.mkv"), slices.Contains(r.Changed, "Films/b.mkv"); gone != tc.wantGone || other != tc.wantOther {
+				t.Errorf("absent %q, changed %q, seen %+v: want it gone %v, changed %v", r.Absent, r.Changed, r.Seen, tc.wantGone, tc.wantOther)
 			}
 		})
 	}

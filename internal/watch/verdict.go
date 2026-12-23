@@ -334,7 +334,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		// read its copies as moved by the first, and the view presented them nowhere for a pass
 		// (conformance/models/README.md, flaw 45). One of Atoll's own left planned, as a pass killed in its rename
 		// leaves one, holds only what its own names hold: a copy moved there is moved.
-		if v == solver.VerdictMoved && atOrBelow(c.viewPlanned, target) {
+		// So does the very copy such an operation sent to the trash, whose row is at the name an earlier rename of the
+		// view took it from, whatever is at that name since: a replacement half done, which its reprise ends, or undoes,
+		// the copy back at its name.
+		// Before, it read as deleted, and the file's other copies went to the trash for a replacement not made.
+		if v == solver.VerdictMoved && atOrBelow(c.viewPlanned, target) ||
+			(v == solver.VerdictGone || v == solver.VerdictReplaced) && c.halfTrashed(o.k.fileKey) {
 			v = solver.VerdictUnknown
 		}
 		o.verdict = v
@@ -381,6 +386,11 @@ func (c *compared) trashedByView(k *knownRow) bool {
 	return slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool {
 		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey
 	})
+}
+
+// halfTrashed says that an operation of the view left planned or under way sent the copy of an inode to the trash.
+func (c *compared) halfTrashed(fileKey string) bool {
+	return fileKey != "" && slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.Planned && t.FileKey == fileKey })
 }
 
 // renamedFrom gives the view's renames by their old names, each name's in the order of their ids.

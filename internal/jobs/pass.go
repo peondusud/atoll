@@ -218,6 +218,9 @@ type pass struct {
 	// leftFor holds, by disk and inode, the copies a replacement of the view sent to the trash that were no copies of the
 	// file it replaced: gone, and no change nor deletion of their file (leftForAnother; flaw 145).
 	leftFor map[string]bool
+	// takenSince holds, likewise, the copies the view sent to the trash at another name than their row's, which holds
+	// something else since: gone, what is at that name being a file of its own (goneThenTaken).
+	takenSince map[string]bool
 	// adopted holds, by their id, the replacements of the view that journaled no file of the catalog presented, as what
 	// the view presented there was its own, which a pass took in since as a file's copy: that file (adoptedOf; flaw 156).
 	adopted map[int64]int64
@@ -631,6 +634,9 @@ func (p *pass) look(ctx context.Context) error {
 			look.Names = looking.Names
 			p.partial[d.ID] = true
 		}
+		if look.ViewSaved, err = p.savedSince(ctx, d.ID, look.Names); err != nil {
+			return err
+		}
 		report, err := watch.LookAtDisk(ctx, p.db, p.config, p.machine, d, verdict, p.now, look)
 		if err != nil {
 			return fmt.Errorf("%w", err)
@@ -670,6 +676,9 @@ func (p *pass) look(ctx context.Context) error {
 		p.out.Disks = append(p.out.Disks, line)
 	}
 	if err := p.leftForAnother(ctx); err != nil {
+		return err
+	}
+	if err := p.goneThenTaken(ctx); err != nil {
 		return err
 	}
 	if err := p.readBackJobs(ctx); err != nil {
@@ -1189,11 +1198,15 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		if p.isMovedOutOfReach(c, s.Verdict) {
 			verdict, due = solver.VerdictUncertain, false
 		}
+		// One behind that the view sent to the trash from its file's path went from there, whatever its row says.
+		if oldPath != nil && verdict == solver.VerdictGone && p.goneFromItsPath(f.ID, f.Path, c.Disk, c.FileKey.String) {
+			oldPath = nil
+		}
 		viewGone, throughView := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := c.FileKey.Valid && p.leftFor[c.Disk+"\x00"+c.FileKey.String]
 		throughView = throughView && !left
-		if left {
+		if left || p.takenSince[c.Disk+"\x00"+c.FileKey.String] {
 			// The journal says where it went: no move of it is to be waited for.
 			due = true
 		}
@@ -1604,6 +1617,16 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			file.Leaving = len(waiting) > 0 || slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool {
 				return c.ThroughView && c.Verdict == solver.VerdictUnknown
 			})
+		}
+		// Nor does one whose deletion an earlier pass decided, a copy of it still to go, its disk away then: what moved to
+		// its name since is no version of it, and follows once that copy is gone. Before, it joined it in conflict, and
+		// the deletion was canceled (the random test of the passes, seed 228140).
+		if !file.Leaving && len(p.movedTo[f.Path]) > 0 {
+			leaving, err := catalog.Leaving(ctx, p.db, f.Path, f.Path)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			file.Leaving = leaving[f.ID]
 		}
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f

@@ -131,7 +131,8 @@ func TestASaveThroughTheViewOverACopyMadeStaleIsAModification(t *testing.T) {
 func TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile(t *testing.T) {
 	const film, to = "A/a.mkv", "A/b.mkv"
 	for _, over := range []bool{false, true} {
-		for _, saves := range [][]string{{"t1", "t2"}, {"t1", "t3"}, {"t1", "pass", "t2"}, {"t1", "t2", "t3"}, {"pass", "t1", "t3"}} {
+		for _, saves := range [][]string{{"t1", "t2"}, {"t1", "t3"}, {"t1", "pass", "t2"}, {"t1", "t2", "t3"}, {"pass", "t1", "t3"},
+			{"t1", "t2", "delete"}, {"t1", "t2", "pass", "delete"}, {"t1", "t2", "t3", "delete"}, {"t1", "t3", "delete", "pass"}} {
 			t.Run(fmt.Sprintf("over %v saves %v", over, saves), func(t *testing.T) {
 				b := newBenchWith(t, "[defaults]\nsettle = \"30s\"\nreplicas = 2\n", "t1", "t2", "t3")
 				for _, id := range b.ids() {
@@ -162,12 +163,29 @@ func TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile(t *testing.
 						pastTick()
 						continue
 					}
+					if disk == "delete" {
+						b.realClock()
+						if err := b.gatedView().Unlink(t.Context(), film, viewer); err != nil {
+							t.Fatal(err)
+						}
+						pastTick()
+						last = ""
+						continue
+					}
 					last = fmt.Sprintf("a new file, save %d", i)
 					saveThroughView(t, b, disk, film, last)
 				}
 				b.duePasses(6)
 				b.holdsEverywhere(to, "the film", 2)
-				b.holdsEverywhere(film, last, 2)
+				if last != "" {
+					b.holdsEverywhere(film, last, 2)
+				} else {
+					for _, id := range b.ids() {
+						if got := b.readMedia(id, film); got != "absent" {
+							t.Errorf("%s still holds %q at %s, deleted through the view", id, got, film)
+						}
+					}
+				}
 				if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = ?", "done"); n != 0 {
 					t.Errorf("%d operations of the view not taken in", n)
 				}
