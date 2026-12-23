@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-23
+
+- **About 02:05 UTC**, "tout confirmer": the 61 lines the register held, 262 to 265 and 267 to 323, in a block (`git show dc89c2cc:CONFIRM.md`). The question named five to look at first: 262, the net that lets go of an operation of the view after 24 hours, with a warning of the log alone; 273, the column `view_ops.presented_id`; 280, a trash job held is reported `disk-unavailable`; 283, with `deletes.direct = "restore"`, a file whose last copy in sync is deleted takes back its version before; 304, the view answers `EROFS` to a file made at a name whose copies are on a disk missing.
+- **About 02:06 UTC**, "for now alpha + beta + 2a + 2b := beta": one milestone for phases 1a, 1b, 2a and 2b, the beta (specs.md §28, `ROADMAP.md`). The versions published keep their numbers.
+- **About 02:14 UTC**, phase 2c, what the roadmap requires before Rust, in the pull request after #44: the loop-device tests driven through the binary alone, `atoll mount` in the scenarios, the three cases of specs.md §15.12 no vector reaches, and a trial port of the daemon written from the documents alone.
+- **About 02:12 UTC**, pull request #44 is merged by Claude once the CI is green on its last commit.
+
 ## The maintainer's answers of 2026-12-20
 
 - **Flaw 135**, "waits for its trash", asked at about 02:15 UTC: an operation of the view that sent a copy to the trash is taken in once the catalog holds that copy no more, and a rename the view makes during a pass undoes nothing. Until then, with the disk of that trash away, a rename through the view of a folder above those names answers `EXDEV`. In v0.1.1 where the file takes its first name back during a pass. `jobs.trashWaits`, `jobs.went`; `internal/jobs/viewtrashwaits_test.go`. Found on the way and corrected, in no release: flaw 110's second form (line 259 of `CONFIRM.md`).

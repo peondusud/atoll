@@ -2196,15 +2196,16 @@ The daemon that runs for good (§15.13) answers questions about the pool over HT
 
 | Phase | Milestone | Language | Included | Excluded |
 |---|---|---|---|---|
-| 1a — Safe core | alpha | Go | disk identity and mounts, `disk add`/`remove`, scan, file and chunk hashes, rules, `deferred` and `manual` modes with `--now`/`--force`, propagation of renames, deletions and modifications with grouping and guards, trash, `prune`, detection-only scrub, `mergerfs-config` and runtime branches, status, ntfy alerts, contracts and conformance suite (§29) | repair, notifications, other modes |
+| 1a — Safe core | beta | Go | disk identity and mounts, `disk add`/`remove`, scan, file and chunk hashes, rules, `deferred` and `manual` modes with `--now`/`--force`, propagation of renames, deletions and modifications with grouping and guards, trash, `prune`, detection-only scrub, `mergerfs-config` and runtime branches, status, ntfy alerts, contracts and conformance suite (§29) | repair, notifications, other modes |
 | 1b — Complete Linux MVP | beta | Go | `immediate` and `scheduled` modes, repair and quarantine, duplicates, domains and tags, SMART, Gotify and SMTP, media-server notifications, `conflicts resolve`, `balance`, `capacity`, optional link guard | own view |
-| 2a — Own view | v0.1 | Go | Atoll's FUSE view on Linux: original presented, every entry from the catalog, trash on delete; contracts frozen at format version 1 | SSD cache |
-| 2b — Disk sleep | — | Go | SSD cache, NUT, `ordered` and `colocate` strategies, Prometheus | Windows |
+| 2a — Own view | beta | Go | Atoll's FUSE view on Linux: original presented, every entry from the catalog, trash on delete; contracts frozen at format version 1 | SSD cache |
+| 2b — Disk sleep | beta | Go | SSD cache, NUT, `ordered` and `colocate` strategies, Prometheus | Windows |
+| 2c — Ready for the rewrite | — | Go | the loop-device tests driven through the binary alone, `atoll mount` in the conformance scenarios, the three cases of §15.12 no vector reaches, a trial port of the daemon written from the documents alone and judged on the scenarios (the maintainer, 2026-12-23) | new features |
 | 3 — Rust rewrite | — | Rust | feature parity with phase 2 on Linux, same contracts, conformance suite passed, switch without data migration (§29.2) | new features |
 | 4 — Windows | — | Rust | Windows engine (service) and WinFsp pool drive, health evacuation, XFS and btrfs | — |
 | 5 | — | Rust | web interface, openmediavault plugin, duplicates by metadata, header cache, parity study | — |
 
-A milestone is reached when its phase and every phase before it are done: the alpha is the safe core, the beta the complete Linux MVP, and v0.1, the first stable version, adds Atoll's own view, with the contracts frozen at format version 1. The phases after 2a have no milestone yet. Where the work stands, and what remains before each milestone, is in `ROADMAP.md`.
+For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b, and is reached when all four are done (the maintainer, 2026-12-23; before, the alpha was phase 1a, the beta 1b and v0.1 2a). The versions `v0.1.Z` are published within it, the contracts frozen at format version 1 since phase 2a. The phases after 2b have no milestone yet. Where the work stands, and what remains before each milestone, is in `ROADMAP.md`.
 
 **The core first** (the maintainer, 2026-11-19: "un truc bullet proof, très fiable et très secure, avec peu de features dans un premier temps; on ajoutera les features une fois le noyau rock solid"). The first release is the core, used through mergerfs: disks known and confirmed, copies made and verified one at a time, renames, deletions and modifications propagated under the guards, the trash, the scrub and the repair, the catalog's backup, verification and rebuild, the alerts, and the local API. Until the core is proven, by the model of §27, by soaks, and on real hardware, no feature is added, and these are **experimental**: each off by default, to turn on knowingly, and none part of what the first release promises:
 

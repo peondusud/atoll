@@ -4,7 +4,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Where things stand (2026-12-23, about 02:05 UTC)
 
-- **Branches.** `origin/main` holds pull request #41 (`3c838ad7`). `origin/beta` is at `a06e6e71`, its full local check passed (race, lint, conformance, integration), and the CI dispatched on it passed whole (run 51192932593). On top, not pushed: `b9696153` (lines 314 to 319 of `CONFIRM.md`), and the next commit (lines 320 to 323), its checks running. Pull request #44 is a draft until the CI passes on the head.
+- **Branches.** `origin/main` holds pull request #41 (`3c838ad7`). `origin/beta` is at `a06e6e71`, its full local check passed (race, lint, conformance, integration), and the CI dispatched on it passed whole (run 51192932593). On top, not pushed: `b9696153` and `dc89c2cc`, the gaps the register held as lines 314 to 323, their full local check running. Pull request #44 is a draft until the CI passes on the head.
 - **The push.** The head is pushed once its full local check passes (race, lint, conformance and integration, about 1 h 45), and the CI dispatched on it, one push at a time.
 - **Flaws 109 to 163 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md, 2026-12-18 to 2026-12-22). Flaws 112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158 and 160 to 162 are in v0.1.1; 133 hides a save made through the view that writes, 139 leaves a film in one copy after a disk failure, 145 can send a film renamed through the view to the trash, 153 and 154 hide or trash the version before of a file whose version in sync is gone, 157 leaves a file moved onto the name of a file in conflict hidden by the view for good, 162 hides a save made at the name of a file on a disk unplugged: reasons for a `v0.1.2` once this branch is merged. Flaw 163, found at about 13:45 UTC (seed 138768), in v0.1.1 in another form, is built with the maintainer's remedy of about 14:08 UTC, "its trash counts".
 - **To run before the push**, on the final commit: race, lint, conformance and integration; the instances of `ViewNames.tla` of the CI and those by hand; the random tests of the passes beside the view; the loop-device tests in qemu.
@@ -17,7 +17,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **Mutation.** `jobs`, the files changed since `main` but `viewops.go`, without the four sweeps of a whole pass, as the weekly run does (`MUTATION_SKIP`): `balance`, `modify`, `pass`, `passcopies`, `repair` and part of `replicate` on `bf642760` (1,225 mutants, cut by a reboot), the rest on `aef411c0` (1,174 mutants, 55 min, efficacy 99.55 % and coverage 96.56 % against the gate's 98 and 93). Of the 18 lived that no entry argued, 13 are killed and 3 argued (1363:9 on 2026-12-17, at 1365:9 since: the holder's first copy, at the name, is overwritten or moved there, and the holder pulled stands where `Taken` did); the two others are killed since (DONE.md, 2026-12-22), and none is open.
   Then `viewops.go`: its mutation alone on `8e35872e` passes its gate, efficacy 99.57 % and coverage 98.23 % (98/93); the three lived no entry argued, 1317:4, 1483:29 and 1740:43, are killed since (DONE.md). Then `catalog`, whole, on `bd84b8c6`: efficacy 92.30 % and coverage 89.32 % (92.07 % and 88.89 % on `1edb60d`), its gate 91/88 passed; its 190 lived, within the gate, wait with the six packages gated at their measures (below).
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: lines 262 to 265 and 267 to 323 of `CONFIRM.md`.
+- **Waiting for the maintainer**: nothing in `CONFIRM.md`, whose lines he confirmed on 2026-12-23, about 02:05 UTC. Claude merges pull request #44 once the CI is green on its last commit (his yes, about 02:12 UTC); the tag `v0.1.2` is his to say.
 
 ## Models (TLA+)
 
@@ -59,6 +59,8 @@ Each needs the maintainer, his machine or his go-ahead.
 
 - `specs.md` as a text: §15.12 and §21.2 hold each rule and its history in the same sentences, in paragraphs of up to 16,224 characters; §26 and §27 are logs of measures.
 
-## Before the Rust rewrite (phase 3)
+## Phase 2c: before the Rust rewrite
+
+What the maintainer named phase 2c on 2026-12-23, in the pull request after #44: the loop-device tests driven through the binary alone and `atoll mount` in the scenarios (Tests, above), and the two below.
 
 - Judge a port written from the documents on the scenarios of renames and deletions, which needs a port of the daemon, and settle three gaps no vector reaches (specs.md §15.12): a file reaching its own path as a later target, a copy behind first seen after the file left, and whether a file both not due and held says wait or held.
