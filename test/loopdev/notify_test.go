@@ -12,9 +12,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestNotifyMediaServer: the daemon asks a Plex for a scan of the folders that changed beside the view, as Plex sees
@@ -42,7 +39,7 @@ func TestNotifyMediaServer(t *testing.T) {
 		defer mu.Unlock()
 		return slices.Contains(asked, "/library/sections/1/refresh "+filepath.Join(pool, folder))
 	}
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nmode = \"immediate\"\n"+fmt.Sprintf("[notify.plex]\nurl = %q\n", srv.URL))
@@ -51,7 +48,7 @@ func TestNotifyMediaServer(t *testing.T) {
 	pool = view
 	mu.Unlock()
 	passes, stop := runDaemon(t, b, filepath.Join(t.TempDir(), "fstab"))
-	waitPass(t, passes, daemon.BecauseStart)
+	waitPass(t, passes, becauseStart)
 
 	// Straight to a disk, by another process: the watcher takes this one's for Atoll's, as the daemon runs in it.
 	direct := filepath.Join(at, "media", "direct")

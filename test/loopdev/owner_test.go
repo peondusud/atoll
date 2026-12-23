@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/jobs"
 )
 
 func ownerOf(t *testing.T, path string) (uid, gid int64) {
@@ -54,21 +52,18 @@ func TestAPassAppliesAnOwnerOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			writeBytes(t, b.keep, "big", threeChunks(), time.Unix(1500000000, 0))
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			copyPath := filepath.Join(at, "media", "big")
 			heldUID, _ := ownerOf(t, copyPath)
 			id := chownKeep(t, b, heldUID)
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			out := b.pass()
-			if len(out.Operations) != 1 || out.Operations[0].Kind != jobs.KindChown ||
-				!slices.Contains([]string{jobs.OutcomeApplied, jobs.OutcomeKept}, out.Operations[0].Outcome) ||
-				!slices.Equal(out.Decisions, []jobs.Decision{{Path: "big", Kind: "metadata"}}) || out.Partial {
+			if len(out.Operations) != 1 || out.Operations[0].Kind != kindChown ||
+				!slices.Contains([]string{outcomeApplied, outcomeKept}, out.Operations[0].Outcome) ||
+				!slices.Equal(out.Decisions, []passDecision{{Path: "big", Kind: "metadata"}}) || out.Partial {
 				t.Errorf("%+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}
 			dropCaches(t)
@@ -98,17 +93,14 @@ func TestARepriseOfAnOwnerOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			writeBytes(t, b.keep, "big", threeChunks(), time.Unix(1500000000, 0))
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			copyPath := filepath.Join(at, "media", "big")
 			heldUID, _ := ownerOf(t, copyPath)
 			chownKeep(t, b, heldUID)
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			b.crashAt("owner-set")
 			b.pass()
 			if out := b.pass(); len(out.Decisions)+len(out.Operations) != 0 {

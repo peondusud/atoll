@@ -14,10 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/view"
 )
 
 // TestBreakGlass: a pool used through mergerfs mounted from the line atoll mergerfs-config prints, then Atoll
@@ -73,9 +69,8 @@ func TestBreakGlass(t *testing.T) {
 			// Atoll stopped and removed: its catalog and configuration gone.
 			must(t, "umount", pool)
 			mustDo(t, b.db.Close())
-			file, _ := b.config.Effective()["catalog"].(string)
 			for _, suffix := range []string{"", "-wal", "-shm"} {
-				if err := os.Remove(file + suffix); err != nil && !os.IsNotExist(err) {
+				if err := os.Remove(b.catalog + suffix); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
@@ -123,9 +118,8 @@ func TestBreakGlassWithADiskAway(t *testing.T) {
 
 			// Atoll stopped and removed, its catalog gone, and the disk v away.
 			mustDo(t, b.db.Close())
-			file, _ := b.config.Effective()["catalog"].(string)
 			for _, suffix := range []string{"", "-wal", "-shm"} {
-				if err := os.Remove(file + suffix); err != nil && !os.IsNotExist(err) {
+				if err := os.Remove(b.catalog + suffix); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
@@ -217,9 +211,8 @@ func TestBreakGlassOnThreeDisks(t *testing.T) {
 
 			must(t, "umount", pool)
 			mustDo(t, b.db.Close())
-			file, _ := b.config.Effective()["catalog"].(string)
 			for _, suffix := range []string{"", "-wal", "-shm"} {
-				if err := os.Remove(file + suffix); err != nil && !os.IsNotExist(err) {
+				if err := os.Remove(b.catalog + suffix); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
@@ -261,11 +254,8 @@ func catchUp(b *passBench) {
 	var outcomes []string
 	for range 5 {
 		b.settle()
-		if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Now: true}, func(item *jobs.ReplicateItem) error {
+		for _, item := range b.replicate("") {
 			outcomes = append(outcomes, item.Path+" "+item.Source+">"+item.Disk+" "+item.Outcome)
-			return nil
-		}); err != nil {
-			b.t.Fatal(err)
 		}
 		if b.text("SELECT count(*) FROM files WHERE state <> 'ok'")+b.text("SELECT count(*) FROM copies WHERE state <> 'ok'") == "00" {
 			return
@@ -281,24 +271,20 @@ func catchUp(b *passBench) {
 // view's mount point.
 func fstabLine(b *passBench) (string, string) {
 	b.t.Helper()
-	list, err := catalog.Disks(b.t.Context(), b.db)
-	mustDo(b.t, err)
-	capacities := map[string]int64{}
-	for _, d := range list {
-		if d.HasCapacity {
-			capacities[d.ID] = d.Capacity
-		}
-	}
-	minFree, err := b.config.MinFree()
-	mustDo(b.t, err)
-	m, err := view.NewMergerfs(b.config, minFree, capacities)
-	mustDo(b.t, err)
-	for _, branch := range m.Branches {
+	out, _ := readJSON[struct {
+		Mount    string `json:"mount"`
+		Fstab    string `json:"fstab"`
+		Branches []struct {
+			Disk    string `json:"disk"`
+			MinFree *int64 `json:"minfreespace_bytes"`
+		} `json:"branches"`
+	}](b.t, b.file, []int{exitDone}, "mergerfs-config")
+	for _, branch := range out.Branches {
 		if branch.MinFree == nil {
 			b.t.Fatalf("disk %s: no minfreespace", branch.Disk)
 		}
 	}
-	return m.Fstab(), m.Mount
+	return out.Fstab, out.Mount
 }
 
 // mountView mounts mergerfs from a line of fstab, through mount(8) and mount.mergerfs, as a boot would.

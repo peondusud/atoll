@@ -4,21 +4,19 @@ package loopdev
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/jobs"
 )
 
 // fillTo leaves a mount with room bytes free, as its filesystem says it, by a file of the user's own at its top, synced.
 func fillTo(t *testing.T, at string, room int64) {
 	t.Helper()
-	_, free, err := fsx.Space(at)
+	_, free, err := space(at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,18 +64,15 @@ func TestACopyStopsAtMinFreeOnEachDriver(t *testing.T) {
 			data := bytes.Repeat([]byte("atoll min_free "), (16<<20)/15+1)[:16<<20]
 			writeBytes(t, b.keep, "big.mkv", data, when)
 			b.scan(false)
-			b.machine = &stoppingAt{Machine: b.machine, at: map[string]func(){
-				"journaled": func() { fillTo(t, at, 38<<20) },
-			}}
-			items := b.replicate("")
-			if len(items) != 1 || items[0].Outcome != jobs.OutcomeNoRoom {
+			items := b.replicateStaged(stage{StopAt: "journaled"}, "big.mkv", func() { fillTo(t, at, 38<<20) })
+			if len(items) != 1 || items[0].Outcome != outcomeNoRoom {
 				t.Fatalf("with 6 MiB past min_free: %+v", items)
 			}
 			if _, err := os.Lstat(filepath.Join(at, "media", "big.mkv")); !os.IsNotExist(err) {
 				t.Errorf("the copy is at its name: %v", err)
 			}
 			emptyTmp(t, at)
-			if _, free, err := fsx.Space(at); err != nil || free < 32<<20 {
+			if _, free, err := space(at); err != nil || free < 32<<20 {
 				t.Errorf("the target has %d bytes free, past min_free: %v", free, err)
 			}
 			if got := b.count("SELECT count(*) FROM ops WHERE kind = 'create' AND state = 'undone'"); got != 1 {
@@ -90,12 +85,12 @@ func TestACopyStopsAtMinFreeOnEachDriver(t *testing.T) {
 			// XFS gives a removed file's blocks back in the background, after its unlink and a sync, on Linux 6.12.
 			for start := time.Now(); ; time.Sleep(100 * time.Millisecond) {
 				unix.Sync()
-				if _, free, err := fsx.Space(at); err == nil && free >= (32+16+2)<<20 || time.Since(start) > 30*time.Second {
+				if _, free, err := space(at); err == nil && free >= (32+16+2)<<20 || time.Since(start) > 30*time.Second {
 					break
 				}
 			}
-			items = b.replicate("")
-			if len(items) != 1 || items[0].Outcome != jobs.OutcomeReplicated {
+			items = b.replicate("big.mkv")
+			if len(items) != 1 || items[0].Outcome != outcomeReplicated {
 				t.Fatalf("with room again: %+v", items)
 			}
 			dropCaches(t)
@@ -106,4 +101,12 @@ func TestACopyStopsAtMinFreeOnEachDriver(t *testing.T) {
 			}
 		})
 	}
+}
+
+func space(at string) (total, free int64, err error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(at, &st); err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", at, err)
+	}
+	return int64(st.Blocks) * st.Bsize, int64(st.Bavail) * st.Bsize, nil
 }

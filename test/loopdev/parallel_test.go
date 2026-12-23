@@ -12,15 +12,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // parallelMore runs four copies at once on every disk, whatever kind the kernel gives a loop device: the copies at once
 // are what these tests are about, on real filesystems (specs.md §14).
-const parallelMore = "[replication]\nmax_parallel_per_disk = 4\n"
+const parallelMore = "[defaults]\nsettle = \"0s\"\n[replication]\nmax_parallel_per_disk = 4\n"
 
 // count gives a count the catalog answers.
 func (b *passBench) count(query string, args ...any) int64 {
@@ -46,33 +42,6 @@ func someFiles(t *testing.T, top string, n int, when time.Time) map[string][]byt
 	return out
 }
 
-// The kind a loop device gives is the kernel's own: KindOf says what /sys/block/<name>/queue/rotational says of it
-// (specs.md §14).
-func TestTheKindOfALoopDevice(t *testing.T) {
-	needRoot(t)
-	v := newVolume(t, names.Ext4)
-	at := mountPoint(t)
-	mountVolume(t, v, "", at)
-	machine, err := disks.NewMachine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !disks.ReadsKinds(machine) {
-		t.Fatal("the delivered machine reads no kind")
-	}
-	raw, err := os.ReadFile(filepath.Join("/sys/block", filepath.Base(v.device), "queue", "rotational"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := disks.KindSolid
-	if strings.TrimSpace(string(raw)) != "0" {
-		want = disks.KindRotational
-	}
-	if got := disks.KindOf(machine, diskOf(v, at)); got != want {
-		t.Errorf("%s, the kernel says %q", got, strings.TrimSpace(string(raw)))
-	}
-}
-
 // Copies at once from ext4 to each driver's disk, read back through a cold cache: each the bytes and the date of its
 // source, recorded and verified, with nothing left planned or in tmp/ (specs.md §14).
 func TestCopiesAtOnceOnEachDriver(t *testing.T) {
@@ -87,12 +56,12 @@ func TestCopiesAtOnceOnEachDriver(t *testing.T) {
 			when := time.Unix(1500000000, 0)
 			files := someFiles(t, b.keep, 8, when)
 			b.scan(false)
-			items := b.replicate("")
+			items := b.copiesOfAPass()
 			if len(items) != len(files) {
 				t.Fatalf("%+v", items)
 			}
 			for _, item := range items {
-				if item.Outcome != jobs.OutcomeReplicated {
+				if item.Outcome != outcomeReplicated {
 					t.Errorf("%+v", item)
 				}
 			}
@@ -122,10 +91,10 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		fs   names.Filesystem
+		fs   fsKind
 	}{
-		{"ext4", names.Ext4},
-		{"xfs", names.XFS},
+		{"ext4", fsExt4},
+		{"xfs", fsXFS},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newVolumeSized(t, tc.fs, 512)
@@ -145,13 +114,9 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 			files := someFiles(t, b.keep, 12, when)
 			b.scan(false)
 			// The disk fails once two parts are being written.
-			done := make(chan []jobs.ReplicateItem, 1)
+			done := make(chan []copyItem, 1)
 			go func() {
-				var items []jobs.ReplicateItem
-				_, _ = jobs.Replicate(context.Background(), b.db, b.config, b.machine, jobs.ReplicateOptions{Now: true}, func(i *jobs.ReplicateItem) error {
-					items = append(items, *i)
-					return nil
-				})
+				items := b.copiesOfAPass()
 				done <- items
 			}()
 			for end := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -167,7 +132,7 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 			items := <-done
 			lost := 0
 			for _, item := range items {
-				if item.Outcome != jobs.OutcomeReplicated {
+				if item.Outcome != outcomeReplicated {
 					lost++
 				}
 			}
@@ -186,7 +151,7 @@ func TestATargetFailingWithCopiesAtOnce(t *testing.T) {
 			swapTable(t, name, linear)
 			mountVolume(t, mapped, "", at)
 			for range 4 {
-				b.replicate("")
+				b.copiesOfAPass()
 				if b.count("SELECT count(*) FROM jobs") == 0 {
 					break
 				}

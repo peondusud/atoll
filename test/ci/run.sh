@@ -114,9 +114,10 @@ go_job() {
 
 job_race() { go_job race 'make test-race'; }
 job_integration() { go_job integration 'make test-integration'; }
-job_conformance() { go_job conformance 'make conformance'; }
+fuse=(--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined)
+job_conformance() { go_job conformance 'make conformance RUNNER=--no-skip' "${fuse[@]}"; }
 # make lint covers the delivered build and the conformance build; the loopdev and mediaservers tests come after.
-job_lint() { go_job lint 'make lint && golangci-lint run --build-tags loopdev ./test/loopdev/... && golangci-lint run --build-tags mediaservers ./test/mediaservers/...'; }
+job_lint() { go_job lint 'make lint && golangci-lint run --build-tags loopdev,goonly ./test/loopdev/... && golangci-lint run --build-tags mediaservers ./test/mediaservers/...'; }
 # TLC on the model of conformance/models/, as the CI's job runs it; tla2tools.jar outlives the run, as
 # the module cache does.
 job_tla() {

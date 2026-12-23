@@ -11,9 +11,6 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestAnEditInTheSecondOfTheLastChangeOnACoarseExt4: an ext4 made with 128-byte inodes holds a time to the second
@@ -25,7 +22,7 @@ import (
 // record: the test tries again with another file when it did not.
 func TestAnEditInTheSecondOfTheLastChangeOnACoarseExt4(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4, "-I", "128")
+	v := newVolume(t, fsExt4, "-I", "128")
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "")
@@ -36,9 +33,7 @@ func TestAnEditInTheSecondOfTheLastChangeOnACoarseExt4(t *testing.T) {
 		n := fmt.Sprintf("a%d.mkv", attempt)
 		mustDo(t, os.WriteFile(filepath.Join(b.keep, "media", n), content, 0o644))
 		b.scan(true)
-		_, err := jobs.Replicate(t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Path: n, Now: true},
-			func(*jobs.ReplicateItem) error { return nil })
-		mustDo(t, err)
+		b.replicate(n)
 		path := filepath.Join(at, "media", n)
 		before, err := os.Stat(path)
 		mustDo(t, err)
@@ -65,9 +60,8 @@ func TestAnEditInTheSecondOfTheLastChangeOnACoarseExt4(t *testing.T) {
 	// Due now, as a month would make them.
 	_, err := b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1")
 	mustDo(t, err)
-	out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
-	mustDo(t, err)
-	i := slices.IndexFunc(out.Disks, func(d jobs.ScrubDisk) bool { return d.ID == "v" })
+	out := b.scrub()
+	i := slices.IndexFunc(out.Disks, func(d scrubDisk) bool { return d.ID == "v" })
 	if i < 0 || !slices.Equal(out.Disks[i].Conflict, []string{name}) || len(out.Disks[i].Corrupt) != 0 || len(out.Disks[i].Repaired) != 0 {
 		t.Fatalf("%+v", out)
 	}

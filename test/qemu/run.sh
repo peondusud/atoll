@@ -123,9 +123,11 @@ if [ -f "$built/cover" ]; then
 	echo "coverage: built with -cover${cover_out:+, the counters of each guest into $cover_out}"
 fi
 # atoll where deploy/'s units start it, for the second run.
-if [ -x "$built/atoll" ]; then
-	cp "$built/atoll" /usr/local/bin/atoll || exit 2
-fi
+for binary in atoll atoll-staged; do
+	if [ -x "$built/$binary" ]; then
+		cp "$built/$binary" "/usr/local/bin/$binary" || exit 2
+	fi
+done
 common=(-test.count="${COUNT:-1}" -test.timeout="${TIMEOUT:-6000s}")
 [ "${VERBOSE:-0}" = 1 ] && common+=(-test.v)
 args=("${common[@]}")

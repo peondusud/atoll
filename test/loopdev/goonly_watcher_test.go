@@ -1,4 +1,4 @@
-//go:build loopdev
+//go:build loopdev && goonly
 
 package loopdev
 
@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/peondusud/atoll/internal/names"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -55,7 +54,7 @@ func TestWatcherOnEachDriver(t *testing.T) {
 				}
 				w := watch.NewWatcher(watch.WatcherOptions{ViewMount: pool, Now: func() int64 { return time.Now().UnixNano() }, Inotify: inotify, Opened: opened})
 				defer w.Close()
-				how, err := w.Watch(t.Context(), diskOf(v, at), watch.Unbounded)
+				how, err := w.Watch(t.Context(), goDisk(v, at), watch.Unbounded)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -137,10 +136,10 @@ func TestAnOverflowEndsAWatchFolderByFolder(t *testing.T) {
 	last := fmt.Sprintf("Burst/d%d", burst)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 		how    string
-	}{{"ext4", names.Ext4, "", watch.HowFilesystem}, {"ntfs-3g", names.NTFS, "ntfs-3g", watch.HowFolders}} {
+	}{{"ext4", fsExt4, "", watch.HowFilesystem}, {"ntfs-3g", fsNTFS, "ntfs-3g", watch.HowFolders}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -149,7 +148,7 @@ func TestAnOverflowEndsAWatchFolderByFolder(t *testing.T) {
 			mustDo(t, os.MkdirAll(filepath.Join(at, "media", "Burst"), 0o755))
 			w := watch.NewWatcher(watch.WatcherOptions{Now: func() int64 { return time.Now().UnixNano() }})
 			defer w.Close()
-			d := diskOf(v, at)
+			d := goDisk(v, at)
 			// A group takes the length of its queue when it is made: one event for this watch, the kernel's own again
 			// for the next.
 			was, err := os.ReadFile(queued)

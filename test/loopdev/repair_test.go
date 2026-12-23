@@ -13,10 +13,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/integrity"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // physicalAt gives where a byte of a file lies on its device, from the extents filefrag reads (FIEMAP).
@@ -68,16 +64,16 @@ func btrfsPhysical(t *testing.T, device string, logical int64) int64 {
 // over, its trash keeping an empty file for it (specs.md §16, §16.1).
 var repairDrivers = []struct {
 	name   string
-	fs     names.Filesystem
+	fs     fsKind
 	driver string
 }{
-	{"ext4", names.Ext4, ""},
-	{"xfs", names.XFS, ""},
-	{"btrfs", names.Btrfs, ""},
-	{"ntfs3", names.NTFS, "ntfs3"},
-	{"ntfs", names.NTFS, "ntfs"},
-	{"ntfs-3g", names.NTFS, "ntfs-3g"},
-	{"lowntfs-3g", names.NTFS, "lowntfs-3g"},
+	{"ext4", fsExt4, ""},
+	{"xfs", fsXFS, ""},
+	{"btrfs", fsBtrfs, ""},
+	{"ntfs3", fsNTFS, "ntfs3"},
+	{"ntfs", fsNTFS, "ntfs"},
+	{"ntfs-3g", fsNTFS, "ntfs-3g"},
+	{"lowntfs-3g", fsNTFS, "lowntfs-3g"},
 }
 
 // TestRepairOnEachDriver: a chunk that rotted on the device, below the filesystem, of a file whose name takes 255
@@ -94,7 +90,7 @@ func TestRepairOnEachDriver(t *testing.T) {
 			mountVolume(t, v, tc.driver, at, options...)
 			b := newPassBenchWith(t, v, at, "")
 			name := strings.Repeat("r", 251) + ".mkv"
-			data := make([]byte, 2*integrity.ChunkSize+1000)
+			data := make([]byte, 2*chunkSize+1000)
 			for i := range data {
 				data[i] = byte(i*7 + i/4096)
 			}
@@ -110,19 +106,19 @@ func TestRepairOnEachDriver(t *testing.T) {
 			// FIEMAP, so ntfs3 reads where it lies.
 			unmountWhenFree(t, at)
 			look := tc.driver
-			if tc.fs == names.NTFS {
+			if tc.fs == fsNTFS {
 				look = "ntfs3"
 			}
 			mountVolume(t, v, look, at, driverOptions(t, look)...)
-			offset := physicalAt(t, path, integrity.ChunkSize)
+			offset := physicalAt(t, path, chunkSize)
 			unmountWhenFree(t, at)
-			if tc.fs == names.Btrfs {
+			if tc.fs == fsBtrfs {
 				// Read once the volume is unmounted: its chunk tree is all on the device then.
 				offset = btrfsPhysical(t, v.device, offset)
 			}
 			dev, err := os.OpenFile(v.device, os.O_RDWR, 0)
 			mustDo(t, err)
-			_, err = dev.WriteAt([]byte{data[integrity.ChunkSize] ^ 0xff}, offset)
+			_, err = dev.WriteAt([]byte{data[chunkSize] ^ 0xff}, offset)
 			mustDo(t, err)
 			mustDo(t, dev.Sync())
 			mustDo(t, dev.Close())
@@ -130,7 +126,7 @@ func TestRepairOnEachDriver(t *testing.T) {
 			dropCaches(t)
 			rotten, err := os.ReadFile(path)
 			switch {
-			case tc.fs == names.Btrfs:
+			case tc.fs == fsBtrfs:
 				// Its own checksum refuses the block: nothing of the chunk can be read.
 				if !errors.Is(err, syscall.EIO) {
 					t.Fatalf("btrfs read the rot: %v", err)
@@ -146,9 +142,8 @@ func TestRepairOnEachDriver(t *testing.T) {
 			// of its file, a conflict, and no rot (racy-conflict, specs.md §16).
 			_, err = b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1, verify_began_ns = ctime_ns + 3600000000000")
 			mustDo(t, err)
-			out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
-			mustDo(t, err)
-			i := slices.IndexFunc(out.Disks, func(d jobs.ScrubDisk) bool { return d.ID == "v" })
+			out := b.scrub()
+			i := slices.IndexFunc(out.Disks, func(d scrubDisk) bool { return d.ID == "v" })
 			if i < 0 || !slices.Equal(out.Disks[i].Corrupt, []string{name}) || !slices.Equal(out.Disks[i].Repaired, []string{name}) || out.Partial {
 				t.Fatalf("%+v", out)
 			}
@@ -167,11 +162,11 @@ func TestRepairOnEachDriver(t *testing.T) {
 			saved, err := os.ReadFile(filepath.Join(at, "Atoll", "trash", filepath.FromSlash(entry), "00000001"))
 			mustDo(t, err)
 			switch {
-			case tc.fs == names.Btrfs:
+			case tc.fs == fsBtrfs:
 				if len(saved) != 0 {
 					t.Errorf("%d bytes saved of a chunk that could not be read", len(saved))
 				}
-			case !bytes.Equal(saved, rotten[integrity.ChunkSize:2*integrity.ChunkSize]):
+			case !bytes.Equal(saved, rotten[chunkSize:2*chunkSize]):
 				t.Error("the chunk saved is not what rotted")
 			}
 			if parts, err := os.ReadDir(filepath.Join(at, "Atoll", "tmp")); err == nil && len(parts) != 0 {

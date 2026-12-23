@@ -1,4 +1,4 @@
-//go:build loopdev
+//go:build loopdev && goonly
 
 package loopdev
 
@@ -18,7 +18,7 @@ import (
 // loop device, no SCSI disk, gives no answer to CHECK POWER MODE, so its disk counts as spinning, and nothing woke.
 func TestSpinReadsOfAWholeDisk(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	m, err := disks.NewMachine()

@@ -12,9 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/view/fusefs"
 )
 
 // TestARebuildRefusedWhileTheViewRuns: atoll mount serves Atoll's own view read only beside the pool, as its unit
@@ -26,7 +23,7 @@ func TestARebuildRefusedWhileTheViewRuns(t *testing.T) {
 	if _, err := os.Stat(atollBinary); err != nil {
 		lack(t, "no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
 	}
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -34,8 +31,7 @@ func TestARebuildRefusedWhileTheViewRuns(t *testing.T) {
 	point := mountPoint(t)
 	mustDo(t, os.MkdirAll(point, 0o755))
 	file := filepath.Join(filepath.Dir(b.catalog), "atoll.toml")
-	text := strings.Replace(b.configText, "[view]\n", "[view]\nreadonly_mount = \""+point+"\"\n", 1)
-	mustDo(t, os.WriteFile(file, []byte(text), 0o600))
+	b.configure(strings.Replace(b.configText, "[view]\n", "[view]\nreadonly_mount = \""+point+"\"\n", 1))
 	if code, out := b.cli("scan", "--full"); code != 0 {
 		t.Fatalf("atoll scan --full: exit %d\n%s", code, out)
 	}
@@ -48,7 +44,7 @@ func TestARebuildRefusedWhileTheViewRuns(t *testing.T) {
 	mustDo(t, view.Start())
 	defer func() { _ = view.Process.Kill() }()
 	deadline := time.Now().Add(10 * time.Second)
-	for !slices.Contains(mountsAt(t, point), fusefs.Type) {
+	for !slices.Contains(mountsAt(t, point), fuseType) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the view is not mounted at %s: %s", point, stderr.String())
 		}

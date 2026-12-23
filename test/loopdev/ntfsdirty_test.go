@@ -6,10 +6,6 @@ import (
 	"encoding/binary"
 	"os"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestNTFSDirtyOnARealVolume: the reading of $Volume holds on a volume mkntfs made: clean once made, and still clean
@@ -18,15 +14,13 @@ import (
 // (specs.md §22).
 func TestNTFSDirtyOnARealVolume(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.NTFS)
-	read := func(off int64, n int) ([]byte, error) { return fsx.ReadAt(v.device, off, n) }
+	v := newVolume(t, fsNTFS)
 	dirtyNow := func(when string) bool {
 		t.Helper()
 		must(t, "blockdev", "--flushbufs", v.device)
-		dirty, err := disks.NTFSDirty(read)
-		if err != nil {
-			t.Fatalf("%s: %v", when, err)
-		}
+		_, rec, _ := volumeRecord(t, v.device)
+		dirty := binary.LittleEndian.Uint16(rec[volumeFlags(rec):])&1 != 0
+		t.Logf("%s: dirty %t", when, dirty)
 		return dirty
 	}
 	if dirtyNow("made") {
@@ -58,37 +52,41 @@ func TestNTFSDirtyOnARealVolume(t *testing.T) {
 // markDirty sets VOLUME_IS_DIRTY in $Volume as Windows does, writing its record back with its update sequence.
 func markDirty(t *testing.T, device string) {
 	t.Helper()
-	f, err := os.OpenFile(device, os.O_RDWR, 0)
-	mustDo(t, err)
-	defer func() { _ = f.Close() }()
-	boot := make([]byte, 512)
-	_, err = f.ReadAt(boot, 0)
-	mustDo(t, err)
-	sector := int64(binary.LittleEndian.Uint16(boot[0x0B:]))
-	cluster := sector * int64(boot[0x0D])
-	record := int64(1) << -int8(boot[0x40])
-	off := int64(binary.LittleEndian.Uint64(boot[0x30:]))*cluster + 3*record
-	rec := make([]byte, record)
-	_, err = f.ReadAt(rec, off)
-	mustDo(t, err)
-	usa := int(binary.LittleEndian.Uint16(rec[4:]))
-	blocks := len(rec) / 512
-	for i := range blocks {
-		end := (i+1)*512 - 2
-		copy(rec[end:end+2], rec[usa+2+2*i:usa+4+2*i])
-	}
-	at := int(binary.LittleEndian.Uint16(rec[0x14:]))
-	for binary.LittleEndian.Uint32(rec[at:]) != 0x70 {
-		at += int(binary.LittleEndian.Uint32(rec[at+4:]))
-	}
-	flags := at + int(binary.LittleEndian.Uint16(rec[at+0x14:])) + 0x0A
+	off, rec, usa := volumeRecord(t, device)
+	flags := volumeFlags(rec)
 	binary.LittleEndian.PutUint16(rec[flags:], binary.LittleEndian.Uint16(rec[flags:])|1)
-	for i := range blocks {
+	for i := range len(rec) / 512 {
 		end := (i+1)*512 - 2
 		copy(rec[usa+2+2*i:usa+4+2*i], rec[end:end+2])
 		copy(rec[end:end+2], rec[usa:usa+2])
 	}
+	f, err := os.OpenFile(device, os.O_RDWR, 0)
+	mustDo(t, err)
+	defer func() { _ = f.Close() }()
 	_, err = f.WriteAt(rec, off)
 	mustDo(t, err)
 	mustDo(t, f.Sync())
+}
+
+func volumeRecord(t *testing.T, device string) (off int64, rec []byte, usa int) {
+	t.Helper()
+	boot := readDevice(t, device, 0, 512)
+	cluster := int64(binary.LittleEndian.Uint16(boot[0x0B:])) * int64(boot[0x0D])
+	record := int64(1) << -int8(boot[0x40])
+	off = int64(binary.LittleEndian.Uint64(boot[0x30:]))*cluster + 3*record
+	rec = readDevice(t, device, off, int(record))
+	usa = int(binary.LittleEndian.Uint16(rec[4:]))
+	for i := range len(rec) / 512 {
+		end := (i+1)*512 - 2
+		copy(rec[end:end+2], rec[usa+2+2*i:usa+4+2*i])
+	}
+	return off, rec, usa
+}
+
+func volumeFlags(rec []byte) int {
+	at := int(binary.LittleEndian.Uint16(rec[0x14:]))
+	for binary.LittleEndian.Uint32(rec[at:]) != 0x70 {
+		at += int(binary.LittleEndian.Uint32(rec[at+4:]))
+	}
+	return at + int(binary.LittleEndian.Uint16(rec[at+0x14:])) + 0x0A
 }

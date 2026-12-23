@@ -3,7 +3,6 @@
 package loopdev
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,11 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/view"
-	"github.com/peondusud/atoll/internal/view/fusefs"
 )
 
 // TestViewMatchesMergerfs: on each driver, a library replicated on two disks, then mounted by mergerfs from the line
@@ -49,19 +43,9 @@ func TestViewMatchesMergerfs(t *testing.T) {
 
 			line, merged := fstabLine(b)
 			mountView(t, line, merged)
-			roots := view.NewDiskRoots()
-			t.Cleanup(roots.Close)
-			for id, top := range map[string]string{"k": b.keep, "v": b.at} {
-				dir, err := fsx.OpenDir(filepath.Join(top, "media"))
-				mustDo(t, err)
-				roots.Set(id, dir)
-			}
 			own := mountPoint(t)
 			mustDo(t, os.MkdirAll(own, 0o755))
-			tree := view.NewTree(b.db, roots, view.Owner{UID: uint32(os.Geteuid()), GID: uint32(os.Getegid())}, time.Now().UnixNano())
-			m, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
-			mustDo(t, err)
-			t.Cleanup(func() { _ = m.Unmount() })
+			serving := mountedView(t, b, own, false, nil, nil)
 
 			want, got := described(t, merged), described(t, own)
 			if !maps.Equal(got, want) {
@@ -138,32 +122,17 @@ func TestViewMatchesMergerfs(t *testing.T) {
 				return out
 			}
 			before := numbered()
-			mustDo(t, m.Unmount())
-			again, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
-			mustDo(t, err)
-			t.Cleanup(func() { _ = again.Unmount() })
+			serving.end()
+			again := mountedView(t, b, own, false, nil, nil)
 			if after := numbered(); !maps.Equal(after, before) || before["Films"] == before["Films/A.mkv"] || before["Films/A.mkv"] == before["Music/x.flac"] {
 				t.Errorf("the inode numbers of a mount %v, of the next %v", before, after)
 			}
-			mustDo(t, again.Unmount())
+			again.end()
 		})
 	}
 }
 
 // viewNumbers is the inode numbers of the view under the key the pool's catalog holds, as atoll mount reads it.
-func viewNumbers(t *testing.T, db *sql.DB) *view.Numbers {
-	t.Helper()
-	key, err := catalog.ViewNumberKey(t.Context(), db)
-	mustDo(t, err)
-	numbers, err := view.NewNumbers(key)
-	mustDo(t, err)
-	return numbers
-}
-
-// TestViewBrowsesNoDisk: browsing the view reads the catalog alone (specs.md §21.2, §21.6). Once a disk's device
-// answers every read with an error and the page cache is dropped, the whole library still lists, every name with its
-// attributes as before; a file presented from the other disk reads; one presented from the failed disk reads from its
-// copy in sync on the other, a read under way too, within the call; and one whose only copy is there fails with EIO.
 func TestViewBrowsesNoDisk(t *testing.T) {
 	needRoot(t)
 	for _, tc := range failingDrivers {
@@ -185,19 +154,9 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			// A file whose only copy is on the disk that will fail: found, its replica not made yet.
 			write(t, b.at, "Films/C.mkv", strings.Repeat("c", 64<<10))
 			b.scan(false)
-			roots := view.NewDiskRoots()
-			t.Cleanup(roots.Close)
-			for id, top := range map[string]string{"k": b.keep, "v": b.at} {
-				dir, err := fsx.OpenDir(filepath.Join(top, "media"))
-				mustDo(t, err)
-				roots.Set(id, dir)
-			}
 			own := mountPoint(t)
 			mustDo(t, os.MkdirAll(own, 0o755))
-			tree := view.NewTree(b.db, roots, view.Owner{UID: uint32(os.Geteuid()), GID: uint32(os.Getegid())}, time.Now().UnixNano())
-			mounted, err := fusefs.Mount(tree, own, nil, viewNumbers(t, b.db))
-			mustDo(t, err)
-			t.Cleanup(func() { _ = mounted.Unmount() })
+			serving := mountedView(t, b, own, false, nil, nil)
 			before := listedOnly(t, own)
 			// A program holds B.mkv open, its first byte read from the disk that will fail.
 			held, err := os.Open(filepath.Join(own, "Films", "B.mkv"))
@@ -229,7 +188,8 @@ func TestViewBrowsesNoDisk(t *testing.T) {
 			if _, err := os.ReadFile(filepath.Join(own, "Films", "C.mkv")); !errors.Is(err, syscall.EIO) {
 				t.Errorf("a file whose only copy is on the disk that fails: %v, want EIO", err)
 			}
-			mustDo(t, mounted.Unmount())
+			_ = held.Close()
+			serving.end()
 			m.heal(t)
 		})
 	}

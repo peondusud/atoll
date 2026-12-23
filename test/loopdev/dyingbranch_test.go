@@ -11,10 +11,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestMergerfsWithADyingBranch: a disk whose device answers every read and write with an error, as a USB drop leaves
@@ -29,11 +25,11 @@ func TestMergerfsWithADyingBranch(t *testing.T) {
 	needMergerfs(t)
 	for _, tc := range []struct {
 		name string
-		fs   names.Filesystem
+		fs   fsKind
 	}{
-		{"ext4", names.Ext4},
-		{"xfs", names.XFS},
-		{"btrfs", names.Btrfs},
+		{"ext4", fsExt4},
+		{"xfs", fsXFS},
+		{"btrfs", fsBtrfs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMapped(t, tc.fs)
@@ -85,7 +81,7 @@ func TestMergerfsWithADyingBranch(t *testing.T) {
 			readAll("before the branch leaves")
 
 			passes, stop := runDaemon(t, b, filepath.Join(t.TempDir(), "fstab"))
-			waitPass(t, passes, daemon.BecauseStart)
+			waitPass(t, passes, becauseStart)
 			waitFor(t, "the dying branch out of mergerfs", func() bool { return slices.Equal(branchesOf(t, pool), []string{keep}) })
 			time.Sleep(1100 * time.Millisecond)
 			after := readAll("once the branch left")
@@ -103,8 +99,7 @@ func TestMergerfsWithADyingBranch(t *testing.T) {
 			}
 			stop()
 
-			db, err := catalog.OpenPool(t.Context(), b.config.Effective()["catalog"].(string), "p")
-			mustDo(t, err)
+			db := openCatalog(t, b.catalog)
 			defer func() { _ = db.Close() }()
 			var state string
 			mustDo(t, db.QueryRowContext(t.Context(), "SELECT state FROM disks WHERE id = 'v'").Scan(&state))

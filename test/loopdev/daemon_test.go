@@ -4,13 +4,12 @@ package loopdev
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,71 +19,20 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/view"
 )
 
-// passSeen is a pass the daemon told of.
-type passSeen struct {
-	because []string
-	outcome *jobs.Outcome
-}
-
-// runDaemon runs the daemon on a bench until the test ends, and gives its passes.
 func runDaemon(t *testing.T, b *passBench, fstab string) (<-chan passSeen, func()) {
 	t.Helper()
-	return runDaemonAfter(t, b, fstab, nil)
+	return runDaemonEvery(t, b, fstab, 300*time.Millisecond)
 }
 
-// runDaemonAfter is runDaemon that also calls after at the end of each pass, unless it is nil: in the daemon's own
-// goroutine, before its next step, when what the pass held is let go.
-func runDaemonAfter(t *testing.T, b *passBench, fstab string, after func()) (<-chan passSeen, func()) {
+func runDaemonEvery(t *testing.T, b *passBench, fstab string, every time.Duration) (<-chan passSeen, func()) {
 	t.Helper()
-	return runDaemonEvery(t, b, fstab, 300*time.Millisecond, after)
-}
-
-// runDaemonEvery is runDaemonAfter with the time between two mount checks.
-func runDaemonEvery(t *testing.T, b *passBench, fstab string, every time.Duration, after func()) (<-chan passSeen, func()) {
-	t.Helper()
-	// The bench's connection goes: the daemon opens the catalog for each pass, and its lock must not be shared
-	// with a connection of this process.
-	mustDo(t, b.db.Close())
-	passes := make(chan passSeen, 64)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- daemon.Run(ctx, daemon.Options{
-			Config: b.config, Machine: b.machine, Apply: true, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-			CheckEvery: every, Fstab: fstab,
-			OnPass: func(because []string, o *jobs.Outcome) {
-				if after != nil {
-					after()
-				}
-				passes <- passSeen{because, o}
-			},
-		})
-	}()
-	var once sync.Once
-	stop := func() {
-		once.Do(func() {
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Errorf("the daemon stopped: %v", err)
-				}
-			case <-time.After(30 * time.Second):
-				_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
-				t.Error("the daemon did not stop")
-			}
-		})
+	if _, err := os.Stat(fstab); err == nil {
+		overFstab(t, fstab)
 	}
-	t.Cleanup(stop)
-	return passes, stop
+	d := b.startDaemon(stage{CheckEvery: every.String()})
+	return d.passes, d.end
 }
 
 // waitPass waits for a pass that has a reason, and gives it.
@@ -124,7 +72,7 @@ func viewOf(t *testing.T, b *passBench) string {
 
 func branchesOf(t *testing.T, pool string) []string {
 	t.Helper()
-	text, err := view.ReadBranches(pool)
+	text, err := readBranches(pool)
 	mustDo(t, err)
 	var paths []string
 	for _, b := range strings.Split(text, ":") {
@@ -188,9 +136,9 @@ func TestDaemonRunsForGood(t *testing.T) {
 	needMergerfs(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"xfs", names.XFS, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}} {
+	}{{"xfs", fsXFS, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -209,7 +157,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 			keep, other := filepath.Join(b.keep, "media"), filepath.Join(at, "media")
 			passes, stop := runDaemon(t, b, filepath.Join(t.TempDir(), "fstab"))
 
-			waitPass(t, passes, daemon.BecauseStart)
+			waitPass(t, passes, becauseStart)
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep, other}) {
 				t.Errorf("branches after the start: %v", got)
 			}
@@ -220,7 +168,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 				t.Fatalf("%v: %s", err, out)
 			}
 			write(t, b.keep, "solo/x.mkv", "alone")
-			waitPass(t, passes, daemon.BecauseEvents)
+			waitPass(t, passes, becauseEvents)
 			waitFor(t, "a copy on the other disk", func() bool {
 				data, err := os.ReadFile(filepath.Join(other, "new.mkv"))
 				return err == nil && string(data) == "a film"
@@ -231,15 +179,16 @@ func TestDaemonRunsForGood(t *testing.T) {
 				t.Errorf("alerts with every disk there: %q", got)
 			}
 			unmountWhenFree(t, at)
-			waitPass(t, passes, daemon.BecauseGone)
+			waitPass(t, passes, becauseGone)
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep}) {
 				t.Errorf("branches without the disk: %v", got)
 			}
+			waitFor(t, "an alert with the disk gone", func() bool { return len(ntfy.got()) > 0 })
 			if got := ntfy.got(); !slices.Equal(got, []string{"Atoll: disk v is missing"}) {
 				t.Errorf("alerts with the disk gone: %q", got)
 			}
 			mountVolume(t, v, tc.driver, at, options...)
-			waitPass(t, passes, daemon.BecauseBack)
+			waitPass(t, passes, becauseBack)
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep, other}) {
 				t.Errorf("branches with the disk back: %v", got)
 			}
@@ -248,8 +197,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 			// the daemon. It stopped it right after the pass above, and a pass longer than the time between two checks
 			// left the slice no turn before it (once on Linux 6.12, in qemu beside another run).
 			const hashedSQL = "SELECT (f.blake3 IS NOT NULL) || ' ' || (c.verified_ns IS NOT NULL) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'solo/x.mkv'"
-			reading, err := catalog.OpenPoolAsItIs(t.Context(), b.catalog, "p")
-			mustDo(t, err)
+			reading := openCatalog(t, b.catalog)
 			waitFor(t, "a hash for solo/x.mkv from a slice of the daemon's", func() bool {
 				var hashed string
 				return reading.QueryRowContext(t.Context(), hashedSQL).Scan(&hashed) == nil && hashed == "1 1"
@@ -257,16 +205,16 @@ func TestDaemonRunsForGood(t *testing.T) {
 			mustDo(t, reading.Close())
 			stop()
 
-			db, err := catalog.OpenPool(t.Context(), b.config.Effective()["catalog"].(string), "p")
-			mustDo(t, err)
+			db := openCatalog(t, b.catalog)
 			defer func() { _ = db.Close() }()
 			var states string
 			mustDo(t, db.QueryRowContext(t.Context(), "SELECT group_concat(id || ' ' || state, ', ') FROM (SELECT id, state FROM disks ORDER BY position)").Scan(&states))
 			if states != "k online, v online" {
 				t.Errorf("disks: %s", states)
 			}
-			if rows, err := catalog.ReadAlerts(t.Context(), db); err != nil || len(rows) != 0 {
-				t.Errorf("alerts left with the disk back: %+v, %v", rows, err)
+			var alerts int
+			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM alerts").Scan(&alerts); err != nil || alerts != 0 {
+				t.Errorf("alerts left with the disk back: %d, %v", alerts, err)
 			}
 			if got := ntfy.got(); len(got) != 1 {
 				t.Errorf("alerts in all: %q", got)
@@ -289,8 +237,8 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 	needMergerfs(t)
 	for _, tc := range []struct {
 		name, driver, fstype string
-		fs                   names.Filesystem
-	}{{"ext4", "", "ext4", names.Ext4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", names.NTFS}} {
+		fs                   fsKind
+	}{{"ext4", "", "ext4", fsExt4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", fsNTFS}} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMapped(t, tc.fs)
 			at := mountPoint(t)
@@ -306,19 +254,15 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 			fstab := filepath.Join(t.TempDir(), "fstab")
 			mustDo(t, os.WriteFile(fstab, []byte("/dev/mapper/"+renamed+" "+at+" "+tc.fstype+" defaults 0 0\n"), 0o644))
 			passes, _ := runDaemon(t, b, fstab)
-			waitPass(t, passes, daemon.BecauseStart)
+			waitPass(t, passes, becauseStart)
 
 			// The device goes from under the mount and comes back under another name.
 			must(t, "dmsetup", "rename", m.name, renamed)
 			must(t, "dmsetup", "mknodes")
-			waitPass(t, passes, daemon.BecauseGone)
-			back := waitPass(t, passes, daemon.BecauseBack)
-			walked := false
-			for _, line := range back.outcome.Disks {
-				walked = walked || line.ID == "v" && line.Walked
-			}
-			if !walked {
-				t.Errorf("not walked once back: %+v", back.outcome.Disks)
+			waitPass(t, passes, becauseGone)
+			back := waitPass(t, passes, becauseBack)
+			if !back.walked("v") {
+				t.Errorf("not walked once back: %+v", back)
 			}
 			if source := must(t, "findmnt", "-n", "-o", "SOURCE", at); source != "/dev/mapper/"+renamed {
 				t.Errorf("mounted from %s", source)
@@ -355,7 +299,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				if _, err := os.Stat("/sbin/mount." + driver); err != nil {
 					lack(t, "no mount.%s: %v", driver, err)
 				}
-				m := newMapped(t, names.NTFS)
+				m := newMapped(t, fsNTFS)
 				at := mountPoint(t)
 				mountVolume(t, m.volume, driver, at)
 				source := m.device
@@ -378,8 +322,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				mustDo(t, os.WriteFile(fstab, []byte(source+" "+at+" "+driver+" defaults 0 0\n"), 0o644))
 				point := filepath.Join(t.TempDir(), "view")
 				mustDo(t, os.Mkdir(point, 0o755))
-				view := startViewWith(t, b, point, nil, childWritesEnv+"=1", childEveryEnv+"=3s", childFailMoveEnv+"="+filepath.Join(at, "a.mkv"))
-				view.mounted(t)
+				view := mountedView(t, b, point, true, &stage{CheckEvery: "3s", Calls: failingMove(at, "a.mkv")}, nil)
 				if err := os.Remove(filepath.Join(point, "Films", "a.mkv")); err == nil {
 					t.Fatalf("the deletion went through a disk that failed:\n%s", view.said())
 				}
@@ -403,7 +346,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				}
 
 				passes, stop := runDaemon(t, b, fstab)
-				waitPass(t, passes, daemon.BecauseStart)
+				waitPass(t, passes, becauseStart)
 				before := fusePids(driver, m.device)
 				switch reset {
 				case "renamed":
@@ -414,8 +357,8 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 						mustDo(t, syscall.Kill(pid, syscall.SIGKILL))
 					}
 				}
-				waitPass(t, passes, daemon.BecauseGone)
-				waitPass(t, passes, daemon.BecauseBack)
+				waitPass(t, passes, becauseGone)
+				waitPass(t, passes, becauseBack)
 				stop()
 				// The old process names the device as it was mounted, a new one as the fstab entry names it.
 				after := fusePids(driver, m.device)
@@ -449,8 +392,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 				}
 
 				// The daemon gone, the bench reads the catalog again, and the view resolves the deletion.
-				db, err := catalog.OpenPool(t.Context(), b.catalog, "p")
-				mustDo(t, err)
+				db := openCatalog(t, b.catalog)
 				t.Cleanup(func() { _ = db.Close() })
 				b.db = db
 				waitFor(t, "the deletion resolved by the view's check", func() bool { return !strings.Contains(b.viewOps(), "planned") })
@@ -528,8 +470,8 @@ func TestRemountAsTheDedicatedUser(t *testing.T) {
 	mustDo(t, os.WriteFile("/etc/passwd", append(slices.Clone(passwd), []byte("atoll:x:990:990::/nonexistent:/usr/sbin/nologin\n")...), 0o644))
 	for _, tc := range []struct {
 		name, driver, fstype, seen string
-		fs                         names.Filesystem
-	}{{"ext4", "", "ext4", "ext4", names.Ext4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", "fuseblk", names.NTFS}} {
+		fs                         fsKind
+	}{{"ext4", "", "ext4", "ext4", fsExt4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", "fuseblk", fsNTFS}} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
@@ -591,7 +533,7 @@ func TestAnNTFSDiskMountedAgainByAnotherAccount(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.WriteFile("/etc/fstab", original, 0o644) })
 
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "ntfs-3g", at)
 	// A change is decided as soon as it is seen.
@@ -653,9 +595,9 @@ func TestDaemonHearsADiskMountedAgain(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"xfs", names.XFS, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}} {
+	}{{"xfs", fsXFS, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -665,8 +607,8 @@ func TestDaemonHearsADiskMountedAgain(t *testing.T) {
 			keep := filepath.Join(b.keep, "media")
 			// Checks far enough apart for the disk to go and come back between two. Should one fall in between, the
 			// daemon sees the disk go and come back, which watches it again too.
-			passes, _ := runDaemonEvery(t, b, filepath.Join(t.TempDir(), "fstab"), 5*time.Second, nil)
-			waitPass(t, passes, daemon.BecauseStart)
+			passes, _ := runDaemonEvery(t, b, filepath.Join(t.TempDir(), "fstab"), 5*time.Second)
+			waitPass(t, passes, becauseStart)
 			copied := func(name, text string) func() bool {
 				return func() bool {
 					data, err := os.ReadFile(filepath.Join(keep, name))
@@ -693,8 +635,26 @@ func TestDaemonHearsADiskMountedAgain(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}
-			waitPass(t, passes, daemon.BecauseEvents)
+			waitPass(t, passes, becauseEvents)
 			waitFor(t, "a copy of the file put once the disk is watched again", copied("heard.mkv", "another"))
 		})
 	}
+}
+
+const mergerfsBranches = "user.mergerfs.branches"
+
+func readBranches(pool string) (string, error) {
+	buf := make([]byte, 64<<10)
+	n, err := unix.Lgetxattr(filepath.Join(pool, ".mergerfs"), mergerfsBranches, buf)
+	if err != nil {
+		return "", fmt.Errorf("the branches of %s: %w", pool, err)
+	}
+	return string(buf[:n]), nil
+}
+
+func writeBranches(pool, branches string) error {
+	if err := unix.Lsetxattr(filepath.Join(pool, ".mergerfs"), mergerfsBranches, []byte(branches), 0); err != nil {
+		return fmt.Errorf("the branches of %s: %w", pool, err)
+	}
+	return nil
 }

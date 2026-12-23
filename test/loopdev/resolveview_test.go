@@ -7,24 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // resolve runs atoll conflicts resolve with --yes on the bench, and gives each copy's outcome by disk.
-func (b *passBench) resolve(path, keep string) (*trash.ResolveSummary, map[string]string) {
+func (b *passBench) resolve(path, keep string) (resolveOutcome, map[string]string) {
 	b.t.Helper()
-	s, err := trash.Open(b.t.Context(), b.db, b.config, b.machine, true)
-	mustDo(b.t, err)
-	defer s.Close()
+	out, _ := readJSON[resolveOutcome](b.t, b.file, []int{exitDone, exitError, exitHeld, exitPartial}, "conflicts", "resolve", "--yes", "--keep", keep, path)
 	outcomes := map[string]string{}
-	sum, err := s.Resolve(b.t.Context(), path, keep, func(i *trash.ResolveItem) error {
-		outcomes[i.Disk] = i.Outcome
-		return nil
-	})
-	mustDo(b.t, err)
-	return sum, outcomes
+	for _, c := range out.Copies {
+		outcomes[c.Disk] = c.Outcome
+	}
+	return out, outcomes
 }
 
 // TestAResolveLeavesWhatAProgramWritesThroughTheView: flaw 26 of conformance/models/README.md on real disks, Atoll's
@@ -37,9 +30,9 @@ func TestAResolveLeavesWhatAProgramWritesThroughTheView(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"ext4", names.Ext4, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}} {
+	}{{"ext4", fsExt4, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
@@ -64,7 +57,7 @@ func TestAResolveLeavesWhatAProgramWritesThroughTheView(t *testing.T) {
 			f, err := os.OpenFile(filepath.Join(point, "a.mkv"), os.O_WRONLY, 0)
 			mustDo(t, err)
 			sum, outcomes := b.resolve("a.mkv", keep)
-			if sum.Resolved || outcomes[held] != trash.OutcomeChanged {
+			if sum.Resolved || outcomes[held] != outcomeChanged {
 				t.Errorf("resolved %v, outcomes %v", sum.Resolved, outcomes)
 			}
 			const late = "a write the program makes after the resolve"
@@ -81,7 +74,7 @@ func TestAResolveLeavesWhatAProgramWritesThroughTheView(t *testing.T) {
 				return b.text("SELECT count(*) FROM view_ops WHERE state = 'open'") == "0"
 			})
 			sum, outcomes = b.resolve("a.mkv", keep)
-			if !sum.Resolved || outcomes[held] != trash.OutcomeTrashed {
+			if !sum.Resolved || outcomes[held] != outcomeTrashed {
 				t.Errorf("resolved %v, outcomes %v", sum.Resolved, outcomes)
 			}
 			b.pass()

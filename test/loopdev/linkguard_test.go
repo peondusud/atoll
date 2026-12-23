@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // TestTheLinkGuardThroughMergerfs: with trash.link_guard on an ext4 disk and each driver, under a real mergerfs view.
@@ -81,13 +79,8 @@ func TestTheLinkGuardThroughMergerfs(t *testing.T) {
 				}
 			}
 
-			s, err := trash.Open(t.Context(), b.db, b.config, b.machine, true)
-			mustDo(t, err)
-			var got string
-			_, err = s.Restore(t.Context(), "Films/b.mkv", func(i *trash.EntryItem) error { got = i.Outcome; return nil })
-			s.Close()
-			mustDo(t, err)
-			if got != trash.OutcomeRestored {
+			got := b.restore("Films/b.mkv")
+			if got != outcomeRestored {
 				t.Fatalf("restore: %s", got)
 			}
 			dropCaches(t)

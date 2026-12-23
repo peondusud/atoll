@@ -11,9 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestViewMoveKeepsTheCopyLeftWhenTheTargetGoes: as TestViewMovesAFileThatRunsOutOfSpace, a new file written through
@@ -40,34 +37,34 @@ func TestViewMoveKeepsTheCopyLeftWhenTheTargetGoes(t *testing.T) {
 		{name: "in the trash", mkfs: []string{"-O", "inline_data", "-I", "256"}, at: "rename"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			small := newVolumeSized(t, names.Ext4, 24, tc.mkfs...)
-			v := newVolume(t, names.Ext4)
+			small := newVolumeSized(t, fsExt4, 24, tc.mkfs...)
+			v := newVolume(t, fsExt4)
 			at := mountPoint(t)
 			mountVolume(t, v, "", at)
 			b := newPassBenchKept(t, small, v, at, benchGuards, "[placement]\nnew_files = \"ordered\"\nfill_to = \"99%\"\nmin_free = [\"1MiB\"]\n")
 			text := strings.Replace(b.configText, "[view]\n", "[view]\nmove_on_enospc = true\n", 1)
-			c, err := config.Parse([]byte(text))
-			mustDo(t, err)
-			b.config, b.configText = c, text
+			b.configure(text)
 			b.scan(false)
 			var mu sync.Mutex
 			armed, deleted := false, false
 			moved := filepath.Join(b.at, "media", "Big.mkv")
-			b.machine = &faultTop{Machine: b.machine, fail: map[string]func(string, string) error{b.keep: func(call, name string) error {
+			onStop := func() {
 				mu.Lock()
 				defer mu.Unlock()
-				if armed && !deleted && call == tc.at && (call == "mkdir" || name == "Big.mkv") {
-					// The moved copy is at its name on the other disk by now: a user deletes it there.
+				if armed && !deleted {
 					if _, err := os.Stat(moved); err == nil {
 						deleted = true
 						mustDo(t, os.Remove(moved))
 					}
 				}
-				return nil
-			}}}
+			}
+			call := stagedCall{Mount: b.keep, Calls: []string{tc.at}, Stop: true}
+			if tc.at != "mkdir" {
+				call.Name = "Big.mkv"
+			}
 			point := filepath.Join(t.TempDir(), "pool")
 			mustDo(t, os.MkdirAll(point, 0o755))
-			served, err := serveView(t, b, point, true)
+			served, err := serveStaged(t, b, point, true, stage{Calls: []stagedCall{call}}, onStop)
 			mustDo(t, err)
 			defer func() {
 				served.stop()

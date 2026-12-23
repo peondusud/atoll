@@ -3,7 +3,6 @@
 package loopdev
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,24 +12,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
 )
-
-// stoppingAt is a machine that runs what a test gives at a point of an operation, once: a pause, or a panic that stands
-// for kill -9.
-type stoppingAt struct {
-	disks.Machine
-	at map[string]func()
-}
-
-func (s *stoppingAt) Checkpoint(point string) {
-	if fire := s.at[point]; fire != nil {
-		delete(s.at, point)
-		fire()
-	}
-}
 
 func ctimeAt(t *testing.T, full string) int64 {
 	t.Helper()
@@ -83,25 +65,15 @@ func TestAWriteKeepingTheDatesOnEachDriver(t *testing.T) {
 					v := newVolume(t, tc.fs)
 					at := mountPoint(t)
 					mountVolume(t, v, tc.driver, at, options...)
-					b := newPassBench(t, v, at)
+					b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 					when := time.Unix(1500000000, 0)
 					writeBytes(t, b.keep, "a", []byte("content"), when)
 					b.scan(false)
-					real := b.machine
-					stop := errors.New("stopped")
-					// The rename past a clock tick, so that the change time it gives is past the part's.
-					b.machine = &stoppingAt{Machine: real, at: map[string]func(){
-						"verified": func() { time.Sleep(20 * time.Millisecond) },
-						point:      func() { panic(stop) }, //nolint:forbidigo // what stands for kill -9
-					}}
-					func() {
-						defer func() {
-							if err, ok := recover().(error); !ok || !errors.Is(err, stop) {
-								t.Fatalf("it did not stop at %s: %v", point, err)
-							}
-						}()
-						_, _ = jobs.Replicate(t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Path: "a", Now: true}, func(*jobs.ReplicateItem) error { return nil })
-					}()
+					p := b.startStaged(&stage{CrashAt: point, StopAt: "verified"}, nil, nil, "replicate", "--now", "a")
+					p.actStopped(func() { time.Sleep(20 * time.Millisecond) })
+					if code := p.wait(time.Second); code != crashExit {
+						t.Fatalf("it did not stop at %s: exit %d", point, code)
+					}
 					recorded := b.text("SELECT count(*) FROM jobs WHERE json_extract(payload, '$.placed') IS NOT NULL")
 					if want := map[string]string{"placed": "1", "moved": "0"}[point]; recorded != want {
 						t.Fatalf("%s change times recorded at %s", recorded, point)
@@ -110,7 +82,6 @@ func TestAWriteKeepingTheDatesOnEachDriver(t *testing.T) {
 						time.Sleep(20 * time.Millisecond)
 						keepingDates(t, at, "a", "CONTENT", when)
 					}
-					b.machine = &later{Machine: real, by: 11 * time.Minute}
 					out := b.pass()
 					t.Logf("after the reprise: %+v, %+v; v's copy %s", out.Decisions, out.Operations,
 						b.text("SELECT created_by || ' ' || state || ' ' || (verified_ns IS NOT NULL) FROM copies WHERE disk_id = 'v'"))
@@ -128,7 +99,7 @@ func TestAWriteKeepingTheDatesOnEachDriver(t *testing.T) {
 							}
 						}
 					case point == "placed":
-						if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "a", Kind: "modified"}}) {
+						if !slices.Equal(out.Decisions, []passDecision{{Path: "a", Kind: "modified"}}) {
 							t.Fatalf("%+v, %+v", out.Decisions, out.Operations)
 						}
 						dropCaches(t)
@@ -172,32 +143,18 @@ func TestTheChangeTimeARenameLeavesOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
-			real := b.machine
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			same := 0
 			for i := range tries {
 				name := fmt.Sprintf("a%d", i)
 				writeBytes(t, b.keep, name, []byte("content"), time.Unix(1500000000, 0))
 				b.scan(false)
-				stop := errors.New("stopped")
-				b.machine = &stoppingAt{Machine: real, at: map[string]func(){
-					"moved": func() { panic(stop) }, //nolint:forbidigo // what stands for kill -9
-				}}
-				func() {
-					defer func() {
-						if err, ok := recover().(error); !ok || !errors.Is(err, stop) {
-							t.Fatalf("it did not stop at moved: %v", err)
-						}
-					}()
-					_, _ = jobs.Replicate(t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Path: name, Now: true}, func(*jobs.ReplicateItem) error { return nil })
-				}()
+				b.crashing("moved", "replicate", "--now", name)
 				part := b.text("SELECT json_extract(payload, '$.part_look.ctime_ns') FROM jobs WHERE kind = 'replicate' ORDER BY id DESC LIMIT 1")
 				if part == strconv.FormatInt(ctimeAt(t, filepath.Join(at, "media", name)), 10) {
 					same++
 				}
-				b.machine = &later{Machine: real, by: 11 * time.Minute}
 				b.pass()
-				b.machine = real
 				if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {
 					t.Fatalf("%s operations left planned", got)
 				}

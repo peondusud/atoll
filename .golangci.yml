@@ -96,6 +96,13 @@ linters:
           deny:
             - pkg: github.com/peondusud/atoll/internal
               desc: "the runner talks to the binary through the CLI and the filesystem only"
+        loopdev:
+          files:
+            - "**/test/loopdev/**"
+            - "!**/test/loopdev/goonly_*"
+          deny:
+            - pkg: github.com/peondusud/atoll/internal
+              desc: "the tests judge any atoll binary, through the CLI and the filesystem only; what looks at Go code alone goes to a goonly_ file"
         conformance-models:
           files:
             - "**/conformance/models/**"

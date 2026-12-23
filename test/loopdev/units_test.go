@@ -17,14 +17,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/vectors"
-	"github.com/peondusud/atoll/internal/view"
-	"github.com/peondusud/atoll/internal/view/fusefs"
 )
 
 // The tests of this file start deploy/'s units as they are, through systemd, as a release's .deb installs them: the
@@ -250,7 +242,7 @@ func scsiDisk(t *testing.T) string {
 
 // mappedOnAPartition makes a filesystem on the first partition of a scsi_debug disk, through device-mapper, as a disk
 // behind a USB bridge is a whole SCSI disk with a partition: what the daemon asks whether it spins is the whole disk.
-func mappedOnAPartition(t *testing.T, fs names.Filesystem, whole string) *mappedVolume {
+func mappedOnAPartition(t *testing.T, fs fsKind, whole string) *mappedVolume {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "sfdisk", "-q", "/dev/"+whole)
 	cmd.Stdin = strings.NewReader("label: dos\n,,83\n")
@@ -291,7 +283,7 @@ func openAbove(t *testing.T, path string) {
 
 // poolConfig writes a pool of two disks to /etc/atoll/atoll.toml, with its catalog in /var/lib/atoll, as the units
 // have them, and makes that catalog; both go at the end of the test.
-func poolConfig(t *testing.T, kept *volume, keep string, v *volume, at, more string) (*config.Config, string) {
+func poolConfig(t *testing.T, kept *volume, keep string, v *volume, at, more string) string {
 	t.Helper()
 	t.Cleanup(func() {
 		_ = os.RemoveAll("/var/lib/atoll")
@@ -305,13 +297,11 @@ func poolConfig(t *testing.T, kept *volume, keep string, v *volume, at, more str
 	text := fmt.Sprintf("pool_id = \"p\"\ntimezone = \"UTC\"\ncatalog = %q\n", file) + more +
 		fmt.Sprintf("[[disk]]\nid = \"k\"\nuuid = %q\nmount = %q\nfs = %q\n", kept.uuid, keep, kept.fs) +
 		fmt.Sprintf("[[disk]]\nid = \"v\"\nuuid = %q\nmount = %q\nfs = %q\n", v.uuid, at, v.fs) + benchGuards
-	c, err := config.Parse([]byte(text))
-	mustDo(t, err)
 	mustDo(t, os.WriteFile("/etc/atoll/atoll.toml", []byte(text), 0o640))
-	if _, err := catalog.Create(t.Context(), file, "p"); err != nil {
-		t.Fatal(err)
+	if code, stdout, stderr := runAtoll(t.Context(), t, "/etc/atoll/atoll.toml", nil, "init"); code != exitDone {
+		t.Fatalf("atoll init: exit %d: %s%s", code, stdout, stderr)
 	}
-	return c, text
+	return text
 }
 
 // aroundNow is a maintenance window that holds for the test, in UTC.
@@ -367,8 +357,8 @@ func TestTheDaemonUnderSystemd(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile("/etc/fstab", original, 0o644) })
 	for _, tc := range []struct {
 		name, driver, fstype string
-		fs                   names.Filesystem
-	}{{"ext4 on a partition of a SCSI disk", "", "ext4", names.Ext4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", names.NTFS}} {
+		fs                   fsKind
+	}{{"ext4 on a partition of a SCSI disk", "", "ext4", fsExt4}, {"ntfs-3g", "ntfs-3g", "ntfs-3g", fsNTFS}} {
 		t.Run(tc.name, func(t *testing.T) {
 			_ = exec.CommandContext(t.Context(), "dmesg", "-C").Run()
 			var m *mappedVolume
@@ -394,7 +384,7 @@ func TestTheDaemonUnderSystemd(t *testing.T) {
 				time.Sleep(200 * time.Millisecond)
 				_ = exec.CommandContext(context.Background(), "dmsetup", "remove", "-f", "--noudevsync", renamed).Run()
 			})
-			kept := newVolume(t, names.Ext4)
+			kept := newVolume(t, fsExt4)
 			keep := mountPoint(t)
 			mountVolume(t, kept, "", keep)
 			// The loop device below k has a spindle too: it gives no answer to CHECK POWER MODE, which the daemon logs.
@@ -409,13 +399,10 @@ func TestTheDaemonUnderSystemd(t *testing.T) {
 				t.Fatalf("the shared folder is %s", got)
 			}
 			pool := filepath.Join(t.TempDir(), "pool")
-			c, _ := poolConfig(t, kept, keep, m.volume, at,
+			poolConfig(t, kept, keep, m.volume, at,
 				"[defaults]\nsettle = \"0s\"\n[maintenance]\nwindow = \""+aroundNow()+"\"\n[view]\nmount = "+strconv.Quote(pool)+"\n")
-			minFree, err := c.MinFree()
-			mustDo(t, err)
-			merged, err := view.NewMergerfs(c, minFree, nil)
-			mustDo(t, err)
-			mountView(t, merged.Fstab(), pool)
+			line, _ := fstabLine(&passBench{t: t, file: "/etc/atoll/atoll.toml"})
+			mountView(t, line, pool)
 			mustDo(t, os.WriteFile("/etc/fstab", append(slices.Clone(original), []byte("/dev/mapper/"+renamed+" "+at+" "+tc.fstype+" defaults 0 0\n")...), 0o644))
 
 			u := installUnit(t, "atoll.service")
@@ -625,12 +612,12 @@ func TestTheRemountUnderSystemd(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile("/etc/fstab", original, 0o644) })
 	for _, tc := range []struct {
 		name, driver, fstype string
-		fs                   names.Filesystem
+		fs                   fsKind
 		rule                 bool
 	}{
-		{"ntfs-3g through its mount unit", "ntfs-3g", "ntfs-3g", names.NTFS, true},
-		{"ext4 through its mount unit", "", "ext4", names.Ext4, true},
-		{"ntfs-3g without the polkit rule", "ntfs-3g", "ntfs-3g", names.NTFS, false},
+		{"ntfs-3g through its mount unit", "ntfs-3g", "ntfs-3g", fsNTFS, true},
+		{"ext4 through its mount unit", "", "ext4", fsExt4, true},
+		{"ntfs-3g without the polkit rule", "ntfs-3g", "ntfs-3g", fsNTFS, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_ = exec.CommandContext(t.Context(), "dmesg", "-C").Run()
@@ -650,7 +637,7 @@ func TestTheRemountUnderSystemd(t *testing.T) {
 				time.Sleep(200 * time.Millisecond)
 				_ = exec.CommandContext(context.Background(), "dmsetup", "remove", "-f", "--noudevsync", renamed).Run()
 			})
-			kept := newVolume(t, names.Ext4)
+			kept := newVolume(t, fsExt4)
 			keep := mountPoint(t)
 			mountVolume(t, kept, "", keep)
 			mustDo(t, os.MkdirAll(filepath.Join(keep, "media"), 0o755))
@@ -791,10 +778,10 @@ func TestAnIdleDiskUnpluggedUnderSystemd(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile("/etc/fstab", original, 0o644) })
 	for _, tc := range []struct {
 		name, fstype string
-		fs           names.Filesystem
+		fs           fsKind
 	}{
-		{"ext4", "ext4", names.Ext4},
-		{"ntfs-3g", "ntfs-3g", names.NTFS},
+		{"ext4", "ext4", fsExt4},
+		{"ntfs-3g", "ntfs-3g", fsNTFS},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			machineServices(t, true)
@@ -827,7 +814,7 @@ func TestAnIdleDiskUnpluggedUnderSystemd(t *testing.T) {
 				out, _ := exec.CommandContext(t.Context(), "findmnt", "-n", "-o", "SOURCE", at).Output()
 				return strings.TrimSpace(string(out))
 			}
-			kept := newVolume(t, names.Ext4)
+			kept := newVolume(t, fsExt4)
 			keep := mountPoint(t)
 			mountVolume(t, kept, "", keep)
 			mustDo(t, os.MkdirAll(filepath.Join(keep, "media"), 0o755))
@@ -908,7 +895,7 @@ func TestThePoolPolkitRuleUnderSystemd(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.WriteFile("/etc/fstab", original, 0o644) })
 	machineServices(t, true)
-	m := newMapped(t, names.Ext4)
+	m := newMapped(t, fsExt4)
 	dir := t.TempDir()
 	at := filepath.Join(dir, "dev-disk-by-uuid-1234")
 	elsewhere := filepath.Join(dir, "dev", "disk", "by", "uuid", "1234")
@@ -923,7 +910,7 @@ func TestThePoolPolkitRuleUnderSystemd(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 		_ = exec.CommandContext(context.Background(), "dmsetup", "remove", "-f", "--noudevsync", renamed).Run()
 	})
-	kept := newVolume(t, names.Ext4)
+	kept := newVolume(t, fsExt4)
 	keep := mountPoint(t)
 	mountVolume(t, kept, "", keep)
 	mustDo(t, os.MkdirAll(filepath.Join(keep, "media"), 0o755))
@@ -1082,7 +1069,7 @@ func TestMountUnitNamesAreSystemds(t *testing.T) {
 		Error bool   `json:"error"`
 		Note  string `json:"note"`
 	}
-	for _, v := range vectors.Load[vector](t, "mount_unit.json") {
+	for _, v := range casesOf[vector](t, "vectors/mount_unit.json") {
 		if v.Error {
 			continue
 		}
@@ -1104,10 +1091,10 @@ func TestTheViewUnderSystemd(t *testing.T) {
 	needSystemd(t)
 	theAccount(t)
 	_ = exec.CommandContext(t.Context(), "dmesg", "-C").Run()
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
-	kept := newVolume(t, names.Ext4)
+	kept := newVolume(t, fsExt4)
 	keep := mountPoint(t)
 	mountVolume(t, kept, "", keep)
 	for _, top := range []string{keep, at} {
@@ -1126,14 +1113,11 @@ func TestTheViewUnderSystemd(t *testing.T) {
 		points[i] = dir
 	}
 	point, readonlyPoint := points[0], points[1]
-	c, text := poolConfig(t, kept, keep, v, at, "[defaults]\nsettle = \"0s\"\n[view]\nengine = \"atoll\"\nmount = "+
+	text := poolConfig(t, kept, keep, v, at, "[defaults]\nsettle = \"0s\"\n[view]\nengine = \"atoll\"\nmount = "+
 		strconv.Quote(point)+"\nreadonly_mount = "+strconv.Quote(readonlyPoint)+"\n")
 	// The catalog knows the pool before the view starts, as the daemon's passes leave it.
-	db, err := catalog.OpenPool(t.Context(), "/var/lib/atoll/catalog.db", "p")
-	mustDo(t, err)
-	m, err := disks.NewMachine()
-	mustDo(t, err)
-	b := &passBench{t: t, db: db, config: c, configText: text, catalog: "/var/lib/atoll/catalog.db", keep: keep, at: at, machine: m}
+	db := openCatalog(t, "/var/lib/atoll/catalog.db")
+	b := &passBench{t: t, db: db, file: "/etc/atoll/atoll.toml", configText: text, catalog: "/var/lib/atoll/catalog.db", keep: keep, at: at}
 	b.scan(false)
 	catchUp(b)
 	b.scan(false)
@@ -1151,7 +1135,7 @@ func TestTheViewUnderSystemd(t *testing.T) {
 	u.start()
 	u.checkRunsAsShipped()
 	for _, p := range points {
-		if got := mountsAt(t, p); !slices.Equal(got, []string{fusefs.Type}) {
+		if got := mountsAt(t, p); !slices.Equal(got, []string{fuseType}) {
 			t.Errorf("mounted at %s: %v", p, got)
 		}
 	}

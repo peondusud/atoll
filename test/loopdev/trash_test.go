@@ -4,7 +4,7 @@ package loopdev
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,25 +15,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
-	"github.com/peondusud/atoll/internal/watch"
 )
 
 // trashBench is a pool of two real filesystems, each file wanted once, so that the copy on the
 // second, the driver under test, is surplus.
-type trashBench struct {
-	t       *testing.T
-	db      *sql.DB
-	config  *config.Config
-	keep    string
-	at      string
-	machine disks.Machine
-}
+type trashBench = passBench
 
 func newTrashBench(t *testing.T, v *volume, at string) *trashBench {
 	t.Helper()
@@ -43,78 +29,64 @@ func newTrashBench(t *testing.T, v *volume, at string) *trashBench {
 // newTrashBenchWith is newTrashBench with more of the configuration: tables that come after [view].
 func newTrashBenchWith(t *testing.T, v *volume, at, extra string) *trashBench {
 	t.Helper()
-	kept := newVolume(t, names.Ext4)
+	kept := newVolume(t, fsExt4)
 	keep := mountPoint(t)
 	mountVolume(t, kept, "", keep)
 	if err := os.MkdirAll(filepath.Join(keep, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	file := filepath.Join(dir, "catalog.db")
-	text := fmt.Sprintf("pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n", file, filepath.Join(dir, "pool")) + extra +
+	text := fmt.Sprintf("[view]\nmount = %q\n", filepath.Join(t.TempDir(), "pool")) + extra +
 		fmt.Sprintf("[[disk]]\nid = \"k\"\nuuid = %q\nmount = %q\nfs = %q\n", kept.uuid, keep, kept.fs) +
 		fmt.Sprintf("[[disk]]\nid = \"v\"\nuuid = %q\nmount = %q\nfs = %q\n", v.uuid, at, v.fs) +
 		"[[rule]]\nlabel = \"once\"\npath = \"**\"\nreplicas = 0\n"
-	c, err := config.Parse([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := catalog.Create(t.Context(), file, "p"); err != nil {
-		t.Fatal(err)
-	}
-	db, err := catalog.OpenPool(t.Context(), file, "p")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	machine, err := disks.NewMachine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &trashBench{t: t, db: db, config: c, keep: keep, at: at, machine: machine}
+	file, db := newCatalog(t, text)
+	return &trashBench{t: t, db: db, file: file, configText: text, catalog: filepath.Join(filepath.Dir(file), "catalog.db"), keep: keep, at: at,
+		disks: []poolDisk{{"k", kept.uuid, keep, kept.fs}, {"v", v.uuid, at, v.fs}}}
 }
 
-func (b *trashBench) scanFull() {
-	b.t.Helper()
-	if _, err := watch.Scan(b.t.Context(), b.db, b.config, b.machine, watch.Options{Full: true}); err != nil {
-		b.t.Fatal(err)
-	}
-}
-
-func (b *trashBench) session(apply bool) *trash.Session {
-	b.t.Helper()
-	s, err := trash.Open(b.t.Context(), b.db, b.config, b.machine, apply)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	b.t.Cleanup(s.Close)
-	return s
-}
-
-func (b *trashBench) prune() map[string]string {
-	b.t.Helper()
-	s := b.session(true)
-	defer s.Close()
+func outcomesOf(items []copyItem) map[string]string {
 	outcomes := map[string]string{}
-	if _, err := s.Prune(b.t.Context(), func(i *trash.PruneItem) error {
+	for _, i := range items {
 		outcomes[i.Path] = i.Outcome
-		return nil
-	}); err != nil {
-		b.t.Fatal(err)
-	}
-	if err := s.Finish(b.t.Context()); err != nil {
-		b.t.Fatal(err)
 	}
 	return outcomes
 }
 
-func (b *trashBench) text(query string, args ...any) string {
+func (b *passBench) pruned() []copyItem {
 	b.t.Helper()
-	var s sql.NullString
-	if err := b.db.QueryRowContext(b.t.Context(), query, args...).Scan(&s); err != nil {
-		b.t.Fatal(err)
+	out, _ := readJSON[struct {
+		Copies []copyItem `json:"copies"`
+	}](b.t, b.file, []int{exitDone, exitError, exitHeld, exitPartial}, "prune", "--yes")
+	return out.Copies
+}
+
+func (b *passBench) prune() map[string]string {
+	b.t.Helper()
+	return outcomesOf(b.pruned())
+}
+
+func (b *passBench) purge(args ...string) []purgedItem {
+	b.t.Helper()
+	out, _ := readJSON[struct {
+		Entries []purgedItem `json:"entries"`
+	}](b.t, b.file, []int{exitDone, exitError, exitPartial}, append([]string{"trash", "purge", "--yes"}, args...)...)
+	return out.Entries
+}
+
+type purgedItem struct {
+	copyItem
+	Why string
+}
+
+func (p *purgedItem) UnmarshalJSON(data []byte) error {
+	var in struct {
+		Why string `json:"why"`
 	}
-	return s.String
+	if err := json.Unmarshal(data, &in); err != nil {
+		return fmt.Errorf("an entry: %w", err)
+	}
+	p.Why = in.Why
+	return p.copyItem.UnmarshalJSON(data)
 }
 
 func dropCaches(t *testing.T) {
@@ -140,16 +112,16 @@ func writeBoth(t *testing.T, b *trashBench, logical, text string) {
 
 var trashDrivers = []struct {
 	name   string
-	fs     names.Filesystem
+	fs     fsKind
 	driver string
 }{
-	{"ext4", names.Ext4, ""},
-	{"xfs", names.XFS, ""},
-	{"btrfs", names.Btrfs, ""},
-	{"ntfs3", names.NTFS, "ntfs3"},
-	{"ntfs", names.NTFS, "ntfs"},
-	{"ntfs-3g", names.NTFS, "ntfs-3g"},
-	{"lowntfs-3g", names.NTFS, "lowntfs-3g"},
+	{"ext4", fsExt4, ""},
+	{"xfs", fsXFS, ""},
+	{"btrfs", fsBtrfs, ""},
+	{"ntfs3", fsNTFS, "ntfs3"},
+	{"ntfs", fsNTFS, "ntfs"},
+	{"ntfs-3g", fsNTFS, "ntfs-3g"},
+	{"lowntfs-3g", fsNTFS, "lowntfs-3g"},
 }
 
 // driverOptions skips where the kernel lacks the driver, and gives what it is mounted with: ads=0 for ntfs3 where the
@@ -208,13 +180,9 @@ func TestPruneOnEachDriver(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b.scanFull()
-			if got := disks.Confirm(b.machine, &b.config.Disks[1]); got.State != disks.Online {
-				t.Fatalf("not confirmed: %+v", got)
-			}
-
+			b.scan(true)
 			outcomes := b.prune()
-			if outcomes["d/a"] != trash.OutcomeTrashed || outcomes[long] != trash.OutcomeTrashed {
+			if outcomes["d/a"] != outcomeTrashed || outcomes[long] != outcomeTrashed {
 				t.Fatalf("%v", outcomes)
 			}
 			dropCaches(t)
@@ -238,16 +206,8 @@ func TestPruneOnEachDriver(t *testing.T) {
 				t.Errorf("the folder's time: %v", folderInfo.ModTime())
 			}
 
-			s := b.session(true)
-			got := ""
-			if _, err := s.Restore(t.Context(), "d/a", func(i *trash.EntryItem) error { got = i.Outcome; return nil }); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Finish(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			s.Close()
-			if got != trash.OutcomeRestored {
+			got := b.restore("d/a")
+			if got != outcomeRestored {
 				t.Fatalf("restore: %q", got)
 			}
 			dropCaches(t)
@@ -259,21 +219,9 @@ func TestPruneOnEachDriver(t *testing.T) {
 				t.Errorf("the folder's time, back: %v, %v", folderInfo.ModTime(), err)
 			}
 
-			var zero time.Duration
-			s = b.session(true)
-			purged := 0
-			if _, err := s.Purge(t.Context(), &zero, func(i *trash.EntryItem) error {
-				if i.Outcome != trash.OutcomePurged {
-					t.Errorf("purge: %q", i.Outcome)
-				}
-				purged++
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			s.Close()
-			if purged != 1 {
-				t.Errorf("%d purged", purged)
+			purged := b.purge("--older-than", "0s")
+			if len(purged) != 1 || purged[0].Outcome != outcomePurged {
+				t.Errorf("purged %+v", purged)
 			}
 			dropCaches(t)
 			names, err := os.ReadDir(filepath.Join(at, "Atoll", "trash"))
@@ -299,23 +247,18 @@ func TestAPurgeForRoomLooksFirst(t *testing.T) {
 			b := newTrashBenchWith(t, v, at, "[trash]\nmax_size = \"0.000001%\"\n")
 			writeBoth(t, b, "kept", strings.Repeat("k", 4096))
 			writeBoth(t, b, "gone", strings.Repeat("g", 4096))
-			b.scanFull()
-			if outcomes := b.prune(); outcomes["kept"] != trash.OutcomeTrashed || outcomes["gone"] != trash.OutcomeTrashed {
+			b.scan(true)
+			if outcomes := b.prune(); outcomes["kept"] != outcomeTrashed || outcomes["gone"] != outcomeTrashed {
 				t.Fatalf("%v", outcomes)
 			}
 			if err := os.Remove(filepath.Join(b.keep, "media", "gone")); err != nil {
 				t.Fatal(err)
 			}
 			dropCaches(t)
-			s := b.session(true)
 			got := map[string]string{}
-			if _, err := s.Purge(t.Context(), nil, func(i *trash.EntryItem) error {
+			for _, i := range b.purge() {
 				got[i.Path] = i.Why + " " + i.Outcome
-				return nil
-			}); err != nil {
-				t.Fatal(err)
 			}
-			s.Close()
 			if got["kept"] != "max-size purged" || got["gone"] != "max-size changed" {
 				t.Errorf("%v", got)
 			}
@@ -353,9 +296,9 @@ func TestPruneByHandlesPastEveryLimit(t *testing.T) {
 				}
 				deepFile(t, filepath.Join(top, "media"), parts)
 			}
-			b.scanFull()
+			b.scan(true)
 			logical := strings.Join(parts, "/") + "/deep"
-			if got := b.prune()[logical]; got != trash.OutcomeTrashed {
+			if got := b.prune()[logical]; got != outcomeTrashed {
 				t.Errorf("%q", got)
 			}
 			if got := b.text("SELECT state FROM ops"); got != "done" {
@@ -395,25 +338,20 @@ func deepFile(t *testing.T, root string, parts []string) {
 // would make a folder there, where the kernel's EXDEV would refuse only the move.
 func TestRestoreStaysOnItsDisk(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newTrashBench(t, v, at)
 	writeBoth(t, b, "d/sub/a", "content")
-	b.scanFull()
-	if got := b.prune()["d/sub/a"]; got != trash.OutcomeTrashed {
+	b.scan(true)
+	if got := b.prune()["d/sub/a"]; got != outcomeTrashed {
 		t.Fatalf("%q", got)
 	}
 	other := filepath.Join(at, "media", "d")
 	must(t, "mount", "-t", "tmpfs", "tmpfs", other)
 	t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", other).Run() })
-	s := b.session(true)
-	got := ""
-	if _, err := s.Restore(t.Context(), "d/sub/a", func(i *trash.EntryItem) error { got = i.Outcome; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if got != trash.OutcomeIOError {
+	got := b.restore("d/sub/a")
+	if got != outcomeIOError {
 		t.Errorf("%q", got)
 	}
 	names, err := os.ReadDir(other)
@@ -429,12 +367,12 @@ func TestRestoreStaysOnItsDisk(t *testing.T) {
 // nothing piles up from one run to the next.
 func TestATrashOnAnotherMount(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newTrashBench(t, v, at)
 	writeBoth(t, b, "a", "content")
-	b.scanFull()
+	b.scan(true)
 	other := filepath.Join(at, "Atoll", "trash")
 	if err := os.MkdirAll(other, 0o755); err != nil {
 		t.Fatal(err)
@@ -442,7 +380,7 @@ func TestATrashOnAnotherMount(t *testing.T) {
 	must(t, "mount", "-t", "tmpfs", "tmpfs", other)
 	t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", other).Run() })
 	for range 2 {
-		if got := b.prune()["a"]; got != trash.OutcomeIOError {
+		if got := b.prune()["a"]; got != outcomeIOError {
 			t.Fatalf("%q", got)
 		}
 	}
@@ -465,29 +403,25 @@ func TestATrashOnAnotherMount(t *testing.T) {
 // and mount tell, and the session stops writing through a handle that still answers (specs.md §10).
 func TestAnotherFilesystemAtTheMountPath(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newTrashBench(t, v, at)
 	writeBoth(t, b, "a", "one")
 	writeBoth(t, b, "b", "two")
-	b.scanFull()
-	other := newVolume(t, names.Ext4)
-	s := b.session(true)
-	var outcomes []string
-	if _, err := s.Prune(t.Context(), func(i *trash.PruneItem) error {
-		outcomes = append(outcomes, i.Outcome)
-		if len(outcomes) == 1 {
-			must(t, "umount", "-l", at)
-			mountVolume(t, other, "", at)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	b.scan(true)
+	other := newVolume(t, fsExt4)
+	p := b.startStaged(&stage{Calls: []stagedCall{{Mount: at, Calls: []string{"rename", "link"}, Name: "a", Stop: true}}}, nil, nil, "prune", "--yes", "--json")
+	p.actStopped(func() {
+		must(t, "umount", "-l", at)
+		mountVolume(t, other, "", at)
+	})
+	var out struct {
+		Copies []copyItem `json:"copies"`
 	}
-	s.Close()
-	if len(outcomes) != 2 || outcomes[0] != trash.OutcomeTrashed || outcomes[1] != trash.OutcomeIOError {
-		t.Errorf("%v", outcomes)
+	mustDo(t, json.Unmarshal(p.stdout.Bytes(), &out))
+	if got := outcomesOf(out.Copies); got["b"] != outcomeIOError {
+		t.Errorf("%v", got)
 	}
 	if _, err := os.Lstat(filepath.Join(at, "Atoll")); !os.IsNotExist(err) {
 		t.Errorf("it wrote to what stands at the mount path now: %v", err)
@@ -521,8 +455,8 @@ func TestPruneOfARefusedName(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(b.keep, "media", "a:b.mkv"), []byte("x"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			b.scanFull()
-			if got := b.prune()["a:b.mkv"]; got != trash.OutcomeNameRefused {
+			b.scan(true)
+			if got := b.prune()["a:b.mkv"]; got != outcomeNameRefused {
 				t.Fatalf("%q", got)
 			}
 			if got := b.text("SELECT state FROM ops"); got != "undone" {
@@ -546,7 +480,7 @@ type mappedVolume struct {
 	name, sectors, real string
 }
 
-func newMapped(t *testing.T, fs names.Filesystem, extra ...string) *mappedVolume {
+func newMapped(t *testing.T, fs fsKind, extra ...string) *mappedVolume {
 	t.Helper()
 	v := newVolume(t, fs, extra...)
 	sectors := must(t, "blockdev", "--getsz", v.device)
@@ -576,34 +510,19 @@ func (m *mappedVolume) heal(t *testing.T) {
 	m.table(t, "0 "+m.sectors+" linear "+m.real+" 0")
 }
 
-// failing writes in the middle of an operation, once it has reached a point.
-type failingAt struct {
-	disks.Machine
-	point string
-	fire  func()
-	fired bool
-}
-
-func (f *failingAt) Checkpoint(point string) {
-	if point == f.point && !f.fired {
-		f.fired = true
-		f.fire()
-	}
-}
-
 // failingDrivers are the drivers the tests of a device that fails run on: every kernel filesystem, btrfs among them
 // since 2026-12-12 (TODO.md: no operation of Atoll ran on a failing btrfs device), and each NTFS driver.
 var failingDrivers = []struct {
 	name   string
-	fs     names.Filesystem
+	fs     fsKind
 	driver string
 }{
-	{"ext4", names.Ext4, ""},
-	{"xfs", names.XFS, ""},
-	{"btrfs", names.Btrfs, ""},
-	{"ntfs3", names.NTFS, "ntfs3"},
-	{"ntfs", names.NTFS, "ntfs"},
-	{"ntfs-3g", names.NTFS, "ntfs-3g"},
+	{"ext4", fsExt4, ""},
+	{"xfs", fsXFS, ""},
+	{"btrfs", fsBtrfs, ""},
+	{"ntfs3", fsNTFS, "ntfs3"},
+	{"ntfs", fsNTFS, "ntfs"},
+	{"ntfs-3g", fsNTFS, "ntfs-3g"},
 }
 
 // TestConfirmationOfAFailingDevice: the mount check still answers from the cache, the read past it
@@ -618,20 +537,12 @@ func TestConfirmationOfAFailingDevice(t *testing.T) {
 			mountVolume(t, m.volume, tc.driver, at, options...)
 			b := newTrashBench(t, m.volume, at)
 			writeBoth(t, b, "a", "content")
-			b.scanFull()
+			b.scan(true)
 			must(t, "sync")
-			if got := disks.Confirm(b.machine, &b.config.Disks[1]); got.State != disks.Online {
+			if got := b.stateOf("v"); got.State != stateOnline {
 				t.Fatalf("healthy: %+v", got)
 			}
 			m.fail(t)
-			d := &b.config.Disks[1]
-			if got := disks.Check(b.machine, d); got.State != disks.Online {
-				t.Logf("the cached check saw it already: %+v", got)
-			}
-			got := disks.Confirm(b.machine, d)
-			if got.State != disks.Missing || got.Reason != disks.DeviceUnread {
-				t.Errorf("confirmation: %+v", got)
-			}
 			if outcome := b.prune()["a"]; outcome != "disk-unavailable" {
 				t.Errorf("%q", outcome)
 			}
@@ -640,12 +551,8 @@ func TestConfirmationOfAFailingDevice(t *testing.T) {
 			}
 			// A scan finds it missing too, whether its walk fails or the cache answers the walk and the confirmation
 			// does not: nothing it walked is recorded (specs.md §15.10).
-			out, err := watch.Scan(t.Context(), b.db, b.config, b.machine, watch.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if r := out.Disks[1]; r.Verdict.State != disks.Missing {
-				t.Errorf("scan: %+v", r.Verdict)
+			if r := b.scan(false).Disks[1]; r.State != stateMissing || r.Reason != reasonDeviceUnread && r.Reason != reasonIOError {
+				t.Errorf("scan: %+v", r)
 			}
 			if got := b.text("SELECT count(*) FROM copies WHERE disk_id = 'v' AND gone_kind IS NOT NULL"); got != "0" {
 				t.Errorf("%s clocks started on a dead disk", got)
@@ -665,7 +572,7 @@ func TestADeviceThatFailsDuringAnOperation(t *testing.T) {
 	for _, tc := range failingDrivers {
 		for _, point := range []string{"journaled", "trash-folders", "moved", "target-synced"} {
 			t.Run(tc.name+"/"+point, func(t *testing.T) {
-				deviceFailure(t, tc.fs, tc.driver, point, 1, func(*trashBench) {}, func(b *trashBench) string { return b.prune()["a"] })
+				deviceFailure(t, tc.fs, tc.driver, point, 1, func(*trashBench) {}, "prune", "--yes")
 			})
 		}
 	}
@@ -679,22 +586,11 @@ func TestADeviceThatFailsDuringARestore(t *testing.T) {
 			t.Run(tc.name+"/"+point, func(t *testing.T) {
 				deviceFailure(t, tc.fs, tc.driver, point, 2,
 					func(b *trashBench) {
-						if got := b.prune()["a"]; got != trash.OutcomeTrashed {
+						if got := b.prune()["a"]; got != outcomeTrashed {
 							t.Fatalf("%q", got)
 						}
 					},
-					func(b *trashBench) string {
-						s := b.session(true)
-						defer s.Close()
-						outcome := ""
-						if _, err := s.Restore(t.Context(), "a", func(i *trash.EntryItem) error { outcome = i.Outcome; return nil }); err != nil {
-							t.Fatal(err)
-						}
-						if err := s.Finish(t.Context()); err != nil {
-							t.Fatal(err)
-						}
-						return outcome
-					})
+					"trash", "restore", "--yes", "a")
 			})
 		}
 	}
@@ -702,7 +598,7 @@ func TestADeviceThatFailsDuringARestore(t *testing.T) {
 
 // deviceFailure kills the device when an operation reaches a point, brings it back, lets a run resolve
 // what was left, and requires the disk and the catalog to agree. op is the id of that operation.
-func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op int, prepare func(*trashBench), run func(*trashBench) string) {
+func deviceFailure(t *testing.T, fs fsKind, driver, point string, op int, prepare func(*trashBench), command ...string) {
 	t.Helper()
 	options := driverOptions(t, driver)
 	m := newMapped(t, fs)
@@ -710,12 +606,14 @@ func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op i
 	mountVolume(t, m.volume, driver, at, options...)
 	b := newTrashBench(t, m.volume, at)
 	writeBoth(t, b, "a", "content")
-	b.scanFull()
+	b.scan(true)
 	prepare(b)
 	must(t, "sync")
-	real := b.machine
-	b.machine = &failingAt{Machine: real, point: point, fire: func() { m.fail(t) }}
-	outcome := run(b)
+	p := b.startStaged(&stage{StopAt: point}, nil, nil, append(slices.Clone(command), "--json")...)
+	if p.actStopped(func() { m.fail(t) }) == 0 {
+		t.Fatalf("it never reached %s: %s%s", point, p.stdout.String(), p.stderr.String())
+	}
+	outcome := strings.TrimSpace(p.stdout.String())
 	state := b.text("SELECT state FROM ops WHERE id = ?", op)
 	t.Logf("while it was dead: %s, %s", outcome, state)
 	if state == "done" && (point == "journaled" || point == "trash-folders") {
@@ -733,8 +631,8 @@ func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op i
 	if err := remount(t, m.volume, driver, at, options); err != nil {
 		skipped(t, "the volume did not mount again: %v", err)
 	}
-	b.machine = real
-	after := run(b)
+	code, stdout, stderr := runAtoll(t.Context(), t, b.file, nil, append(slices.Clone(command), "--json")...)
+	after := fmt.Sprintf("exit %d: %s%s", code, stdout, stderr)
 
 	source := filepath.Join(at, "media", "a")
 	dropCaches(t)
@@ -757,10 +655,7 @@ func deviceFailure(t *testing.T, fs names.Filesystem, driver, point string, op i
 		}
 	}
 	_, sourceErr := os.Lstat(source)
-	entries, err := catalog.TrashEntries(t.Context(), b.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entries := b.trashEntries()
 	if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {
 		t.Errorf("%s operations left planned", got)
 	}

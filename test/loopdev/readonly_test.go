@@ -3,29 +3,16 @@
 package loopdev
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/view/fusefs"
-	"github.com/peondusud/atoll/internal/view/readonly"
 )
 
 // TestReadonlyMount: what atoll mount runs (specs.md §21.2), at a point where views whose process stopped short were
@@ -36,7 +23,7 @@ import (
 // error; anything else mounted at the point is refused.
 func TestReadonlyMount(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -53,11 +40,10 @@ func TestReadonlyMount(t *testing.T) {
 
 	// Linux 6.12 answers ENOTCONN for a connection whose process never answered, 7.3 ECONNREFUSED.
 	deadView(t, point)
-	if _, err := os.Stat(point); !fsx.IsNotConnected(err) {
+	if _, err := os.Stat(point); !errors.Is(err, syscall.ENOTCONN) && !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Fatalf("a view whose process never answered: %v, want ENOTCONN or ECONNREFUSED", err)
 	}
-	killed := startView(t, b, point, nil)
-	killed.mounted(t)
+	killed := mountedView(t, b, point, false, nil, nil)
 	_ = killed.cmd.Process.Kill()
 	<-killed.exited
 	// Not a stat, which the kernel answers from its cache for a second.
@@ -66,7 +52,7 @@ func TestReadonlyMount(t *testing.T) {
 	}
 	first, err := serveReadonly(t, b, point)
 	mustDo(t, err)
-	if got := mountsAt(t, point); len(got) != 1 || got[0] != fusefs.Type {
+	if got := mountsAt(t, point); len(got) != 1 || got[0] != fuseType {
 		t.Errorf("mounted at the point: %v, want the view alone", got)
 	}
 	for name, want := range map[string]string{"A.mkv": "from k", "B.mkv": "from v"} {
@@ -115,7 +101,7 @@ func TestReadonlyMount(t *testing.T) {
 	again, err := serveReadonly(t, b, point)
 	mustDo(t, err)
 	must(t, "umount", point)
-	if err := again.wait(); !errors.Is(err, readonly.ErrUnmounted) {
+	if err := again.wait(); err == nil || !strings.Contains(err.Error(), "the view was unmounted by another process") {
 		t.Errorf("the view unmounted by another process: %v", err)
 	}
 
@@ -129,21 +115,6 @@ func TestReadonlyMount(t *testing.T) {
 // mountCapabilities are those deploy/atoll-mount.service gives the dedicated user, and no others.
 const mountCapabilities = "-all,+sys_admin,+dac_read_search,+dac_override,+chown,+fowner,+fsetid"
 
-// childEnv names the configuration TestReadonlyMountChild serves the view of, at the point childPointEnv names; with
-// childWritesEnv the view writes, as atoll mount at view.mount does, and childKillAtEnv names a crash point where the
-// process kills itself, as kill -9 would. childEveryEnv is the time between two checks of its disks, a duration, 30 s
-// without it; with childFailMoveEnv, MOUNT/NAME, the first move of a file named NAME on the disk mounted at MOUNT meets
-// EIO, a disk that cannot be relied on, the fault layer standing for it as in
-// TestTheViewsRecheckAfterADiskLostOnEachDriver.
-const (
-	childEnv         = "ATOLL_READONLY_CHILD"
-	childPointEnv    = "ATOLL_READONLY_POINT"
-	childWritesEnv   = "ATOLL_VIEW_WRITES"
-	childKillAtEnv   = "ATOLL_VIEW_KILL_AT"
-	childEveryEnv    = "ATOLL_VIEW_EVERY"
-	childFailMoveEnv = "ATOLL_VIEW_FAIL_MOVE"
-)
-
 // TestReadonlyMountAsTheUnit: the view served as deploy/atoll-mount.service serves it, as another account than root,
 // with no supplementary group, the unit's capabilities alone, and no new privileges. It confirms the disks, reading
 // their devices, mounts by mount(2), and reads a copy only root may read for root; the kernel refuses that file to
@@ -153,7 +124,7 @@ func TestReadonlyMountAsTheUnit(t *testing.T) {
 	if _, err := exec.LookPath("setpriv"); err != nil {
 		lack(t, "no setpriv")
 	}
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -178,8 +149,7 @@ func TestReadonlyMountAsTheUnit(t *testing.T) {
 
 	unit := []string{"setpriv", "--reuid=990", "--regid=990", "--clear-groups", "--no-new-privs",
 		"--inh-caps=" + mountCapabilities, "--ambient-caps=" + mountCapabilities, "--bounding-set=" + mountCapabilities, "--"}
-	view := startView(t, b, point, unit)
-	view.mounted(t)
+	view := mountedView(t, b, point, false, nil, unit)
 	for name, want := range map[string]string{"A.mkv": "from k", "secret.mkv": "root's alone"} {
 		if data, err := os.ReadFile(filepath.Join(point, "Films", name)); err != nil || string(data) != want {
 			t.Errorf("%s, as root: %q, %v", name, data, err)
@@ -198,7 +168,7 @@ func TestReadonlyMountAsTheUnit(t *testing.T) {
 	select {
 	case <-view.exited:
 		if view.err != nil {
-			t.Errorf("the view stopped: %v\n%s", view.err, view.out.String())
+			t.Errorf("the view stopped: %v\n%s", view.err, view.stderr.String())
 		}
 	case <-time.After(10 * time.Second):
 		t.Errorf("the view did not stop on SIGTERM:\n%s", view.said())
@@ -206,77 +176,6 @@ func TestReadonlyMountAsTheUnit(t *testing.T) {
 	if got := mountsAt(t, point); len(got) != 0 {
 		t.Errorf("mounted at the point once stopped: %v", got)
 	}
-}
-
-// TestReadonlyMountChild serves the view for startView, as atoll mount does, until SIGTERM; it is skipped otherwise.
-func TestReadonlyMountChild(t *testing.T) {
-	file := os.Getenv(childEnv)
-	if file == "" {
-		skipped(t, "run by startView")
-	}
-	data, err := os.ReadFile(file)
-	mustDo(t, err)
-	c, err := config.Parse(data)
-	mustDo(t, err)
-	path, _ := c.Effective()["catalog"].(string)
-	db, err := catalog.OpenPool(context.Background(), path, c.PoolID)
-	mustDo(t, err)
-	defer func() { _ = db.Close() }()
-	machine, err := disks.NewMachine()
-	mustDo(t, err)
-	if point := os.Getenv(childKillAtEnv); point != "" {
-		machine = &killedAt{Machine: machine, point: point}
-	}
-	if file := os.Getenv(childFailMoveEnv); file != "" {
-		machine = failingMove(machine, filepath.Dir(file), filepath.Base(file))
-	}
-	var every time.Duration
-	if text := os.Getenv(childEveryEnv); text != "" {
-		every, err = time.ParseDuration(text)
-		mustDo(t, err)
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
-	defer stop()
-	mustDo(t, readonly.Run(ctx, readonly.Options{
-		Config: c, DB: db, Machine: machine, Point: os.Getenv(childPointEnv), Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-		Writes: os.Getenv(childWritesEnv) != "", Every: every,
-	}))
-}
-
-// failingMove is a machine whose first move of a name on a disk, by its mount, meets EIO: rename, or link where the
-// driver has no RENAME_NOREPLACE.
-func failingMove(m disks.Machine, mount, name string) disks.Machine {
-	var lost atomic.Bool
-	return &faultTop{Machine: m, fail: map[string]func(call, name string) error{mount: func(call, n string) error {
-		if (call == "rename" || call == "link") && n == name && lost.CompareAndSwap(false, true) {
-			return syscall.EIO
-		}
-		return nil
-	}}}
-}
-
-// killedAt is a machine whose process kills itself with SIGKILL at a crash point, as kill -9 does: nothing of it runs
-// past that point, not even its deferred calls.
-type killedAt struct {
-	disks.Machine
-	point string
-}
-
-func (k *killedAt) Checkpoint(point string) {
-	if point == k.point {
-		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
-		select {} // what the signal ends
-	}
-}
-
-// viewProcess is a view TestReadonlyMountChild serves, in a process of its own.
-type viewProcess struct {
-	cmd    *exec.Cmd
-	out    *bytes.Buffer
-	exited chan struct{}
-	// err is what the process ended with, once exited is closed.
-	err   error
-	point string
 }
 
 // childFlags is what this test binary gives a child it starts of itself besides what it asks: the folder of its
@@ -289,111 +188,6 @@ func childFlags() []string {
 	return nil
 }
 
-// startView serves the view at the point in another process, run through the command before, if any, such as
-// setpriv: the process ends at the end of the test, and the view is detached.
-func startView(t *testing.T, b *passBench, point string, before []string) *viewProcess {
-	t.Helper()
-	return startViewWith(t, b, point, before)
-}
-
-// startViewWith is startView with more of the child's environment, NAME=value each.
-func startViewWith(t *testing.T, b *passBench, point string, before []string, env ...string) *viewProcess {
-	t.Helper()
-	file := filepath.Join(filepath.Dir(b.catalog), "atoll.toml")
-	mustDo(t, os.WriteFile(file, []byte(b.configText), 0o644))
-	args := append(append(append([]string{}, before...), os.Args[0], "-test.run=^TestReadonlyMountChild$", "-test.v"), childFlags()...)
-	p := &viewProcess{out: &bytes.Buffer{}, exited: make(chan struct{}), point: point}
-	p.cmd = exec.CommandContext(context.Background(), args[0], args[1:]...)
-	p.cmd.Env = append(append(os.Environ(), childEnv+"="+file, childPointEnv+"="+point), env...)
-	p.cmd.Stdout, p.cmd.Stderr = p.out, p.out
-	mustDo(t, p.cmd.Start())
-	go func() {
-		p.err = p.cmd.Wait()
-		close(p.exited)
-	}()
-	t.Cleanup(func() {
-		_ = p.said()
-		_ = syscall.Unmount(point, syscall.MNT_DETACH)
-	})
-	return p
-}
-
-// said gives what the process wrote, once it has exited: killed first when it has not.
-func (p *viewProcess) said() string {
-	_ = p.cmd.Process.Kill()
-	<-p.exited
-	return p.out.String()
-}
-
-// mounted waits until the view answers at its point.
-func (p *viewProcess) mounted(t *testing.T) {
-	t.Helper()
-	eventually(t, "the view mounted", func() bool {
-		_, err := os.Stat(filepath.Join(p.point, "Films"))
-		return err == nil
-	})
-	if t.Failed() {
-		t.Fatalf("the view's process said:\n%s", p.said())
-	}
-}
-
-// served is a view readonly.Run serves.
-type served struct {
-	stop context.CancelFunc
-	done chan error
-}
-
-// wait gives what Run returned, within 10 s.
-func (s *served) wait() error {
-	select {
-	case err := <-s.done:
-		return err
-	case <-time.After(10 * time.Second):
-		return errors.New("readonly.Run did not return")
-	}
-}
-
-// serveReadonly runs readonly.Run at the point, checking the disks every 100 ms, until it says the view is mounted,
-// or returns.
-func serveReadonly(t *testing.T, b *passBench, point string) (*served, error) {
-	t.Helper()
-	return serveView(t, b, point, false)
-}
-
-// serveView runs readonly.Run at the point, a view that writes when writes says so, until it says the view is mounted,
-// or returns.
-func serveView(t *testing.T, b *passBench, point string, writes bool) (*served, error) {
-	t.Helper()
-	return serveViewEvery(t, b, point, writes, 100*time.Millisecond)
-}
-
-// serveViewEvery is serveView with its disks checked every so often.
-func serveViewEvery(t *testing.T, b *passBench, point string, writes bool, every time.Duration) (*served, error) {
-	t.Helper()
-	ctx, stop := context.WithCancel(context.Background())
-	s := &served{stop: stop, done: make(chan error, 1)}
-	ready := make(chan struct{})
-	opts := readonly.Options{
-		Config: b.config, DB: b.db, Machine: b.machine, Point: point, Every: every, Writes: writes,
-		Ready: func() { close(ready) }, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-	}
-	go func() { s.done <- readonly.Run(ctx, opts) }()
-	select {
-	case <-ready:
-		t.Cleanup(func() {
-			stop()
-			_ = s.wait()
-		})
-		return s, nil
-	case err := <-s.done:
-		stop()
-		return nil, err
-	case <-time.After(10 * time.Second):
-		stop()
-		return nil, errors.New("readonly.Run did not mount the view")
-	}
-}
-
 // deadView leaves at the point a mount of the view whose process is gone: mounted on a FUSE connection whose only
 // descriptor is then closed, which the kernel answers ENOTCONN for.
 func deadView(t *testing.T, point string) {
@@ -401,7 +195,7 @@ func deadView(t *testing.T, point string) {
 	dev, err := os.OpenFile("/dev/fuse", os.O_RDWR, 0)
 	mustDo(t, err)
 	data := fmt.Sprintf("fd=%d,rootmode=40000,user_id=0,group_id=0", dev.Fd())
-	mustDo(t, syscall.Mount("atoll", point, fusefs.Type, syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_RDONLY, data))
+	mustDo(t, syscall.Mount("atoll", point, fuseType, syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_RDONLY, data))
 	mustDo(t, dev.Close())
 	t.Cleanup(func() { _ = syscall.Unmount(point, syscall.MNT_DETACH) })
 }
@@ -409,12 +203,13 @@ func deadView(t *testing.T, point string) {
 // mountsAt gives the type of each mount at a path, the one on top last.
 func mountsAt(t *testing.T, path string) []string {
 	t.Helper()
-	data, err := fsx.ReadMountTable()
+	data, err := os.ReadFile("/proc/self/mountinfo")
 	mustDo(t, err)
 	var types []string
-	for _, e := range disks.ParseMountInfo(data).Entries {
-		if e.MountPoint == path {
-			types = append(types, e.FSType)
+	for line := range strings.Lines(string(data)) {
+		mount, fs, ok := strings.Cut(line, " - ")
+		if fields := strings.Fields(mount); ok && len(fields) > 4 && fields[4] == path {
+			types = append(types, strings.Fields(fs)[0])
 		}
 	}
 	return types

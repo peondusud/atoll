@@ -187,6 +187,9 @@ func runForGood(configPath string, c *config.Config, apply bool, stderr io.Write
 		return next, err
 	}
 	opts := daemon.Options{Config: c, Machine: machine, Apply: apply, Log: log, Reload: reload, Load: load, Metrics: rec, Catalog: work}
+	if err := stageDaemon(&opts); err != nil {
+		return failure(stderr, err)
+	}
 	if err := daemon.Run(ctx, opts); err != nil {
 		return failure(stderr, err)
 	}

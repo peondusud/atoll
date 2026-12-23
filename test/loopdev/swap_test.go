@@ -8,10 +8,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // TestASwapOnEachDriver: two names swapped on the bench's ext4 disk, across two folders, reach each driver. ext4, XFS
@@ -34,7 +30,7 @@ func TestASwapOnEachDriver(t *testing.T) {
 			b.scan(true)
 			inode := "SELECT c.file_key FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = 'v' AND f.lpath = ?"
 			inodeA, inodeB := b.text(inode, []byte("a")), b.text(inode, []byte("d/b"))
-			if tc.fs == names.NTFS {
+			if tc.fs == fsNTFS {
 				// What a disk declared ntfs is not asked for, as measured here: the driver refuses the flag, and nothing
 				// moves.
 				err := unix.Renameat2(unix.AT_FDCWD, filepath.Join(at, "media", "a"), unix.AT_FDCWD, filepath.Join(at, "media", "d", "b"), unix.RENAME_EXCHANGE)
@@ -55,8 +51,8 @@ func TestASwapOnEachDriver(t *testing.T) {
 				t.Fatalf("%+v", out.Operations)
 			}
 			for _, op := range out.Operations {
-				if op.Kind != jobs.KindRename || op.Outcome != trash.OutcomeRenamed {
-					t.Errorf("%+v, want %s", op, trash.OutcomeRenamed)
+				if op.Kind != kindRename || op.Outcome != outcomeRenamed {
+					t.Errorf("%+v, want %s", op, outcomeRenamed)
 				}
 			}
 			dropCaches(t)

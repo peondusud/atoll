@@ -31,7 +31,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Tests
 
-- **For the Rust version**: 63 of 69 loop-device files import `internal/`, as break glass did before `TestBreakGlassThroughTheBinary`; none of the scenarios runs `atoll mount`.
 - **To watch** (2026-12-05): one run of `go test -race ./internal/jobs/` failed once in `TestAPassEndsTheSameWhereverItFails/an_attribute_set_through_the_view`, never again since; if it fails again, keep the whole output of the run.
 
 ## Mutation
@@ -61,6 +60,6 @@ Each needs the maintainer, his machine or his go-ahead.
 
 ## Phase 2c: before the Rust rewrite
 
-What the maintainer named phase 2c on 2026-12-23, in the pull request after #44: the loop-device tests driven through the binary alone and `atoll mount` in the scenarios (Tests, above), and the two below.
+What the maintainer named phase 2c on 2026-12-23, in the pull request after #44. Three of its four items are done (`DONE.md`, 2026-12-23); one is left:
 
-- Judge a port written from the documents on the scenarios of renames and deletions, which needs a port of the daemon, and settle three gaps no vector reaches (specs.md §15.12): a file reaching its own path as a later target, a copy behind first seen after the file left, and whether a file both not due and held says wait or held.
+- Judge a port written from the documents alone on the scenarios of renames and deletions, which needs a port of the daemon.

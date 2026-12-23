@@ -15,9 +15,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // The accounts of TestViewAsAnotherAccount: another asks, owner owns some of the library, root the rest.
@@ -45,7 +42,7 @@ func TestViewAsAnotherAccount(t *testing.T) {
 	if _, err := exec.LookPath("setpriv"); err != nil {
 		lack(t, "no setpriv")
 	}
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -172,8 +169,7 @@ func TestViewAsAnotherAccount(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(b.keep, "media", "Open", "Later.mkv")); err != nil || string(data) != "of 992" {
 		t.Errorf("the file 0600 on its disk: %q, %v", data, err)
 	}
-	open, err := catalog.OpenViewOps(t.Context(), b.db)
-	mustDo(t, err)
+	open := b.openViewOps()
 	for _, o := range open {
 		if o.Path != "Open/Mine.mkv" && o.Path != "Open/Setuid.mkv" {
 			t.Errorf("journaled: %+v", o)

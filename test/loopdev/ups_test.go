@@ -4,9 +4,7 @@ package loopdev
 
 import (
 	"bufio"
-	"context"
 	"fmt"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,10 +13,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // upsd answers each GET VAR with the status the test last set.
@@ -146,49 +140,13 @@ func TestALowBatteryWritesOutRealDisks(t *testing.T) {
 	loopbackUp(t)
 
 	u := newUpsd(t, "OL")
-	kept, v := newVolume(t, names.Ext4), newVolume(t, names.XFS)
+	kept, v := newVolume(t, fsExt4), newVolume(t, fsXFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchKept(t, kept, v, at, benchGuards, fmt.Sprintf("[ups]\nenabled = true\nnut = \"ups@127.0.0.1:%d\"\n", u.port)+
 		"[[rule]]\nlabel = \"solo\"\npath = \"solo/**\"\nreplicas = 0\n")
-	mustDo(t, b.db.Close())
-	passes := make(chan []string, 64)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- daemon.Run(ctx, daemon.Options{
-			Config: b.config, Machine: b.machine, Apply: true, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-			CheckEvery: 300 * time.Millisecond, UPSEvery: 100 * time.Millisecond, UPSDead: time.Second,
-			OnPass: func(because []string, _ *jobs.Outcome) { passes <- because },
-		})
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("the daemon stopped: %v", err)
-			}
-		case <-time.After(30 * time.Second):
-			t.Error("the daemon did not stop")
-		}
-	})
-	wait := func(why string) {
-		t.Helper()
-		for deadline := time.After(60 * time.Second); ; {
-			select {
-			case because := <-passes:
-				for _, w := range because {
-					if w == why {
-						return
-					}
-				}
-			case <-deadline:
-				t.Fatalf("no pass because %s", why)
-			}
-		}
-	}
-	wait(daemon.BecauseStart)
+	passes := b.startDaemon(stage{CheckEvery: "300ms", UPSEvery: "100ms", UPSDead: "1s"}).passes
+	waitPass(t, passes, becauseStart)
 
 	// 8 MiB on each disk, through the page cache, never synced. Each device is counted before its film is written, so
 	// that what the kernel writes of it anyway counts too: counted after, a film the kernel had begun to write could
@@ -221,10 +179,10 @@ func TestALowBatteryWritesOutRealDisks(t *testing.T) {
 	}
 	write(t, b.keep, "solo/later.mkv", "later")
 	select {
-	case because := <-passes:
-		t.Fatalf("a pass while parked: %v", because)
+	case p := <-passes:
+		t.Fatalf("a pass while parked: %v", p.because)
 	case <-time.After(2 * time.Second):
 	}
 	u.set("OL CHRG")
-	wait(daemon.BecauseStart)
+	waitPass(t, passes, becauseStart)
 }

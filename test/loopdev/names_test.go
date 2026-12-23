@@ -5,6 +5,8 @@ package loopdev
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,8 +14,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/vectors"
 )
 
 type corpusName struct {
@@ -42,7 +42,7 @@ func TestNameCorpus(t *testing.T) {
 	if os.Geteuid() != 0 {
 		lack(t, "needs root: sudo make test-loopdev")
 	}
-	cases := vectors.LoadCorpus[corpusName](t, "names/names.json")
+	cases := casesOf[corpusName](t, "corpus/names/names.json")
 	loop := func(img, dir string) error { return try("mount", "-o", "loop", img, dir) }
 	for _, fs := range []struct {
 		name    string
@@ -68,10 +68,7 @@ func TestNameCorpus(t *testing.T) {
 			dir := mountImage(t, fs.mb, fs.mkfs, fs.mount)
 			checked, refused := 0, 0
 			for i, c := range cases {
-				name, err := vectors.Name(c.Name, c.NameB64)
-				if err != nil {
-					t.Fatal(err)
-				}
+				name := rawName(t, c.Name, c.NameB64)
 				// A fresh folder per name, so what an earlier name left
 				// behind, or a driver's rewrite of it, cannot collide.
 				sub := filepath.Join(dir, fmt.Sprintf("case-%03d", i))
@@ -79,7 +76,7 @@ func TestNameCorpus(t *testing.T) {
 					t.Fatal(err)
 				}
 				accepted := len(fs.verdict(c)) == 0
-				err = createListRemove(sub, name)
+				err := createListRemove(sub, name)
 				checked++
 				if err != nil {
 					refused++
@@ -219,4 +216,39 @@ func run(t *testing.T, args ...string) {
 // test's context, so a mount helper such as ntfs-3g keeps running after it.
 func try(args ...string) error {
 	return exec.CommandContext(context.Background(), args[0], args[1:]...).Run()
+}
+
+func casesOf[C any](t *testing.T, name string) []C {
+	t.Helper()
+	dir, err := os.Getwd()
+	mustDo(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "conformance")); err == nil {
+			break
+		}
+		if dir == filepath.Dir(dir) {
+			t.Fatal("no conformance/ above the working directory")
+		}
+		dir = filepath.Dir(dir)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "conformance", filepath.FromSlash(name)))
+	mustDo(t, err)
+	var file struct {
+		Cases []C `json:"cases"`
+	}
+	mustDo(t, json.Unmarshal(data, &file))
+	if len(file.Cases) == 0 {
+		t.Fatalf("no case in %s", name)
+	}
+	return file.Cases
+}
+
+func rawName(t *testing.T, name, b64 *string) string {
+	t.Helper()
+	if name != nil {
+		return *name
+	}
+	raw, err := base64.StdEncoding.DecodeString(*b64)
+	mustDo(t, err)
+	return string(raw)
 }

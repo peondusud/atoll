@@ -10,8 +10,6 @@ import (
 	"slices"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // mergerfsOptions are those of the line atoll mergerfs-config prints, but the branches' own minfreespace (specs.md
@@ -31,10 +29,10 @@ func TestMergerfsRenameARefusedName(t *testing.T) {
 	needMergerfs(t)
 	for _, ntfsFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("ntfs-first-%v", ntfsFirst), func(t *testing.T) {
-			ext := newVolume(t, names.Ext4)
+			ext := newVolume(t, fsExt4)
 			e := mountPoint(t)
 			mountVolume(t, ext, "", e)
-			ntfs := newVolume(t, names.NTFS)
+			ntfs := newVolume(t, fsNTFS)
 			n := mountPoint(t)
 			mountVolume(t, ntfs, "ntfs-3g", n, "windows_names")
 			em, nm := filepath.Join(e, "media"), filepath.Join(n, "media")
@@ -130,10 +128,10 @@ func TestMergerfsRenameOntoAnADSStream(t *testing.T) {
 	if ntfs3Options(t) == nil {
 		skipped(t, "this kernel's ntfs3 has no ads option")
 	}
-	ext := newVolume(t, names.Ext4)
+	ext := newVolume(t, fsExt4)
 	e := mountPoint(t)
 	mountVolume(t, ext, "", e)
-	ntfs := newVolume(t, names.NTFS)
+	ntfs := newVolume(t, fsNTFS)
 	n := mountPoint(t)
 	mountVolume(t, ntfs, "ntfs3", n)
 	em, nm := filepath.Join(e, "media"), filepath.Join(n, "media")

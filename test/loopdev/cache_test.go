@@ -9,11 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestTheCacheOnRealDisks: the SSD cache on real filesystems (specs.md §19). With Atoll's own view, a file written
@@ -25,19 +20,17 @@ import (
 func TestTheCacheOnRealDisks(t *testing.T) {
 	needRoot(t)
 	needMergerfs(t)
-	vols := map[string]*volume{"c": newVolume(t, names.Ext4), "k": newVolume(t, names.Ext4), "v": newVolume(t, names.XFS)}
+	vols := map[string]*volume{"c": newVolume(t, fsExt4), "k": newVolume(t, fsExt4), "v": newVolume(t, fsXFS)}
 	tops := map[string]string{}
 	for _, id := range []string{"c", "k", "v"} {
 		tops[id] = mountPoint(t)
 		mountVolume(t, vols[id], "", tops[id])
 		mustDo(t, os.MkdirAll(filepath.Join(tops[id], "media"), 0o755))
 	}
-	dir := t.TempDir()
-	file := filepath.Join(dir, "catalog.db")
-	point := filepath.Join(dir, "pool")
+	point := filepath.Join(t.TempDir(), "pool")
 	mustDo(t, os.MkdirAll(point, 0o755))
 	hour := time.Now().UTC().Hour()
-	text := fmt.Sprintf("pool_id = \"p\"\ntimezone = \"UTC\"\ncatalog = %q\n[view]\nengine = \"atoll\"\nmount = %q\n", file, point)
+	text := fmt.Sprintf("timezone = \"UTC\"\n[view]\nengine = \"atoll\"\nmount = %q\n", point)
 	for _, id := range []string{"c", "k", "v"} {
 		text += fmt.Sprintf("[[disk]]\nid = %q\nuuid = %q\nmount = %q\nfs = %q\n", id, vols[id].uuid, tops[id], vols[id].fs)
 		if id == "c" {
@@ -47,16 +40,8 @@ func TestTheCacheOnRealDisks(t *testing.T) {
 	text += benchGuards + "[defaults]\nsettle = \"0s\"\n" +
 		fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", hour, (hour+2)%24) +
 		"[cache]\nenabled = true\nmin_age = \"0s\"\n"
-	c, err := config.Parse([]byte(text))
-	mustDo(t, err)
-	_, err = catalog.Create(t.Context(), file, "p")
-	mustDo(t, err)
-	db, err := catalog.OpenPool(t.Context(), file, "p")
-	mustDo(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	machine, err := disks.NewMachine()
-	mustDo(t, err)
-	b := &passBench{t: t, db: db, config: c, configText: text, catalog: file, keep: tops["k"], at: tops["v"], machine: machine}
+	file, db := newCatalog(t, text)
+	b := &passBench{t: t, db: db, file: file, configText: text, catalog: filepath.Join(filepath.Dir(file), "catalog.db"), keep: tops["k"], at: tops["v"]}
 	b.scan(false)
 
 	served, err := serveView(t, b, point, true)

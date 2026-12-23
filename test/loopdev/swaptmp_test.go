@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // The swap of two names through <workdir>/tmp/ on each NTFS driver, which cannot exchange them (specs.md §15.12, A
@@ -40,7 +38,7 @@ func tmpHolds(t *testing.T, top string) map[string]string {
 func swapOnNTFS(t *testing.T, driver string) (b *passBench, inodeA, inodeB string) {
 	t.Helper()
 	options := driverOptions(t, driver)
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, driver, at, options...)
 	b = newPassBench(t, v, at)
@@ -67,7 +65,7 @@ func swapOnNTFS(t *testing.T, driver string) (b *passBench, inodeA, inodeB strin
 func TestASwapThroughTmpStoppedOnEachNTFSDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
-		if tc.fs != names.NTFS {
+		if tc.fs != fsNTFS {
 			continue
 		}
 		for _, point := range []string{"swap-parked", "swap-moved"} {
@@ -127,23 +125,18 @@ func TestASwapThroughTmpStoppedOnEachNTFSDriver(t *testing.T) {
 func TestAFileSavedBeforeASwapThroughTmpOnEachNTFSDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
-		if tc.fs != names.NTFS {
+		if tc.fs != fsNTFS {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			b, _, _ := swapOnNTFS(t, tc.driver)
 			const saved = "a file a program saved at d/b"
-			moves := 0
-			b.machine = &faultTop{Machine: b.machine, fail: map[string]func(string, string) error{b.at: func(call, name string) error {
-				if (call == "rename" || call == "link") && strings.HasSuffix(name, ".part") {
-					if moves++; moves == 1 {
-						write(t, b.at, "d/b.new", saved)
-						rename(t, b.at, "d/b.new", "d/b")
-					}
-				}
-				return nil
-			}}}
-			b.pass()
+			p := b.startStaged(&stage{Calls: []stagedCall{{Mount: b.at, Calls: []string{"rename", "link"}, Suffix: ".part", Nth: 1, Stop: true}}},
+				nil, nil, "daemon", "--until-idle")
+			moves := p.actStopped(func() {
+				write(t, b.at, "d/b.new", saved)
+				rename(t, b.at, "d/b.new", "d/b")
+			})
 			if moves == 0 {
 				t.Fatal("the swap never moved a copy to tmp/")
 			}

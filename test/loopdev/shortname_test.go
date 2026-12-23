@@ -9,10 +9,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // TestShortNamesOnEachNTFSDriver: Windows gives a long name a short one, which no driver lists, which a look at finds,
@@ -23,11 +19,11 @@ import (
 func TestShortNamesOnEachNTFSDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
-		if tc.fs != names.NTFS {
+		if tc.fs != fsNTFS {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
-			v := newVolume(t, names.NTFS)
+			v := newVolume(t, fsNTFS)
 			at := mountPoint(t)
 			mountVolume(t, v, "ntfs-3g", at)
 			write(t, at, "Long Folder/z.mkv", "z")
@@ -45,8 +41,8 @@ func TestShortNamesOnEachNTFSDriver(t *testing.T) {
 			b.scan(true)
 			out := b.settle()
 			for _, path := range []string{"LONGFO~1/x.mkv", "filmna~1.mkv"} {
-				i := slices.IndexFunc(out.Operations, func(op jobs.Operation) bool { return op.Kind == jobs.KindReplicate && op.Path == path })
-				if i < 0 || out.Operations[i].Outcome != trash.OutcomeNameRefused {
+				i := slices.IndexFunc(out.Operations, func(op passOperation) bool { return op.Kind == kindReplicate && op.Path == path })
+				if i < 0 || out.Operations[i].Outcome != outcomeNameRefused {
 					t.Errorf("%s: %+v", path, out.Operations)
 				}
 			}

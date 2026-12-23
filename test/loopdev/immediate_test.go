@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestImmediateCopiesOnClose: a file written through the merged view, in immediate mode, is copied to the other
@@ -18,14 +15,14 @@ import (
 func TestImmediateCopiesOnClose(t *testing.T) {
 	needRoot(t)
 	needMergerfs(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nmode = \"immediate\"\nsettle = \"1h\"\n"+
 		"[[rule]]\nlabel = \"later\"\npath = \"later/**\"\nmode = \"deferred\"\n")
 	pool := viewOf(t, b)
 	passes, stop := runDaemon(t, b, filepath.Join(t.TempDir(), "fstab"))
-	waitPass(t, passes, daemon.BecauseStart)
+	waitPass(t, passes, becauseStart)
 
 	start := time.Now()
 	for _, name := range []string{"now.mkv", "later/wait.mkv"} {

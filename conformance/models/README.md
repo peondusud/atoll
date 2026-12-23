@@ -1344,6 +1344,10 @@ No model has anything but a file at a copy's name, so that none has flaw 166. No
 
 `ViewNames.tla` had the gap of seed 283281 too: `Missed` now leaves out a disk whose folder at the old name is one Atoll made itself with a file put there since (`OwnSince`), as the code does. No other model needs a change: none has a deletion's trash job beside a copy found at another name, and none loses a disk between two saves through the view.
 
+### Two cases §15.12 says since phase 2c
+
+On 2026-12-23, with phase 2c, §15.12 says two cases the code had settled, each with a vector in `propagation.json` (`CONFIRM.md`, line 335). A file with a copy the guard holds and another whose clock still runs waits, with no line, and is `held` once every copy is due. A copy already behind follows its file's rename whenever it was first seen. No rule changes, so that every model stays as it is. None could say otherwise of the first: `Guards.tla` has the guard and no `deletes.debounce`, `Attribution.tla` and `Mergerfs.tla` have the clocks and no guard. Of the second, `Rename.tla`, `Folders.tla` and `ViewNames.tla` have copies behind and no `first_seen_ns`, and move them with their file; `Replication.tla`, which has `first_seen_ns`, renames nothing.
+
 ### Flaw 163, 2026-12-22: a save through the view as a pass sends the copy it replaces to the trash keeps that copy's row
 
 Found by the random test of the passes (seed 138768), reduced; in v0.1.1 in another form, the film renamed waiting `path-taken` for good.

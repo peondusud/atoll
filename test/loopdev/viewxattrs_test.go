@@ -9,9 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // userXattrsOf gives the user. extended attributes of a path, through whatever mount it is on.
@@ -44,9 +41,9 @@ func TestViewXattrs(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"ext4", names.Ext4, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}, {"ntfs3", names.NTFS, "ntfs3"}} {
+	}{{"ext4", fsExt4, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}, {"ntfs3", fsNTFS, "ntfs3"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -97,8 +94,7 @@ func TestViewXattrs(t *testing.T) {
 			if got := b.text("SELECT count(*) FROM jobs"); got != "0" {
 				t.Errorf("%s jobs: something is copied again", got)
 			}
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}

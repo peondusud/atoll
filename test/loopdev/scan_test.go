@@ -5,65 +5,37 @@ package loopdev
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/watch"
+	"golang.org/x/sys/unix"
 )
 
 // scanBench is one real filesystem, with a catalog beside it.
 type scanBench struct {
-	t      *testing.T
-	v      *volume
-	at     string
-	db     *sql.DB
-	config *config.Config
+	*passBench
+	v *volume
 }
 
 func newScan(t *testing.T, v *volume, at string) *scanBench {
 	t.Helper()
-	dir := t.TempDir()
-	file := filepath.Join(dir, "catalog.db")
-	text := fmt.Sprintf("pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n[[disk]]\nid = \"t1\"\nuuid = %q\nmount = %q\nfs = %q\n",
-		file, filepath.Join(dir, "pool"), v.uuid, at, v.fs)
-	c, err := config.Parse([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := catalog.Create(t.Context(), file, "p"); err != nil {
-		t.Fatal(err)
-	}
-	db, err := catalog.OpenPool(t.Context(), file, "p")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return &scanBench{t: t, v: v, at: at, db: db, config: c}
+	text := fmt.Sprintf("[view]\nmount = %q\n[[disk]]\nid = \"t1\"\nuuid = %q\nmount = %q\nfs = %q\n", filepath.Join(t.TempDir(), "pool"), v.uuid, at, v.fs)
+	file, db := newCatalog(t, text)
+	return &scanBench{&passBench{t: t, db: db, file: file, configText: text, catalog: filepath.Join(filepath.Dir(file), "catalog.db"), at: at}, v}
 }
 
-func (b *scanBench) scan(opts watch.Options) *watch.Report {
+func (b *scanBench) scanned(full bool) scanDisk {
 	b.t.Helper()
-	machine, err := disks.NewMachine()
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	out, err := watch.Scan(b.t.Context(), b.db, b.config, machine, opts)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	return &out.Disks[0]
+	return b.scan(full).Disks[0]
 }
 
 func (b *scanBench) one(query string, args ...any) sql.NullInt64 {
@@ -94,19 +66,19 @@ func TestScanOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 		mkfs   []string
 		birth  bool
 	}{
-		{"ext4", names.Ext4, "", nil, true},
-		{"ext4, 128-byte inodes", names.Ext4, "", []string{"-I", "128"}, false},
-		{"xfs", names.XFS, "", nil, true},
-		{"btrfs", names.Btrfs, "", nil, true},
-		{"ntfs3", names.NTFS, "ntfs3", nil, true},
-		{"ntfs", names.NTFS, "ntfs", nil, true},
-		{"ntfs-3g", names.NTFS, "ntfs-3g", nil, true},
-		{"lowntfs-3g", names.NTFS, "lowntfs-3g", nil, true},
+		{"ext4", fsExt4, "", nil, true},
+		{"ext4, 128-byte inodes", fsExt4, "", []string{"-I", "128"}, false},
+		{"xfs", fsXFS, "", nil, true},
+		{"btrfs", fsBtrfs, "", nil, true},
+		{"ntfs3", fsNTFS, "ntfs3", nil, true},
+		{"ntfs", fsNTFS, "ntfs", nil, true},
+		{"ntfs-3g", fsNTFS, "ntfs-3g", nil, true},
+		{"lowntfs-3g", fsNTFS, "lowntfs-3g", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			needDriver(t, tc.driver)
@@ -116,7 +88,7 @@ func TestScanOnEachDriver(t *testing.T) {
 			start := time.Now().Add(-time.Minute).UnixNano()
 			mkRoot(t, at, "Films/a.mkv", "b")
 			b := newScan(t, v, at)
-			r := b.scan(watch.Options{Full: true})
+			r := b.scanned(true)
 			if !r.Walked || r.New != 2 || r.Hashed != 2 || r.Folders != 1 {
 				t.Fatalf("%+v", r)
 			}
@@ -147,7 +119,7 @@ func TestScanOnEachDriver(t *testing.T) {
 			if fileKey != fmt.Sprintf("%d", st.Ino) {
 				t.Errorf("file key %s, inode %d", fileKey, st.Ino)
 			}
-			if got := b.scan(watch.Options{}); got.Known != 2 || len(got.Changed) != 0 || got.New != 0 {
+			if got := b.scanned(false); got.Known != 2 || len(got.Changed) != 0 || got.New != 0 {
 				t.Errorf("a scan again, on a disk nothing touched, reports it changed: %+v", got)
 			}
 			// A touch moves the times, and only the record says so.
@@ -155,7 +127,7 @@ func TestScanOnEachDriver(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(at, "media", "b"), when, when); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.scan(watch.Options{}); !slices.Equal(got.Changed, []string{"b"}) {
+			if got := b.scanned(false); !slices.Equal(got.Changed, []string{"b"}) {
 				t.Errorf("changed: %v", got.Changed)
 			}
 		})
@@ -167,38 +139,27 @@ func TestScanOnEachDriver(t *testing.T) {
 func TestCreationTimeOfNtfs3GIsWhatNtfs3Reads(t *testing.T) {
 	needRoot(t)
 	kind := ntfs3Type(t)
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "ntfs-3g", at)
 	mkRoot(t, at, "a")
-	first, err := fsx.OpenDir(filepath.Join(at, "media"))
-	if err != nil {
-		t.Fatal(err)
+	attribute := make([]byte, 8)
+	if n, err := unix.Lgetxattr(filepath.Join(at, "media", "a"), "system.ntfs_crtime", attribute); err != nil || n != len(attribute) {
+		t.Fatalf("no creation time through the attribute: %d bytes, %v", n, err)
 	}
-	seen, err := first.Stat("a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !seen.HasBirth {
-		t.Fatal("no creation time through the attribute")
-	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
+	b := newScan(t, v, at)
+	b.scanned(false)
+	seen := b.text("SELECT c.btime_ns FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'a' AND c.btime_ns IS NOT NULL")
+	if want := strconv.FormatInt((int64(binary.LittleEndian.Uint64(attribute))-116444736000000000)*100, 10); seen != want {
+		t.Errorf("the catalog says %s, the attribute %s", seen, want)
 	}
 	must(t, "umount", at)
 	time.Sleep(500 * time.Millisecond)
 	mount(t, at, "mount", "-t", kind, "-o", strings.Join(append(ntfs3Options(t), "ro"), ","), v.device)
-	second, err := fsx.OpenDir(filepath.Join(at, "media"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = second.Close() }()
-	again, err := second.Stat("a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !again.HasBirth || again.Birth != seen.Birth {
-		t.Errorf("ntfs-3g gave %+v, ntfs3 %+v", seen.Birth, again.Birth)
+	var st unix.Statx_t
+	mustDo(t, unix.Statx(unix.AT_FDCWD, filepath.Join(at, "media", "a"), unix.AT_SYMLINK_NOFOLLOW, unix.STATX_BTIME, &st))
+	if again := strconv.FormatInt(st.Btime.Sec*1e9+int64(st.Btime.Nsec), 10); st.Mask&unix.STATX_BTIME == 0 || again != seen {
+		t.Errorf("ntfs-3g gave %s, ntfs3 %s", seen, again)
 	}
 }
 
@@ -206,7 +167,7 @@ func TestCreationTimeOfNtfs3GIsWhatNtfs3Reads(t *testing.T) {
 // recorded, not opened.
 func TestScanStaysOnItsDisk(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	mkRoot(t, at, "a")
@@ -226,7 +187,7 @@ func TestScanStaysOnItsDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := newScan(t, v, at)
-	r := b.scan(watch.Options{Full: true})
+	r := b.scanned(true)
 	if !slices.Equal(r.OtherMounts, []string{"inner"}) || r.Files != 2 || r.Hashed != 2 || r.Ignored != 1 {
 		t.Errorf("%+v", r)
 	}
@@ -247,14 +208,14 @@ func TestScanOfAFailingDisk(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 	}{
-		{"ext4", names.Ext4, ""},
-		{"xfs", names.XFS, ""},
-		{"ntfs3", names.NTFS, "ntfs3"},
-		{"ntfs", names.NTFS, "ntfs"},
-		{"ntfs-3g", names.NTFS, "ntfs-3g"},
+		{"ext4", fsExt4, ""},
+		{"xfs", fsXFS, ""},
+		{"ntfs3", fsNTFS, "ntfs3"},
+		{"ntfs", fsNTFS, "ntfs"},
+		{"ntfs-3g", fsNTFS, "ntfs-3g"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			needDriver(t, tc.driver)
@@ -272,7 +233,7 @@ func TestScanOfAFailingDisk(t *testing.T) {
 			mkRoot(t, at, "a", "sub/b")
 			must(t, "sync")
 			b := newScan(t, mapped, at)
-			if r := b.scan(watch.Options{}); r.New != 2 {
+			if r := b.scanned(false); r.New != 2 {
 				t.Fatalf("the first scan: %+v", r)
 			}
 			swapTable(t, name, "0 "+sectors+" error")
@@ -280,8 +241,8 @@ func TestScanOfAFailingDisk(t *testing.T) {
 			if err := os.WriteFile("/proc/sys/vm/drop_caches", []byte("3"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			r := b.scan(watch.Options{})
-			if r.Verdict.State != disks.Missing || r.Walked {
+			r := b.scanned(false)
+			if r.State != stateMissing || r.Walked {
 				t.Errorf("%+v", r)
 			}
 			if len(r.Absent) != 0 || r.Known != 0 {

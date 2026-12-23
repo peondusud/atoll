@@ -90,7 +90,11 @@ func runMount(configPath string, args []string, stderr io.Writer) (code int) {
 	ended := make(chan error, len(points))
 	for _, p := range points {
 		go func() {
-			err := readonly.Run(ctx, readonly.Options{Config: c, DB: db, Machine: machine, Point: p.path, Writes: p.writes, Ready: ready, Log: log})
+			opts := readonly.Options{Config: c, DB: db, Machine: machine, Point: p.path, Writes: p.writes, Ready: ready, Log: log}
+			err := stageView(&opts)
+			if err == nil {
+				err = readonly.Run(ctx, opts)
+			}
 			cancel()
 			ended <- err
 		}()

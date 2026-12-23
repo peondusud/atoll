@@ -10,9 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // physicalOffset gives where the first byte of a file lies on its device, as filefrag reads it.
@@ -37,7 +34,7 @@ func physicalOffset(t *testing.T, path string) int64 {
 // instead, which TestRepairOnEachDriver covers.
 func TestScrubFindsRot(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	// No settle, so that the pass after the scrub makes the copy again at once.
@@ -71,9 +68,8 @@ func TestScrubFindsRot(t *testing.T) {
 	// version of its file, a conflict, and no rot (racy-conflict, specs.md §16).
 	_, err = b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1, verify_began_ns = ctime_ns + 3600000000000")
 	mustDo(t, err)
-	out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
-	mustDo(t, err)
-	var k, vd *jobs.ScrubDisk
+	out := b.scrub()
+	var k, vd *scrubDisk
 	for i := range out.Disks {
 		switch out.Disks[i].ID {
 		case "k":
@@ -82,7 +78,7 @@ func TestScrubFindsRot(t *testing.T) {
 			vd = &out.Disks[i]
 		}
 	}
-	if k == nil || vd == nil || k.Read != 1 || !slices.Equal(vd.Corrupt, []string{"a.mkv"}) || !slices.Equal(vd.Quarantined, []string{"a.mkv"}) {
+	if k == nil || vd == nil || k.CopiesRead != 1 || !slices.Equal(vd.Corrupt, []string{"a.mkv"}) || !slices.Equal(vd.Quarantined, []string{"a.mkv"}) {
 		t.Fatalf("%+v", out)
 	}
 	if _, err := os.Stat(filepath.Join(at, "media", "a.mkv")); !os.IsNotExist(err) {
