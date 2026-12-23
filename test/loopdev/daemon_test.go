@@ -38,15 +38,27 @@ func runDaemonEvery(t *testing.T, b *passBench, fstab string, every time.Duratio
 // waitPass waits for a pass that has a reason, and gives it.
 func waitPass(t *testing.T, passes <-chan passSeen, why string) passSeen {
 	t.Helper()
+	return waitPassThat(t, passes, "because "+why, func(p *passSeen) bool { return slices.Contains(p.because, why) })
+}
+
+func waitGone(t *testing.T, passes <-chan passSeen, disk string) {
+	t.Helper()
+	waitPassThat(t, passes, "once "+disk+" is gone", func(p *passSeen) bool {
+		return slices.Contains(p.because, becauseGone) || slices.Contains(p.lost, disk)
+	})
+}
+
+func waitPassThat(t *testing.T, passes <-chan passSeen, what string, is func(*passSeen) bool) passSeen {
+	t.Helper()
 	deadline := time.After(60 * time.Second)
 	for {
 		select {
 		case p := <-passes:
-			if slices.Contains(p.because, why) {
+			if is(&p) {
 				return p
 			}
 		case <-deadline:
-			t.Fatalf("no pass because %s", why)
+			t.Fatalf("no pass %s", what)
 		}
 	}
 }
@@ -179,7 +191,7 @@ func TestDaemonRunsForGood(t *testing.T) {
 				t.Errorf("alerts with every disk there: %q", got)
 			}
 			unmountWhenFree(t, at)
-			waitPass(t, passes, becauseGone)
+			waitGone(t, passes, "v")
 			if got := branchesOf(t, pool); !slices.Equal(got, []string{keep}) {
 				t.Errorf("branches without the disk: %v", got)
 			}
@@ -259,7 +271,7 @@ func TestDaemonRemountsAfterAReset(t *testing.T) {
 			// The device goes from under the mount and comes back under another name.
 			must(t, "dmsetup", "rename", m.name, renamed)
 			must(t, "dmsetup", "mknodes")
-			waitPass(t, passes, becauseGone)
+			waitGone(t, passes, "v")
 			back := waitPass(t, passes, becauseBack)
 			if !back.walked("v") {
 				t.Errorf("not walked once back: %+v", back)
@@ -357,7 +369,7 @@ func TestTheDaemonsRemountUnderTheViewOnEachFUSEDriver(t *testing.T) {
 						mustDo(t, syscall.Kill(pid, syscall.SIGKILL))
 					}
 				}
-				waitPass(t, passes, becauseGone)
+				waitGone(t, passes, "v")
 				waitPass(t, passes, becauseBack)
 				stop()
 				// The old process names the device as it was mounted, a new one as the fstab entry names it.

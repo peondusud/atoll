@@ -234,6 +234,7 @@ type passSeen struct {
 	walks   []string
 	whole   bool
 	held    bool
+	lost    []string
 }
 
 func (p passSeen) walked(id string) bool { return p.whole || slices.Contains(p.walks, id) }
@@ -244,6 +245,7 @@ type logLine struct {
 		Because []string  `json:"because"`
 		Walks   *[]string `json:"walks"`
 		Held    bool      `json:"held"`
+		Disk    string    `json:"disk"`
 	} `json:"Attributes"`
 }
 
@@ -267,6 +269,8 @@ func (b *passBench) startDaemon(s stage) *daemonProcess {
 			if l.Attributes.Walks != nil {
 				begun.walks = *l.Attributes.Walks
 			}
+		case "a disk went missing":
+			begun.lost = append(begun.lost, l.Attributes.Disk)
 		case "a pass ended":
 			begun.held = l.Attributes.Held
 			passes <- begun
