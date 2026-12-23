@@ -581,8 +581,13 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id
 		JOIN copies c ON c.disk_id = CASE WHEN v.kind = 'replace' AND o.disk_id IS NOT NULL THEN o.disk_id ELSE v.disk_id END
 			AND c.file_key = CASE WHEN v.kind = 'unlink' THEN v.file_key ELSE o.file_key END
+		JOIN files f ON f.id = c.file_id
 		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
 			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash')
+			AND EXISTS (SELECT 1 FROM view_ops w WHERE w.id < v.id AND w.state = 'done' AND w.taken_ns IS NULL
+				AND w.kind IN ('rename', 'replace')
+				AND (NOT w.folder AND w.lpath = COALESCE(c.old_lpath, f.lpath) OR w.folder
+					AND substr(COALESCE(c.old_lpath, f.lpath), 1, length(w.lpath) + 1) = CAST(w.lpath || x'2f' AS BLOB)))
 			AND NOT EXISTS (SELECT 1 FROM view_ops r JOIN copies k ON k.file_id = c.file_id AND k.disk_id = r.disk_id
 					AND k.file_key = r.file_key
 				WHERE r.id < v.id AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder
