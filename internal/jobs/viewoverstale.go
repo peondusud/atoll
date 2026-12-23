@@ -237,6 +237,13 @@ func (p *pass) savedSince(ctx context.Context, disk string, names []watch.Named)
 		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey && p.keyFiles[disk+"\x00"+w.FileKey] == 0 {
 			continue
 		}
+		decided, err := catalog.GoneSince(ctx, p.db, disk, f.ID, v.AtNS)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if decided {
+			continue
+		}
 		out = append(out, catalog.SavedCopy{FileID: f.ID, AtNS: v.AtNS})
 	}
 	return out, nil

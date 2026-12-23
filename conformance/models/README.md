@@ -1249,6 +1249,17 @@ Now the copy an operation of the view still planned sent to the trash, known by 
 
 A third thing the same day, a plain bug and no flaw of the design (seed 204625, of the seeds 203200 to 209599, in v0.1.1 too): `atoll scan --full` left out of its reads a copy at a name that another file's row on that disk gave too, its own copy gone from there, as one a user moved a film onto. The files that wait for a read of that copy (Rivals, specs.md §15.12) then waited until the next scrub. A full scan leaves out a copy by its file now, not by its name (`notAsTheirRows` in `internal/watch/scan.go`; `TestAFullScanEndsTheWaitForACopyMovedOntoAnother`, `internal/jobs/twonames_test.go`, its full scan failing before).
 
+### Decided once, then again, 2026-12-23: a regression of the two gaps closed on 2026-12-22 and 23
+
+Found by the random test of the passes (seed 272363, the only one of the 6,400 from 267200 that failed), never released: `v0.1.1` and `a06e6e71` do not have it.
+
+1. B/g and B/h are in sync on t1 and t2. Directly on t2, B/h is edited, before the view's gestures or after them.
+2. Through the view, on t1: B/g is renamed onto B/h, B/h is deleted, and a folder is made at B/h.
+3. A pass decides it: B/g is deleted everywhere, and B/h, whose copy on t1 went, is kept with the edit of t2.
+4. The three operations stay open, as the folder stands at the name of a file the catalog holds, and the next pass read them again. With no row of B/h left on t1, the replacement read as one that had left B/h's copies where they were ("Saved over" a file put there directly, `CONFIRM.md` line 320), and as a save no row told of (line 318, below): the edit went to the trash on every disk, its last copy too, `overwritten` or `deleted`.
+
+The remedy, with nothing to choose, as a pass had decided that file: neither rule reads a replacement again once a `copy-gone` event later than it says that a pass decided the file's copy on its disk gone (`catalog.GoneSince`, asked by `jobs.pass.replacedElsewhere` and `jobs.pass.savedSince`). `TestAnEditAPassKeptIsNotReplacedAgainByTheViewsOperationsThatStand` (`internal/jobs/viewdecided_test.go`), failing before, and in part without either half. No model reaches it: no instance of `ViewNames.tla` has a folder made through the view at the name of a file it replaced, then deleted, that a user puts another version at on another disk; its rule (`TookThePlace`) reads no decision made since.
+
 ### Saved over something else, then deleted, 2026-12-22: a gap in the rule of the view's deletion
 
 Found while writing the tests of a gap in flaw 145's remedy (a copy behind swept by the view for another film, above), and in v0.1.1 too; fixed with no question, as specs.md §21.2 already says what a deletion, a rename and a replacement through the view do to a file, and recorded in `CONFIRM.md` (line 318).

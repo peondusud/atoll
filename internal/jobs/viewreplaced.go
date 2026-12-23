@@ -154,6 +154,13 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 		if held || len(left) == 0 {
 			continue
 		}
+		decided, err := catalog.GoneSince(ctx, p.db, v.Disk, f.ID, v.AtNS)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if decided {
+			continue
+		}
 		if out == nil {
 			out = map[int64][]*viewVersion{}
 		}

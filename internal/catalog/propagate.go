@@ -297,6 +297,16 @@ func insertEvent(ctx context.Context, tx *sql.Tx, nowNS int64, level, kind strin
 	return nil
 }
 
+func GoneSince(ctx context.Context, db *sql.DB, disk string, fileID, sinceNS int64) (bool, error) {
+	var gone bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE kind = ? AND ts_ns > ?
+		AND json_extract(data, '$.disk') = ? AND json_extract(data, '$.file') = ?)`, EventCopyGone, sinceNS, disk, fileID).Scan(&gone)
+	if err != nil {
+		return false, fmt.Errorf("events: %w", err)
+	}
+	return gone, nil
+}
+
 // RowChange is what happens to the row of one copy of a file in a decision.
 type RowChange struct {
 	Disk string
