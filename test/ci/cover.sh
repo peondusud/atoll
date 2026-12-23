@@ -53,7 +53,11 @@ failed=()
 start=$SECONDS
 echo "==== the unit tests"
 # 45 minutes, as the race detector has: jobs' tests run past go test's 10 under -coverpkg on a loaded machine.
-"$go" test -timeout 45m -coverpkg=./... -coverprofile="$out/cover.out" ./... || failed+=("the unit tests")
+mapfile -t others < <("$go" list ./... | grep -vxF "$module/internal/jobs")
+"$go" test -timeout 45m -coverpkg=./... -coverprofile="$out/cover.out" "${others[@]}" || failed+=("the unit tests")
+GO="$go" PROFILE="$PWD/$out/jobs.out" bash "$(dirname "$0")/jobs.sh" -coverpkg=./... || failed+=("the unit tests of internal/jobs")
+[ -s "$out/jobs.out" ] && grep -v '^mode:' "$out/jobs.out" >>"$out/cover.out"
+rm -f "$out/jobs.out"
 unit_time=$((SECONDS - start))
 
 start=$SECONDS

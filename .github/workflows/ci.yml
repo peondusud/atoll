@@ -330,7 +330,9 @@ jobs:
           key: go-test-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-test-${{ runner.arch }}-
       # 40 minutes rather than go test's 10: jobs' tests alone ran past 10 on these runners (2026-11-23).
-      - run: go test -timeout 40m ./...
+      - run: |
+          go test -timeout 40m $(go list ./... | grep -v '/internal/jobs$')
+          LIMIT=40m bash test/ci/jobs.sh
       # What the CPU has, whether SVE2, the code zeebo/blake3 takes on it, and its throughput, to the log and the summary.
       - run: bash test/ci/blake3.sh
 
