@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "520aee909b5c0f2d420bda48baa39dd59a9a3d16df3eb0a5492cce2b68f925fc"
+      "sha256": "f5efd6102f31156f621d733c1124acdebbf6505612def279bd1f7c8ee8632e1d"
     },
     {
       "section": "10",
@@ -53,7 +53,7 @@
     {
       "section": "12.4",
       "title": "### 12.4 Placement",
-      "sha256": "2ed568cff08975c7948b35e3682772296f2c44d9dbe801f0b0c804be9e18fcd7"
+      "sha256": "86af7d3c12ccc74ef5cb1c63f02815f5f1aad8a885f36ee0158079a16e33975c"
     },
     {
       "section": "13.3",
@@ -133,7 +133,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "718990daa190ea0114ac2d972a91ddb4a4ae41529bb1871c6542ca7faae3c771"
+      "sha256": "c1b28caaa84d212f92a63763e5cc53679579240f7bec673ee4a72863ed6b2578"
     },
     {
       "section": "15.13",
