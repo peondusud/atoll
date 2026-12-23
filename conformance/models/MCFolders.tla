@@ -6,6 +6,8 @@ EXTENDS Folders
 \* D/x on both disks, D/y on disk 2 alone, which follows the folder; a third file id for a user's new file.
 JobPath == <<<<1, 1>>, <<1, 2>>, <<0, 0>>>>
 JobOn == <<{1, 2}, {2}, {}>>
+OneFileOf3 == <<<<1, 1>>, <<0, 0>>, <<0, 0>>>>
+OneFileOf3On == <<{1, 2}, {}, {}>>
 \* The folder D on both disks.
 DirsD == <<{1}, {1}>>
 

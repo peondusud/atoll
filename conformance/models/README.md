@@ -1328,7 +1328,7 @@ Found by the random test of the passes, seed 451449, reduced to direct acts; in 
 
 With t2's copy of g edited as well, it is the only one in sync, and the view presents nothing at h, neither film. Nothing is deleted. Flaw 99's remedy says what becomes of a file moved onto that name, and nothing said it of one made there. The candidates: (a) **"conflict at the name, for a new file too"**, recommended: the new file joins the film at h, in conflict, both versions kept, the old copy to the trash when the film holds its bytes at h; when it changed, or is the only one in sync, it stays and the film takes its old name back, two files with no conflict; (b) the new file keeps h everywhere, and the film's rename is undone; (c) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 18:44 UTC), in specs.md §15.12 (Rivals) and in the code: `solver.roomOf`, `jobs.pass.decideNewThere`, `watch.ReadUnverified`. Choices of implementation (`CONFIRM.md`, lines 335 to 339). The vectors of `propagation.json` with `new_there`, `TestANewFileAtTheNameOfACopyBehind`, `TestAFileWhoseOldNameAnotherHoldsJoinsItThere`, `TestTheDaemonLeavesTheCopyAtTheNameToRead` and three more (`internal/jobs/newthere_test.go`), and the scenarios `daemon-new-file-at-renamed-name.json` and `daemon-old-name-taken-back.json`, which failed before.
 
-No model has it, and none changes. In `Folders.tla`, the one where a user makes a file at a free name of a disk away while its folder is renamed on another, a file given way to goes to the trash, which that model leaves out, as it does for flaw 99, and a new file with no row at a name another file holds is nothing the model asks for. `Rename.tla` has a user make a file at a free name, and checks what a rename does with it, not what becomes of it after `path-taken`. Neither would have found this one: `TODO.md` keeps it among what the models leave out.
+In the models since the evening of 2026-12-23: `Folders.tla` has the rule (`Room`), a new property, `EventuallyRecorded`, and two instances, `NewFileAtNameLive` and `NewFileAtNameSavedLive` (Folders renamed across disks, below). Until then no model had it: `Folders.tla` asked nothing of a new file with no row at a name another file holds, and `Rename.tla` has a user make a file at a free name and checks what a rename does with it, not what becomes of it after `path-taken`.
 
 ### Flaw 166, 2026-12-23: a folder or a link at the name of one copy holds every change of its file back
 
@@ -1874,13 +1874,14 @@ A model of its own, `Folders.tla` with `MCFolders.tla` (2026-11-23), for what `R
 
 | Invariant | Checks |
 |---|---|
-| `NoUserDataLost` | every version a user wrote is durably at a path of some disk, but for what a user's own action destroyed |
+| `NoUserDataLost` | every version a user wrote is durably at a path of some disk, or in the trash of one (flaw 167's copy behind), but for what a user's own action destroyed |
 | `Inv4_UnknownNeverAbsent` | 4: nothing a walk of a disk gone found is recorded |
 | `Inv7_RenameDurable` | 7: a rename of a file or of a folder, or an exchange, is done only once its names are durable as it left them |
 | `NamesKept` | 15: Atoll never leaves a file or a folder it did not mean to move at a name it gave it; a folder's operation carries what is below it, by design (§15.12) |
 | `RenamesAreUsers` | §15.12: a file takes only a path a user moved one of its copies to, or the latest name a user's folder renames gave its folder, as a file new on a disk that a folder's job carries is read (§15.12, "as a user's rename would be"), never a name a user took back |
 | `OneRowAnObject` | 13 on one disk: no object is the copy of two files |
 | `EventuallyFollowed` | liveness, with fairness: every copy follows its file, no folder job is left, nothing stays planned |
+| `EventuallyRecorded` | liveness, with fairness: every file at a path of a disk has a row there, but while the copy at its file's name was saved over, a modification `Replication.tla` decides (`SavedAtName`) |
 
 Measured on 2026-11-23 with `test/tla/run.sh`, 2 workers, other agents' containers on the machine:
 
@@ -1914,6 +1915,13 @@ Measured on 2026-12-06 with `test/tla/run.sh`, 2 workers, once observation 3's r
 | `FlawFolderBackThenAgain` | pass | flaw 52, closed by its remedy, `crossed-rows`: D/x and D/y on both disks; a user renaming the folder alone, three times; Atoll killed once, a disk lost once | 227,783 | 13 s |
 
 Measured again on 2026-12-06, once flaw 49's remedy, `caught-up-behind`, was what every instance does, a file's target taken from its first moved copy but one caught up with its path (Flaw 49 in Atoll's own view's section, below): every instance of `MCFolders.tla`, `MCNested.tla` and `MCRename.tla` gives what it expects, with the same states but `FlawFolderBackThenAgain`, 211,793, still `RenamesAreUsers`, and `NestedBelow`, 1,083,350 (1,083,470 without the remedy), the 30 in 10 min of TLC, 2 workers. `FlawRenameFileTaken` (4,157 states), `FlawRenameFolderTaken` (22,994) and `SwapDirsTmp` (282,718) give the same with the remedy or without it, other counts than their tables give, which earlier changes left.
+
+Measured on 2026-12-23 with `test/tla/run.sh`, 2 workers, once flaw 167's remedy was what every instance does (above); every instance above gives what it expects, with the same states but `FolderJob`, 1,452,419 (1,456,778 before), as a file saved over a copy behind has no row of its own any more (Modelling mistakes, below), and `SwapDirsTmp`, 282,728, which moves from run to run:
+
+| Instance | Expects | What it explores | States | Time |
+|---|---|---|---|---|
+| `NewFileAtNameLive` | pass | liveness, flaw 167: D/x on both disks; a user moves it to D/y on either disk, and makes a file at a free name on either; Atoll killed once, a disk lost once: the copy behind goes to the trash and the new file joins its film | 59,812 | 13 s |
+| `NewFileAtNameSavedLive` | pass | the same with a save on either disk as well, none killed nor lost: the film takes its old name back when the copy behind changed. `EventuallyRecorded` alone, as no pass of this module takes a save in; and without `NamesKept`, as a save and a new file, both right between two steps of one rename, leave the save no name to be put back to, which specs.md §17.2's table resolves | 20,604 | 7 s |
 
 ### The swap through `tmp/` on a disk that cannot exchange two names
 
@@ -1994,6 +2002,8 @@ Remedies checked on 2026-12-06, each in a copy of the instances not kept. (a), o
 - `RenamesAreUsers` read as Atoll's a file a user saved into a folder on a disk whose job then carried it to the folder's new name (1,434,452 states), which §15.12 reads "as a user's rename would be": it now takes the latest name a user gave the file's folder as a user's move, and so still finds flaw 16, whose user took that name back.
 - An invariant of two rows at one place, once nothing is planned, which the first run of `Exchange` broke (231,441 states) on a trace that the next walk resolves as a user's own swap would: dropped, observation 3 below.
 
+- A file saved over a copy behind, at the copy's old name, got a row of its own there, where the code reads the copy `replaced` and gives the name no other row: found on 2026-12-23, as `NewFileAtNameSavedLive` passed without the half of flaw 167's remedy it is about. No instance written before reached it, each with no file id left for that row.
+
 ### Observation 3: an exchange resolved half way leaves two rows at one place
 
 Not a flaw, for the maintainer: an exchange stopped once made and before its two commits (Atoll killed, or a disk lost), then resolved one operation at a time by the table of §17.2, where a user has deleted, saved or swapped one of the two names meanwhile, finishes one rename and undoes the other, whose row stays at the place the first one's copy now holds; or with only the first operation journaled and a user making the same swap by hand, the first finishes. §17.2 says "No row is ever said to be at a name it is not at". The next walk reads that row's copy gone with its `old_lpath`, a name the file had left: Kept, the file copied back to that disk, or with a file saved at its name a `conflict`, every version kept, as a user's own swap of the two names would read. A temporary test of the code (not kept) showed it: two rows of a disk at one place after the reprise, then the deletion Kept and the save a conflict. A remedy, if one is wanted: a rename whose source holds the copy of the other operation of its exchange, which only the exchange put there, finishes too, its row at its target.
@@ -2004,9 +2014,11 @@ Each taken out on its own, in a copy of the module not kept: the put-back of fla
 
 Each flaw's remedy taken out, in a copy of the module not kept (2026-12-13), its `Flaw*` instance finds its flaw again: `FlawFolderBackThenAgain`, `crossed-rows` out, `RenamesAreUsers` (211,795 states, flaw 52); the module's three other `Flaw*` instances are named above.
 
+Flaw 167's remedy, each half taken out on its own (2026-12-23): the copy behind sent to the trash, `liveness` in both of its instances (56,011 and 18,784 states); the film taking its old name back, `liveness` in `NewFileAtNameSavedLive` (20,250).
+
 ### What it leaves out
 
-The content beyond a version (edits, modifications and conflicts are `Replication.tla`'s); the trash (a copy gone has its row go: Kept); refused names and NTFS's names and collisions, a disk outside `ExDisks` only lacking the exchange and swapping through `tmp/` instead, whose making is left out (it is there); the link variant of the swap's moves on ntfs-3g and lowntfs-3g (the unit tests of `internal/ops` and `internal/jobs` stop it between each `link` and its `unlink`); folders below folders, and so a folder renamed inside another and a folder's operation landing below its own old name (refused names and folders below folders are `Nested.tla`'s, below); a folder's mode and Atoll's own empty folders (`Rename.tla`'s); `mkdir`'s steps; the guards and the debounce (everything is due); the link variant of a move; a copy moved to two targets by two disks; two files moved to one name that no file holds, each on its own disk, rivals (§15.12, flaw 98), whose one file in conflict there and whose trash this model has not, so that no user's change makes them (`RivalsIn`); more than two disks; the time of folders.
+The content beyond a version (edits, modifications and conflicts are `Replication.tla`'s); the trash (a copy gone has its row go: Kept) but for flaw 167's copy behind; refused names and NTFS's names and collisions, a disk outside `ExDisks` only lacking the exchange and swapping through `tmp/` instead, whose making is left out (it is there); the link variant of the swap's moves on ntfs-3g and lowntfs-3g (the unit tests of `internal/ops` and `internal/jobs` stop it between each `link` and its `unlink`); folders below folders, and so a folder renamed inside another and a folder's operation landing below its own old name (refused names and folders below folders are `Nested.tla`'s, below); a folder's mode and Atoll's own empty folders (`Rename.tla`'s); `mkdir`'s steps; the guards and the debounce (everything is due); the link variant of a move; a copy moved to two targets by two disks; two files moved to one name that no file holds, each on its own disk, rivals (§15.12, flaw 98), whose one file in conflict there and whose trash this model has not, so that no user's change makes them (`RivalsIn`); more than two disks; the time of folders.
 
 ## The view's move of a file out of space: ViewMove.tla
 
