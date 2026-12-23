@@ -209,11 +209,19 @@ type realDir struct {
 
 // OpenDir opens a folder given by a path whose last component is no symlink.
 func OpenDir(path string) (Dir, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	folder, err := openFolderAt(unix.AT_FDCWD, path)
 	if err != nil {
-		return nil, fmt.Errorf("open %q: %w", path, err)
+		return nil, err
 	}
-	return &realDir{file: os.NewFile(uintptr(fd), path)}, nil
+	return folder, nil
+}
+
+func openFolderAt(at int, name string) (*realDir, error) {
+	fd, err := unix.Openat(at, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open %q: %w", name, err)
+	}
+	return &realDir{file: os.NewFile(uintptr(fd), name)}, nil
 }
 
 func (d *realDir) fd() int {
@@ -244,32 +252,11 @@ func (d *realDir) Stat(name string) (Stat, error) {
 	if err != nil {
 		return Stat{}, err
 	}
-	// ntfs-3g and lowntfs-3g expose none through statx, and hold it in an attribute (specs.md §7).
-	if !st.HasBirth && st.Kind != KindSymlink {
-		if err := d.readCreationXattr(name, &st); err != nil {
-			return Stat{}, err
-		}
-	}
-	return st, nil
-}
-
-// readCreationXattr goes through /proc, as a handle on a folder takes no name for this call, and
-// so the path stays short however deep the folder is. A file with no such attribute has no
-// creation time; any other error says nothing, and is the caller's to judge.
-func (d *realDir) readCreationXattr(name string, st *Stat) error {
-	path := "/proc/self/fd/" + strconv.Itoa(d.fd()) + "/" + name
-	var raw [8]byte
-	n, err := unix.Lgetxattr(path, "system.ntfs_crtime", raw[:])
-	switch {
-	case errors.Is(err, unix.ENODATA), errors.Is(err, unix.ENOTSUP):
-		return nil
-	case err != nil:
-		return fmt.Errorf("creation time of %q: %w", name, err)
-	case n != len(raw):
-		return nil
-	}
-	st.Birth, st.HasBirth = FileTime(binary.LittleEndian.Uint64(raw[:])), true
-	return nil
+	// Through /proc, as a handle on a folder takes no name for this call, and so the path stays short however deep the
+	// folder is.
+	return withCreation(&st, name, func(attr string, value []byte) (int, error) {
+		return unix.Lgetxattr("/proc/self/fd/"+strconv.Itoa(d.fd())+"/"+name, attr, value)
+	})
 }
 
 // statxBirth looks at what a handle leads to, as a look by its name does: where statx gives no creation time, as on
@@ -279,21 +266,34 @@ func (d *realDir) readCreationXattr(name string, st *Stat) error {
 // with O_PATH takes no call on its attributes.
 func statxBirth(fd int, name string) (Stat, error) {
 	st, err := statx(fd, "", unix.AT_EMPTY_PATH)
-	if err != nil || st.HasBirth || st.Kind == KindSymlink {
-		return st, err
+	if err != nil {
+		return Stat{}, err
+	}
+	return withCreation(&st, name, func(attr string, value []byte) (int, error) {
+		return unix.Getxattr("/proc/self/fd/"+strconv.Itoa(fd), attr, value)
+	})
+}
+
+// withCreation gives what a look found, with the creation time ntfs-3g and lowntfs-3g hold in an attribute where statx
+// gave none. A file with no such attribute has no creation time; any other error says nothing, and is the caller's to
+// judge.
+func withCreation(st *Stat, name string, read func(attr string, value []byte) (int, error)) (Stat, error) {
+	if st.HasBirth || st.Kind == KindSymlink {
+		return *st, nil
 	}
 	var raw [8]byte
-	n, err := unix.Getxattr("/proc/self/fd/"+strconv.Itoa(fd), "system.ntfs_crtime", raw[:])
+	n, err := read("system.ntfs_crtime", raw[:])
 	switch {
 	case errors.Is(err, unix.ENODATA), errors.Is(err, unix.ENOTSUP):
-		return st, nil
+		return *st, nil
 	case err != nil:
 		return Stat{}, fmt.Errorf("creation time of %q: %w", name, err)
 	case n != len(raw):
-		return st, nil
+		return *st, nil
 	}
-	st.Birth, st.HasBirth = FileTime(binary.LittleEndian.Uint64(raw[:])), true
-	return st, nil
+	out := *st
+	out.Birth, out.HasBirth = FileTime(binary.LittleEndian.Uint64(raw[:])), true
+	return out, nil
 }
 
 // FileTime turns an NTFS FILETIME, 100 ns units since 1601-01-01 UTC, into a time since the Unix
@@ -310,11 +310,11 @@ func FileTime(units uint64) Time {
 }
 
 func (d *realDir) OpenDir(name string) (Dir, error) {
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	folder, err := openFolderAt(d.fd(), name)
 	if err != nil {
-		return nil, fmt.Errorf("open %q: %w", name, err)
+		return nil, err
 	}
-	return &realDir{file: os.NewFile(uintptr(fd), name)}, nil
+	return folder, nil
 }
 
 // noOtherAt refuses a name of a folder that a look, which follows no link, finds to be a FIFO, a socket or a device
@@ -354,18 +354,26 @@ func (d *realDir) OpenFile(name string) (File, error) {
 }
 
 func (d *realDir) ReadLink(name string) (string, error) {
+	target, err := readWhole(func(buf []byte) (int, error) { return unix.Readlinkat(d.fd(), name, buf) })
+	switch {
+	case errors.Is(err, unix.EINVAL):
+		// What readlink says of a name that is no symbolic link: it was one when it was looked at.
+		return "", fmt.Errorf("read link %q: %w: %w", name, ErrNotALink, err)
+	case err != nil:
+		return "", fmt.Errorf("read link %q: %w", name, err)
+	}
+	return string(target), nil
+}
+
+func readWhole(read func([]byte) (int, error)) ([]byte, error) {
 	for size := 4096; ; size *= 2 {
 		buf := make([]byte, size)
-		n, err := unix.Readlinkat(d.fd(), name, buf)
-		if errors.Is(err, unix.EINVAL) {
-			// What readlink says of a name that is no symbolic link: it was one when it was looked at.
-			return "", fmt.Errorf("read link %q: %w: %w", name, ErrNotALink, err)
-		}
+		n, err := read(buf)
 		if err != nil {
-			return "", fmt.Errorf("read link %q: %w", name, err)
+			return nil, err
 		}
 		if n < size {
-			return string(buf[:n]), nil
+			return buf[:n], nil
 		}
 	}
 }
@@ -386,20 +394,19 @@ var ErrNotNew = errors.New("not the folder just made")
 // and a folder put there in its place would change owner. A folder just made holds nothing, so one that does is not
 // it.
 func (d *realDir) Adopt(name string, like *Stat) error {
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	folder, err := openFolderAt(d.fd(), name)
 	if err != nil {
-		return fmt.Errorf("adopt %q: %w", name, err)
+		return fmt.Errorf("adopt: %w", err)
 	}
-	folder := os.NewFile(uintptr(fd), name)
 	defer func() { _ = folder.Close() }()
-	switch held, err := folder.Readdirnames(1); {
+	switch held, err := folder.file.Readdirnames(1); {
 	case len(held) > 0:
 		return fmt.Errorf("adopt %q: %w", name, ErrNotNew)
 	case err != nil && !errors.Is(err, io.EOF):
 		return fmt.Errorf("adopt %q: %w", name, err)
 	}
-	owner := unix.Fchown(fd, int(like.Uid), int(like.Gid))
-	mode := unix.Fchmod(fd, like.Mode)
+	owner := unix.Fchown(folder.fd(), int(like.Uid), int(like.Gid))
+	mode := unix.Fchmod(folder.fd(), like.Mode)
 	if err := errors.Join(owner, mode); err != nil {
 		return fmt.Errorf("adopt %q: %w", name, err)
 	}
@@ -1100,13 +1107,11 @@ func MkdirAllClosed(path string) error {
 		case err != nil:
 			return fmt.Errorf("make folder %q: %w", missing[i], err)
 		}
-		fd, err := unix.Open(missing[i], unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		made, err := openFolderAt(unix.AT_FDCWD, missing[i])
 		if err != nil {
-			return fmt.Errorf("make folder %q: %w", missing[i], err)
+			return fmt.Errorf("make folder: %w", err)
 		}
-		err = unix.Fchmod(fd, closedFolder)
-		_ = unix.Close(fd)
-		if err != nil {
+		if err := errors.Join(unix.Fchmod(made.fd(), closedFolder), made.Close()); err != nil {
 			return fmt.Errorf("make folder %q: %w", missing[i], err)
 		}
 	}
@@ -1121,11 +1126,7 @@ func CreateClosed(path string) error {
 	if err != nil {
 		return fmt.Errorf("create %q: %w", path, err)
 	}
-	err = unix.Fchmod(fd, closedFile)
-	if cerr := unix.Close(fd); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := errors.Join(unix.Fchmod(fd, closedFile), unix.Close(fd)); err != nil {
 		return fmt.Errorf("create %q: %w", path, err)
 	}
 	return nil

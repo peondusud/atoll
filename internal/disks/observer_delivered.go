@@ -36,7 +36,7 @@ type machine struct {
 // $LogFile and the marker there: what is mounted there next is another mount, whatever id the kernel gives it.
 func (m machine) Mount(mount string) MountSeen {
 	seen := lookAtMount(mount)
-	if seen.Path != PathOK || seen.Entry == nil || seen.Entry.MountPoint != mount {
+	if seen.Entry == nil || seen.Entry.MountPoint != mount {
 		m.hiberfil.forget(mount)
 		m.logFile.forget(mount)
 		m.marker.forget(mount)

@@ -23,15 +23,15 @@ type PathInfo struct {
 // StatPath asks statx about a path, without following a last symlink. It fails on a kernel older
 // than Linux 5.8, which gives no mount id: a check that cannot ask must not conclude anything.
 func StatPath(path string) (PathInfo, error) {
-	var st unix.Statx_t
-	err := unix.Statx(unix.AT_FDCWD, path, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_TYPE|unix.STATX_INO|unix.STATX_MNT_ID, &st)
+	st, err := statx(unix.AT_FDCWD, path, unix.AT_SYMLINK_NOFOLLOW)
 	if err != nil {
-		return PathInfo{}, fmt.Errorf("statx %q: %w", path, err)
+		return PathInfo{}, err
 	}
-	if st.Mask&unix.STATX_MNT_ID == 0 {
-		return PathInfo{}, fmt.Errorf("statx %q: this kernel gives no mount id: Atoll needs Linux 5.8 or later", path)
-	}
-	return PathInfo{MountID: st.Mnt_id, Dev: unix.Mkdev(st.Dev_major, st.Dev_minor), IsDir: st.Mode&unix.S_IFMT == unix.S_IFDIR, Ino: st.Ino}, nil
+	return PathInfo{MountID: st.MountID, Dev: st.Dev, IsDir: st.Kind == KindDir, Ino: st.Ino}, nil
+}
+
+func isBlockDevice(mode uint32) bool {
+	return mode&unix.S_IFMT == unix.S_IFBLK
 }
 
 // UniqueMountID gives the id of the mount a path leads to, without following a last symlink, that no other mount is
@@ -127,7 +127,7 @@ func ReadBlockHeadDirect(path string) (head BlockHead, err error) {
 	if err := unix.Fstat(int(file.Fd()), &st); err != nil {
 		return BlockHead{}, fmt.Errorf("device %q: %w", path, err)
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFBLK {
+	if !isBlockDevice(st.Mode) {
 		return BlockHead{}, fmt.Errorf("device %q: %w", path, ErrNotBlockDevice)
 	}
 	// O_DIRECT needs an aligned buffer, and an anonymous mapping is aligned to a page.
@@ -164,7 +164,7 @@ func ReadBlockHead(path string, size int) (BlockHead, error) {
 	if err := unix.Fstat(int(file.Fd()), &st); err != nil {
 		return BlockHead{}, fmt.Errorf("device %q: %w", path, err)
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFBLK {
+	if !isBlockDevice(st.Mode) {
 		return BlockHead{}, fmt.Errorf("device %q: %w", path, ErrNotBlockDevice)
 	}
 	data := make([]byte, size)

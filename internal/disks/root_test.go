@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/fsx"
 )
 
 // TestLookAtRoot uses real folders of one filesystem. Another mount and a folder that answers in
@@ -49,5 +51,31 @@ func TestLookAtRoot(t *testing.T) {
 	}
 	if got := lookAtRoot(filepath.Join(top, "absent"), "media"); got.Folder != FolderIOError {
 		t.Errorf("no mount path: got %s: the path that vanished after question 1 says nothing about the root", got.Folder)
+	}
+}
+
+func TestARootAnswersInTheOtherCaseWhenOneInodeOfOneMountDoes(t *testing.T) {
+	top := t.TempDir()
+	if err := os.WriteFile(filepath.Join(top, "media"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(top, "media"), filepath.Join(top, "MEDIA")); err != nil {
+		t.Skip(err)
+	}
+	info, err := fsx.StatPath(filepath.Join(top, "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !answersOtherCase(top, "media", info) {
+		t.Error("one inode under both names: no answer in the other case")
+	}
+	info.MountID++
+	if answersOtherCase(top, "media", info) {
+		t.Error("another mount's answer taken for the root's")
+	}
+	info.MountID--
+	info.Ino++
+	if answersOtherCase(top, "media", info) {
+		t.Error("another inode's answer taken for the root's")
 	}
 }

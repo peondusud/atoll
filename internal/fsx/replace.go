@@ -82,10 +82,7 @@ func writeSynced(path string, data []byte, like os.FileInfo) (name string, err e
 	}
 	name = f.Name()
 	defer func() {
-		if closeErr := f.Close(); err == nil && closeErr != nil {
-			err = fmt.Errorf("%s: %w", name, closeErr)
-		}
-		if err != nil {
+		if err = errors.Join(err, f.Close()); err != nil {
 			_ = os.Remove(name)
 		}
 	}()
@@ -128,7 +125,7 @@ func RenameFile(from, to string) error {
 // taken is an error that is os.ErrExist.
 func RenameFileNoReplace(from, to string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
-	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+	if IsFlagRefused(err) {
 		if err = unix.Link(from, to); err == nil {
 			err = unix.Unlink(from)
 		}

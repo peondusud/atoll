@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
-	"slices"
 
 	"github.com/peondusud/atoll/internal/fsx"
 )
@@ -44,7 +43,6 @@ const (
 	logBlock          = 512        // NTFS_BLOCK_SIZE, the sector an update sequence protects
 	logPageSize       = 4096       // DefaultLogPageSize
 	logMinRecordPages = 48         // MinLogRecordPages
-	logMaxSize        = 1 << 32    // MaxLogFileSize
 	logHeaderEnd      = 30         // the restart page header, up to its update sequence number
 	logAreaSize       = 48         // a restart area
 	logClientSize     = 160        // a client record
@@ -56,14 +54,12 @@ const (
 // errPastRead says that a restart page runs past what a read gave.
 var errPastRead = errors.New("past what was read")
 
-// restartPage is a restart page that holds: its LSN, its system page with its update sequence applied, and where its
-// restart area lies in it.
+// restartPage is a restart page that holds: its LSN and its restart area.
 type restartPage struct {
-	lsn          int64
-	page         []byte
-	area         int
-	major, minor int16
-	torn         bool
+	lsn   int64
+	area  []byte
+	major int16
+	torn  bool
 }
 
 // JournalOf says what $LogFile says, from the first bytes a read gave and the file's size, by the rules of ntfs-3g
@@ -73,18 +69,17 @@ type restartPage struct {
 // ntfs-3g checks it, and of two the newer by LSN counts. Where it reads less than ntfs-3g, it says less: a restart page
 // past what was read makes it invalid. The note says why, for a journal that is not empty or clean.
 func JournalOf(size int64, head []byte) (Journal, string) {
-	rounded := min(size, logMaxSize) &^ (logPageSize - 1)
-	if rounded < 2*logPageSize || (rounded-2*logPageSize)/logPageSize < logMinRecordPages {
+	if size < (2+logMinRecordPages)*logPageSize {
 		return JournalInvalid, fmt.Sprintf("it holds %d bytes, too few for two restart pages and %d log pages", size, logMinRecordPages)
 	}
-	if want := min(rounded, LogFileHead); int64(len(head)) < want {
-		return JournalInvalid, fmt.Sprintf("a read of its first %d bytes gave %d", want, len(head))
+	if len(head) < LogFileHead {
+		return JournalInvalid, fmt.Sprintf("a read of its first %d bytes gave %d", LogFileHead, len(head))
 	}
 	empty := true
 	var first, second *restartPage
 	refused := ""
 scan:
-	for pos := int64(0); pos < rounded && pos+logBlock <= int64(len(head)); pos = nextRestartPosition(pos) {
+	for pos := int64(0); pos < LogFileHead; pos = nextRestartPosition(pos) {
 		magic := binary.LittleEndian.Uint32(head[pos:])
 		switch {
 		case magic != logEmptyMagic:
@@ -127,13 +122,13 @@ scan:
 	if second != nil && second.lsn > first.lsn {
 		p = second
 	}
-	inUse, flags := le16(p.page, p.area+12), le16(p.page, p.area+14)
+	inUse, flags := le16(p.area, 12), le16(p.area, 14)
 	switch {
 	case p.torn:
 		return JournalInvalid, "its newer restart page is torn, as a write that did not finish leaves it"
 	case inUse != logNoClient && flags&logVolumeIsClean == 0:
 		return JournalUnclean, fmt.Sprintf("its restart area has client %d in use, and the volume is not marked clean", inUse)
-	case p.major == 2 && p.minor == 0:
+	case p.major == 2:
 		return JournalVersion2, "its restart page is of version 2.0"
 	default:
 		return JournalClean, ""
@@ -153,8 +148,8 @@ func nextRestartPosition(pos int64) int64 {
 	return pos << 1
 }
 
-// loadRestartPage checks the restart page at pos as ntfs-3g's ntfs_check_and_load_restart_page does, and gives it with
-// its update sequence applied. size is the file's.
+// loadRestartPage checks the restart page at pos as ntfs-3g's ntfs_check_and_load_restart_page does. size is the
+// file's.
 func loadRestartPage(head []byte, pos, size int64) (*restartPage, error) {
 	rp := head[pos : pos+logBlock]
 	system, logPage := int64(binary.LittleEndian.Uint32(rp[16:])), int64(binary.LittleEndian.Uint32(rp[20:]))
@@ -173,14 +168,13 @@ func loadRestartPage(head []byte, pos, size int64) (*restartPage, error) {
 	hasUSA := !chkd || usaCount != 0
 	areaMin := logHeaderEnd
 	if hasUSA {
-		end := usaAt + 2*usaCount
-		if int64(usaCount) != 1+system/logBlock || usaAt < logHeaderEnd || end > logBlock-2 {
+		if int64(usaCount) != 1+system/logBlock || usaAt < logHeaderEnd {
 			return nil, fmt.Errorf("an update sequence of %d at %d", usaCount, usaAt)
 		}
-		areaMin = end
+		areaMin = usaAt + 2*usaCount
 	}
 	at := le16(rp, 24)
-	if at&7 != 0 || at < areaMin || int64(at) > system {
+	if at&7 != 0 || at < areaMin {
 		return nil, fmt.Errorf("a restart area at %d", at)
 	}
 	if !chkd && binary.LittleEndian.Uint64(rp[8:]) != 0 {
@@ -195,14 +189,14 @@ func loadRestartPage(head []byte, pos, size int64) (*restartPage, error) {
 	if pos+system > int64(len(head)) {
 		return nil, fmt.Errorf("a restart page of %d bytes at %d: %w", system, pos, errPastRead)
 	}
-	page := slices.Clone(head[pos : pos+system])
-	area := rp[at:]
-	torn := hasUSA && !applyUpdateSequence(page, usaAt, usaCount)
+	page := head[pos : pos+system]
+	area := page[at:]
+	torn := hasUSA && !isWhole(page, usaAt)
 	if torn && at+le16(area, 20) > logBlock-2 {
 		return nil, errors.New("torn past its first sector, where its restart area runs")
 	}
 	if !chkd && le16(area, 12) != logNoClient {
-		if err := checkClients(page, at, system); err != nil {
+		if err := checkClients(area); err != nil {
 			return nil, err
 		}
 	}
@@ -210,7 +204,7 @@ func loadRestartPage(head []byte, pos, size int64) (*restartPage, error) {
 	if chkd {
 		lsn = int64(binary.LittleEndian.Uint64(rp[8:]))
 	}
-	return &restartPage{lsn: lsn, page: page, area: at, major: major, minor: minor, torn: torn}, nil
+	return &restartPage{lsn: lsn, area: area, major: major, torn: torn}, nil
 }
 
 // checkRestartArea checks a restart area as ntfs-3g's ntfs_check_restart_area does: whatever it holds before its
@@ -227,7 +221,7 @@ func checkRestartArea(rp []byte, at int, system int64) error {
 	}
 	clients, length := le16(area, 8), le16(area, 20)
 	need := clientsAt + clients*logClientSize
-	if int64(at+need) > system || int64(at+length) > system || need > length {
+	if int64(at+length) > system || need > length {
 		return fmt.Errorf("a restart area of %d bytes, for %d clients", length, clients)
 	}
 	free, inUse := le16(area, 10), le16(area, 12)
@@ -244,49 +238,30 @@ func checkRestartArea(rp []byte, at int, system int64) error {
 	return nil
 }
 
-// applyUpdateSequence undoes what a write of a multi-sector record does: the last two bytes of each sector must be the
-// update number, and take back what the array kept of them. A sector that ends otherwise was torn, and then nothing is
-// changed, as ntfs-3g's ntfs_mst_post_read_fixup changes nothing. An array at an odd offset is taken for torn too.
-func applyUpdateSequence(page []byte, at, count int) bool {
-	sectors := len(page) / logBlock
-	if at&1 != 0 || count-1 != sectors || at+2*count > len(page) {
-		return false
-	}
+func isWhole(page []byte, at int) bool {
 	number := [2]byte(page[at : at+2])
-	for i := range sectors {
-		if end := (i+1)*logBlock - 2; [2]byte(page[end:end+2]) != number {
+	for end := logBlock; end <= len(page); end += logBlock {
+		if [2]byte(page[end-2:end]) != number {
 			return false
 		}
 	}
-	for i := range sectors {
-		end := (i+1)*logBlock - 2
-		copy(page[end:end+2], page[at+2+2*i:at+4+2*i])
-	}
-	return true
+	return at&1 == 0
 }
 
 // checkClients checks the client array of a restart page that has a client in use, as ntfs-3g's
-// ntfs_check_log_client_array does: the free list, then the list in use, each client within the array and the page,
-// the first of a list with none before it, and no more of them in all than the array holds, so that a loop ends.
-func checkClients(page []byte, at int, system int64) error {
-	area := page[at:]
-	base := at + le16(area, 22)
-	if int64(at+logAreaSize) > system || int64(base) >= system {
-		return errors.New("a client array past its page")
-	}
+// ntfs_check_log_client_array does: the free list, then the list in use, each client within the array, the first of a
+// list with none before it, and no more of them in all than the array holds, so that a loop ends.
+func checkClients(area []byte) error {
 	clients := le16(area, 8)
 	left := clients
 	for _, idx := range []int{le16(area, 10), le16(area, 12)} {
 		for first := true; idx != logNoClient; first = false {
-			client := base + idx*logClientSize
-			if left == 0 || idx >= clients || int64(client+logClientSize) > system {
-				return errors.New("a client array that is corrupt")
-			}
-			if first && le16(page, client+16) != logNoClient {
+			client := le16(area, 22) + idx*logClientSize
+			if left == 0 || idx >= clients || first && le16(area, client+16) != logNoClient {
 				return errors.New("a client array that is corrupt")
 			}
 			left--
-			idx = le16(page, client+18)
+			idx = le16(area, client+18)
 		}
 	}
 	return nil

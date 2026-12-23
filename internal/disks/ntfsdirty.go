@@ -48,16 +48,13 @@ func NTFSDirty(read func(off int64, n int) ([]byte, error)) (bool, error) {
 		}
 		perCluster = 1 << power
 	}
-	if perCluster <= 0 || bits.OnesCount64(uint64(perCluster)) != 1 || perCluster > 1<<12 {
+	if bits.OnesCount64(uint64(perCluster)) != 1 {
 		return false, fmt.Errorf("%w: %d sectors a cluster", ErrNotNTFS, perCluster)
 	}
 	cluster := sector * perCluster
 	record := int64(0)
 	// As an integer of its own width, -128 is its own opposite, and would pass for a small power.
 	if n := int(int8(boot[0x40])); n < 0 {
-		if -n > 20 {
-			return false, fmt.Errorf("%w: a record of 2^%d bytes", ErrNotNTFS, -n)
-		}
 		record = 1 << -n
 	} else {
 		record = int64(n) * cluster

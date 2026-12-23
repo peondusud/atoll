@@ -23,6 +23,12 @@
     {"note": "fixed format, another sense: the information field says nothing of the device", "sense": "700001005040000a00000000290000000000", "mode": null},
     {"note": "refused: illegal request, invalid command operation code, as a bridge with no pass-through answers", "sense": "700005000040000a00000000200000000000", "mode": null},
     {"note": "no sense at all, as when the command was ignored", "sense": "", "mode": null},
-    {"note": "a deferred error is not this command's answer", "sense": "7301001d0000000e090c000000000000000000004050", "mode": null}
+    {"note": "a deferred error is not this command's answer", "sense": "7301001d0000000e090c000000000000000000004050", "mode": null},
+    {"note": "another descriptor of 12 bytes first, then the ATA return", "sense": "7201001d0000001c8b0c000000000000000000000000090c000000410000000000004050", "mode": "spinning"},
+    {"note": "an ATA return descriptor of the wrong length first, then a whole one", "sense": "7201001d000000120902ffff090c000000410000000000004050", "mode": "spinning"},
+    {"note": "one byte left after the last descriptor, which begins none", "sense": "7201001d0000000480010009", "mode": null},
+    {"note": "descriptor format cut before its length", "sense": "7201001d000000", "mode": null},
+    {"note": "fixed format of 14 bytes, the least that says ATA pass-through information is available", "sense": "700001005000410000000000001d", "mode": "spinning"},
+    {"note": "fixed format of 13 bytes, cut before what says so", "sense": "70000100500041000000000000", "mode": null}
   ]
 }
