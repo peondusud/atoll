@@ -1162,7 +1162,8 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 // row says; on each of these disks it has no copy, or one behind, as its row says, that a read verified and that is not
 // stale. A copy behind goes to the trash only once a read verified one at the name too, so that its bytes are there:
 // until then, the files that moved there wait for the name, as before, a copy a user moved there being read again first
-// (flaw 99). Nor does one the view deleted or replaced there take any in while a copy of it is still to go to the trash
+// (flaw 99). One in conflict keeps every version it holds, a copy behind among them, and gives no way for it.
+// Nor does one the view deleted or replaced there take any in while a copy of it is still to go to the trash
 // (Leaving): the file renamed onto it would otherwise be decided its rival after a fault, a disk lost or a stop between
 // the two, and its own copies go to the trash, not to the new name.
 func givesWay(h *PropFile, disks []string) bool {
@@ -1178,7 +1179,7 @@ func givesWay(h *PropFile, disks []string) bool {
 		})
 	}
 	behind := slices.ContainsFunc(h.Copies, func(c PropCopy) bool { return slices.Contains(disks, c.Disk) })
-	if !atName(behind) {
+	if !atName(behind) || behind && h.State == StateConflict {
 		return false
 	}
 	return !slices.ContainsFunc(h.Copies, func(c PropCopy) bool {

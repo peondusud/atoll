@@ -1433,6 +1433,8 @@ Nothing is lost. The candidates: (a) **"the conflict takes in"**, recommended: a
 
 No model needs a change: `Folders.tla` and `Nested.tla` leave conflicts out, and `Replication.tla` and `Conflicts.tla` move no file onto another's name.
 
+On 2026-12-23, seed 440855 showed a gap in it: a holder in conflict with a copy behind on the disk the file moved on gave way too, so that the copies left of that file went to the trash, while the copy behind never did, nothing of a file in conflict going there (`jobs.pass.jobStands`). The file was then at a name where the view presents another, its versions elsewhere in the trash, until the conflict was resolved. A holder in conflict keeps its copy behind and gives no way there; the file waits, its copies left where they are (`solver.givesWay`; specs.md §15.12, Rivals; `CONFIRM.md`, line 334; `internal/jobs/conflictbehind_test.go`, a vector of `propagation.json`). No model needs a change, for the same reason.
+
 ### Flaw 156, 2026-12-21: the journal names the wrong file a save through the view replaced
 
 Found by the random test of the passes (seeds 90150 and 90446), a regression of flaw 148's remedy as first built, never released. The journal of a replacement names the file the view presented at its name (`view_ops.presented_id`), which the view read along its operations before it. Two forms name the wrong one:
