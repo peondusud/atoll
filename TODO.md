@@ -2,10 +2,10 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-23, about 20:30 UTC)
+## Where things stand (2026-12-23, about 21:50 UTC)
 
-- **Branches.** Pull request #44 is merged since 15:55 UTC: `origin/main` is `20f98780`, whose CI run was cancelled by its `cover` job alone, cut at 45 minutes, no test failing (`fa26efc4` splits those tests); the next push to `main` or a dispatch must pass before a release tag. `origin/beta` is `8a08ac0f`; `beta` holds the next batch on top of it, not pushed yet: flaws 164 to 167 and the gaps found beside them (`CONFIRM.md`, lines 324 to 342), the tests of `catalog`, `cmd/atoll`, `disks` and `fsx`, and items 1 to 3 of phase 2c.
-- **The next push** goes to a new pull request, a draft: that whole batch, once the full local check (race, lint, conformance and integration) and the loop-device tests in qemu pass on its head.
+- **Branches.** Pull request #45, a draft, holds flaws 164 to 167 with the gaps found beside them, the tests of `catalog`, `cmd/atoll`, `disks` and `fsx`, and items 1 to 3 of phase 2c. `origin/beta` is `5a95bf9e`, pushed at 21:44 UTC once its full local check passed; its CI runs. `origin/main` is `20f98780`, whose CI run was cancelled by its `cover` job alone, cut at 45 minutes, no test failing (`fa26efc4` splits those tests): the next push to `main` or a dispatch must pass before a release tag.
+- **The next push**: what `beta` holds past it, a vector and the model of flaw 167 (`conformance/models/Folders.tla`), once checked. The pull request leaves its draft once the CI is green on its last commit; its merge is the maintainer's word.
 - **Flaws 109 to 167 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 167): reasons for a `v0.1.2`.
 - **Observation 25**: a limit (specs.md §15.12); what it still covers is there.
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
