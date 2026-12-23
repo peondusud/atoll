@@ -1316,6 +1316,18 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### Flaw 167, 2026-12-23: a new file at the name a copy behind is to take is hidden and never replicated
+
+Found by the random test of the passes, seed 451449, reduced to direct acts; in v0.1.1 too.
+
+1. Film g is on t1 and t2. t2 is unplugged, and g is renamed h on t1.
+2. On t2, another film is made at h. t2 is plugged back.
+3. The rename of t2's copy from g to h finds that film there and ends `path-taken`, at every pass. The new film has no row, as the name is film g's: it is never replicated, and Atoll's own view presents film g at h.
+
+With t2's copy of g edited as well, it is the only one in sync, and the view presents nothing at h, neither film. Nothing is deleted. Flaw 99's remedy says what becomes of a file moved onto that name, and nothing said it of one made there. The candidates: (a) **"conflict at the name, for a new file too"**, recommended: the new file joins the film at h, in conflict, both versions kept, the old copy to the trash when the film holds its bytes at h; when it changed, or is the only one in sync, it stays and the film takes its old name back, two files with no conflict; (b) the new file keeps h everywhere, and the film's rename is undone; (c) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 18:44 UTC), in specs.md §15.12 (Rivals) and in the code: `solver.roomOf`, `jobs.pass.decideNewThere`, `watch.ReadUnverified`. Choices of implementation (`CONFIRM.md`, lines 335 to 339). The vectors of `propagation.json` with `new_there`, `TestANewFileAtTheNameOfACopyBehind`, `TestAFileWhoseOldNameAnotherHoldsJoinsItThere`, `TestTheDaemonLeavesTheCopyAtTheNameToRead` and three more (`internal/jobs/newthere_test.go`), and the scenarios `daemon-new-file-at-renamed-name.json` and `daemon-old-name-taken-back.json`, which failed before.
+
+No model has it, and none changes. In `Folders.tla`, the one where a user makes a file at a free name of a disk away while its folder is renamed on another, a file given way to goes to the trash, which that model leaves out, as it does for flaw 99, and a new file with no row at a name another file holds is nothing the model asks for. `Rename.tla` has a user make a file at a free name, and checks what a rename does with it, not what becomes of it after `path-taken`. Neither would have found this one: `TODO.md` keeps it among what the models leave out.
+
 ### Flaw 166, 2026-12-23: a folder or a link at the name of one copy holds every change of its file back
 
 Found by the random test of the passes, seed 419221, by its new check that two copies in sync hold the same content; in v0.1.1 too. Direct acts alone.

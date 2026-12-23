@@ -133,12 +133,12 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "d287c5ac5301678b74cd6267526be3e596e43bf6fbb31c8da7cbaa0b8506ed46"
+      "sha256": "ed9e9f62e15fad271be9450093df28d82cdaacd23ac38d23bbdefd591dda0706"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "089926cccf35c4f32ae87f688d392700d3e05c72089844fe8e87dff365d77292"
+      "sha256": "17593d912ff5e3ed0690cfbbcca1e68ae2bbfc27b83edf1bef58464bf7e7708d"
     },
     {
       "section": "16",

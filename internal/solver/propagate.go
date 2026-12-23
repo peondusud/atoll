@@ -184,8 +184,9 @@ type PropFile struct {
 	Leaving bool
 	// Lost says that no disk of the pool holds a copy of it any more, each being failed or taken out: it keeps its name
 	// only until another file comes to it (specs.md §15.12).
-	Lost   bool
-	Copies []PropCopy
+	Lost     bool
+	NewThere []string
+	Copies   []PropCopy
 	// short is the name it takes before the one the view presents it at, which a file that stays holds (handovers).
 	short string
 }
@@ -218,6 +219,7 @@ const (
 	// go to the trash, as renamed, its bytes at the name on its other disks, before the copies that moved join it there
 	// (rivals).
 	PropGiveWay PropKind = "give-way"
+	PropRead    PropKind = "read"
 )
 
 // PropAction says what happens to one copy.
@@ -270,6 +272,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		slices.SortFunc(files[i].Copies, func(a, b PropCopy) int { return cmp.Compare(a.Position, b.Position) })
 	}
 	slices.SortFunc(files, func(a, b PropFile) int { return cmp.Compare(a.Path, b.Path) })
+	room := makeRoom(files)
 	kept := keepNames(files)
 	handed := handovers(files, in.Taken, in.Direct)
 	for i := range files {
@@ -289,6 +292,10 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 			continue
 		}
 		if d, ok := rival[f.Path]; ok {
+			out = append(out, d)
+			continue
+		}
+		if d, ok := room[f.Path]; ok {
 			out = append(out, d)
 			continue
 		}
@@ -1154,6 +1161,70 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 		}
 	}
 	return out
+}
+
+func makeRoom(files []PropFile) map[string]PropDecision {
+	out := map[string]PropDecision{}
+	for i := range files {
+		f := &files[i]
+		kind, behind := roomOf(f)
+		if kind == PropRename {
+			f.Follow = *behind[0].OldPath
+		}
+		if kind == PropRead {
+			out[f.Path] = PropDecision{Path: f.Path, Kind: PropRead, Copies: everyCopy(f, ActStay)}
+		}
+		if kind == PropGiveWay {
+			disks := make([]string, 0, len(behind))
+			for _, c := range behind {
+				disks = append(disks, c.Disk)
+			}
+			out[f.Path] = giveWay(f, disks)
+		}
+	}
+	return out
+}
+
+func TakesBack(f *PropFile) (disk, name string) {
+	if kind, behind := roomOf(f); kind == PropRename && behind[0].Verdict == VerdictThere {
+		return behind[0].Disk, *behind[0].OldPath
+	}
+	return "", ""
+}
+
+func roomOf(f *PropFile) (PropKind, []*PropCopy) {
+	if len(f.NewThere) == 0 || f.State == StateCorrupt || f.ConflictHeld || f.Follow != "" || f.Running || f.Leaving ||
+		slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved || goneLike(c.Verdict) }) {
+		return PropNone, nil
+	}
+	var behind, held, there []*PropCopy
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		switch {
+		case c.Stale || c.DiskLost:
+		case c.OldPath != nil && slices.Contains(f.NewThere, c.Disk):
+			behind = append(behind, c)
+		case c.OldPath == nil:
+			held = append(held, c)
+			if c.Verdict == VerdictThere {
+				there = append(there, c)
+			}
+		}
+	}
+	if len(behind) == 0 || slices.ContainsFunc(behind, func(c *PropCopy) bool { return c.Verdict == VerdictUnknown }) {
+		return PropNone, nil
+	}
+	changed := slices.IndexFunc(behind, func(c *PropCopy) bool { return c.Verdict != VerdictThere })
+	isVerified := func(c *PropCopy) bool { return c.Verified }
+	switch {
+	case changed >= 0 || len(held) == 0 || f.State == StateConflict:
+		return PropRename, behind[max(changed, 0):]
+	case len(there) == 0:
+		return PropNone, nil
+	case slices.ContainsFunc(there, isVerified) && !slices.ContainsFunc(behind, func(c *PropCopy) bool { return !c.Verified }):
+		return PropGiveWay, behind
+	}
+	return PropRead, nil
 }
 
 // givesWay says that a file holding a name can take in the copies other files moved there on these disks: it is not

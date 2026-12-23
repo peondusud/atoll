@@ -194,6 +194,7 @@ type PendingRead struct {
 	// AnswerID is the answer to the mass-modification guard of its disk that decided it when the pass found it, 0 with
 	// none: it stays under that answer, whenever its slice comes (specs.md §15.6).
 	AnswerID int64
+	Unread   bool
 }
 
 type pass struct {
@@ -327,7 +328,9 @@ type pass struct {
 	// "put-off-waits").
 	putOff map[string][]watch.FolderMove
 	// noRow holds, by disk, the names of the files a walk found and left with no row (watch.Report.NoRow).
-	noRow map[string][]string
+	noRow  map[string][]string
+	newAt  map[string][]string
+	unread []int64
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
 	// are decided: what lands at or below the old name of one of them waits for it
 	held map[string][]watch.FolderMove
@@ -672,6 +675,12 @@ func (p *pass) look(ctx context.Context) error {
 			p.unfound[d.ID] = report.UnfoundFolders
 			p.putOff[d.ID] = report.PutOff
 			p.noRow[d.ID] = report.NoRow
+			for _, name := range report.NewAt {
+				if p.newAt == nil {
+					p.newAt = map[string][]string{}
+				}
+				p.newAt[name] = append(p.newAt[name], d.ID)
+			}
 		}
 		line := DiskLine{ID: d.ID, Verdict: report.Verdict, Walked: report.Walked, Partial: report.Walked && p.partial[d.ID]}
 		if report.Walked {
@@ -1228,6 +1237,9 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			DiskLost: p.takenOut(c.Disk),
 		})
 	}
+	for _, c := range p.behindANewFile(f) {
+		file.NewThere = append(file.NewThere, c.Disk)
+	}
 	// A copy set aside keeps a file the view deleted, which none other does (observation 28).
 	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ThroughView }) {
 		aside := watch.AsideDisks(f, p.asideStates)
@@ -1319,7 +1331,10 @@ func (p *pass) decide(ctx context.Context) error {
 		if err := p.decideUnwritten(ctx, positions); err != nil {
 			return err
 		}
-		return p.decideBrought(ctx, positions)
+		if err := p.decideBrought(ctx, positions); err != nil {
+			return err
+		}
+		return p.decideNewThere(ctx, positions)
 	}
 	reader := catalog.NewFileReader(p.db)
 	for {
@@ -1328,7 +1343,10 @@ func (p *pass) decide(ctx context.Context) error {
 			return fmt.Errorf("catalog: %w", err)
 		}
 		if len(page) == 0 {
-			return p.decideBrought(ctx, positions)
+			if err := p.decideBrought(ctx, positions); err != nil {
+				return err
+			}
+			return p.decideNewThere(ctx, positions)
 		}
 		page = slices.DeleteFunc(page, func(f catalog.FileRow) bool { return p.pulled[f.ID] })
 		if len(page) == 0 {
@@ -1338,6 +1356,46 @@ func (p *pass) decide(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+func (p *pass) decideNewThere(ctx context.Context, positions map[string]int) error {
+	for _, name := range slices.Sorted(maps.Keys(p.newAt)) {
+		f, err := catalog.FileAt(ctx, p.db, name)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || p.done[f.ID] {
+			continue
+		}
+		if err := p.decidePage(ctx, []catalog.FileRow{*f}, positions); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *pass) markTakenBack(f *catalog.FileRow, positions map[string]int) {
+	if len(p.newAt[f.Path]) == 0 {
+		return
+	}
+	file := p.propFile(f, "", positions)
+	if disk, name := solver.TakesBack(&file); disk != "" {
+		p.brought[broughtKey{f.ID, disk}] = name
+	}
+}
+
+func (p *pass) behindANewFile(f *catalog.FileRow) []*catalog.CopyRow {
+	var list []*catalog.CopyRow
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.OldPath == nil || !slices.Contains(p.newAt[f.Path], c.Disk) {
+			continue
+		}
+		if s := p.verdictOf(f, c); s.Verdict != solver.VerdictReplaced || s.Regular {
+			list = append(list, c)
+		}
+	}
+	return list
 }
 
 // decideBrought decides the files below a folder found renamed whose copy on another disk that folder's rename brought
@@ -1594,6 +1652,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			return err
 		}
 		p.markCarried(&page[i])
+		p.markTakenBack(&page[i], positions)
 		byPath[page[i].Path] = &page[i]
 		queue = append(queue, &page[i])
 	}
@@ -1766,6 +1825,9 @@ func targetsOf(p *pass, f *catalog.FileRow) []string {
 	if viewMoved {
 		list = append(list, p.viewPathOf(f))
 	}
+	for _, c := range p.behindANewFile(f) {
+		list = append(list, *c.OldPath)
+	}
 	return list
 }
 
@@ -1840,6 +1902,8 @@ func (p *pass) applyDecisions(ctx context.Context, decisions []solver.PropDecisi
 			p.waits = true
 		case solver.PropWait:
 			p.waits = p.waits || p.hasDueClock(rows[d.Path])
+		case solver.PropRead:
+			p.unread = append(p.unread, rows[d.Path].ID)
 		case solver.PropNone:
 		}
 		p.noteStuck(d, rows[d.Path])
@@ -1980,7 +2044,7 @@ func (p *pass) noteStuck(d *solver.PropDecision, f *catalog.FileRow) {
 // the one that sends it there moves things on itself.
 func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	switch d.Kind {
-	case solver.PropGiveWay, solver.PropHeld, solver.PropPathTaken, solver.PropNone, solver.PropWait:
+	case solver.PropGiveWay, solver.PropRead, solver.PropHeld, solver.PropPathTaken, solver.PropNone, solver.PropWait:
 		return
 	case solver.PropDeletion:
 		if slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool {
@@ -2056,7 +2120,7 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 		p.decided(Decision{Path: d.Path, Kind: "deleted"})
 	case solver.PropKept, solver.PropGone:
 		p.decided(Decision{Path: d.Path, Kind: string(d.Kind)})
-	case solver.PropNone, solver.PropWait, solver.PropHeld, solver.PropGiveWay:
+	case solver.PropNone, solver.PropWait, solver.PropHeld, solver.PropGiveWay, solver.PropRead:
 	}
 }
 

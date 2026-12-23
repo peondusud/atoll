@@ -208,7 +208,7 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 	out := &Written{}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		// A transaction tried again starts over.
-		out.Again, out.NoRow = nil, nil
+		out.Again, out.NoRow, out.Behind = nil, nil, nil
 		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
 		if err != nil {
 			return err
@@ -240,8 +240,9 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 // of conformance/models/README.md; specs.md §15.10). Before, it joined the file renamed away, still at that name in the
 // catalog, of another size a conflict.
 type Written struct {
-	Again []MadeAgain
-	NoRow []string
+	Again  []MadeAgain
+	NoRow  []string
+	Behind []string
 }
 
 // DisksWithGoneCopies gives the disks holding a copy whose row says it went or moved, by id: the clock of each runs
@@ -467,7 +468,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 					return fmt.Errorf("%q: copy: %w", c.Path, err)
 				}
 				if behind {
-					out.NoRow = append(out.NoRow, c.Path)
+					out.NoRow, out.Behind = append(out.NoRow, c.Path), append(out.Behind, c.Path)
 					continue
 				}
 			}
