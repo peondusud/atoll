@@ -91,11 +91,15 @@ func runRepair(configPath string, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
+	// Held by the clock guard, as without --yes (specs.md §15.6).
+	return exitOfFound(out.Partial || stays, toRepair, parsed.yes && !out.ClockHeld, parsed.dryRun)
+}
+
+func exitOfFound(partial, found, applied, dryRun bool) int {
 	switch {
-	case out.Partial || stays:
+	case partial:
 		return exitPartial
-	case toRepair && (!parsed.yes || out.ClockHeld) && !parsed.dryRun:
-		// Asked for, or held by the clock guard (specs.md §15.6).
+	case found && !applied && !dryRun:
 		return exitConfirm
 	default:
 		return exitOK

@@ -59,7 +59,7 @@ var processLogs *telemetry.Logs
 // logResource is what each record of the log says of the process: OpenTelemetry's service and host (specs.md §23.2).
 func logResource() []slog.Attr {
 	attrs := []slog.Attr{slog.String("service.name", "atoll"), slog.String("service.version", atollVersion())}
-	if host, err := os.Hostname(); err == nil && host != "" {
+	if host, _ := os.Hostname(); host != "" {
 		attrs = append(attrs, slog.String("host.name", host))
 	}
 	return attrs

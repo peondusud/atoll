@@ -386,7 +386,7 @@ func (a *apiServer) start(ctx context.Context, c *config.Config) func() {
 		servers = append(servers, s)
 		l = capConns(l, apiMaxConns)
 		go func() {
-			if err := s.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.Serve(l); !errors.Is(err, http.ErrServerClosed) {
 				a.log.Warn("the local API stopped", "address", l.Addr().String(), "error", err)
 			}
 		}()
@@ -559,8 +559,13 @@ func warnCarrierNAT(log *slog.Logger, key string, at value.Listen, interfaces fu
 // atollVersion is the version the binary was built as: the tag of its commit, which go build reads from git, as a
 // release has it; the pseudo-version of that commit otherwise; "(devel)" for a build with no version control.
 func atollVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
+	info, _ := debug.ReadBuildInfo()
+	return versionOf(info)
+}
+
+func versionOf(info *debug.BuildInfo) string {
+	if info == nil || info.Main.Version == "" {
+		return "unknown"
 	}
-	return "unknown"
+	return info.Main.Version
 }

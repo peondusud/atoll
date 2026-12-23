@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,11 +134,9 @@ func readConflicts(ctx context.Context, c *config.Config) (out *conflictsListOut
 }
 
 func sortCopies(copies []conflictCopyOutput, position map[string]int) {
-	for i := 1; i < len(copies); i++ {
-		for j := i; j > 0 && position[copies[j].Disk] < position[copies[j-1].Disk]; j-- {
-			copies[j], copies[j-1] = copies[j-1], copies[j]
-		}
-	}
+	slices.SortStableFunc(copies, func(a, b conflictCopyOutput) int {
+		return cmp.Compare(position[a.Disk], position[b.Disk])
+	})
 }
 
 func conflictsText(out *conflictsListOutput) string {

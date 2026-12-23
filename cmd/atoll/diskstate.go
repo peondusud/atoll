@@ -271,13 +271,16 @@ func lookBeforeRemoval(ctx context.Context, c *config.Config, m disks.Machine, d
 		// An I/O error says the disk is unknown, never what it holds (invariant 4).
 		return nil, fmt.Errorf(T("it could not be looked at (%s, %s): what it holds cannot be told, so it stays"), report.Verdict.Reason, report.Verdict.Message), nil
 	}
-	if other := len(report.Changed) + len(report.Moved) + len(report.Absent) + len(report.PathTaken) + len(report.Unreadable) +
-		len(report.TooLong); report.New > 0 || other > 0 {
+	if other := undecidedOn(report); report.New > 0 || other > 0 {
 		return nil, fmt.Errorf(T("it holds what the catalog does not hold, %d files new to it and %d copies changed, moved, absent or unread: a pass takes it in first, atoll daemon --until-idle or atoll scan, then remove it"),
 			report.New, other), nil
 	}
 	m.Checkpoint("remove-looked")
 	return held, nil, nil
+}
+
+func undecidedOn(r *watch.Report) int {
+	return len(slices.Concat(r.Changed, r.Absent, r.PathTaken, r.Unreadable, r.TooLong)) + len(r.Moved)
 }
 
 // heldElsewhere gives, from the verdicts of a check of every disk, the disks other than one that count as holding
@@ -342,8 +345,7 @@ func lookBeforeFail(ctx context.Context, c *config.Config, m disks.Machine, d *c
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalog: %w", err)
 	}
-	if other := len(report.Changed) + len(report.Moved) + len(report.Absent) + len(report.PathTaken) + len(report.Unreadable) +
-		len(report.TooLong); report.New > 0 || other > 0 || len(clocked) > 0 {
+	if other := undecidedOn(report); report.New > 0 || other > 0 || len(clocked) > 0 {
 		return nil, fmt.Errorf(T("what was changed there waits for a decision, %d files new to the catalog, %d copies changed, moved, absent or unread, and %d copies whose clock runs: the daemon decides it with the disk in service, atoll daemon --until-idle, then mark it failed"),
 			report.New, other, len(clocked)), nil
 	}
@@ -380,9 +382,7 @@ func readHolds(ctx context.Context, c *config.Config, id string, held []string, 
 		return fmt.Errorf("catalog: %w", err)
 	}
 	out.Depending, out.OnlyThere, out.PlannedOperations = holds.Depending, holds.OnlyThere, holds.Planned
-	if holds.First != nil {
-		out.DependingFirst = pathItems(holds.First)
-	}
+	out.DependingFirst = pathItems(holds.First)
 	return nil
 }
 
@@ -559,15 +559,12 @@ func showDisk(ctx context.Context, c *config.Config, m disks.Machine, d *config.
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	out.Copies, out.Depending, out.OnlyThere, out.Planned = holds.Copies, holds.Depending, holds.OnlyThere, holds.Planned
-	if holds.First != nil {
-		out.DependingFirst = pathItems(holds.First)
-	}
+	out.DependingFirst = pathItems(holds.First)
 	// The marker is read only from a disk its check finds there: a missing disk's folder may be its mount point.
 	if verdict.State != disks.Missing && d.State != config.DiskFailed {
-		if data, found, err := ops.ReadMarkerAt(d.Mount, d.Workdir); err == nil && found {
-			if mark, err := layout.ParseMarker(data); err == nil {
-				out.Marker = &diskShowMarker{PoolID: mark.PoolID, DiskID: mark.DiskID, FSUUID: mark.FSUUID}
-			}
+		data, _, _ := ops.ReadMarkerAt(d.Mount, d.Workdir)
+		if mark, err := layout.ParseMarker(data); err == nil {
+			out.Marker = &diskShowMarker{PoolID: mark.PoolID, DiskID: mark.DiskID, FSUUID: mark.FSUUID}
 		}
 	}
 	return out, nil

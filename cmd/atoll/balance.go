@@ -11,6 +11,7 @@ import (
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/disks"
 	"github.com/peondusud/atoll/internal/jobs"
+	"github.com/peondusud/atoll/internal/trash"
 )
 
 // balanceMove is one move of api/schemas/balance.schema.json.
@@ -101,16 +102,7 @@ func runBalance(configPath string, args []string, stdout, stderr io.Writer) int 
 	if err != nil {
 		return failure(stderr, err)
 	}
-	switch {
-	case flags.dryRun:
-		return exitOK
-	case summary.ToDo > 0:
-		return exitConfirm
-	case summary.Stayed > 0 || summary.DiskLost:
-		return exitPartial
-	default:
-		return exitOK
-	}
+	return exitOf(&flags, &trash.Summary{ToDo: summary.ToDo, Stayed: summary.Stayed, DiskLost: summary.DiskLost})
 }
 
 // balance runs the balance, and without originals counts the user copies that --move-originals would move as well,

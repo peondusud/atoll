@@ -159,9 +159,7 @@ func initialize(configPath, text string, stderr io.Writer) (initOutput, error) {
 	}
 	if created {
 		out.Catalog = "created"
-		if err := startPastTheDisks(c, stderr); err != nil {
-			return out, err
-		}
+		return out, startPastTheDisks(c, stderr)
 	}
 	return out, nil
 }
@@ -188,9 +186,6 @@ func startPastTheDisks(c *config.Config, stderr io.Writer) (err error) {
 			continue
 		}
 		after, filesAfter = max(after, highest), max(filesAfter, files)
-	}
-	if after == 0 && filesAfter == 0 {
-		return nil
 	}
 	ctx := context.Background()
 	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)

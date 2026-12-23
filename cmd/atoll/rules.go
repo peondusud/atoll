@@ -163,11 +163,7 @@ func check(configPath string) checkOutput {
 // lock: what a command writes meanwhile is a file more or less, which the next check counts.
 func unreached(c *config.Config) []string {
 	ctx := context.Background()
-	file := catalogPath(c)
-	if there, err := fsx.Exists(file); err != nil || !there {
-		return nil
-	}
-	db, err := catalog.OpenPoolAsItIs(ctx, file, c.PoolID)
+	db, err := catalog.OpenPoolAsItIs(ctx, catalogPath(c), c.PoolID)
 	if err != nil {
 		return nil
 	}
