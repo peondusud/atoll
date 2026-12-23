@@ -1135,7 +1135,12 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(replacedVersions(standingOps(open, left)), func(l *viewVersion) bool {
+	standing := standingOps(open, left)
+	elsewhere, err := p.replacedElsewhere(ctx, standing)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(replacedVersions(standing, elsewhere), func(l *viewVersion) bool {
 		return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == l.disk && c.Place(f) == l.name })
 	}) {
 		return nil

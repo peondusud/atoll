@@ -307,3 +307,46 @@ func TestAnEditThatWaitsForADelayAsksForNoPassAtOnce(t *testing.T) {
 		t.Errorf("the next pass is due at %+v, now %d", out.NextDue, b.now)
 	}
 }
+
+func TestTheNextPassComesAtOnceWhenAPassTookTheViewsOperationsIn(t *testing.T) {
+	const g, h = "Shows/B/g.mkv", "Shows/B/h.mkv"
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, how := range []string{"failed", "retired"} {
+			t.Run(direct+", "+how, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+				for _, id := range b.ids() {
+					for i := range 8 {
+						b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+					}
+					b.write(id, g, "film g")
+					b.write(id, h, "film h")
+				}
+				b.scan(true)
+				b.passesLater(2)
+				b.rename("t3", g, h)
+				if err := b.gatedView().Rename(t.Context(), "Shows/B", "Shows/C", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				b.passesLater(1)
+				b.rename("t1", "Shows/C/g.mkv", h)
+				b.passesLater(1)
+				if len(b.openViewOps()) == 0 {
+					t.Fatal("the view's rename is taken in already")
+				}
+				b.neverReadAgain(how, "t2")
+				restsAsTheDaemon(t, b, "t2")
+				if left := b.openViewOps(); len(left) > 0 {
+					t.Errorf("operations of the view never taken in: %+v", left)
+				}
+				if got := b.text("SELECT state FROM files WHERE lpath = CAST('Shows/C/h.mkv' AS BLOB)"); got != "conflict" {
+					t.Errorf("the file at the name both films hold is %s: %s", got, b.filesLine())
+				}
+				for id, want := range map[string]string{"t1": "film h", "t3": "film g"} {
+					if got := b.readMedia(id, "Shows/C/h.mkv"); got != want {
+						t.Errorf("%s holds %q at the name both films hold, want %q", id, got, want)
+					}
+				}
+			})
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/ops"
+	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/trash"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -34,6 +35,7 @@ type viewVersion struct {
 	deleted bool
 	// waits says that it is still on its disk, or may be, and that the operations at its names are not taken in yet.
 	waits bool
+	row   *catalog.CopyRow
 }
 
 // last gives the file the view put last where it put this one: what it replaced, if anything, is a version before it.
@@ -47,8 +49,9 @@ func (l *viewVersion) last() *viewVersion {
 // replacedVersions gives what the view replaced on other disks than its replacements', by the operations no pass has
 // taken in, read in their order: what each put at a name of a disk, by a rename, a replacement, a hard link, a file
 // made, a write or a move, follows the renames of the view on that disk, until one takes the name elsewhere. They come
-// by the order of the replacement that came after each, then by disk.
-func replacedVersions(open []catalog.ViewOp) []*viewVersion {
+// by the order of the replacement that came after each, then by disk. Beside them come the copies of the catalog a
+// replacement left where they were, by its id (replacedElsewhere).
+func replacedVersions(open []catalog.ViewOp, elsewhere map[int64][]*viewVersion) []*viewVersion {
 	if !slices.ContainsFunc(open, func(v catalog.ViewOp) bool { return v.Kind == catalog.ViewReplace }) {
 		return nil
 	}
@@ -92,6 +95,11 @@ func replacedVersions(open []catalog.ViewOp) []*viewVersion {
 			l := take(v.Disk, v.Path)
 			l.name, l.key = v.Path2, v.FileKey
 			if v.Kind == catalog.ViewReplace {
+				for _, c := range elsewhere[v.ID] {
+					if held[c.name][c.disk] == nil {
+						put(c)
+					}
+				}
 				for disk, before := range held[v.Path2] {
 					if before.next != nil {
 						continue
@@ -115,6 +123,45 @@ func replacedVersions(open []catalog.ViewOp) []*viewVersion {
 	return left
 }
 
+func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (map[int64][]*viewVersion, error) {
+	var out map[int64][]*viewVersion
+	for i := range open {
+		v := &open[i]
+		if v.Kind != catalog.ViewReplace || v.TrashDisk() != v.Disk {
+			continue
+		}
+		f, err := catalog.FileAt(ctx, p.db, v.Path2)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || f.State == string(solver.StateConflict) || f.ConflictHeld || !p.replacedFile(v, f.ID, f.Path) {
+			continue
+		}
+		var left []*viewVersion
+		held := slices.ContainsFunc(open[i+1:], func(w catalog.ViewOp) bool {
+			return w.FileKey != "" && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+				return c.Disk == w.Disk && c.FileKey.String == w.FileKey
+			})
+		})
+		for j := range f.Copies {
+			c := &f.Copies[j]
+			if !c.FileKey.Valid || c.Place(f) != v.Path2 {
+				continue
+			}
+			held = held || c.Disk == v.Disk
+			left = append(left, &viewVersion{disk: c.Disk, name: v.Path2, key: c.FileKey.String, row: c})
+		}
+		if held || len(left) == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[int64][]*viewVersion{}
+		}
+		out[v.ID] = left
+	}
+	return out, nil
+}
+
 // sendReplaced finishes the view's replacements, before any disk is looked at: each version the view put at a name,
 // then replaced there by a file renamed onto that name on another disk, goes to its own disk's trash, `overwritten`, as
 // the copy the rename landed on did. Of a file's copies, or of the files at one name, that the view alone put there,
@@ -129,7 +176,12 @@ func replacedVersions(open []catalog.ViewOp) []*viewVersion {
 // the view replaced it, by its change time, stays, and the two are a conflict, as before. One whose disk cannot send it
 // now counts as gone, as it would be, the view's operations at its name being taken in once it is.
 func (p *pass) sendReplaced(ctx context.Context) error {
-	for _, l := range replacedVersions(standingOps(p.viewOps, p.replacements)) {
+	open := standingOps(p.viewOps, p.replacements)
+	elsewhere, err := p.replacedElsewhere(ctx, open)
+	if err != nil {
+		return err
+	}
+	for _, l := range replacedVersions(open, elsewhere) {
 		keeps, err := p.replacedStays(ctx, l)
 		if err != nil {
 			return err
@@ -142,7 +194,6 @@ func (p *pass) sendReplaced(ctx context.Context) error {
 	if len(p.replaced) == 0 || p.asideStates != nil {
 		return nil
 	}
-	var err error
 	p.asideStates, err = p.diskStates(ctx)
 	return err
 }
@@ -163,6 +214,12 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 		return false, nil
 	}
 	if st != nil {
+		if l.row != nil {
+			as, err := asRow(l, st)
+			if err != nil || !as {
+				return !as, err
+			}
+		}
 		if last := l.last(); !last.deleted && !p.takenOut(last.disk) {
 			there, away, err := p.findVersion(ctx, last, "")
 			if err != nil {
@@ -198,8 +255,32 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 			p.replacedLeft[l.disk] = append(p.replacedLeft[l.disk], l.name)
 		}
 		p.replacedOps = append(p.replacedOps, op)
+	} else if back, err := p.atItsPlace(ctx, l); err != nil || back {
+		return back, err
 	}
 	p.wentReplaced(l)
+	return false, nil
+}
+
+func asRow(l *viewVersion, st *fsx.Stat) (bool, error) {
+	found, err := watch.FileFrom(l.name, st)
+	if err != nil {
+		return false, fmt.Errorf("%w", err)
+	}
+	return [3]int64{l.row.Size.Int64, l.row.MtimeNS.Int64, l.row.CtimeNS.Int64} == [3]int64{found.Size, found.MtimeNS, found.CtimeNS}, nil
+}
+
+func (p *pass) atItsPlace(ctx context.Context, l *viewVersion) (bool, error) {
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, l.disk, []string{l.key})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for _, k := range known {
+		st, _, err := p.findVersion(ctx, &viewVersion{disk: l.disk, name: k.Path}, l.key)
+		if err != nil || st != nil {
+			return st != nil, err
+		}
+	}
 	return false, nil
 }
 

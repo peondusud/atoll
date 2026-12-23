@@ -335,6 +335,7 @@ type pass struct {
 	// trash, and waits that a file it read still waits for what another pass may give it once this one is over: both,
 	// and the next pass is asked for at once (asksNext).
 	moved, waits bool
+	viewOpsTaken bool
 	// notFiles holds, by disk, the files whose copy this pass's walk found replaced by what is no regular file, and
 	// nowhere else, kept once the walks' findings go for the plan (forgetReplacedSource).
 	notFiles map[string]map[int64]bool
@@ -2902,9 +2903,11 @@ func (p *pass) leftUnheld(ctx context.Context, id string) (bool, error) {
 // another file held, which what this pass did may have freed, or for the next of its own changes, as a copy of it moved
 // to a name of its own, or a change of its content a rename went before (specs.md §15.13; conformance/models/README.md,
 // observation 26 and flaw 120, the maintainer's choices of 2026-12-19, "next pass at once"). A pass that takes nothing
-// further asks for none, so that they end. Before, such a file waited for the next event there, or for the rescan.
+// further asks for none, so that they end. Before, such a file waited for the next event there, or for the rescan. The
+// operations of the view it took in are something further too: a file held from a name another has may have been so by
+// what one of them said of its copy on a disk no longer read (the random test of the passes, seed 245391).
 func (p *pass) nextGoesOn(ctx context.Context) error {
-	if !p.moved {
+	if !p.moved && !p.viewOpsTaken {
 		return nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(p.decidedNow)) {

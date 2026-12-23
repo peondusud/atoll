@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -95,6 +96,322 @@ func everywhere(b *bench, text string) map[string]string {
 // inTrash counts the entries of the trash for a path, by reason.
 func inTrash(b *bench, path, reason string) int {
 	return b.count("SELECT count(*) FROM trash WHERE lpath = CAST(? AS BLOB) AND reason = ?", path, reason)
+}
+
+func TestAReplacementOverAFilePutThereDirectlyReplacesTheFilmPresented(t *testing.T) {
+	const name = "Films/w.mkv"
+	setup := func(t *testing.T, direct string) *bench {
+		b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+		for _, id := range b.ids() {
+			for i := range 8 {
+				b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+			}
+			b.write(id, "Films/x.mkv", "film x")
+			b.write(id, "Films/v.mkv", "film v")
+		}
+		b.scan(true)
+		b.passesLater(2)
+		b.write("t2", name, "film w")
+		b.write("t3", name, "film w")
+		b.scan(true)
+		return b
+	}
+	replace := func(t *testing.T, b *bench) {
+		t.Helper()
+		if err := b.gatedView().Rename(t.Context(), "Films/v.mkv", name, false, viewer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settled := func(t *testing.T, b *bench) {
+		t.Helper()
+		b.passesLater(6)
+		holds(t, b, name, everywhere(b, "film v"), 0)
+		holds(t, b, "Films/v.mkv", everywhere(b, "absent"), 0)
+		if left := b.openViewOps(); len(left) > 0 {
+			t.Errorf("operations of the view never taken in: %+v", left)
+		}
+	}
+	for _, direct := range []string{"propagate", "restore"} {
+		t.Run("a file copied there, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			settled(t, b)
+			if n := inTrash(b, name, "overwritten"); n != 3 {
+				t.Errorf("%d files are in the trash as overwritten, want the one put there and the film's two copies", n)
+			}
+		})
+		t.Run("another film moved there, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.rename("t1", "Films/x.mkv", name)
+			replace(t, b)
+			settled(t, b)
+		})
+		t.Run("saved through the view first, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			saveThroughView(t, b, "t2", name, "film w, saved")
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			settled(t, b)
+		})
+		t.Run("nothing there, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			replace(t, b)
+			settled(t, b)
+			if over, gone := inTrash(b, name, "overwritten"), inTrash(b, name, "deleted"); over != 1 || gone != 1 {
+				t.Errorf("%d copies are in the trash as overwritten and %d as deleted, want the one presented, then the other", over, gone)
+			}
+		})
+		t.Run("a copy of it there, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "film w")
+			b.scan(true)
+			replace(t, b)
+			settled(t, b)
+			if over, gone := inTrash(b, name, "overwritten"), inTrash(b, name, "deleted"); over != 1 || gone != 2 {
+				t.Errorf("%d copies are in the trash as overwritten and %d as deleted, want the one there, then the others", over, gone)
+			}
+		})
+		t.Run("a replica to make there, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.exec("INSERT INTO copies(file_id, disk_id, state, created_by, first_seen_ns) SELECT id, 't1', 'pending', 'atoll', 1 FROM files WHERE lpath = CAST(? AS BLOB)", name)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			settled(t, b)
+		})
+		t.Run("its copy there behind, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "film w")
+			b.scan(true)
+			b.gone[b.dirs["t1"]] = true
+			b.rename("t2", name, "Films/z.mkv")
+			b.rename("t3", name, "Films/z.mkv")
+			b.passesLater(2)
+			b.gone = map[string]bool{}
+			b.write("t1", "Films/u.mkv", "film u")
+			b.scan(true)
+			b.write("t1", "Films/z.mkv", "put there directly")
+			if err := b.gatedView().Rename(t.Context(), "Films/u.mkv", "Films/z.mkv", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.passesLater(1)
+			for _, id := range []string{"t2", "t3"} {
+				if got := b.readMedia(id, "Films/z.mkv"); got == "film w" {
+					t.Errorf("%s still holds the film replaced after the first pass", id)
+				}
+			}
+			b.passesLater(5)
+			holds(t, b, "Films/z.mkv", everywhere(b, "film u"), 0)
+			holds(t, b, name, everywhere(b, "absent"), 0)
+		})
+		t.Run("the film renamed away first, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			if err := b.gatedView().Rename(t.Context(), name, "Films/z.mkv", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			saveThroughView(t, b, "t1", name, "a new film")
+			replace(t, b)
+			settled(t, b)
+			holds(t, b, "Films/z.mkv", everywhere(b, "film w"), 0)
+			if n := inTrash(b, name, "overwritten"); n != 1 {
+				t.Errorf("%d files of that name are in the trash as overwritten, want the new film alone", n)
+			}
+		})
+		t.Run("then replaced again, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			if err := b.gatedView().Rename(t.Context(), "Films/x.mkv", name, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.passesLater(6)
+			holds(t, b, name, everywhere(b, "film x"), 0)
+		})
+		t.Run("then deleted, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+				t.Fatal(err)
+			}
+			b.passesLater(6)
+			holds(t, b, name, everywhere(b, "absent"), 0)
+			holds(t, b, "Films/v.mkv", everywhere(b, "absent"), 0)
+		})
+		t.Run("a disk away, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			b.gone[b.dirs["t3"]] = true
+			b.passesLater(3)
+			b.gone = map[string]bool{}
+			settled(t, b)
+		})
+		t.Run("a disk failed, "+direct, func(t *testing.T) {
+			b := setup(t, direct)
+			b.write("t1", name, "put there directly")
+			replace(t, b)
+			b.neverReadAgain("failed", "t3")
+			b.passesLater(6)
+			holds(t, b, name, map[string]string{"t1": "film v", "t2": "film v", "t3": "film w"}, 0)
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		do   func(b *bench)
+		want map[string]string
+	}{
+		{"the film in conflict", func(b *bench) {
+			b.write("t2", name, "film w, one")
+			b.write("t3", name, "film w, two!")
+			b.passesLater(3)
+			b.realClock()
+		}, map[string]string{"t2": "film w, one", "t3": "film w, two!"}},
+		{"the film corrupt, in conflict too", func(b *bench) {
+			b.write("t2", name, "film w, one")
+			b.write("t3", name, "film w, two!")
+			b.passesLater(3)
+			b.exec("UPDATE files SET state = 'corrupt', conflict_held = 1 WHERE lpath = CAST(? AS BLOB)", name)
+			b.realClock()
+		}, map[string]string{"t2": "film w, one", "t3": "film w, two!"}},
+		{"a copy edited before", func(b *bench) {
+			b.write("t3", name, "film w, edited")
+		}, map[string]string{"t3": "film w, edited"}},
+		{"a copy edited before, its size and its modification time kept", func(b *bench) {
+			at := b.mtimeOf("t3", name)
+			b.write("t3", name, "film W")
+			b.touch("t3", name, at)
+		}, map[string]string{"t3": "film W"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := actsBench(t, "propagate")
+			b.write("t2", name, "film w")
+			b.write("t3", name, "film w")
+			b.scan(true)
+			b.realClock()
+			tc.do(b)
+			pastTick()
+			b.write("t1", name, "put there directly")
+			if err := b.gatedView().Rename(t.Context(), "A/g.mkv", name, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			b.passesLater(6)
+			for id, want := range tc.want {
+				if got := b.readMedia(id, name); got != want {
+					t.Errorf("%s holds %q, want %q kept", id, got, want)
+				}
+			}
+			if got := b.readMedia("t1", name); got != "film A/g" {
+				t.Errorf("t1 holds %q, want the film renamed there", got)
+			}
+			if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 1 {
+				t.Errorf("%d files are in conflict, want the one", n)
+			}
+		})
+	}
+	for _, between := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the film saved again since, a pass between %t", between), func(t *testing.T) {
+			b := actsBench(t, "propagate")
+			b.rename("t2", "A/g.mkv", "B/h.mkv")
+			b.passLater()
+			b.write("t1", "B/h.mkv", "edited h")
+			saveThroughView(t, b, "t2", "B/h.mkv", "saved once")
+			if between {
+				b.passLater()
+			}
+			saveThroughView(t, b, "t3", "B/h.mkv", "saved last")
+			b.passesLater(6)
+			holds(t, b, "B/h.mkv", map[string]string{"t1": "edited h", "t2": "absent", "t3": "saved last"}, 1)
+		})
+	}
+	t.Run("the film changed since", func(t *testing.T) {
+		b := actsBench(t, "propagate")
+		b.write("t2", name, "film w")
+		b.scan(true)
+		b.realClock()
+		b.write("t1", name, "put there directly")
+		if err := b.gatedView().Rename(t.Context(), "A/g.mkv", name, false, viewer); err != nil {
+			t.Fatal(err)
+		}
+		pastTick()
+		b.write("t2", name, "film w, edited since")
+		b.passesLater(6)
+		if got := b.readMedia("t2", name); got != "film w, edited since" {
+			t.Errorf("t2 holds %q, want the edit kept", got)
+		}
+		if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 1 {
+			t.Errorf("%d files are in conflict, want the one changed directly since", n)
+		}
+	})
+}
+
+func TestAVersionMovedBackDirectlyFromTheNameItWasReplacedAtStays(t *testing.T) {
+	const from, to = "SB/h.mkv", "SB/g.mkv"
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, back := range []string{from, "SB/z.mkv", ""} {
+			t.Run(direct+", to "+back, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nreplicas = 2\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+				for _, id := range b.ids() {
+					for i := range 8 {
+						b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+					}
+					b.write(id, to, "film g")
+					b.write(id, from, "film h")
+				}
+				b.scan(true)
+				b.passesLater(2)
+				if err := b.gatedView().Rename(t.Context(), from, to, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				saveThroughView(t, b, "t3", to, "the film saved")
+				want := "film h"
+				if back != "" {
+					b.rename("t1", to, back)
+				} else {
+					back, want = from, "a new film"
+					b.write("t1", from, want)
+				}
+				b.passesLater(6)
+				holds(t, b, to, everywhere(b, "the film saved"), 0)
+				holds(t, b, back, everywhere(b, want), 0)
+				if left := b.openViewOps(); len(left) > 0 {
+					t.Errorf("operations of the view never taken in: %+v", left)
+				}
+				for _, name := range []string{to, back} {
+					if e, err := b.treeOf().Lookup(t.Context(), name); err != nil || e == nil {
+						t.Errorf("the view presents nothing at %s: %v", name, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAVersionIsBackAtItsPlaceByItsInodeAlone(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "SB/h.mkv", "film h")
+	b.scan(true)
+	key := b.text("SELECT file_key FROM copies WHERE disk_id = 't1'")
+	look := func(disk, key string) bool {
+		t.Helper()
+		back, err := unitPass(t, b, nil).atItsPlace(t.Context(), &viewVersion{disk: disk, name: "SB/g.mkv", key: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return back
+	}
+	if !look("t1", key) {
+		t.Error("the version the catalog holds at its place reads as gone")
+	}
+	if look("t1", "") || look("t2", key) {
+		t.Error("a version with no inode, or of another disk, reads as back at its place")
+	}
+	b.rename("t1", "SB/h.mkv", "SB/z.mkv")
+	b.write("t1", "SB/h.mkv", "another film")
+	if look("t1", key) {
+		t.Error("another film at the version's place reads as the version")
+	}
 }
 
 // Of a file's copies, or of the files at one name, that the view alone put there, each on a disk of its own, the one
@@ -473,6 +790,58 @@ func TestAPassKilledAsItSendsAVersionTheViewReplaced(t *testing.T) {
 	}
 }
 
+func TestReplacedElsewhereReadsNoVersionThatCameSince(t *testing.T) {
+	const name = "Films/w.mkv"
+	b := actsBench(t, "propagate")
+	b.write("t1", name, "film w")
+	b.write("t3", name, "film w")
+	b.scan(true)
+	b.exec("INSERT INTO copies(file_id, disk_id, state, created_by, first_seen_ns) SELECT id, 't2', 'pending', 'atoll', 1 FROM files WHERE lpath = CAST(? AS BLOB)", name)
+	id := int64(b.count("SELECT id FROM files WHERE lpath = CAST(? AS BLOB)", name))
+	key := func(disk string) string {
+		return b.text("SELECT file_key FROM copies WHERE disk_id = ? AND file_id = ?", disk, id)
+	}
+	const replace, write = catalog.ViewReplace, catalog.ViewWrite
+	op := func(n int64, kind, disk, key string) catalog.ViewOp {
+		v := catalog.ViewOp{ID: n, Kind: kind, Disk: disk, Path: name, FileKey: key, State: catalog.OpDone, AtNS: n}
+		if kind == replace {
+			v.Path, v.Path2, v.OpDisk = "Films/v.mkv", name, disk
+			v.Presented = sql.NullInt64{Int64: id, Valid: true}
+		}
+		return v
+	}
+	both := []string{"t1 " + key("t1"), "t3 " + key("t3")}
+	for _, tc := range []struct {
+		name string
+		open []catalog.ViewOp
+		want []string
+	}{
+		{"nothing since", []catalog.ViewOp{op(1, replace, "t2", "7")}, both},
+		{"what the file holds saved since", []catalog.ViewOp{op(1, replace, "t2", "7"), op(2, replace, "t3", key("t3"))}, nil},
+		{"what the file holds saved before", []catalog.ViewOp{op(1, write, "t3", key("t3")), op(2, replace, "t2", "7")}, both},
+		{"the same inode on another disk since", []catalog.ViewOp{op(1, replace, "t2", "7"), op(2, write, "t2", key("t3"))}, both},
+		{"a write of no inode where a replica is to make", []catalog.ViewOp{op(1, replace, "t2", "7"), op(2, write, "t2", "")}, both},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := unitPass(t, b, nil)
+			p.viewOps = tc.open
+			out, err := p.replacedElsewhere(t.Context(), tc.open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, v := range tc.open {
+				for _, l := range out[v.ID] {
+					got = append(got, l.disk+" "+l.key)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the copies replaced are %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // replacedVersions follows each file the view put somewhere through its later operations, and says what came after it.
 func TestReplacedVersions(t *testing.T) {
 	op := func(id int64, kind, disk, path, path2, key string) catalog.ViewOp {
@@ -499,6 +868,15 @@ func TestReplacedVersions(t *testing.T) {
 		return v
 	}
 	const rename, replace, unlink, link, create, write, move = catalog.ViewRename, catalog.ViewReplace, catalog.ViewUnlink, catalog.ViewLink, catalog.ViewCreate, catalog.ViewWrite, catalog.ViewMove
+	elsewhere := func(name string) map[int64][]*viewVersion {
+		switch name {
+		case "a copy the view put none over":
+			return map[int64][]*viewVersion{1: {{disk: "t2", name: "n", key: "9"}}}
+		case "a copy the view saved over":
+			return map[int64][]*viewVersion{2: {{disk: "t2", name: "n", key: "9"}, {disk: "t3", name: "n", key: "8"}}}
+		}
+		return nil
+	}
 	for _, c := range []struct {
 		name string
 		open []catalog.ViewOp
@@ -507,6 +885,8 @@ func TestReplacedVersions(t *testing.T) {
 		want []string
 	}{
 		{"nothing replaced", []catalog.ViewOp{op(1, rename, "t1", "x", "n", "5")}, nil},
+		{"a copy the view put none over", []catalog.ViewOp{op(1, replace, "t1", "x", "n", "5")}, []string{"t2 n 9 1 10 t1 n"}},
+		{"a copy the view saved over", []catalog.ViewOp{op(1, replace, "t2", "s", "n", "6"), op(2, replace, "t1", "x", "n", "5")}, []string{"t2 n 6 2 20 t1 n", "t3 n 8 2 20 t1 n"}},
 		{"two disks", []catalog.ViewOp{op(1, replace, "t1", "x", "n", "5"), op(2, replace, "t2", "y", "n", "6")}, []string{"t1 n 5 2 20 t2 n"}},
 		{"one disk", []catalog.ViewOp{op(1, replace, "t1", "x", "n", "5"), op(2, replace, "t1", "y", "n", "6")}, nil},
 		{"the first replacement of each counts", []catalog.ViewOp{op(1, create, "t1", "n", "", ""), op(2, replace, "t2", "x", "n", "6"), op(3, replace, "t3", "y", "n", "7")},
@@ -541,7 +921,7 @@ func TestReplacedVersions(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			for range 20 { // maps are read along the way: the order is the same each time
 				var got []string
-				for _, l := range replacedVersions(c.open) {
+				for _, l := range replacedVersions(c.open, elsewhere(c.name)) {
 					last := "deleted"
 					if e := l.last(); !e.deleted {
 						last = e.disk + " " + e.name
@@ -553,6 +933,35 @@ func TestReplacedVersions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestASliceOfReadsLeavesAFileTheViewReplacedFromAnotherDisk(t *testing.T) {
+	const name = "A/w.mkv"
+	b := actsBench(t, "propagate")
+	b.write("t2", name, "film w")
+	b.scan(true)
+	b.touch("t2", name, touchedNS)
+	b.realClock()
+	b.now += settleNS + 60_000_000_000
+	out := b.passLater()
+	if len(out.ToRead) != 1 {
+		t.Fatalf("the pass leaves %+v to read, want the file touched", out.ToRead)
+	}
+	b.write("t1", name, "put there directly")
+	if err := b.gatedView().Rename(t.Context(), "A/g.mkv", name, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.realClock()
+	b.now += settleNS + 60_000_000_000
+	slice, _ := b.readChanged(out.ToRead, farNS)
+	if len(slice.Decisions) != 0 {
+		t.Errorf("the slice decides %+v", slice.Decisions)
+	}
+	settlesThroughView(t, b)
+	holds(t, b, "A/g.mkv", everywhere(b, "absent"), 0)
+	if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 0 {
+		t.Errorf("%d files are in conflict", n)
 	}
 }
 

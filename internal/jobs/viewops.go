@@ -874,15 +874,16 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 					continue
 				}
 				seen[pl.disk+"\x00"+path] = true
-				f, err := catalog.FileAt(ctx, p.db, path)
+				at, err := catalog.CopiesPlacedAt(ctx, p.db, pl.disk, path)
 				if err != nil {
 					return fmt.Errorf("catalog: %w", err)
 				}
-				if f == nil {
-					continue
-				}
-				if c := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk && c.Place(f) == path }); c >= 0 {
-					carry(pl.disk, f, c)
+				for _, k := range at {
+					f, err := catalog.FileByID(ctx, p.db, k.FileID)
+					if err != nil {
+						return fmt.Errorf("catalog: %w", err)
+					}
+					carry(pl.disk, f, slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == pl.disk }))
 				}
 			}
 		}
@@ -1718,6 +1719,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 	if err := catalog.TakeViewOps(ctx, p.db, taken, p.now); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	p.viewOpsTaken = len(taken) > 0
 	// A copy a walk of this pass left with no row may have waited for these operations of the view, as their journal
 	// said it was a version of another file or that file still to come there (catalog.savedForAnother, deletedThere):
 	// the next pass, at once, takes it in, as nothing else may bring that pass (specs.md §15.12). Before, where the
