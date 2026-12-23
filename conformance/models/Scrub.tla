@@ -648,8 +648,8 @@ PassModify(d) ==
     /\ UNCHANGED <<pc, ghost>>
 (* A pass (§15.4; the maintainer, 2026-12-10): a changed copy a sector of which cannot be read, its disk there, which
    is its confirming: read once more, it cannot be read again, as nothing but a write gives a sector back. Its file is a
-   conflict, every version kept: nothing is written to a disk, the copy loses its verification, and no row changes
-   otherwise. Whatever the other disks: nothing of them is read. ScrubPassUnread holds that the pass decides of
+   conflict, every version kept: nothing is written to a disk, the copy loses its verification, and its row takes what
+   the look found (flaw 125 of README.md, the maintainer's remedy of 2026-12-19). Whatever the other disks: nothing of them is read. ScrubPassUnread holds that the pass decides of
    such a copy (EventuallyDecided). No instance holds that it says so of that copy alone, the guard on its sector,
    which is the case itself, nor the verification the copy loses, as nothing here reads a copy of a file in
    conflict: the tests of internal/jobs hold both (README.md). *)
@@ -657,7 +657,17 @@ PassUnread(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ cat.fst = "ok" /\ cat.hashed
     /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d) /\ w.bad[d] # {}
     /\ \A x \in Disks : ~cat.op[x].on
-    /\ cat' = [cat EXCEPT !.fst = "conflict", !.ver[d] = FALSE]
+    /\ cat' = [cat EXCEPT !.fst = "conflict", !.ver[d] = FALSE, !.rmt[d] = w.mt[d], !.rct[d] = w.ct[d], !.racy[d] = AfterChange(@)]
+    /\ UNCHANGED <<w, pc, ghost>>
+(* A pass decides nothing of a file in conflict, or corrupt and holding one, and records each version as it is: a copy
+   ok that changed since its row, whose row takes what the look found, read against nothing (§15.4, §15.7;
+   jobs.recordVersions; flaw 125). Of a copy corrupt, or of a corrupt file that holds no conflict, it records the size
+   alone, which nothing here holds, so that the repair still sees that it changed. *)
+PassRecord(d) ==
+    /\ "pass" \in AtollActs /\ pc.ph = "idle" /\ (cat.fst = "conflict" \/ cat.held)
+    /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] /\ Times(d) # Row(d)
+    /\ \A x \in Disks : ~cat.op[x].on
+    /\ cat' = [cat EXCEPT !.ver[d] = FALSE, !.rmt[d] = w.mt[d], !.rct[d] = w.ct[d], !.racy[d] = AfterChange(@)]
     /\ UNCHANGED <<w, pc, ghost>>
 PassMake(d) ==
     /\ "pass" \in AtollActs /\ pc.ph = "idle"
@@ -749,7 +759,7 @@ VOpen ==
     /\ LET d == Presented IN w' = [w EXCEPT !.vr = [d |-> d, i |-> 1, look |-> Times(d), got |-> NoGot]]
     /\ UNCHANGED <<cat, pc, ghost>>
 (* A read of the next chunk. One that fails, its disk lost or its sector unreadable, falls over (view.Fallover) when
-   the file is in no conflict and the copy read is ok or corrupt, its descriptor's look its row's, to the first other
+   the file is in no conflict, nor corrupt and holding one, and the copy read is ok or corrupt, its descriptor's look its row's, to the first other
    copy ok on a disk that answers, at its path, whose look is its row's and whose chunk reads: the read goes on from it.
    Otherwise the program gets an error, and the read ends. A read that gives bytes takes its descriptor's look again:
    the row must hold the last such look, or the open's, and the descriptor's look now, where its disk gives one, must
@@ -765,7 +775,7 @@ VRead ==
            fails == ~w.up[d] \/ ~w.at[d] \/ i \in w.bad[d]
            look == IF ~(w.up[d] /\ w.at[d]) \/ Times(d) = w.vr.look THEN w.vr.look ELSE <<-1, -1>>
            other == {e \in Disks \ {d} : cat.cs[e] = "ok" /\ w.up[e] /\ w.at[e] /\ Times(e) = Row(e) /\ i \notin w.bad[e]}
-           falls == /\ cat.fst # "conflict" /\ cat.cs[d] \in {"ok", "corrupt"} /\ look = Row(d) /\ other # {}
+           falls == /\ cat.fst # "conflict" /\ ~cat.held /\ cat.cs[d] \in {"ok", "corrupt"} /\ look = Row(d) /\ other # {}
            from == IF fails THEN First(other) ELSE d
        IN IF fails /\ ~falls
           THEN /\ w' = [w EXCEPT !.vr = NoRead]
@@ -838,7 +848,7 @@ HashEnd ==
 Steps == ScrubRead \/ ScrubBudget \/ ScrubEnd \/ Heal \/ Move \/ RBad \/ RJournal \/ RSave \/ RLook \/ RWrite
          \/ RTimes \/ RCommit \/ WholeRead \/ WholeEnd \/ HashNext \/ HashChunk \/ HashEnd
 Atoll == \/ Steps
-         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassMake(d)
+         \/ \E d \in Disks : ScrubStart(d) \/ TakeAgain(d) \/ Reprise(d) \/ PassModify(d) \/ PassUnread(d) \/ PassRecord(d) \/ PassMake(d)
                            \/ WholeStart(d) \/ SettleCorrupt(d)
          \/ \E d \in Disks, i \in Chunks : OtherRead(d, i)
          \/ HashStart
@@ -858,7 +868,7 @@ LiveSpec == /\ Spec /\ WF_vars(Steps)
                                /\ SF_vars(SettleCorrupt(d))
             /\ SF_vars(HashStart)
 (* And a pass decides of a copy changed against its row once the lock lets it (§15.4). *)
-LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d))
+LivePassSpec == LiveSpec /\ \A d \in Disks : SF_vars(PassModify(d)) /\ SF_vars(PassUnread(d)) /\ SF_vars(PassRecord(d))
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -924,7 +934,7 @@ EventuallyJoined == <>[]~cat.held
 (* Liveness (§15.4; the maintainer, 2026-12-10): once the world is done, no copy changed against its row stays
    undecided under a file that is ok, a sector of it unreadable or not: a pass took it in, or called its file a
    conflict. Taken for its disk's, the read that failed left it so at each pass. *)
-Decided == \A d \in Disks : cat.fst = "ok" /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] => Times(d) = Row(d)
+Decided == \A d \in Disks : (cat.fst \in {"ok", "conflict"} \/ cat.held) /\ cat.cs[d] = "ok" /\ w.up[d] /\ w.at[d] => Times(d) = Row(d)
 EventuallyDecided == <>[]Decided
 (* Liveness, with the act "two" (§16.1): once the world is done, no copy corrupt that changed since it was found stays
    so: it is settled, ok and verified, or ok in its file's conflict. *)

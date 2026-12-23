@@ -8,14 +8,15 @@ The maintainer's rule since 2026-11-19 (specs.md §28): the core used through me
 
 ## Milestones
 
-A milestone is reached when its phase and every phase before it are done.
+For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b (the maintainer, 2026-12-23), and is reached when all four are done.
 
 | Milestone | Phase | What it brings | What remains |
 |---|---|---|---|
-| **alpha** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | nothing of its own: what follows for the core |
+| **beta** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | nothing of its own: what follows for the core |
 | **beta** | 1b — Complete Linux MVP | every replication mode, repair, SMART, notifications, `balance` and `capacity` | the tries on the maintainer's own hardware |
-| **v0.1** | 2a — Own view | Atoll's FUSE view in place of mergerfs, and the contracts frozen at format version 1: the first stable version | released; its fixes go on as `v0.1.Z`, and the tries on the hardware |
-| — | 2b — Disk sleep | SSD cache, NUT, the `ordered` and `colocate` strategies, Prometheus | built and experimental: to try on real hardware, then to turn on by default once the core is proven |
+| **beta** | 2a — Own view | Atoll's FUSE view in place of mergerfs, and the contracts frozen at format version 1 | published as `v0.1.Z`, where its fixes go on; the tries on the hardware |
+| **beta** | 2b — Disk sleep | SSD cache, NUT, the `ordered` and `colocate` strategies, Prometheus | built and experimental: to try on real hardware, then to turn on by default once the core is proven |
+| — | 2c — Ready for the rewrite | what the Rust version is judged by: the loop-device tests driven through the binary alone, `atoll mount` in the conformance scenarios, the three cases of §15.12 no vector reaches, and a trial port of the daemon written from the documents alone | not started |
 | — | 3 — Rust rewrite | the same contracts and conformance suite, switched to without migrating data | not started |
 | — | 4 — Windows | a Windows service and a WinFsp pool drive, in Rust | not started |
 | — | 5 | web interface, openmediavault plugin, duplicates by metadata, header cache, parity study | not started |
@@ -25,7 +26,7 @@ A milestone is reached when its phase and every phase before it are done.
 What stands between the code as it is and a core the maintainer can call rock solid. Each part is a list of tasks in TODO.md.
 
 - **The models (TLA+).** Liveness for every module that checks safety alone or nearly, a `Flaw*` configuration shown to find its flaw again with its remedy out, a power cut and a crash of the daemon in `ViewNames.tla`, and the gaps the models' README names. Every flaw a model finds is recorded and put to the maintainer, then fixed with his remedy, a failing test first.
-- **The mutation gates.** The six packages gated on 2026-12-13 at their measures, `view/writer` and `daemon` the lowest, raised as the mutants that live are killed; `internal/view` and `internal/alerts`, which have no gate yet, measured.
+- **The mutation gates.** `fsx`, `disks`, `catalog` and `cmd/atoll`, gated at their measures, raised as the mutants that live are killed; the weekly run seen to pass on every gate.
 - **The tests the Rust version needs.** The loop-device tests driven through the binary alone, as break glass is, and `atoll mount` in the scenarios.
 - **Soaks.** A soak of 24 hours on the code of each release, its peak under the 200 MB of §26.
 - **The maintainer's own hardware.** The notifications on his claimed Plex, its libraries on the merged view; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges; the remount of a USB disk that resets; the SSD cache on a real SSD and copies at once on his disks; the UPS through NUT; the NTFS measures that need Windows.
@@ -37,7 +38,7 @@ Built in Go and off by default (specs.md §28): Atoll's own view that writes and
 
 ## Phase 3: the Rust rewrite
 
-A drop-in replacement for the Go version on Linux, with feature parity with phase 2 and no new feature, switched to without migrating data (specs.md §29.2). It keeps the contracts frozen at format version 1 and passes the same conformance suite: the vectors, the scenarios and the TLA+ models. Before it starts: the tests named above that still import `internal/`, a port of the daemon judged on the scenarios, and the gaps of §15.12 that no vector reaches yet settled.
+A drop-in replacement for the Go version on Linux, with feature parity with phase 2 and no new feature, switched to without migrating data (specs.md §29.2). It keeps the contracts frozen at format version 1 and passes the same conformance suite: the vectors, the scenarios and the TLA+ models. Before it starts: phase 2c.
 
 ## Phase 4: Windows
 

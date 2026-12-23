@@ -53,6 +53,8 @@ type Copy struct {
 
 // File is the file at a path, as its row holds it.
 type File struct {
+	// ID is the file's files.id, 0 where none is known.
+	ID    int64
 	State solver.State
 	// Original is files.original_disk, "" when it names none; ConflictHeld says that the file, corrupt, holds a
 	// conflict (specs.md §4).
@@ -133,7 +135,11 @@ type Node struct {
 	// FileKey is the file key of the copy a file presents, its inode on Disk, "" when none is known: with Nlink, it
 	// says which paths share their inode number through the view (specs.md §21.2).
 	FileKey string
-	Target  string
+	// FileID is the file of the catalog it presents, its files.id, 0 for anything else: what the view made or brought
+	// there itself, looked at on its disk, a folder, a symbolic link, an ignored file. A replacement journals it
+	// (view_ops.presented_id; specs.md §21.2; flaw 148).
+	FileID int64
+	Target string
 }
 
 // Owner is the owner of the view's own process, which presents what a row lacks.
@@ -354,7 +360,7 @@ func presentFile(disks []Disk, rank map[string]int, file *File, self Owner) (*No
 		return nil, nil
 	}
 	n := &Node{Kind: NodeFile, Disk: chosen.Disk, Mode: defaultFileMode, UID: self.UID, GID: self.GID, Size: file.Size, MtimeNS: file.MtimeNS, Nlink: 1,
-		FileKey: chosen.FileKey}
+		FileKey: chosen.FileKey, FileID: file.ID}
 	if chosen.Mode != nil {
 		n.Mode = *chosen.Mode
 	}

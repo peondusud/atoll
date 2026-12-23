@@ -463,11 +463,7 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	// folder, the job carries out no rename of the view of its own, and another holder holds at the job's new name the
 	// folder it keyed there, as a user's rename back stands there (carriedBack, backAt; flaw 50, the maintainer's remedy
 	// of 2026-12-06, "back-carried").
-	hold := &catalog.ViewHold{Chain: job.Chain, Past: job.Past, Back: !job.Chain && !job.Past}
-	if hold.Back {
-		hold.BackAt = p.backAt(ctx, d.ID, job.To)
-	}
-	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, hold)
+	op, err := catalog.BeginHeldRename(ctx, p.db, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.now, p.folderHold(ctx, d.ID, job))
 	switch {
 	case errors.Is(err, catalog.ErrViewHolds):
 		slog.Info("a folder's job goes: an operation of the view touches its names", "disk", d.ID, "from", job.From, "to", job.To)
@@ -494,8 +490,33 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	}
 	p.session.MarkChanged()
 	p.session.Left(d.ID, job.From)
+	p.folderRenames++
 	p.record(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeRenamed})
 	return nil
+}
+
+// folderHold says what of the view's journal holds a folder's job on a disk.
+func (p *pass) folderHold(ctx context.Context, disk string, job *catalog.FolderJob) *catalog.ViewHold {
+	hold := &catalog.ViewHold{Chain: job.Chain, Past: job.Past, Back: !job.Chain && !job.Past}
+	if hold.Back {
+		hold.BackAt = p.backAt(ctx, disk, job.To)
+	}
+	return hold
+}
+
+// viewHolds says, for a dry run, that a rename waits for an operation of the view, as a pass reads it right before that
+// rename: a copy's then stays where it is, with nothing to say, and a folder's job goes, its copies following one by
+// one (specs.md §15.12; flaw 109 of conformance/models/README.md, the maintainer's remedy of 2026-12-18, "view asked
+// too"). With no operation of the view open when the dry run began, none holds.
+func (p *pass) viewHolds(ctx context.Context, disk, from, to, key string, hold *catalog.ViewHold) (bool, error) {
+	if len(p.viewOps) == 0 {
+		return false, nil
+	}
+	held, err := catalog.ViewHoldsRename(ctx, p.db, disk, from, to, key, hold)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return held, nil
 }
 
 // backAt gives the inode of the folder each disk but this one, walked or spared by the pass, holds at a queued
@@ -533,6 +554,10 @@ func (p *pass) lose(ctx context.Context, id string, why error) error {
 func (p *pass) record(op Operation) {
 	p.operated(op)
 	switch op.Outcome {
+	case trash.OutcomePathTaken:
+		p.waits = true
+	case trash.OutcomeTrashed, trash.OutcomeRenamed:
+		p.moved = true
 	case OutcomeHeld:
 		p.out.Held = true
 	case trash.OutcomeIOError, OutcomeUnavailable:
@@ -753,7 +778,8 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 			}
 			// What a job still here will carry waits for it, and what would land in its old name would be carried too; so
 			// does a copy a folder's rename of the view that stands keeps where it put it.
-			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(row.Place, row.Target) {
+			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(d.ID, row.Place, row.Target) {
+				p.waits = true
 				continue
 			}
 			outcome, err := p.renameOne(ctx, d, handle, row)
@@ -763,6 +789,7 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 			switch outcome {
 			case trash.OutcomeRenamed, OutcomeAlready:
 				moved = true
+				p.renamedFile(row.FileID)
 				p.record(Operation{Disk: d.ID, Kind: KindRename, Path: row.Place, To: row.Target, Outcome: outcome})
 			case "":
 			case trash.OutcomeNameRefused:
@@ -949,6 +976,17 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 	if err != nil || waiting {
 		return "", false, err
 	}
+	// A copy this pass's walk found elsewhere, at a name that is neither the one its rename starts from, as a folder's
+	// rename the row took since leaves it, nor the one it goes to, is not at its name: its rename goes from where it
+	// is, its file's name free on its disk (fromWhereFound), or waits for its file's decision, as a source does, and
+	// reads nothing at its name (specs.md §13.4, §15.12; flaw 147 of conformance/models/README.md, the maintainer's
+	// remedy of 2026-12-20, "wait"). Before, a name another file took since ended the rename changed at each pass, for
+	// good, and held the file.
+	if s := watch.SeenOf(p.seen[d.ID], r.FileID); s != nil && s.Verdict == solver.VerdictMoved && s.Target != r.Target && s.Target != r.Place {
+		if from, err := p.fromWhereFound(ctx, d, handle, r, s.Target); err != nil || !from {
+			return "", false, err
+		}
+	}
 	// Left as it is where it sits: its driver cannot move it without setting its volume read-only (specs.md §15.8).
 	if p.leftAsItIs(d.ID, r.Place, r.Target) {
 		return trash.OutcomeNameRefused, false, nil
@@ -977,7 +1015,7 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 	case !sourceThere:
 		return "", false, nil
 	case !sourceSame:
-		return trash.OutcomeChanged, false, nil
+		return trash.OutcomeChanged, false, p.forgetReplaced(ctx, d.ID, r, &source)
 	}
 	// Something at the target, or a parent of it that is no folder, or the short name of another entry on the way.
 	taken, _, err := handle.LookAt(r.Target, r.Place)
@@ -988,9 +1026,148 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return "", false, fmt.Errorf("%w: %w", errLook, err)
 	}
 	if taken {
+		if r.Place != r.Target && targetThere && target.Kind == fsx.KindFile && p.savedOver(d.ID, r, &target) {
+			return p.sendBefore(ctx, d.ID, r, &source)
+		}
 		return trash.OutcomePathTaken, false, nil
 	}
 	return "", true, nil
+}
+
+// fromWhereFound takes the place of a copy behind to where this pass's walk found it, at a third name, the very inode,
+// when that name is the one another file's copy behind on that disk is to come to, and its own file's name is free
+// there: its rename then goes from there, and the other's after it (specs.md §15.12; flaw 161 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "from where it is"). Its row says where it sits
+// from then on, which is so: a crash before the rename leaves it true. A dry run says the same of it, its row as it
+// was. With its file's name taken, it waits, as flaw 147's remedy has it. So does a copy at a name no copy of that disk
+// waits for: a user's move onto a name another file holds, which §15.12 keeps where it is, path-taken, or a version of
+// that file in conflict (flaw 124); one the catalog holds as another file's too; and one an operation of the view not
+// taken in put there (flaw 76).
+// Before, it waited at a name another file's rename needed, whose copy held a third's name, each rename path-taken at
+// every pass, for good, the disk keeping the files at shifted names (the random test of the passes, seed 121013; in
+// v0.1.1 too).
+func (p *pass) fromWhereFound(ctx context.Context, d *config.Disk, handle *ops.Disk, r *catalog.RenameRow, found string) (bool, error) {
+	if r.FileKey.String == "" {
+		return false, nil
+	}
+	st, there, err := handle.StatRoot(found)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errLook, err)
+	}
+	if !there || !ops.IsSameFile(rowOfRename(r), &st) {
+		return false, nil
+	}
+	awaited, err := catalog.AwaitedAt(ctx, p.db, d.ID, found, r.FileID)
+	if err != nil || !awaited {
+		return false, err //nolint:wrapcheck // the catalog says what failed
+	}
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, d.ID, []string{r.FileKey.String})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if slices.ContainsFunc(known, func(k catalog.KnownCopy) bool { return k.FileID != r.FileID }) {
+		return false, nil
+	}
+	// Nor does a copy the view brought there itself, by an operation no pass has taken in yet: the user's act, which the
+	// passes take in as such, never one to undo (flaw 76: the version the view put at a name another took stays there,
+	// in conflict).
+	now, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if slices.ContainsFunc(now, func(v catalog.ViewOp) bool {
+		return v.Disk == d.ID && (v.Path2 == found || v.Folder && strings.HasPrefix(found, v.Path2+"/"))
+	}) {
+		return false, nil
+	}
+	taken, _, err := handle.LookAt(r.Target, found)
+	switch {
+	case errors.Is(err, ops.ErrNameRefused):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w: %w", errLook, err)
+	case taken:
+		return false, nil
+	}
+	if !p.apply {
+		r.Place = found
+		return true, nil
+	}
+	placed, err := catalog.PlaceCopyAt(ctx, p.db, r.FileID, d.ID, r.Place, found, r.FileKey.String)
+	if err != nil || !placed {
+		return false, err //nolint:wrapcheck // the catalog says what failed
+	}
+	p.session.MarkChanged()
+	r.Place = found
+	return true, nil
+}
+
+// savedOver says that what stands at a rename's target is what a replacement of Atoll's own view, done on that disk and
+// not taken in, put there in place of the very file the rename moves, as its journal names it: a save of that file
+// through the view, which landed there after the view had brought it there on another disk, the rename that brings its
+// copy of this disk there coming after it, as its disk is lost (specs.md §21.2). Its caller asks it only of a copy at
+// another name than the target: a copy at its target is no copy behind, and what the view put there is no version it
+// replaced (the random test of the passes, seed 121312: the file the view renamed onto that name went to the trash).
+func (p *pass) savedOver(disk string, r *catalog.RenameRow, target *fsx.Stat) bool {
+	found, err := watch.FileFrom(r.Target, target)
+	if err != nil || found.FileKey == "" {
+		return false
+	}
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		v := &open[i]
+		if v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Disk == disk && v.Path2 == r.Target &&
+			v.FileKey == found.FileKey && p.replacedFile(v, r.FileID, r.Target) {
+			return true
+		}
+	}
+	return false
+}
+
+// sendBefore carries out a rename of a copy behind as the view's journal had it, when a save of its file through the
+// view already stands at its target (savedOver): the rename came first, then the save, which replaced the copy there.
+// The copy, a version the save replaced, goes to the trash, as the save would have sent it there (flaw 117's "the last
+// replaces"); its row takes the target, where the next look finds it replaced through the view, a modification
+// (specs.md §21.2; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22, "in order"). Before,
+// the rename found the save there at every pass, the save waited for the rename, and the file waited, for good (the
+// random test of the passes, seed 114984).
+func (p *pass) sendBefore(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat) (outcome string, goOn bool, err error) {
+	sent, err := p.sendVersion(ctx, disk, r.Place, source)
+	if err != nil {
+		return "", false, err
+	}
+	p.record(Operation{Disk: disk, Kind: KindTrash, Path: r.Place, Reason: catalog.ReasonOverwritten, Outcome: sent})
+	if sent != trash.OutcomeTrashed {
+		return sent, false, nil
+	}
+	return OutcomeAlready, false, nil
+}
+
+// forgetReplaced takes a copy behind out of its disk's catalog when its name holds no regular file and this pass's walk
+// found the copy replaced there, and nowhere else: nothing of it is on its disk. Its file keeps its other copies, no
+// deletion taken anywhere, and the plan of this pass, which takes the file in, or the next, asked for at once, makes a
+// replica again as its rules want; what stands at the name stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy of 2026-12-20,
+// "gone from the disk"). Before, the rename found that name so at each pass and ended changed, for good: the file was
+// held, a change of another copy never taken in, and the copy gone still counted, so no replica was made again.
+func (p *pass) forgetReplaced(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat) error {
+	if !p.apply || source.Kind == fsx.KindFile {
+		return nil
+	}
+	if s := watch.SeenOf(p.seen[disk], r.FileID); s == nil || s.Verdict != solver.VerdictReplaced || s.Regular {
+		return nil
+	}
+	forgot, err := catalog.ForgetCopyBehind(ctx, p.db, r.FileID, disk, r.Place)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if forgot {
+		slog.Warn("a copy whose name holds something else, found nowhere on its disk, leaves the catalog of that disk",
+			"disk", disk, "path", r.Place, "file", r.Target)
+		p.session.MarkChanged()
+		p.renamedFile(r.FileID)
+		p.asksNext()
+	}
+	return nil
 }
 
 // renameOne does what §15.12 says of one copy that is behind, and says what became of it. Nothing to
@@ -1161,6 +1338,12 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeHeld})
 		return nil
 	}
+	// A stale copy's refresh waits while no copy to make it again from can be read (flaw 154): it reports the disk that
+	// cannot be read, as its replicate job does.
+	if job.Reason == catalog.ReasonOverwritten && c.State == string(solver.CopyStale) && !p.refreshable(f) {
+		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeUnavailable})
+		return nil
+	}
 	stands, err := p.stillStands(ctx, d, job, f, c)
 	if err != nil {
 		return err
@@ -1169,17 +1352,73 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeCanceled})
 		return nil
 	}
+	// Before the move, and once it found something else at the copy's place.
+	if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
+		return err
+	}
 	outcome, err := p.session.Send(ctx, f, c, job.Reason)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
 	if outcome == trash.OutcomeChanged {
+		if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
+			return err
+		}
 		if err := catalog.DropJob(ctx, p.db, job.ID); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
 	}
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
+	p.gaveToAWait(job.FileID, outcome)
 	return nil
+}
+
+// forgetSentByView ends a trash job whose copy an operation of the view sent to this disk's trash, by its inode: the
+// copy is there already, as the view's journal says, whenever the view did; its row goes, with its trash jobs, the job
+// is reported trashed, and the next pass, at once, takes in what the view left at its place (flaw 163 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "its trash counts"). Before, a replacement
+// through the view after the pass read the view's journal, up to the move itself, left the job to find what the view
+// put there and end changed, the row kept as the copy, until the net let go of the view's operations a day later.
+// A stale copy's refresh is left as it was: its row is what flaw 144's remedy, "the last counts", reads the
+// replacement of the view against, a change of that file, taken in by the next pass once the job ended changed
+// (TestASaveThroughTheViewOverACopyMadeStaleIsAModification).
+func (p *pass) forgetSentByView(ctx context.Context, d *config.Disk, job *catalog.TrashJob, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if job.Reason == catalog.ReasonOverwritten {
+		return false, nil
+	}
+	sent, err := p.sentByView(ctx, d.ID, f, c)
+	if err != nil || !sent {
+		return false, err
+	}
+	forgot, err := catalog.ForgetSentByView(ctx, p.db, f.ID, d.ID, c.FileKey.String)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if !forgot {
+		return false, nil
+	}
+	p.asksNext()
+	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: trash.OutcomeTrashed})
+	p.gaveToAWait(job.FileID, trash.OutcomeTrashed)
+	return true, nil
+}
+
+// sentByView says whether an operation of the view sent a copy to the trash of its disk: one done, that no pass took
+// in, whose journal names the copy's inode as what it sent from the copy's place there, a deletion's or the one a
+// replacement found at its new name (sentToTrash). The view's journal is read again, as the view may have written it
+// since the pass read it (flaw 163 of conformance/models/README.md).
+func (p *pass) sentByView(ctx context.Context, disk string, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
+	if !c.FileKey.Valid || c.FileKey.String == "" {
+		return false, nil
+	}
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	place := c.Place(f)
+	return slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
+		return v.State == catalog.OpDone && v.TrashDisk() == disk && v.Path2OrPath() == place && sentToTrash(&v) == c.FileKey.String
+	}), nil
 }
 
 // jobStands looks at what a job was decided on, as it may have waited long (specs.md §15.12). It only reads.
@@ -1233,7 +1472,7 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
 }
 
 // overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an
@@ -1695,14 +1934,22 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 		if slices.ContainsFunc(whole, func(k catalog.FolderJob) bool { return isAtOrBelow(job.From, k.From) || job.To == k.To }) {
 			continue
 		}
-		ready, _, err := p.folderReady(ctx, d, handle, job)
+		ready, from, err := p.folderReady(ctx, d, handle, job)
 		switch {
 		case errors.Is(err, errLook):
 			waiting = append(waiting, *job)
 			p.operated(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeIOError})
+			continue
 		case err != nil:
 			return err
-		case ready:
+		case !ready:
+			continue
+		}
+		held, err := p.viewHolds(ctx, d.ID, job.From, job.To, strconv.FormatUint(from.Ino, 10), p.folderHold(ctx, d.ID, job))
+		if err != nil {
+			return err
+		}
+		if !held {
 			whole = append(whole, *job)
 			p.operated(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: OutcomeToRename})
 		}
@@ -1711,7 +1958,7 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 	for i := range plan.renames {
 		r := &plan.renames[i]
 		// What a folder's operation carries to its target needs no operation of its own.
-		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
+		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(d.ID, r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
 			continue
 		}
 		outcome, goOn, err := p.lookBefore(ctx, d, handle, r)
@@ -1735,7 +1982,11 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 		}
 	}
 	decided := len(plan.trashes)
-	for _, left := range p.renameRounds(d, rest, whole, held) {
+	stayed, err := p.renameRounds(ctx, d, rest, whole, held)
+	if err != nil {
+		return err
+	}
+	for _, left := range stayed {
 		p.operated(Operation{Disk: d.ID, Kind: KindRename, Path: left.row.Place, To: left.row.Target, Outcome: left.outcome})
 		if g := p.guards[d.ID]; left.outcome == trash.OutcomeNameRefused && g != nil && !g.tripped && g.wishes[left.row.FileID] && !onlyAFolderCan(d, left.row.Place, left.row.Target) &&
 			!p.leftAsItIs(d.ID, left.row.Place) {
@@ -1770,9 +2021,13 @@ func isFreed(freed map[string]bool, path string) bool {
 
 // renameRounds takes the rounds a real pass takes: what one rename frees lets another go, and once none can, a swap
 // of two names undoes the first of a cycle, unless held, as a swap through tmp/ is while a rename of the disk is left
-// planned. It says what would rename as it goes, and gives what stays.
-func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) []plannedRename {
+// planned. It says what would rename as it goes, and gives what stays. A rename that could go and waits for the view has
+// nothing to say, and a swap that waits for it leaves both its copies where they are, as in a real pass (viewHolds).
+func (p *pass) renameRounds(ctx context.Context, d *config.Disk, rest []plannedRename, whole []catalog.FolderJob, held bool) ([]plannedRename, error) {
 	disk := d.ID
+	waits := func(r *catalog.RenameRow, to string) (bool, error) {
+		return p.viewHolds(ctx, disk, r.Place, to, r.FileKey.String, &catalog.ViewHold{Since: p.viewSince})
+	}
 	freed := map[string]bool{}
 	for i := range whole {
 		freed[whole[i].From] = true
@@ -1787,6 +2042,13 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeAlready})
 					moved = true
 				case r.goOn, r.outcome == trash.OutcomePathTaken && isFreed(freed, r.row.Target):
+					wait, err := waits(r.row, r.row.Target)
+					if err != nil {
+						return nil, err
+					}
+					if wait {
+						continue
+					}
 					p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.row.Place, To: r.row.Target, Outcome: OutcomeToRename})
 					freed[r.row.Place] = true
 					moved = true
@@ -1797,7 +2059,7 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 			rest = stayed
 		}
 		if held {
-			return rest
+			return rest, nil
 		}
 		var stuck []int
 		for k := range rest {
@@ -1807,9 +2069,21 @@ func (p *pass) renameRounds(d *config.Disk, rest []plannedRename, whole []catalo
 		}
 		i, j := findSwap(len(stuck), func(k int) string { return rest[stuck[k]].row.Place }, func(k int) string { return rest[stuck[k]].row.Target })
 		if i < 0 {
-			return rest
+			return rest, nil
 		}
 		r, s := rest[stuck[i]].row, rest[stuck[j]].row
+		for _, one := range []struct {
+			row *catalog.RenameRow
+			to  string
+		}{{r, r.Target}, {s, r.Place}} {
+			wait, err := waits(one.row, one.to)
+			if err != nil {
+				return nil, err
+			}
+			if wait {
+				return rest, nil
+			}
+		}
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: OutcomeToRename})
 		p.operated(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: OutcomeToRename})
 		// s takes the place of r, from where it waits for its own target, unless that was it.

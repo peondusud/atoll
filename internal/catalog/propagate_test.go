@@ -98,6 +98,90 @@ func TestATrashJobStandsOnlyForItsOwnDeletion(t *testing.T) {
 	}
 }
 
+// The job of a deletion made through Atoll's own view says so, as does one a deletion made directly had queued before;
+// another job of the file, for another disk or another reason, or one no longer queued, says nothing (specs.md §9,
+// §21.2; conformance/models/README.md, flaw 115, "the job says it").
+func TestTheJobOfADeletionThroughTheViewSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		through bool
+		before  string // the reason of a job queued before, for the same copy
+		state   string // its state
+		disk    string // its disk
+		want    map[string]bool
+	}{
+		{"made directly", false, "", "", "", map[string]bool{"u2 deleted queued": false}},
+		{"through the view", true, "", "", "", map[string]bool{"u2 deleted queued": true}},
+		{"through the view, once queued directly", true, "deleted", JobQueued, "u2", map[string]bool{"u2 deleted queued": true}},
+		{"beside a job for a rename", true, "renamed", JobQueued, "u2", map[string]bool{"u2 renamed queued": false, "u2 deleted queued": true}},
+		{"beside a job canceled", true, "deleted", JobCanceled, "u2", map[string]bool{"u2 deleted canceled": false, "u2 deleted queued": true}},
+		{"beside a job of another disk", true, "deleted", JobQueued, "u1", map[string]bool{"u1 deleted queued": false, "u2 deleted queued": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newPropagationDB(t)
+			b.exec("INSERT INTO files(id, lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (2, ?, 1, 1, 1, 'deferred', 'ok', 1, 1)", []byte("b"))
+			b.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state, reason) VALUES ('trash', 2, 'u1', 'u2', 'queued', 'deleted')")
+			if tc.before != "" {
+				b.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state, reason) VALUES ('trash', 1, 'u1', ?, ?, ?)", tc.disk, tc.state, tc.before)
+			}
+			change := FileChange{ID: 1, Path: "a", Src: "u1", Reason: "deleted", ThroughView: tc.through, Rows: []RowChange{{Disk: "u2", Trash: true}}}
+			if err := ApplyDecisions(t.Context(), b.sql(), 5, []FileChange{change}); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]bool{}
+			for _, disk := range []string{"u1", "u2"} {
+				jobs, err := TrashJobs(t.Context(), b.sql(), disk)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, j := range jobs {
+					if j.FileID == 2 {
+						if j.ThroughView {
+							t.Error("the job of another file says that the view made its deletion")
+						}
+						continue
+					}
+					got[disk+" "+j.Reason+" "+j.State] = j.ThroughView
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A payload that says nothing of the view, empty or of another version, is of a deletion made directly; one that is no
+// JSON is an error, named by its job, never a guess.
+func TestATrashJobsPayloadIsReadOrRefused(t *testing.T) {
+	for _, tc := range []struct {
+		payload string
+		want    bool
+		wrong   bool
+	}{
+		{"", false, false},
+		{"{}", false, false},
+		{`{"through_view":false}`, false, false},
+		{`{"through_view":true}`, true, false},
+		{`{"later":1,"through_view":true}`, true, false},
+		{`{"through_view"`, false, true},
+		{`{"through_view":"yes"}`, false, true},
+	} {
+		b := newPropagationDB(t)
+		b.exec("INSERT INTO jobs(id, kind, file_id, src_disk, dst_disk, state, reason, payload) VALUES (41, 'trash', 1, 'u1', 'u2', 'queued', 'deleted', ?)", tc.payload)
+		jobs, err := TrashJobs(t.Context(), b.sql(), "u2")
+		if tc.wrong {
+			if err == nil || !strings.Contains(err.Error(), "job 41: payload") {
+				t.Errorf("%q: %v, want an error that names the job", tc.payload, err)
+			}
+			continue
+		}
+		if err != nil || len(jobs) != 1 || jobs[0].ThroughView != tc.want {
+			t.Errorf("%q: %+v, %v, want %v", tc.payload, jobs, err, tc.want)
+		}
+	}
+}
+
 // QueuedTrash speaks of one job only: queued, for that copy, for that reason.
 func TestQueuedTrashSaysOnlyOfThatJob(t *testing.T) {
 	for _, tc := range []struct {

@@ -400,13 +400,19 @@ func adopt(parent fsx.Dir, name string, like *fsx.Stat) error {
 // holds says whether a name holds the file an operation is about, by what is known of that file, and
 // gives what it saw.
 func holds(dir fsx.Dir, name string, is func(*fsx.Stat) bool) (fsx.Stat, error) {
+	return holdsKind(dir, name, fsx.KindFile, is)
+}
+
+// holdsKind is holds for an entry of a kind: a symbolic link, which the view renames as it does a file (specs.md
+// §21.2).
+func holdsKind(dir fsx.Dir, name string, kind fsx.Kind, is func(*fsx.Stat) bool) (fsx.Stat, error) {
 	st, err := dir.Stat(name)
 	switch {
 	case fsx.IsAbsent(err):
 		return st, fmt.Errorf("%w: %w", ErrGone, err)
 	case err != nil:
 		return st, classify(err)
-	case st.Kind != fsx.KindFile || !is(&st):
+	case st.Kind != kind || !is(&st):
 		return st, ErrGone
 	}
 	return st, nil
@@ -487,25 +493,34 @@ func keyOf(st *fsx.Stat) string {
 // stat looks at a name, and says whether it is there. Only an error that says it is not there means
 // that: any other says nothing about it (invariant 4).
 func (d *Disk) stat(path []string) (fsx.Stat, bool, error) {
+	st, _, found, err := d.look(path, func(parent fsx.Dir, name string) (fsx.Stat, string, error) {
+		st, err := parent.Stat(name)
+		return st, "", err //nolint:wrapcheck // look classifies it
+	})
+	return st, found, err
+}
+
+// look looks at a path through at, given the folder that holds it and its last name.
+func (d *Disk) look(path []string, at func(parent fsx.Dir, name string) (fsx.Stat, string, error)) (fsx.Stat, string, bool, error) {
 	parent, err := d.open(path[:len(path)-1])
 	switch {
 	case fsx.IsAbsent(err):
-		return fsx.Stat{}, false, nil
+		return fsx.Stat{}, "", false, nil
 	case err != nil:
-		return fsx.Stat{}, false, classify(err)
+		return fsx.Stat{}, "", false, classify(err)
 	}
 	defer parent.close()
-	st, err := parent.Stat(path[len(path)-1])
+	st, target, err := at(parent, path[len(path)-1])
 	switch {
 	case fsx.IsAbsent(err):
-		return fsx.Stat{}, false, nil
+		return fsx.Stat{}, "", false, nil
 	case err != nil:
-		return fsx.Stat{}, false, classify(err)
+		return fsx.Stat{}, "", false, classify(err)
 	}
 	if err := d.withoutOwn(&st); err != nil {
-		return fsx.Stat{}, false, err
+		return fsx.Stat{}, "", false, err
 	}
-	return st, true, nil
+	return st, target, true, nil
 }
 
 // StatRoot looks at a logical path on this disk.
@@ -656,6 +671,9 @@ type leaving struct {
 	// through tmp/ brings nothing but the copy it looked at there: what its target holds instead was saved at that name
 	// since, by someone else, and stays there, errStays.
 	stays bool
+	// kind is the kind of what moves, a regular file unless the view renames a symbolic link: what the source's name must
+	// still hold.
+	kind fsx.Kind
 }
 
 // errStays says that a file found at a move's target on a driver without RENAME_NOREPLACE was not brought there by
@@ -696,7 +714,7 @@ func (d *Disk) moveNoReplace(source fsx.Dir, name string, target fsx.Dir, newNam
 	case how.stays:
 		return errStays
 	case how.through != 0:
-		return d.moveThroughTmp(source, name, target, newName, is, how.through)
+		return d.moveThroughTmp(source, name, target, newName, is, how)
 	case how.plain:
 		return movePlain(source, name, target, newName)
 	}
@@ -719,7 +737,7 @@ func (d *Disk) moveNoReplace(source fsx.Dir, name string, target fsx.Dir, newNam
 	if err := target.Sync(); err != nil {
 		return lost(err)
 	}
-	switch _, err := holds(source, name, is); {
+	switch _, err := holdsKind(source, name, how.kind, is); {
 	case err == nil:
 	case fsx.IsAbsent(err):
 		// The source's name went by itself: the link is the file's name now, and may be the only one.

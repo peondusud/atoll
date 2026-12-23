@@ -46,6 +46,29 @@ func ViewDisks(ctx context.Context, db *sql.DB) ([]ViewDisk, error) {
 	return out, nil
 }
 
+// HeldOnMissing says that the catalog holds a file at a path with a copy on a disk held missing, which Atoll's own view
+// cannot present: a missing disk is never empty, and the name is that file's (invariant 4; specs.md §21.2; flaw 162 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-22, "refuse"). A copy still to make holds nothing,
+// nor does one its last look did not find there; nor a file whose deletion is decided, which waits for its trash on
+// that disk, nor one the view took from that name itself, by an operation it did there that no pass took in yet, a
+// removal, a rename or a replacement from that name or a rename of a folder above it: the view presents nothing there
+// for its user's act, not for the disk missing (flaws 106, 107 and 115).
+func HeldOnMissing(ctx context.Context, db *sql.DB, path string) (bool, error) {
+	var held bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM files f JOIN copies c ON c.file_id = f.id JOIN disks d ON d.id = c.disk_id
+		WHERE f.lpath = ?1 AND d.state = 'missing' AND c.state <> 'pending' AND c.gone_kind IS NULL
+			AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted'
+				AND j.state IN ('queued', 'running'))
+			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.taken_ns IS NULL AND v.state IN ('planned', 'done')
+				AND v.kind IN ('unlink', 'rename', 'replace')
+				AND (NOT v.folder AND v.lpath = ?1 OR v.folder AND substr(?1, 1, length(v.lpath) + 1) = CAST(v.lpath || x'2f' AS BLOB))))`,
+		[]byte(path)).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("copies: %w", err)
+	}
+	return held, nil
+}
+
 // ViewCopy is a copy of a file, for the view: what its row holds, NULL where it holds nothing.
 type ViewCopy struct {
 	Disk, State          string
@@ -72,6 +95,9 @@ type ViewCopy struct {
 
 // ViewFile is the file at a path, for the view.
 type ViewFile struct {
+	// ID is files.id: a replacement of the view journals the file it presented at the name it landed on (migration
+	// 0039; specs.md §21.2).
+	ID              int64
 	State, Original string
 	ConflictHeld    bool
 	Size, MtimeNS   int64
@@ -132,7 +158,7 @@ func ViewRowsOf(ctx context.Context, db *sql.DB, paths []string) (map[string]Vie
 }
 
 func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out map[string]ViewAt) error {
-	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
+	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.id, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
 			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.ctime_ns, c.first_seen_ns,
 			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
 			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL,
@@ -151,7 +177,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 		var firstSeen sql.NullInt64
 		var oldPath []byte
 		var verified, deleted sql.NullBool
-		if err := rows.Scan(&path, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
+		if err := rows.Scan(&path, &f.ID, &f.State, &f.Original, &f.ConflictHeld, &f.Size, &f.MtimeNS, &f.FirstSeenNS, &disk, &state, &c.Size, &c.MtimeNS, &c.Nlink,
 			&c.Mode, &c.UID, &c.GID, &c.BtimeNS, &c.CtimeNS, &firstSeen, &goneKind, &oldPath, &c.FileKey, &c.CreatedBy, &verified, &deleted); err != nil {
 			return fmt.Errorf("files: %w", err)
 		}

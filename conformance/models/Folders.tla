@@ -243,7 +243,9 @@ RivalsIn(os, rt) ==
    decision with such a move while the file holding the name has a copy there on a disk online, as givesWay wants,
    which the probe NoHolderMoves (not kept) showed on 2026-12-16 in eight pools, the guards out; where its copy there
    is gone or on a disk away, the code gives no way either, and reports the file that moved there path-taken, as
-   DecideFiles does. *)
+   DecideFiles does. Nor is there here a file moved to two names, each another file's that stays, which joins each (flaw
+   127, the maintainer's remedy of 2026-12-19, "a conflict at each name"): a name is one no file leaves where its own
+   copy changed, or gives way, and this model has neither. *)
 
 UserDoG(d, objs1, root1, gone, newv, moved, fm) ==
     LET objs2 == DiskSynced(objs1, d)
@@ -579,8 +581,8 @@ WalkDone ==
 (* §15.12 step 4, the decisions about the files, in one step: a file with a copy moved takes its target, the target of
    its first moved copy by position but one caught up with its path (Tgt), by the greatest fixed point: start with
    every file with a copy moved, drop any whose target a file row outside the set holds, or a file of the set that
-   stays at its own path, or one first by path wants too, and repeat; rivals, which take none, no user makes here
-   (RivalsIn). Its copy moved there loses old_lpath and its
+   stays at its own path, or one first by path wants too, but for one the first could not have otherwise (Fix), and
+   repeat; rivals, which take none, no user makes here (RivalsIn). Its copy moved there loses old_lpath and its
    clock, one caught up gets old_lpath where it sits and loses its clock, a copy gone has its row go, the others get
    old_lpath where they sit, a disk away included. A file left with no free target is path-taken: its
    moved copy keeps its clock. A copy gone of another file has its row go (Kept), and a file with no copy left goes.
@@ -603,10 +605,24 @@ Movers(f) == {d \in MovedOn(f) : cc[f][d].to # cf[f].path}
 Tgt(f) == IF Movers(f) = {} THEN cf[f].path ELSE cc[f][Min(Movers(f))].to
 Keep(S) == {f \in S :
                /\ ~\E g \in FileIds \ S : g # f /\ cf[g].on /\ cf[g].path = Tgt(f)
-               /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path
-               /\ ~\E h \in S : h # f /\ Tgt(h) = Tgt(f) /\ Tgt(f) # cf[f].path /\ PathLess(cf[h].path, cf[f].path)}
+               /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path}
+RECURSIVE Prune(_)
+Prune(S) == IF Keep(S) = S THEN S ELSE Prune(Keep(S))
+(* A name two files want goes to the first by path, one file left without at a time, the first of those by path; but the
+   first by path gives way where only the other's own path, left, frees that name for it, as files a user moved to one
+   another's names could not leave otherwise (solver.assignTargets; flaw 128 of README.md, the maintainer's remedy of
+   2026-12-19, "the swap first"). It takes three files on three disks, which no instance has: the vectors of
+   conformance/vectors/propagation.json and the tests of internal/jobs hold it. *)
+FirstOf(S) == CHOOSE f \in S : \A g \in S \ {f} : PathLess(cf[f].path, cf[g].path)
 RECURSIVE Fix(_)
-Fix(S) == IF Keep(S) = S THEN S ELSE Fix(Keep(S))
+Fix(S0) ==
+    LET S == Prune(S0)
+        rivals(f) == {h \in S : Tgt(h) = Tgt(f)}
+        losers == {f \in S : Tgt(f) # cf[f].path /\ f # FirstOf(rivals(f))}
+    IN IF losers = {} THEN S
+       ELSE LET lost == FirstOf(losers)
+                first == FirstOf(rivals(lost))
+            IN IF first \notin Prune(S \ {lost}) /\ lost \in Prune(S \ {first}) THEN Fix(S \ {first}) ELSE Fix(S \ {lost})
 
 RealMove(d, m) ==
     \/ \E f \in FileIds : Ok2(f, d) /\ Place(f, d)[1] = m[2] /\ cc[f][d].gk = "none"

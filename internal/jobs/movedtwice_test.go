@@ -1,16 +1,17 @@
 package jobs
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
 )
 
 // A file a walk saw moved to a name, decided on a page, and a file a page later that wants that name only by what the
-// view's journal says of its copy on a disk taken out (carriedOut), which no walk reads: the first takes the name, and
-// the second, the name taken, is decided once, not pulling the first into its page again (the pass's movedTo; flaws
-// 98, 99). A dry run says the same as the pass after it: it reads the second by its clock (flaw 100) and takes the name
-// the first got on its earlier page as taken, as the pass's rows say (landed).
+// view's journal says of its copy on a disk taken out (carriedOut), which no walk reads: the second comes along to the
+// first's page (viewedAt), the first takes the name, and the second keeps its own, the view's rename gone with its disk
+// (solver.keepNames; flaw 98), each decided once. A dry run says the same as the pass after it, the second read by its
+// clock (flaw 100).
 func TestAFileDecidedOnAnEarlierPageIsNotDecidedAgainForAMoveTheJournalSays(t *testing.T) {
 	b := newBench(t, "t1", "t2")
 	for _, id := range []string{"t1", "t2"} {
@@ -76,9 +77,10 @@ func firstDiff(a, b []Decision) [2]*Decision {
 }
 
 // The same file z.mkv wants a second name too, d.mkv, where a user moved its copy on the other disk, and which a third
-// file holds on t1 and t3: past c.mkv, which b.mkv got on its earlier page, a dry run still looks at d.mkv, taken, and
-// says what the pass after it says, z.mkv's move waiting, path-taken (landed).
-func TestADryRunTakesANameHeldPastOneItGaveOnAnEarlierPage(t *testing.T) {
+// file holds on t1 and t3: with c.mkv b.mkv's, z.mkv goes where the user moved it, d.mkv, in conflict there with the
+// file that holds it, as one the view never renamed (flaw 99), and a dry run says what the pass after it says. Before,
+// z.mkv waited for c.mkv at every pass, path-taken, for good, the view showing its copy on the disk read at neither name.
+func TestAFileMovedOnFromANameLostWithADiskGoesWhereTheUserPutIt(t *testing.T) {
 	// No replica: t1 failed leaves no copy to make again on t3.
 	b := newBenchWith(t, "[defaults]\nreplicas = 0\n", "t1", "t2", "t3")
 	for _, id := range []string{"t1", "t2"} {
@@ -110,17 +112,32 @@ func TestADryRunTakesANameHeldPastOneItGaveOnAnEarlierPage(t *testing.T) {
 	b.now += settleNS + 60_000_000_000
 	dry := b.dryPass()
 	real := b.pass()
-	if !slices.Equal(dry.Decisions, real.Decisions) {
-		t.Errorf("the dry run decides %d, the pass after it %d; first difference %+v", len(dry.Decisions), len(real.Decisions), firstDiff(dry.Decisions, real.Decisions))
+	// The two read their files by pages of their own, a pass those with a copy moved or gone alone: which page a file one
+	// before brings along falls in differs, and with it the order of the decisions, not what they are.
+	byPath := func(list []Decision) []Decision {
+		return slices.SortedStableFunc(slices.Values(list), func(a, b Decision) int { return cmp.Compare(a.Path, b.Path) })
 	}
-	var mine []Decision
-	for _, d := range real.Decisions {
-		if d.Path == "Films/b.mkv" || d.Path == "Films/z.mkv" || d.Path == "Films/d.mkv" {
-			mine = append(mine, d)
+	if d, r := byPath(dry.Decisions), byPath(real.Decisions); !slices.Equal(d, r) {
+		t.Errorf("the dry run decides %d, the pass after it %d; first difference %+v", len(d), len(r), firstDiff(d, r))
+	}
+	mine := func(out *Outcome) []Decision {
+		return slices.DeleteFunc(slices.Clone(out.Decisions), func(d Decision) bool { return len(d.Path) != len("Films/b.mkv") })
+	}
+	want := []Decision{{Path: "Films/b.mkv", Kind: "renamed", To: "Films/c.mkv"}, {Path: "Films/z.mkv", Kind: "deleted"}}
+	if got := mine(real); !slices.Equal(got, want) {
+		t.Errorf("the pass decides %+v, want %+v", got, want)
+	}
+	b.now += settleNS + 60_000_000_000
+	want = []Decision{{Path: "Films/z.mkv", Kind: "renamed", To: "Films/d.mkv"}, {Path: "Films/d.mkv", Kind: "conflict"}}
+	if got := mine(b.pass()); !slices.Equal(got, want) {
+		t.Errorf("the next pass decides %+v, want %+v", got, want)
+	}
+	for at, version := range map[string]string{"t2 Films/c.mkv": "film b", "t2 Films/d.mkv": "film z", "t3 Films/d.mkv": "film d"} {
+		if got := b.readMedia(at[:2], at[3:]); got != version {
+			t.Errorf("%s holds %q, want %q", at, got, version)
 		}
 	}
-	want := []Decision{{Path: "Films/b.mkv", Kind: "renamed", To: "Films/c.mkv"}, {Path: "Films/z.mkv", Kind: "path-taken", To: "Films/c.mkv"}}
-	if !slices.Equal(mine, want) {
-		t.Errorf("the pass decides %+v, want %+v", mine, want)
+	if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = 'done'"); n != 0 {
+		t.Errorf("%d operations of the view not taken in", n)
 	}
 }

@@ -48,7 +48,7 @@ func TestARepairWithNoHealthyCopyLeftCallsItsFileAConflict(t *testing.T) {
 	if got, want := b.rowOf("t2"), strings.Replace(t2, "corrupt 0 ", "ok 0 ", 1); got != want || want != b.heldBy("t2", "a.mkv", "ok", false) {
 		t.Errorf("the copy found corrupt says %s, for %s", got, want)
 	}
-	// The changed copy's row is what it was, as a pass leaves it in a conflict: resolving it looks at it again.
+	// The changed copy's row is what it was: the next pass records what it is now, and resolving it looks at it again.
 	if got, want := b.rowOf("t1"), unverified(t1); got != want {
 		t.Errorf("the changed copy says %s, for %s", got, want)
 	}

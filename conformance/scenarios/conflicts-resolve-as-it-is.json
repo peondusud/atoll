@@ -1,7 +1,7 @@
 {
  "format_version": 1,
  "spec": "specs.md \u00a715.7",
- "description": "A walk leaves the copies of a file in conflict as it found them, so a resolution looks at each again: the copy kept is what its disk holds now, a copy replaced since goes to the trash as it is, and one no longer there loses its row.",
+ "description": "A scan leaves the copies of a file in conflict as it found them, and no pass has run since to record them, so a resolution looks at each again: the copy kept is what its disk holds now, a copy replaced since goes to the trash as it is, and one no longer there loses its row.",
  "disks": [
   {
    "id": "t1",

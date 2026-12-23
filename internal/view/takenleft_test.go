@@ -68,7 +68,7 @@ func takenInAll(t *testing.T, folders map[string][]string, ops []*catalog.ViewOp
 		}
 		return nil, true, nil
 	}
-	taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+	taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestARemovalOfTheViewIsTakenInOnceTheFolderItKeyedIsGone(t *testing.T) {
 			look := func(_ context.Context, disk, path string) (*Node, bool, error) {
 				return &Node{Kind: NodeDir, Disk: disk, Mode: 493, Nlink: 1}, true, nil
 			}
-			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,7 +227,7 @@ func TestARemovalOfTheViewIsTakenInOnceAFolderItKeyedHoldsWhatAWalkFound(t *test
 			look := func(_ context.Context, disk, path string) (*Node, bool, error) {
 				return &Node{Kind: NodeDir, Disk: disk, Mode: 493, Nlink: 1}, true, nil
 			}
-			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

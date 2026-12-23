@@ -3,6 +3,7 @@ package watch
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,5 +103,45 @@ func TestAWatchAsksNothingOfASourceAtRest(t *testing.T) {
 	}
 	if !w.Alive("t1") {
 		t.Error("the watch of a source at rest ended")
+	}
+}
+
+// The same source at rest, its watch's wait interrupted by a signal, as the runtime's preemption of another goroutine on
+// a loaded machine does: the watch waits again and asks the source nothing (specs.md §15.1). Before, a wait a signal
+// interrupted read the source all the same, so that the test above failed now and then under load, a source at rest
+// read; harmless for a real source, which answers that nothing waits, but against what the watch says it does.
+func TestAWatchInterruptedAsksNothingOfASourceAtRest(t *testing.T) {
+	w := NewWatcher(WatcherOptions{Now: func() int64 { return 7 }})
+	defer w.Close()
+	src := newBrokenSource(t)
+	var one [1]byte
+	if _, err := unix.Read(src.pipe[0], one[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.arm("t1", src); err != nil {
+		t.Fatal(err)
+	}
+	// Every thread of the process is interrupted, again and again: the one that waits for the source among them. The
+	// runtime takes a SIGURG it did not ask for as nothing.
+	pid := unix.Getpid()
+	until := time.Now().Add(200 * time.Millisecond)
+	for time.Now().Before(until) {
+		tasks, err := os.ReadDir("/proc/self/task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range tasks {
+			if tid, err := strconv.Atoi(task.Name()); err == nil {
+				_ = unix.Tgkill(pid, tid, unix.SIGURG)
+			}
+		}
+		select {
+		case e := <-w.Events():
+			t.Fatalf("a source at rest was read once its wait was interrupted: %+v", e)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if !w.Alive("t1") {
+		t.Error("the watch of a source at rest ended once its wait was interrupted")
 	}
 }

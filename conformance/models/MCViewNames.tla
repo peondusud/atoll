@@ -15,6 +15,11 @@ TwoOn == [f \in {1, 2} |-> {1, 2}]
 \* D/x on both disks, and D/y on disk 2 alone: a folder renamed, disk 2 holding a file the other lacks.
 AlonePath == [f \in {1, 2} |-> <<1, f>>]
 AloneOn == [f \in {1, 2} |-> IF f = 1 THEN {1, 2} ELSE {2}]
+OnwardPath == [f \in {1, 2} |-> <<1, f>>]
+OnwardOn == [f \in {1, 2} |-> IF f = 1 THEN {2} ELSE {1, 2}]
+OnwardDirs == [d \in {1, 2} |-> IF d = 1 THEN {1} ELSE {1, 2}]
+
+FilesKept == TRUE
 
 \* D/x on disk 2 alone and D/y on disk 1 alone: a replacement of one onto the other is made on a disk that holds no
 \* copy at the new name, whichever replaces, the copy presented sent to the trash of the other disk (the maintainer's
@@ -142,4 +147,23 @@ FolderTogether == Still => \A f \in FileIds : cf[f].on =>
 EventuallyTogether == <>[](\A f \in FileIds : cf[f].on =>
                            \A d \in Disks : cc[f][d].st = "ok" => At(d, cf[f].path) = cc[f][d].obj)
 
+(* Flaw 121's instances (README.md): D/x and F/y on both disks, F the folder 3. The view renames D to E first, and then
+   F/y alone is put in D, made again, by a user on one disk once that rename is done and the folder gone from D there
+   (the folder a disk that missed the rename still holds at D goes to E with all it holds, flaw 23's limit), or through
+   the view, which makes D first. It is never at E, where nobody put it. *)
+SincePath == [f \in {1, 2} |-> IF f = 1 THEN <<1, 1>> ELSE <<3, 2>>]
+SinceDirs == [d \in {1, 2} |-> {1, 3}]
+PutIntoOld ==
+    /\ nextV' # nextV => LET o == vops'[nextV] IN
+           CASE nextV = 1 -> o.k = "mvdir" /\ o.p = <<1, 0>> /\ o.q = <<2, 0>>
+             [] nextV = 2 -> o.k = "mkdir" /\ o.p = <<1, 0>>
+             [] OTHER -> o.k = "rename" /\ o.p = <<3, 2>> /\ o.q = <<1, 2>>
+    /\ cnt'.user > cnt.user => nextV > 1 /\ vops[1].st = "done" /\ \E d \in Disks : root[d][1] = 0 /\
+           At(d, <<3, 2>>) # 0 /\ AtIn(objs', root', d, <<1, 2>>) = At(d, <<3, 2>>)
+\* Read in the catalog alone: TLC checks the states an action constraint leaves out too, one act of a user's from there.
+PutStays == cf[2].on => cf[2].path # <<2, 2>>
+\* The same where disk 2 holds none of D, F/y on both disks: D renamed on disk 1 alone, then F/y moved on disk 2 into a
+\* folder D made there, which no holder of the rename is.
+SinceOtherOn == [f \in {1, 2} |-> IF f = 1 THEN {1} ELSE {1, 2}]
+SinceOtherDirs == [d \in {1, 2} |-> IF d = 1 THEN {1, 3} ELSE {3}]
 =============================================================================

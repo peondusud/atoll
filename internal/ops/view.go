@@ -340,7 +340,7 @@ func (d *Disk) ResolveViewRename(op *Op) (done bool, err error) {
 		return false, err
 	}
 	if !decision.Finish {
-		return false, d.syncUndone(src, dst)
+		return false, d.syncFound(target, source, src, dst)
 	}
 	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return false, err
@@ -390,7 +390,11 @@ func (d *Disk) renameUser(from, to string, isFolder bool, fileKey string, like L
 	if isFolder {
 		st, err = holdsFolder(source.Dir, name, fileKey)
 	} else {
-		st, err = holds(source.Dir, name, byKey(fileKey))
+		// A symbolic link is renamed as a file is (the maintainer, 2026-12-19; conformance/models/README.md, flaw 118).
+		if st, err = holds(source.Dir, name, byKey(fileKey)); errors.Is(err, ErrGone) {
+			st, err = holdsKind(source.Dir, name, fsx.KindSymlink, byKey(fileKey))
+		}
+		how.kind = st.Kind
 	}
 	if err == nil {
 		err = c.changed(from, &st)
@@ -987,17 +991,7 @@ func (d *Disk) StatTrash(trashPath string) (fsx.Stat, bool, error) {
 	return d.stat(d.trashPlace(trashPath))
 }
 
-// ReadLinkRoot gives the target of the symbolic link at a logical path.
-func (d *Disk) ReadLinkRoot(logical string) (string, error) {
-	path := d.rootPlace(logical)
-	parent, err := d.open(path[:len(path)-1])
-	if err != nil {
-		return "", classify(err)
-	}
-	defer parent.close()
-	target, err := parent.ReadLink(path[len(path)-1])
-	if err != nil {
-		return "", classify(err)
-	}
-	return target, nil
+// LookRoot looks at a logical path on this disk, with the target of the symbolic link there, when one is (fsx.LookAt).
+func (d *Disk) LookRoot(logical string) (fsx.Stat, string, bool, error) {
+	return d.look(d.rootPlace(logical), fsx.LookAt)
 }

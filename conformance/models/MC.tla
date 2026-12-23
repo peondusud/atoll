@@ -11,4 +11,5 @@ StartOne == <<{1}>>               \* one file, its one copy on disk 1: to be rep
 StartTwo == <<{1, 2}>>            \* one file at its level of two copies, on disks 1 and 2
 StartTwoFiles == <<{1}, {1, 2}>>  \* a file to replicate, and one at its level
 StartNone == <<{}>>               \* a path with no file yet: Atoll's own view makes one there
+StartUnread == FALSE              \* for StartRead: the copies of the start as the first scan records them, read by nothing
 =============================================================================

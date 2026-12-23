@@ -49,7 +49,7 @@ func TestAFilledHolderPastAnUnkeyedOneIsLeftOut(t *testing.T) {
 	look := func(_ context.Context, disk, _ string) (*Node, bool, error) {
 		return &Node{Kind: NodeDir, Disk: disk, Mode: 493, Nlink: 1}, true, nil
 	}
-	taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+	taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAMakeOfTheViewWhoseFileIsGoneEverywhereIsTakenIn(t *testing.T) {
 				}
 				return nil, true, nil
 			}
-			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +167,7 @@ func TestAMakeOfTheViewIsTakenInOnceTheCatalogHoldsWhatALookFinds(t *testing.T) 
 				}
 				return tc.found, true, nil
 			}
-			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

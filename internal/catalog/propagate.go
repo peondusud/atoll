@@ -297,6 +297,16 @@ func insertEvent(ctx context.Context, tx *sql.Tx, nowNS int64, level, kind strin
 	return nil
 }
 
+func GoneSince(ctx context.Context, db *sql.DB, disk string, fileID, sinceNS int64) (bool, error) {
+	var gone bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE kind = ? AND ts_ns > ?
+		AND json_extract(data, '$.disk') = ? AND json_extract(data, '$.file') = ?)`, EventCopyGone, sinceNS, disk, fileID).Scan(&gone)
+	if err != nil {
+		return false, fmt.Errorf("events: %w", err)
+	}
+	return gone, nil
+}
+
 // RowChange is what happens to the row of one copy of a file in a decision.
 type RowChange struct {
 	Disk string
@@ -355,6 +365,7 @@ type FileChange struct {
 	ClearConflict bool
 	Src           string // of a trash job
 	Reason        string // of a trash job
+	ThroughView   bool   // of a trash job: its deletion was made through Atoll's own view
 	DropJobs      bool   // queued trash jobs go: a rename means that the deletion no longer stands
 	DropFile      bool   // no copy is left
 	Kept          bool   // a copy-kept event: a file a deletion did not reach
@@ -363,9 +374,18 @@ type FileChange struct {
 
 // ApplyDecisions writes the decisions of one page in one transaction, with what the pass said before
 // anything runs on a disk (specs.md §15.12). Rows that hold each other's target pass through a value
-// holding a NUL byte, which no path can, so it never outlives the transaction.
+// holding a NUL byte, which no path can, so it never outlives the transaction. A file that goes, no copy of it left, and
+// keeps its name goes first: another file of the page may take that name (the random test of the passes, seed 83283).
 func ApplyDecisions(ctx context.Context, db *sql.DB, nowNS int64, list []FileChange) error {
+	goesFirst := func(c *FileChange) bool { return c.DropFile && c.NewPath == "" }
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for i := range list {
+			if c := &list[i]; goesFirst(c) {
+				if err := applyFile(ctx, tx, nowNS, c); err != nil {
+					return fmt.Errorf("file %q: %w", c.Path, err)
+				}
+			}
+		}
 		for i := range list {
 			if c := &list[i]; c.NewPath != "" {
 				if _, err := tx.ExecContext(ctx, "UPDATE files SET lpath = ? WHERE id = ?", []byte(fmt.Sprintf("\x00%d", c.ID)), c.ID); err != nil {
@@ -381,8 +401,10 @@ func ApplyDecisions(ctx context.Context, db *sql.DB, nowNS int64, list []FileCha
 			}
 		}
 		for i := range list {
-			if err := applyFile(ctx, tx, nowNS, &list[i]); err != nil {
-				return fmt.Errorf("file %q: %w", list[i].Path, err)
+			if c := &list[i]; !goesFirst(c) {
+				if err := applyFile(ctx, tx, nowNS, c); err != nil {
+					return fmt.Errorf("file %q: %w", c.Path, err)
+				}
 			}
 		}
 		return nil
@@ -424,9 +446,17 @@ func applyFile(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange) erro
 	if c.ClearConflict {
 		// What comes next gives it its state, as a file in conflict keeps that one otherwise; a corrupt file lets go of
 		// the conflict it holds, and stays corrupt (specs.md §4).
-		if _, err := tx.ExecContext(ctx, `UPDATE files SET state = CASE state WHEN 'conflict' THEN 'pending' ELSE state END, conflict_held = 0, updated_ns = ?
-			WHERE id = ? AND (state = 'conflict' OR conflict_held)`, nowNS, c.ID); err != nil {
+		res, err := tx.ExecContext(ctx, `UPDATE files SET state = CASE state WHEN 'conflict' THEN 'pending' ELSE state END, conflict_held = 0, updated_ns = ?
+			WHERE id = ? AND (state = 'conflict' OR conflict_held)`, nowNS, c.ID)
+		if err != nil {
 			return fmt.Errorf("state: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return fmt.Errorf("state: %w", err)
+		} else if n != 0 {
+			if err := keepStaleLeft(ctx, tx, c.ID); err != nil {
+				return err
+			}
 		}
 	}
 	if c.Kept {
@@ -440,6 +470,25 @@ func applyFile(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange) erro
 		if err := dropFileIfEmpty(ctx, tx, c.ID); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// keepStaleLeft makes the stale copies of a file whose conflict ends in sync, its queued moves to the trash gone, when no
+// other version of it is left: they are its version from then on, as the one atoll conflicts resolve keeps (specs.md
+// §15.7, §15.12; flaw 126 of conformance/models/README.md, the maintainer's remedy of 2026-12-19). Left stale, the file's
+// only copies, nothing presented them and nothing copied the file again.
+func keepStaleLeft(ctx context.Context, tx *sql.Tx, fileID int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE copies SET state = 'ok' WHERE file_id = ?1 AND state = 'stale'
+		AND NOT EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state NOT IN ('stale', 'pending'))`, fileID)
+	if err != nil {
+		return fmt.Errorf("copies: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err //nolint:wrapcheck // nil when none was left stale alone
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'trash' AND file_id = ? AND state = ?", fileID, JobQueued); err != nil {
+		return fmt.Errorf("jobs: %w", err)
 	}
 	return nil
 }
@@ -491,6 +540,13 @@ func applyRow(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, r *Ro
 			c.ID, src, r.Disk, JobQueued, c.Reason)
 		if err != nil {
 			return fmt.Errorf("job: %w", err)
+		}
+		if c.ThroughView {
+			// One queued before for a deletion made directly says so too from now on.
+			if _, err := tx.ExecContext(ctx, "UPDATE jobs SET payload = ? WHERE kind = 'trash' AND file_id = ? AND dst_disk = ? AND state = ? AND reason = ?",
+				throughViewPayload, c.ID, r.Disk, JobQueued, c.Reason); err != nil {
+				return fmt.Errorf("job: %w", err)
+			}
 		}
 	}
 	return nil
@@ -582,10 +638,12 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 // step, no file holding that name when the pass decided (flaw 98), or the one holding it, with no copy on those disks
 // once its copies behind there went (flaw 99). One file holds their versions, in conflict unless both held one hash,
 // each copy read against another version's hash no longer verified, as a modification's conflict leaves them (specs.md
-// §15.12, Rivals).
+// §15.12, Rivals). A rival in conflict holds versions of its own, whatever its row's hash: the file is in conflict
+// then, and so it stays where it was (flaw 157).
 func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *OwnFile, id int64) error {
 	var same bool
-	err := tx.QueryRowContext(ctx, "SELECT coalesce(a.blake3 IS NOT NULL AND a.blake3 = b.blake3, 0) FROM files a, files b WHERE a.id = ? AND b.id = ?", id, c.ID).Scan(&same)
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(a.blake3 IS NOT NULL AND a.blake3 = b.blake3 AND b.state <> 'conflict', 0)
+		FROM files a, files b WHERE a.id = ? AND b.id = ?`, id, c.ID).Scan(&same)
 	if err != nil {
 		return fmt.Errorf("file %q: %w", o.Path, err)
 	}
@@ -1195,6 +1253,108 @@ type RenameRow struct {
 	Verified sql.NullInt64
 }
 
+// ForgetCopyBehind takes out of the catalog the copy of a file on a disk that is behind its file's name at a place that
+// holds no regular file, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
+// deleted or decided of its file, which keeps its other copies, and the plan makes a replica again as its rules want;
+// what stands at the place stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy
+// of 2026-12-20, "gone from the disk"). A copy no longer behind at that place stays as it is. It says whether the copy
+// went.
+func ForgetCopyBehind(ctx context.Context, db *sql.DB, fileID int64, disk, place string) (forgot bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	res, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath = ?", fileID, disk, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	if n > 0 {
+		if err := dropFileIfEmpty(ctx, tx, fileID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
+	}
+	return n > 0, nil
+}
+
+// PlaceCopyAt says that the copy of a file on a disk, behind its file's name at a place, sits at another, where a walk
+// found it, the very inode: its rename goes from there (specs.md §15.12; flaw 161 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-22, "from where it is"). A copy no longer behind at that place, or of another inode,
+// stays as it is. It says whether the copy's place changed.
+func PlaceCopyAt(ctx context.Context, db *sql.DB, fileID int64, disk, place, found, fileKey string) (bool, error) {
+	result, err := db.ExecContext(ctx, `UPDATE copies SET old_lpath = ?1, old_lpath_key = ?2
+		WHERE file_id = ?3 AND disk_id = ?4 AND file_key = ?5 AND old_lpath = ?6`,
+		[]byte(found), keyOf(found), fileID, disk, fileKey, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	return n > 0, nil
+}
+
+// AwaitedAt says whether a disk holds the copy of another file than fileID behind its file's name, which is the path: a
+// copy that sits at that path holds that file's rename there (flaw 161 of conformance/models/README.md).
+func AwaitedAt(ctx context.Context, db *sql.DB, disk, path string, fileID int64) (bool, error) {
+	var awaited bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.old_lpath IS NOT NULL AND f.lpath = ?2 AND c.file_id <> ?3)`,
+		disk, []byte(path), fileID).Scan(&awaited)
+	if err != nil {
+		return false, fmt.Errorf("copies: %w", err)
+	}
+	return awaited, nil
+}
+
+// ForgetSourceReplaced takes out of the catalog the copy of a file on a disk that sits at a place that holds no regular
+// file, the walk of that disk having found it nowhere else, when it was the only source a copy of its file could be made
+// from: nothing of it is on its disk. Nothing is deleted or decided of its file, and what stands at the place stays
+// (specs.md §14.2, §15.4; conformance/models/README.md, observation 36, the maintainer's remedy of 2026-12-21, "gone from
+// the disk", as for flaw 146: ForgetCopyBehind). A copy no longer at that place stays as it is. It says whether the copy
+// went.
+func ForgetSourceReplaced(ctx context.Context, db *sql.DB, fileID int64, disk, place string) (forgot bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	res, err := tx.ExecContext(ctx, `DELETE FROM copies WHERE file_id = ?1 AND disk_id = ?2
+		AND COALESCE(old_lpath, (SELECT lpath FROM files WHERE id = ?1)) = ?3`, fileID, disk, []byte(place))
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("copy: %w", err)
+	}
+	if n > 0 {
+		if err := dropFileIfEmpty(ctx, tx, fileID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
+	}
+	return n > 0, nil
+}
+
 // PendingRenames gives the copies of a disk that have not followed a rename, by where they sit.
 func PendingRenames(ctx context.Context, db *sql.DB, disk string, after string, limit int) ([]RenameRow, error) {
 	rows, err := db.QueryContext(ctx, `
@@ -1445,9 +1605,34 @@ type TrashJob struct {
 	Dst    string
 	Reason string
 	State  string
+	// ThroughView says that the deletion was made through Atoll's own view, so that it stands whatever deletes.direct
+	// says, for as long as the job waits for its disk, the view's operation long taken in (specs.md §9, §21.2;
+	// conformance/models/README.md, flaw 115, the maintainer's remedy of 2026-12-19, "the job says it"). A job queued
+	// before that remedy does not say it.
+	ThroughView bool
 }
 
-const trashJobsSQL = "SELECT id, file_id, src_disk, dst_disk, reason, state FROM jobs WHERE kind = 'trash' AND dst_disk = ? ORDER BY id"
+// trashPayload is what a trash job holds beyond its columns (specs.md §9), nothing for most.
+type trashPayload struct {
+	ThroughView bool `json:"through_view"`
+}
+
+// throughViewPayload is the payload of the job of a deletion made through the view.
+const throughViewPayload = `{"through_view":true}`
+
+func (j *TrashJob) readPayload(text sql.NullString) error {
+	if !text.Valid || text.String == "" {
+		return nil
+	}
+	var data trashPayload
+	if err := json.Unmarshal([]byte(text.String), &data); err != nil {
+		return fmt.Errorf("job %d: payload: %w", j.ID, err)
+	}
+	j.ThroughView = data.ThroughView
+	return nil
+}
+
+const trashJobsSQL = "SELECT id, file_id, src_disk, dst_disk, reason, state, payload FROM jobs WHERE kind = 'trash' AND dst_disk = ? ORDER BY id"
 
 // TrashJobs gives the trash jobs of a disk, by id.
 func TrashJobs(ctx context.Context, db *sql.DB, disk string) ([]TrashJob, error) {
@@ -1459,8 +1644,12 @@ func TrashJobs(ctx context.Context, db *sql.DB, disk string) ([]TrashJob, error)
 	var list []TrashJob
 	for rows.Next() {
 		var j TrashJob
-		if err := rows.Scan(&j.ID, &j.FileID, &j.Src, &j.Dst, &j.Reason, &j.State); err != nil {
+		var payload sql.NullString
+		if err := rows.Scan(&j.ID, &j.FileID, &j.Src, &j.Dst, &j.Reason, &j.State, &payload); err != nil {
 			return nil, fmt.Errorf("jobs: %w", err)
+		}
+		if err := j.readPayload(payload); err != nil {
+			return nil, err
 		}
 		list = append(list, j)
 	}

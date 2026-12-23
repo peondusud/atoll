@@ -25,8 +25,8 @@ import (
 // saved there after the move, as on a driver whose rename takes the name in one step. ErrWaitsInTmp says that the name
 // in tmp/ is taken, by what an earlier try left there, which its reprise settles first (unpark), or by what this one
 // took that could not go back.
-func (d *Disk) moveThroughTmp(source fsx.Dir, name string, target fsx.Dir, newName string, is func(*fsx.Stat) bool, id int64) error {
-	place := d.tmpPlace(layout.PartName(id))
+func (d *Disk) moveThroughTmp(source fsx.Dir, name string, target fsx.Dir, newName string, is func(*fsx.Stat) bool, how leaving) error {
+	place := d.tmpPlace(layout.PartName(how.through))
 	tmp, err := d.makeFolders(place[:len(place)-1], nil)
 	if err != nil {
 		return err
@@ -41,12 +41,12 @@ func (d *Disk) moveThroughTmp(source fsx.Dir, name string, target fsx.Dir, newNa
 	case fsx.IsAbsent(err):
 		return fmt.Errorf("%w: %w", ErrGone, err)
 	case fsx.IsExisting(err):
-		return fmt.Errorf("%w: operation %d, %s", ErrWaitsInTmp, id, park)
+		return fmt.Errorf("%w: operation %d, %s", ErrWaitsInTmp, how.through, park)
 	default:
 		return classify(err)
 	}
 	d.machine.Checkpoint("tmp-linked")
-	copyAt, err := holds(tmp.Dir, park, is)
+	copyAt, err := holdsKind(tmp.Dir, park, how.kind, is)
 	if err != nil {
 		return dropPark(tmp.Dir, park, err)
 	}

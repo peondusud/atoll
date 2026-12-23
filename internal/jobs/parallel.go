@@ -263,6 +263,12 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 		if err := r.on.release(ctx, j.Src, j.Dst); err != nil {
 			stop(fmt.Errorf("%w", err))
 		}
+		// One that began nothing, to be read from another disk, waits for that disk as one that did not start.
+		var from *errReadFrom
+		if errors.As(d.err, &from) {
+			j.Src, d.entry.state = from.disk, copyWaits
+			return
+		}
 		if d.err != nil {
 			// An error of the catalog ends the run: the copy says nothing.
 			d.entry.state = copySkipped
@@ -270,7 +276,8 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 		}
 	}
 	// try starts a copy of the window if it may start now.
-	try := func(e *copyEntry) {
+	var try func(e *copyEntry)
+	try = func(e *copyEntry) {
 		j := e.job
 		if firstErr != nil || running >= limits.total || e.state != copyWaits || files[j.FileID] ||
 			busy[j.Src] >= limits.of(j.Src) || busy[j.Dst] >= limits.of(j.Dst) {
@@ -281,7 +288,13 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 			return
 		}
 		dst, src, outcome, err := r.prepare(ctx, j)
+		var from *errReadFrom
 		switch {
+		case errors.As(err, &from):
+			// Its source's disk cannot be read: it waits for its turn on the one its job names by now.
+			j.Src = from.disk
+			try(e)
+			return
 		case err != nil:
 			stop(err)
 			return
@@ -300,6 +313,7 @@ func (r *replicator) runAll(ctx context.Context, next func(context.Context) ([]c
 			// stops the run itself.
 			outcome, err := r.runOn(work, j, dst, src)
 			over(copyDone{entry: e, outcome: outcome, err: err})
+			try(e)
 			return
 		}
 		go func() {
@@ -382,7 +396,21 @@ func (r *replicator) prepare(ctx context.Context, job *catalog.ReplicateJob) (ds
 	if job.State == catalog.JobRunning {
 		return nil, nil, trash.OutcomeIOError, nil
 	}
-	return r.handles(ctx, job)
+	dst, src, outcome, err = r.handles(ctx, job)
+	if err != nil || outcome != OutcomeUnavailable || r.on.Readable(job.Src) || !r.on.Writable(job.Dst) {
+		return dst, src, outcome, err
+	}
+	// Its target can be written to, and its source cannot be read: another copy of the file may be (specs.md §14.2).
+	file, err := catalog.FileByID(ctx, r.db, job.FileID)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("catalog: %w", err)
+	}
+	if file != nil {
+		if err := r.readFromAnother(ctx, job, file, "its source's disk cannot be read"); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	return nil, nil, OutcomeUnavailable, nil
 }
 
 // errHalted says that a copy beside this one lost a disk this one uses: it stops at its next step, as on that disk's own

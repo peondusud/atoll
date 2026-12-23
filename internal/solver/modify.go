@@ -40,6 +40,11 @@ type ModCopy struct {
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
+	// ViewReplaced says of a changed copy that a replacement of Atoll's own view put it there, over the file the view
+	// presented at that name, whatever version its disk held: a modification of the version presented, never a version
+	// of its own, though its row was stale (specs.md §15.4, §21.2; flaw 144 of conformance/models/README.md, the
+	// maintainer's remedy of 2026-12-20, "the last counts"). It says nothing of a copy that did not change.
+	ViewReplaced bool
 	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
 	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
@@ -94,8 +99,12 @@ func Modify(in *ModInput) (ModDecision, error) {
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
 	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
 	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
-	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ.
-	if slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.State == CopyStale || c.CtimeNotLater || c.Unreadable }) ||
+	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ. A stale copy the view replaced held no
+	// version its user changed: the view never presents a stale copy, and its replacement replaced the one it did (flaw
+	// 144, "the last counts").
+	if slices.ContainsFunc(changed, func(c *ModCopy) bool {
+		return c.State == CopyStale && !c.ViewReplaced || c.CtimeNotLater || c.Unreadable
+	}) ||
 		slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
 		d.Kind = ModConflict
 		return d, nil
@@ -117,8 +126,7 @@ func Modify(in *ModInput) (ModDecision, error) {
 			return d, nil
 		}
 		if len(changed) == 1 && len(restored) == 0 {
-			d.Kind, d.Stale = ModModified, disksOf(others)
-			return d, nil
+			return modified(in, d, others, nil), nil
 		}
 	}
 	var reference *ModCopy
@@ -170,8 +178,43 @@ func Modify(in *ModInput) (ModDecision, error) {
 		d.Kind = ModConflict
 		return d, nil
 	}
-	d.Kind, d.Stale, d.Hash = ModModified, disksOf(others), content
-	return d, nil
+	return modified(in, d, others, content), nil
+}
+
+// modified gives the decision of a change that is a modification, of which content is the hash, nil when nothing was
+// read, once each copy set aside it would make stale is read (specs.md §15.4; the maintainer, 2026-12-18, "unread-looked",
+// for observation 24 of conformance/models/README.md): no read ever said what such a copy holds, and it would go to the
+// trash, overwritten, unseen. One that holds the file's version before, or the very content the change gives, goes
+// stale as any other; another content is a conflict, every version kept, as any copy set aside is for a file that has no
+// hash, where nothing says what its version before was. One on a disk away keeps its row, set aside still: the read
+// that comes compares it with the file's new version. One atoll trash restore put back in place was judged before.
+func modified(in *ModInput, d ModDecision, others []*ModCopy, content []byte) ModDecision {
+	var read, stale []*ModCopy
+	for _, c := range others {
+		if c.Aside && rowHolds(c.State) && !c.Restored {
+			switch {
+			case c.Verdict == VerdictUnknown:
+				continue
+			case in.Hash == nil, c.Size != in.Size:
+				d.Kind = ModConflict
+				return d
+			case c.Hash == nil:
+				read = append(read, c)
+			case !bytes.Equal(c.Hash, in.Hash) && !bytes.Equal(c.Hash, content):
+				d.Kind = ModConflict
+				return d
+			}
+		}
+		stale = append(stale, c)
+	}
+	switch {
+	case slices.ContainsFunc(read, func(c *ModCopy) bool { return !c.Readable }):
+		return ModDecision{Kind: ModWait}
+	case len(read) > 0:
+		return ModDecision{Kind: ModRead, Read: disksOf(read)}
+	}
+	d.Kind, d.Stale, d.Hash = ModModified, disksOf(stale), content
+	return d
 }
 
 // referenceOf gives the copy a file never read is compared with (specs.md §15.4): the first by position, of the copies
@@ -335,7 +378,7 @@ func checkMod(in *ModInput) error {
 		if c.Other && c.Verdict != VerdictReplaced {
 			return fmt.Errorf("modification: %q holds another file, and is %s", c.Disk, c.Verdict)
 		}
-		if (c.CtimeNotLater || c.Unreadable) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
+		if (c.CtimeNotLater || c.Unreadable || c.ViewReplaced) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
 			return fmt.Errorf("modification: %q has a change time to compare, or a read that failed, and is not changed", c.Disk)
 		}
 		switch c.State {

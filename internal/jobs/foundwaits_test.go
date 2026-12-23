@@ -19,35 +19,32 @@ func TestWhenAFolderRenameOfTheViewWaitsForAMoveFoundAndNotDecided(t *testing.T)
 	for _, tc := range []struct {
 		name  string
 		v     func(v catalog.ViewOp) catalog.ViewOp
-		moves []watch.FolderMove
-		undue []string
+		undue []watch.FolderMove
 		put   []watch.FolderMove
 		want  bool
 	}{
-		{"t2's move found and not decided", nil, []watch.FolderMove{move}, []string{"Shows/D"}, nil, true},
-		{"t2's move put off", nil, nil, nil, []watch.FolderMove{move}, true},
-		{"a move put off to another name", nil, nil, nil, []watch.FolderMove{{From: "Shows/D", To: "Shows/F"}}, false},
+		{"t2's move found and not decided", nil, []watch.FolderMove{move}, nil, true},
+		{"t2's move put off", nil, nil, []watch.FolderMove{move}, true},
+		{"a move put off to another name", nil, nil, []watch.FolderMove{{From: "Shows/D", To: "Shows/F"}}, false},
 		{"a move put off on a disk the rename does not name", func(v catalog.ViewOp) catalog.ViewOp {
 			v.Holders = []string{"t1"}
 			return v
-		}, nil, nil, []watch.FolderMove{move}, false},
-		{"t2's move decided", nil, []watch.FolderMove{move}, nil, nil, false},
-		{"no move found", nil, nil, []string{"Shows/D"}, nil, false},
-		{"a move to another name", nil, []watch.FolderMove{{From: "Shows/D", To: "Shows/F"}}, []string{"Shows/D"}, nil, false},
-		{"a move from another name", nil, []watch.FolderMove{{From: "Shows/C", To: "Shows/E"}}, []string{"Shows/C"}, nil, false},
-		{"another folder undue", nil, []watch.FolderMove{move}, []string{"Shows/C"}, nil, false},
+		}, nil, []watch.FolderMove{move}, false},
+		{"no move found, or it is decided", nil, nil, nil, false},
+		{"a move to another name", nil, []watch.FolderMove{{From: "Shows/D", To: "Shows/F"}}, nil, false},
+		{"a move from another name", nil, []watch.FolderMove{{From: "Shows/C", To: "Shows/E"}}, nil, false},
 		{"a disk the rename does not name", func(v catalog.ViewOp) catalog.ViewOp {
 			v.Holders = []string{"t1"}
 			return v
-		}, []watch.FolderMove{move}, []string{"Shows/D"}, nil, false},
+		}, []watch.FolderMove{move}, nil, false},
 		{"a file's rename", func(v catalog.ViewOp) catalog.ViewOp {
 			v.Folder = false
 			return v
-		}, []watch.FolderMove{move}, []string{"Shows/D"}, nil, false},
+		}, []watch.FolderMove{move}, nil, false},
 		{"a folder made", func(v catalog.ViewOp) catalog.ViewOp {
 			v.Kind, v.Path2 = catalog.ViewMkdir, ""
 			return v
-		}, []watch.FolderMove{move}, []string{"Shows/D"}, nil, false},
+		}, []watch.FolderMove{move}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := rename
@@ -55,7 +52,7 @@ func TestWhenAFolderRenameOfTheViewWaitsForAMoveFoundAndNotDecided(t *testing.T)
 				v = tc.v(v)
 			}
 			p := &pass{config: &config.Config{Disks: []config.Disk{{ID: "t1"}, {ID: "t2"}}},
-				moves: map[string][]watch.FolderMove{"t2": tc.moves}, undue: map[string][]string{"t2": tc.undue},
+				undue:  map[string][]watch.FolderMove{"t2": tc.undue},
 				putOff: map[string][]watch.FolderMove{"t2": tc.put}}
 			if got := p.foundWaits(&v); got != tc.want {
 				t.Errorf("foundWaits = %v, not %v", got, tc.want)

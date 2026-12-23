@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "efb9df14938e4f41757e74ab02d4c77678db14d4d96bcd739a137d65ee855cf6"
+      "sha256": "520aee909b5c0f2d420bda48baa39dd59a9a3d16df3eb0a5492cce2b68f925fc"
     },
     {
       "section": "10",
@@ -63,22 +63,22 @@
     {
       "section": "13.4",
       "title": "### 13.4 The placement plan",
-      "sha256": "2c25e09aeeeb40829a77a7f3fa8bfd060dfdbf8540a75eb3bd9d6d1e09da11f9"
+      "sha256": "a77f78f8b4ea9d7f836d6117cec8fd0d495eb532f087ccacc1d6ccb88aaee333"
     },
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "a51c671849bc551d72dd2c6d1c3e5474302039b83368c9c47ca812b6f4c40689"
+      "sha256": "aa47b2a0d46d46b3e4dea7668f3e056e9a3c6ca32713139567bb2add28fba9f6"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "4dd856e185c9f84e6d0eaf3f96b1e4c6f42fd6bf3e5a9d4b452b0c4312d251bc"
+      "sha256": "ec7a99aa55ccce1b0ad99fc47fda25f1d54c635af1d87e55564cf0f886376f87"
     },
     {
       "section": "14.2",
       "title": "### 14.2 The operation `create`",
-      "sha256": "b5c157c726d7308ab98c8e2a5a9f6f77e39a613578666dcf086d6e219c4d7ec3"
+      "sha256": "f694db6e68bbf833d5aad8467cf874f924044dde2c1da3022e8a27ac8dbc1564"
     },
     {
       "section": "14.3",
@@ -103,12 +103,12 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "c8f733481cbb595fb7333bd0804949cb8037e2dd13793bb364629aa6fcc658ad"
+      "sha256": "e7a10670585bc6274f1aadbb42338b1922c692985492f8a6e7f2c5d57bb70e9e"
     },
     {
       "section": "15.5",
       "title": "### 15.5 Deletions directly on one disk",
-      "sha256": "38722fb49f2416711ee87702588ecdc1bf3556cfcddd8acf54736ae5769ac733"
+      "sha256": "68d6b517937a3201a17f6fb63af2e69bce4cfb9f93b6f09194aa87edea68e11f"
     },
     {
       "section": "15.6",
@@ -118,7 +118,7 @@
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "d92740ac0433a819ec8b6f1eb38952ca526db0d1875dad6a0087513cea8c3c30"
+      "sha256": "04a297e6e8f74431cca5bcae6bc520d0a1cfce184b1600ba57241392b86ebb7b"
     },
     {
       "section": "15.8",
@@ -128,32 +128,32 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "bac5bdef8d8b7dd4a3607ef95b5b195fb7d0ebd4d43bb97e47fea55d1e61802e"
+      "sha256": "bb53e24b7b7866b4e1a95226b2ffab9efd36da941ff167b81b60ff8f04515fdf"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "92f92fb475a138f7306813da1292bee077bd721f7a7e068dc8289e46d488b11b"
+      "sha256": "32ee9f3e711b342362a5087236942c097a56c2fddc459349b62263ad8bd247f2"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "b817c0c9c8c16adc9d1a612399e26dcddffd25b297991ade8f1af393030aaf2a"
+      "sha256": "089926cccf35c4f32ae87f688d392700d3e05c72089844fe8e87dff365d77292"
     },
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "05174724ce747a078d5d526ae72171eb4b1d8e35decf897f7e31f8305173ea9a"
+      "sha256": "b2d5c7ce6bdb6c7c7148ba0301c25da0ff7a5c9b0b1eadc8b0e04a20edb8d442"
     },
     {
       "section": "16.1",
       "title": "### 16.1 Repair",
-      "sha256": "fe5ba491d9196afd59b3b3c7fccd5b7edb338f026af95817bdfeb58ab8edc47f"
+      "sha256": "3e766c5f0498aa4da6e7bb54c8498e34303262cb40022c7597a7dcee25feb5a6"
     },
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "d90f7bacd9bf54656d453752cf8d282f251c8b472ade2cb579c32c35f2b96541"
+      "sha256": "4bd419fd70b34b45a76fd9120b07b01c37311555f75cecc41a6ee2a71574c0c5"
     },
     {
       "section": "17.1",
@@ -163,7 +163,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "a8e4fe5f248a420657a68bf01d8353e571b159a751c064d173a75c8e2580d405"
+      "sha256": "4d998c70e7141bb215bada730f0c12eae2c6fd1622a4da4fceec4cd7efeafdae"
     },
     {
       "section": "17.3",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "38df5e33f02321d99f2b48a9cf9e5093ff4f2bea5c058657bdc828abc8c90b38"
+      "sha256": "18b87aa8632c816d7cbd234fd3d6716385862f01d7c595a8a0cbaa733973d1b6"
     },
     {
       "section": "22",

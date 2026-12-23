@@ -77,6 +77,8 @@ type propVector struct {
 		Follow       string  `json:"follow"`
 		Running      bool    `json:"running"`
 		ViewPath     string  `json:"view_path"`
+		Leaving      bool    `json:"leaving"`
+		Lost         bool    `json:"lost"`
 		Copies       []struct {
 			Disk      *string      `json:"disk"`
 			Position  *int         `json:"position"`
@@ -91,11 +93,16 @@ type propVector struct {
 			GuardHeld bool         `json:"guard_held"`
 			Size      int64        `json:"size"`
 			Through   bool         `json:"through_view"`
+			ViewGone  int64        `json:"view_gone_ns"`
+			ViewOp    int64        `json:"view_gone_op"`
 			Overwrite bool         `json:"overwritten"`
+			Unreplace bool         `json:"unreplaced"`
 			Left      bool         `json:"left"`
 			ViewMoved bool         `json:"view_moved"`
 			PastView  bool         `json:"past_view"`
 			Stale     bool         `json:"stale"`
+			Aside     bool         `json:"aside"`
+			DiskLost  bool         `json:"disk_lost"`
 		} `json:"copies"`
 	} `json:"files"`
 	Decisions *[]struct {
@@ -126,7 +133,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 		if f.Path == nil || f.State == nil || f.Copies == nil {
 			t.Fatalf("vector %d: a file needs path, state and copies", i)
 		}
-		file := PropFile{Path: *f.Path, State: *f.State, ConflictHeld: f.ConflictHeld, Follow: f.Follow, Running: f.Running, ViewPath: f.ViewPath}
+		file := PropFile{Path: *f.Path, State: *f.State, ConflictHeld: f.ConflictHeld, Follow: f.Follow, Running: f.Running, ViewPath: f.ViewPath, Leaving: f.Leaving, Lost: f.Lost}
 		for k := range f.Copies {
 			c := &f.Copies[k]
 			if c.Disk == nil || c.Position == nil || c.Verdict == nil || c.Due == nil || c.CreatedBy == nil || c.FirstSeen == nil || c.Verified == nil {
@@ -135,7 +142,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 			file.Copies = append(file.Copies, PropCopy{
 				Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Target: c.Target, Due: *c.Due, GoneNS: c.GoneNS,
 				CreatedBy: *c.CreatedBy, FirstSeenNS: *c.FirstSeen, Verified: *c.Verified, OldPath: c.OldPath, GuardHeld: c.GuardHeld, Size: c.Size,
-				ThroughView: c.Through, Overwritten: c.Overwrite, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale,
+				ThroughView: c.Through, ViewGoneNS: c.ViewGone, ViewGoneOp: c.ViewOp, Overwritten: c.Overwrite, Unreplaced: c.Unreplace, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale, Aside: c.Aside, DiskLost: c.DiskLost,
 			})
 		}
 		in.Files = append(in.Files, file)

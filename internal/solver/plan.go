@@ -624,11 +624,20 @@ func (p *planner) addCopies(f *planFile) error {
 			f.more().misplaced = misplaced
 		}
 	}
+	// With the copies a pending one could be read from lost for good, nothing can make it: it is canceled, its job with
+	// it, which would name a disk never read again at every pass (specs.md §13.4, §18).
+	unmakable := slices.ContainsFunc(f.Copies, func(c Copy) bool { return c.State != CopyPending && neverRead(p.byID[c.Disk]) }) &&
+		!slices.ContainsFunc(f.Copies, func(c Copy) bool { return mayBeRead(&c, p.byID[c.Disk]) })
 	for i := range f.Copies {
 		c := &f.Copies[i]
 		d := p.byID[c.Disk]
 		f.holding = append(f.holding, d)
 		addParents(d, f.Path)
+		if unmakable && cancelable(c) {
+			f.lost = true
+			f.mark().cancel = append(f.mark().cancel, d)
+			continue
+		}
 		if c.OldPath != "" {
 			// It sits at that name on its disk, whatever its file is called (specs.md §15.12): the name is taken
 			// there for any other file. Taken for free, another file's copy was sent there, ended in conflict, and
@@ -666,7 +675,7 @@ func (p *planner) addCopies(f *planFile) error {
 				f.mark().cancel = append(f.mark().cancel, d)
 			}
 		}
-		if isSource(c, d) && (source == nil || sourceLeft && !left || sourceLeft == left && betterSource(d, source)) {
+		if isSource(c, d) && (source == nil || sourceLeft && !left || sourceLeft == left && BetterSource(d.Disk, source.Disk)) {
 			source, sourceLeft = d, left
 		}
 	}
@@ -790,10 +799,29 @@ func counts(c *Copy, d *planDisk) bool {
 }
 
 func isSource(c *Copy, d *planDisk) bool {
-	if (c.State != CopyOK && c.State != CopySurplus) || c.Away {
-		return false
+	return (c.State == CopyOK || c.State == CopySurplus) && !c.Away && ReadsFrom(d.State)
+}
+
+// neverRead says whether a disk is never read again: failed, or out of the pool (specs.md §18).
+func neverRead(d *planDisk) bool { return d.State == DiskFailed || d.State == DiskRetired }
+
+// mayBeRead says whether a copy is a source, or may be one once its disk is back: not one on a disk failed or retired,
+// which never is, nor one stale or corrupt, whose content is not the file's; and one whose job runs, which it may have
+// made already (specs.md §13.4, §18).
+func mayBeRead(c *Copy, d *planDisk) bool {
+	switch c.State {
+	case CopyOK, CopySurplus, CopyUnavailable:
+		return !neverRead(d)
+	case CopyPending:
+		return c.Running
+	case CopyStale, CopyCorrupt:
 	}
-	switch d.State {
+	return false
+}
+
+// ReadsFrom says whether the copies of a disk in a state can be read, as a source (specs.md §13.4).
+func ReadsFrom(state DiskState) bool {
+	switch state {
 	case DiskOnline, DiskStandby, DiskReadOnly, DiskDraining:
 		return true
 	case DiskMissing, DiskFailed, DiskRetired:
@@ -803,7 +831,9 @@ func isSource(c *Copy, d *planDisk) bool {
 	}
 }
 
-func betterSource(a, b *planDisk) bool {
+// BetterSource says whether a copy is read from one disk before another (specs.md §13.4): an online disk first, then a
+// cache disk, then by position.
+func BetterSource(a, b *Disk) bool {
 	if (a.State == DiskOnline) != (b.State == DiskOnline) {
 		return a.State == DiskOnline
 	}

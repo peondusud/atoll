@@ -85,6 +85,41 @@ func TestWhatTheViewDeleted(t *testing.T) {
 	}
 }
 
+// A file the view renamed, with its folder too, then deleted or replaced, is deleted at the path it had before, where
+// its row still is; the file at a name it left before that name's was deleted is not, nor one whose rename may never be
+// made (flaw 114, "deleted at the name it had").
+func TestWhatTheViewDeletedAtANameItRenamed(t *testing.T) {
+	p := &pass{viewOps: []catalog.ViewOp{
+		{ID: 1, Kind: catalog.ViewRename, State: catalog.OpDone, Path: "d/a", Path2: "d/b"},
+		{ID: 2, Kind: catalog.ViewRename, State: catalog.OpDone, Path: "d", Path2: "e", Folder: true, Holders: []string{"t1"}},
+		{ID: 3, Kind: catalog.ViewUnlink, State: catalog.OpDone, Path: "e/b", OpID: 1, FileKey: "7"},
+		{ID: 4, Kind: catalog.ViewRename, State: catalog.OpDone, Path: "e/c", Path2: "e/b"},
+		{ID: 5, Kind: catalog.ViewReplace, State: catalog.OpDone, Path: "f", Path2: "g", OpID: 2, OpKind: catalog.OpTrash, OpFileKey: "8"},
+		{ID: 6, Kind: catalog.ViewReplace, State: catalog.OpDone, Path: "h", Path2: "g", OpID: 3, OpKind: catalog.OpTrash, OpFileKey: "9"},
+		{ID: 7, Kind: catalog.ViewRename, State: catalog.OpPlanned, Path: "i", Path2: "j"},
+		{ID: 8, Kind: catalog.ViewUnlink, State: catalog.OpDone, Path: "j", OpID: 4, FileKey: "10"},
+		{ID: 9, Kind: catalog.ViewRename, State: catalog.OpDone, Path: "k", Path2: "l"},
+		{ID: 10, Kind: catalog.ViewRename, State: catalog.OpDone, Path: "m", Path2: "k"},
+		{ID: 11, Kind: catalog.ViewUnlink, State: catalog.OpDone, Path: "k", OpID: 5, FileKey: "11"},
+	}}
+	for path, want := range map[string]bool{
+		"d/a": true,  // renamed, then its folder, then deleted
+		"d/b": true,  // the folder's alone
+		"e/c": false, // renamed to the name after the deletion there
+		"d/c": false, // the same, from the folder's old name
+		"f":   true,  // renamed onto another, then replaced itself
+		"g":   true,  // replaced
+		"h":   false, // the last to take that name
+		"i":   false, // a rename still planned
+		"k":   false, // renamed away before the file that took its name was deleted
+		"m":   true,  // that file
+	} {
+		if got := p.deletedThroughView(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+}
+
 // A copy's rename waits while it would take the copy from below the new name of a folder the view renamed to below its
 // old name; any other stands (specs.md §15.12; conformance/models/README.md, observation 5). A disk is the pool's when
 // the configuration lists it.
@@ -100,7 +135,7 @@ func TestWhatAFolderRenamedThroughTheViewKeeps(t *testing.T) {
 		{"f/a", "d/a", false},
 		{"d/a", "e/a", false},
 	} {
-		if got := p.viewKeeps(tc.place, tc.target); got != tc.want {
+		if got := p.viewKeeps("t1", tc.place, tc.target); got != tc.want {
 			t.Errorf("%s to %s: %v", tc.place, tc.target, got)
 		}
 	}

@@ -350,8 +350,8 @@ ReadChanged(d) ==
                                 fs |-> IF at[e] # cc[e].obj THEN fsn ELSE cc[e].fs, vf |-> vf, old |-> FALSE]
        IN /\ fsn' = IF fresh THEN fsn + 1 ELSE fsn
           /\ CASE (same # ch \/ \E e \in ch : cc[e].old) ->
-                     \* a conflict: every version kept, the changed copies unverified (catalog.applyConflict); the
-                     \* model gives them their look, which nothing reads in a conflict
+                     \* a conflict: every version kept, the changed copies unverified, each row taking its look
+                     \* (catalog.applyConflict, takeVersion)
                      /\ cc' = [e \in Disks |-> IF e \in ch THEN taken(e, "user", FALSE) ELSE cc[e]]
                      /\ conf' = TRUE
                      /\ UNCHANGED <<jobs, nohash>>

@@ -73,7 +73,7 @@ func TestAFileRenameOfTheViewWaitsForAMoveUndecided(t *testing.T) {
 				}
 				return nil, true, nil
 			}
-			taken, err := TakenIn(ctx, db, open, true, false, look, nil)
+			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

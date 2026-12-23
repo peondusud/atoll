@@ -137,6 +137,11 @@ mutation:
 fuzz:
 	bash test/ci/fuzz.sh $(if $(TARGET),$(PKG) $(TARGET))
 
+# The random test of the passes on seeds go test does not play (test/ci/passes.sh): SEEDS of them, from FIRST.
+.PHONY: passes
+passes:
+	SEEDS=$(or $(SEEDS),2000) FIRST=$(FIRST) bash test/ci/passes.sh
+
 # The conformance build holds code the delivered binary does not, so it gets a run of its own. The named equivalents
 # of the mutation gate must still point at their lines (test/ci/mutation-equivalents.sh).
 lint:

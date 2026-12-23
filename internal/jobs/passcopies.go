@@ -5,11 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
+	"github.com/peondusud/atoll/internal/solver"
+	"github.com/peondusud/atoll/internal/trash"
 	"github.com/peondusud/atoll/internal/value"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -21,7 +24,10 @@ func (p *pass) copies(ctx context.Context) error {
 	if enabled, _ := p.config.Effective()["replication.enabled"].(bool); !enabled {
 		return nil
 	}
-	// What the walks found has served, and the plan reads every file, or what may have changed.
+	// What the walks found has served, and the plan reads every file, or what may have changed; but which copies they
+	// found replaced by what is no regular file, the source of a copy that ends changed may be, and which they found
+	// changed, no other source for it (forgetReplacedSource).
+	p.notFiles, p.notAsRow = notFilesOf(p.seen), notAsRowOf(p.seen)
 	p.seen, p.moves = nil, nil
 	if err := p.planOnly(ctx); err != nil {
 		return err
@@ -74,6 +80,12 @@ func (p *pass) copies(ctx context.Context) error {
 		}
 		p.ranFile(job.FileID)
 		p.record(Operation{Disk: job.Dst, Kind: KindReplicate, Path: job.Path, Source: job.Src, Outcome: outcome})
+		p.gaveToAWait(job.FileID, outcome)
+		if outcome == trash.OutcomeChanged {
+			if err := p.forgetReplacedSource(ctx, job); err != nil {
+				return err
+			}
+		}
 		return p.sinkErr
 	})
 	if err != nil {
@@ -88,6 +100,80 @@ func (p *pass) copies(ctx context.Context) error {
 	return nil
 }
 
+// forgetReplacedSource takes the source of a copy that ended changed out of its disk's catalog when that copy holds no
+// regular file at its name, this pass's walk having found it replaced so there and nowhere else, and no other copy of
+// its file in sync is on a disk this pass can read: nothing of it is on its disk, and nothing else could give the copy.
+// No deletion is taken anywhere, what stands at the name stays, and the copy is tried no more (specs.md §14.2, §15.4;
+// conformance/models/README.md, observation 36, the maintainer's remedy of 2026-12-21, "gone from the disk", as for flaw
+// 146, forgetReplaced). Before, the copy ended changed at each pass, for good. While another source holds the file, a
+// copy so replaced is only reported, and still counts (§15.4's limit). A copy this pass's walk found changed or replaced
+// on its disk is no such source: it is not as its row says, and the change it holds is the next decision's (flaw 158,
+// the maintainer's remedy of 2026-12-22, "as observation 36"). Before, it held the copy that a link replaced in the
+// catalog, the replica ended changed at each pass, for good, and the file was a copy short.
+func (p *pass) forgetReplacedSource(ctx context.Context, job *catalog.ReplicateJob) error {
+	if !p.notFiles[job.Src][job.FileID] {
+		return nil
+	}
+	f, err := catalog.FileByID(ctx, p.db, job.FileID)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	at := copyAt(f, job.Src)
+	if at < 0 {
+		return nil
+	}
+	if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		return c.Disk != job.Src && (c.State == "ok" || c.State == "surplus") && !p.takenOut(c.Disk) && p.session.Readable(c.Disk) &&
+			!p.notAsRow[c.Disk][f.ID]
+	}) {
+		return nil
+	}
+	place := f.Copies[at].Place(f)
+	forgot, err := catalog.ForgetSourceReplaced(ctx, p.db, job.FileID, job.Src, place)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if forgot {
+		slog.Warn("the only source of a copy holds no file at its name, and leaves the catalog of its disk",
+			"disk", job.Src, "path", place)
+		p.session.MarkChanged()
+		p.moved = true
+	}
+	return nil
+}
+
+// notAsRowOf gives, by disk, the files whose copy a walk found changed or replaced, which is not as its row says.
+func notAsRowOf(seen map[string][]watch.CopySeen) map[string]map[int64]bool {
+	out := map[string]map[int64]bool{}
+	for disk, list := range seen {
+		for i := range list {
+			if s := &list[i]; s.Verdict == solver.VerdictReplaced || s.Verdict == solver.VerdictEdited {
+				if out[disk] == nil {
+					out[disk] = map[int64]bool{}
+				}
+				out[disk][s.FileID] = true
+			}
+		}
+	}
+	return out
+}
+
+// notFilesOf gives, by disk, the files whose copy a walk found replaced by what is no regular file, and nowhere else.
+func notFilesOf(seen map[string][]watch.CopySeen) map[string]map[int64]bool {
+	out := map[string]map[int64]bool{}
+	for disk, list := range seen {
+		for i := range list {
+			if s := &list[i]; s.Verdict == solver.VerdictReplaced && !s.Regular {
+				if out[disk] == nil {
+					out[disk] = map[int64]bool{}
+				}
+				out[disk][s.FileID] = true
+			}
+		}
+	}
+	return out
+}
+
 // settledCopies keeps the copies of the files whose settle has passed since they were first seen, and counts
 // the files that still wait for it (specs.md §14.1): with no watcher, that is all that tells a file still
 // being written. A file in immediate mode the watcher saw closed, and quiet since, waits for nothing. The copies of
@@ -96,7 +182,16 @@ func (p *pass) settledCopies(ctx context.Context, jobs []watch.PlannedJob) []wat
 	last := int64(-1)
 	// The view saw the program close a file it wrote in parallel: that is closed and stable too.
 	parts := p.partPaths(ctx)
+	// A file whose folder's rename brought a copy to a name another holds is to join it, what it leaves at its own path
+	// going first: nothing is made there meanwhile (decideBrought).
+	joining := map[int64]bool{}
+	for key := range p.brought {
+		joining[key.file] = true
+	}
 	return slices.DeleteFunc(jobs, func(j watch.PlannedJob) bool {
+		if joining[j.FileID] {
+			return true
+		}
 		size := j.Size
 		policy := p.config.Policy(j.Path, &size)
 		if policy.Mode == "immediate" && (p.closed[j.Path] || parts[j.Path]) {

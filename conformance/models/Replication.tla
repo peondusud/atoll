@@ -106,7 +106,7 @@ NoSess == [d \in Disks |-> 0]
 (* An operation of view_ops (specs.md §9, §21.2): kind (create, write, unlink or part), disk_id, lpath (the file),
    op_id (the operation of ops it runs: the trash of a deletion, the create of a part), file_key, the look its deletion
    compares the copy with (gen and cg, as no row says it), state, and taken_ns (taken). *)
-NoVOp == [k |-> "none", d |-> 0, f |-> 0, p |-> 0, key |-> 0, gen |-> 0, cg |-> 0, st |-> "none", taken |-> FALSE]
+NoVOp == [k |-> "none", d |-> 0, f |-> 0, p |-> 0, key |-> 0, gen |-> 0, cg |-> 0, at |-> 0, st |-> "none", taken |-> FALSE]
 (* What the view holds in memory of a part it writes in parallel (internal/view/writer, parallel.go): st none, begun
    (journaled), live (made, taking the program's writes), failed (fell behind, or a write failed), closing (the file
    closed), sealed (synced, its size the original's) or drop; p its operation create of ops, v its row of view_ops, o the
@@ -267,7 +267,10 @@ ReadDisk(f) ==
        ELSE d
 
 -----------------------------------------------------------------------------
-(* The start: each file of Start at its level or below, every copy a user's, verified. *)
+(* The start: each file of Start at its level or below, every copy a user's, read and verified, or, where an instance puts
+   FALSE in place of StartRead, as the first scan records them: found by one pass, first seen at its time, and read by
+   nothing yet (§15.10). *)
+StartRead == TRUE
 
 Init ==
     /\ objs = [o \in 1..NPairs |-> [d |-> PD(o), ver |-> PF(o), dver |-> PF(o), gen |-> 0, cg |-> 0, atoll |-> FALSE]]
@@ -276,11 +279,11 @@ Init ==
     /\ dstat = [d \in Disks |-> "up"]
     /\ mgen = [d \in Disks |-> 0]
     \* A file with no copy at the start is none yet: a path the view makes a file at.
-    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE,
+    /\ cfile = [f \in Files |-> [on |-> Start[f] # {}, ver |-> IF Start[f] # {} /\ StartRead THEN f ELSE 0, size |-> Size(f), conflict |-> FALSE,
                                   seen |-> 0]]
     /\ crow = [f \in Files |-> [d \in Disks |->
             IF d \in Start[f]
-            THEN [st |-> "ok", obj |-> ObjOf(f, d), gen |-> 0, cg |-> 0, gver |-> f, verified |-> TRUE, by |-> "user", gone |-> "no",
+            THEN [st |-> "ok", obj |-> ObjOf(f, d), gen |-> 0, cg |-> 0, gver |-> f, verified |-> StartRead, by |-> "user", gone |-> "no",
                   seen |-> 0, doubt |-> FALSE]
             ELSE NoRow]]
     /\ cdisk = [d \in Disks |-> "online"]
@@ -486,11 +489,14 @@ TrashNames(d, p) ==
 TrashOut(d, p) ==
     LET s == TrashLook(d, p) IN IF s.tg = "same" /\ ~(s.sr = "same" /\ s.edited) THEN "done" ELSE "undone"
 
-(* What resolving it does on the disk: the names as the table says, each made durable. *)
+(* What resolving it does on the disk: the names as the table says, each made durable, but for a file found at neither
+   name, which syncs neither: another process may be moving it (README.md, flaw 119). What it took out of tmp/ is synced. *)
 TrashResolveNames(d, p) ==
     LET v1 == TrashNames(d, p)
     IN /\ vol' = [vol EXCEPT ![d] = v1]
-       /\ dur' = [dur EXCEPT ![d][Src(p)] = v1[Src(p)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
+       /\ dur' = IF LET s == TrashLook(d, p) IN s.tg = "absent" /\ s.sr # "same"
+                 THEN [dur EXCEPT ![d][Src(p)] = IF v1[Src(p)] = vol[d][Src(p)] THEN @ ELSE v1[Src(p)], ![d][T(p)] = v1[T(p)]]
+                 ELSE [dur EXCEPT ![d][Src(p)] = v1[Src(p)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
        /\ objs' = SyncObjs(objs, {v1[Src(p)], v1[X(p)]} \ {0})
 
 RepTrash(d, p) ==
@@ -790,6 +796,17 @@ Peer(f, e, G) ==
     \/ /\ crow[f][e].verified
        /\ \A g \in G : crow[f][g].verified /\ crow[f][e].seen <= crow[f][g].seen
     \/ crow[f][e].st = "stale" /\ \E g \in G : crow[f][g].st # "stale"
+(* A copy of f on g went through the view: a deletion of f the view journaled there, done, that no pass took in, sent it
+   to the trash, and it held the current version, as no modification made it stale since. Of a file so deleted, a copy
+   left needs no peer, when the catalog knew it as the view journaled that deletion, and it is not set aside: the journal
+   says that its user deleted that very file (§15.12; jobs.wentThroughView, solver.isDeletion; the maintainer,
+   2026-12-19, "the view's deletion needs no peer", observation 28 of README.md). Without the first two conditions TLC
+   sent a file made again through the view on another disk, while a pass walked the disks, to the trash with the one the
+   view deleted (ViewParallelDelete). *)
+DeletedWith(f, e, G) ==
+    /\ ~Aside(f, e)
+    /\ \E g \in G, v \in VIds : /\ vops[v].k = "unlink" /\ vops[v].f = f /\ vops[v].d = g /\ vops[v].st = "done" /\ ~vops[v].taken
+                              /\ crow[f][g].st # "stale" /\ crow[f][e].seen <= vops[v].at
 
 DecideFile ==
     /\ pc.ph = "decide" /\ pc.f <= NFiles
@@ -804,7 +821,8 @@ DecideFile ==
            ownTaken == \E g \in G, n \in WorkNames :
                            crow[f][g].obj # 0 /\ ~ViewTrashName(g, n) /\ crow[f][g].obj \in {vol[g][n], dur[g][n]}
            deletion == /\ O = {} /\ ~cfile[f].conflict /\ L # {}
-                       /\ \A e \in L : look[f][e] = NoLook /\ Peer(f, e, G)
+                       /\ \A e \in L : look[f][e] = NoLook
+                                         /\ (Peer(f, e, G) \/ DeletedWith(f, e, G))
            minSeen == Min({crow[f][g].seen : g \in G \cup O})
            dropHash == (\A e \in L : crow[f][e].seen > minSeen) \/ (\A e \in L : ~crow[f][e].verified)
        IN /\ cfile[f].on /\ G \cup O # {}
@@ -863,6 +881,26 @@ ModifyWaits(f) ==
     \/ \E d \in Changed(f) : ~(Ok(d) /\ vol[d][M(f)] = look[f][d].obj /\ objs[look[f][d].obj].gen = look[f][d].gen
                                /\ objs[look[f][d].obj].cg = look[f][d].cg)
 
+(* The row of a changed copy, given what the look found of it. *)
+Taken(f, d) == [crow[f][d] EXCEPT !.obj = look[f][d].obj, !.gen = look[f][d].gen, !.cg = look[f][d].cg,
+                                  !.gver = objs[look[f][d].obj].ver, !.verified = TRUE, !.doubt = FALSE]
+(* That of a version of a file in conflict: read against nothing, a stale one ok from then on, whose copy it is and when
+   it was first seen kept (catalog.takeVersion; flaws 125 and 126 of README.md, the maintainer's remedies of
+   2026-12-19). *)
+Version(f, d) == [Taken(f, d) EXCEPT !.verified = FALSE, !.st = IF @ = "stale" THEN "ok" ELSE @]
+(* The jobs of a file whose source is a version a pass records: each keeps no part an earlier try made, nor that part's
+   chunks, which are of the version before (catalog.takeVersion). *)
+FromNothing(f, C) == [d \in Disks |-> IF rjob[f][d].on /\ ~rjob[f][d].running /\ rjob[f][d].src \in C
+                                      THEN [rjob[f][d] EXCEPT !.part = 0, !.hver = 0, !.whash = 0] ELSE rjob[f][d]]
+(* The copies of a file in conflict that changed since their rows, as this pass's walks found them and as they still
+   are: each is recorded at once, with no settle and no guard, while no job of the file runs and no operation of it is
+   left planned (jobs.recordVersions, flaw 125). *)
+Versions(f) ==
+    IF ~cfile[f].on \/ ~cfile[f].conflict \/ \E d \in Disks : rjob[f][d].running \/ (PlannedAt(d, f) /\ crow[f][d].st # "none")
+    THEN {}
+    ELSE {d \in Changed(f) : Ok(d) /\ vol[d][M(f)] = look[f][d].obj /\ objs[look[f][d].obj].gen = look[f][d].gen
+                              /\ objs[look[f][d].obj].cg = look[f][d].cg}
+
 ModifyFile ==
     /\ pc.ph = "modify" /\ pc.f <= NFiles
     /\ LET f == pc.f
@@ -880,16 +918,16 @@ ModifyFile ==
            conflict == \/ \E d \in C : crow[f][d].st = "stale"
                        \/ Cardinality(vs) > 1
                        \/ vs # {cfile[f].ver} /\ asideAll
-           taken(d) == [crow[f][d] EXCEPT !.obj = look[f][d].obj, !.gen = look[f][d].gen, !.cg = look[f][d].cg,
-                          !.gver = objs[look[f][d].obj].ver, !.verified = TRUE, !.doubt = FALSE,
-                          !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]
+           taken(d) == [Taken(f, d) EXCEPT !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]
        IN /\ cfile[f].on /\ C # {} /\ ~ModifyWaits(f)
           /\ IF conflict
-             THEN \* conflict: every version stays; the changed copies lose verified_ns, and a stale one its trash job.
+             THEN \* conflict: every version stays; the row of each changed copy says what its disk holds, and a stale
+                  \* one loses its trash job, as it is a version like the others.
                   /\ cfile' = [cfile EXCEPT ![f].conflict = TRUE]
-                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN [crow[f][d] EXCEPT !.verified = FALSE] ELSE crow[f][d]]]
+                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN Version(f, d) ELSE crow[f][d]]]
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |-> IF d \in C /\ crow[f][d].st = "stale" THEN NoTJob ELSE tjob[f][d]]]
-                  /\ UNCHANGED <<rjob, tick>>
+                  /\ rjob' = [rjob EXCEPT ![f] = FromNothing(f, C)]
+                  /\ UNCHANGED tick
              ELSE IF vs = {cfile[f].ver}
              THEN \* metadata: the same content; the rows take what the look found. A copy replaced, a change and
                   \* never a deletion, drops the file's queued trash jobs, as a deletion decided before no longer
@@ -923,9 +961,18 @@ ModifyFile ==
     /\ pc' = [ph |-> "modify", f |-> pc.f + 1]
     /\ UNCHANGED <<phys, cdisk, ops, nextOp, sess, look, cnt, nver, ghost>>
 
+ModifyRecord ==
+    /\ pc.ph = "modify" /\ pc.f <= NFiles
+    /\ LET f == pc.f IN
+       /\ Versions(f) # {}
+       /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in Versions(f) THEN Version(f, d) ELSE crow[f][d]]]
+       /\ rjob' = [rjob EXCEPT ![f] = FromNothing(f, Versions(f))]
+    /\ pc' = [ph |-> "modify", f |-> pc.f + 1]
+    /\ UNCHANGED <<phys, cdisk, cfile, ops, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
+
 ModifySkip ==
     /\ pc.ph = "modify" /\ pc.f <= NFiles
-    /\ LET f == pc.f IN ~cfile[f].on \/ Changed(f) = {} \/ ModifyWaits(f) \/ Waits
+    /\ LET f == pc.f IN (~cfile[f].on \/ Changed(f) = {} \/ ModifyWaits(f) \/ Waits) /\ Versions(f) = {}
     /\ pc' = [ph |-> "modify", f |-> pc.f + 1]
     /\ UNCHANGED <<phys, cat, sess, look, cnt, nver, ghost>>
 
@@ -1323,7 +1370,9 @@ CopySourceLost ==
     /\ UNCHANGED <<phys, cfile, crow, nextOp, tjob, tick, look, cnt, nver, ghost>>
 
 (* The copy, its chunk hashes recorded in job_chunks (copied). Read through the source's handle: what its row's
-   file holds now. *)
+   file holds now. A part resumed keeps the chunks recorded, which nothing compares with the source: they are asserted
+   to be of the version the source holds, as a part of two versions would be recorded in sync otherwise (README.md,
+   AsideRewrite, 2026-12-19). *)
 CopyData ==
     /\ pc.ph = "cstep" /\ pc.s = "keyed"
     /\ LET p == pc.p
@@ -1332,6 +1381,9 @@ CopyData ==
            s == rjob[f][d].src
            v == objs[crow[f][s].obj].ver
        IN /\ Ok(d) /\ Ok(s)
+          /\ Assert(rjob[f][d].hver \in {0, v} \/ vol[s][M(f)] # crow[f][s].obj \/ objs[crow[f][s].obj].gen # crow[f][s].gen
+                       \/ objs[crow[f][s].obj].cg # crow[f][s].cg,
+                    "CopyData: a part resumed, its chunks of another version than its source's row says")
           /\ objs' = [objs EXCEPT ![pc.o].ver = v]
           /\ rjob' = [rjob EXCEPT ![f][d].hver = v]
     /\ pc' = [pc EXCEPT !.s = "copied"]
@@ -1359,24 +1411,32 @@ CopyRecheck ==
 
 (* The re-read without cache against the chunk hashes, which gives the whole-file hash, recorded before anything is
    renamed with what the part is then, its change time among it (part_look; verified). A part that is not the file's
-   hash cannot be here: nothing rots in this model and no read goes wrong, so a part holds what its source held, and a
-   source that moved is told before this step (CopyRecheck). The drop of such a part, which no instance reached (an
-   assertion of FALSE in it stopping none, 2026-12-11), is an assertion that it is not reached, which every instance
-   checks (2026-12-12, README.md). In the code a source that is still what it was when the copy began, and does not
-   read as its file's hash, is asked what the scrub asks (§14.2), which is Scrub.tla's whole read (WholeStart,
-   WholeRead, WholeEnd), and Copies.tla reaches its own drop in ParallelRefresh. *)
+   hash is here only for a file in conflict whose source its user changed, its row recorded since, unverified (flaw 125
+   of README.md): nothing rots in this model and no read goes wrong, so a part holds what its source held, and a source
+   that moved is told before this step (CopyRecheck). Anywhere else an assertion says that it is not reached, which
+   every instance checks (2026-12-12, README.md). In the code that source is asked what the scrub asks (§14.2), which is
+   Scrub.tla's whole read (WholeStart, WholeRead, WholeEnd): it holds another version, the file is a conflict as it was,
+   and the copy is dropped with its part, its job and its pending copy. Copies.tla reaches its own drop in
+   ParallelRefresh. *)
 CopyVerify ==
     /\ pc.ph = "cstep" /\ pc.s = "synced"
     /\ LET p == pc.p
            f == ops[p].f
            d == ops[p].d
            h == objs[pc.o].dver
+           its == cfile[f].ver = 0 \/ cfile[f].ver = h
        IN /\ Ok(d)
-          /\ Assert(h = rjob[f][d].hver /\ (cfile[f].ver = 0 \/ cfile[f].ver = h),
+          /\ Assert(h = rjob[f][d].hver /\ (its \/ (cfile[f].conflict /\ ~crow[f][rjob[f][d].src].verified)),
                     "CopyVerify: a part that is not its file's hash, which no step of Replication.tla makes")
-          /\ rjob' = [rjob EXCEPT ![f][d].whash = h, ![f][d].vcg = objs[pc.o].cg]
-          /\ pc' = [pc EXCEPT !.s = "verified"]
-    /\ UNCHANGED <<vol, ops, objs, dur, dstat, mgen, cfile, crow, cdisk, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
+          /\ IF its
+             THEN /\ rjob' = [rjob EXCEPT ![f][d].whash = h, ![f][d].vcg = objs[pc.o].cg]
+                  /\ pc' = [pc EXCEPT !.s = "verified"]
+                  /\ UNCHANGED <<vol, ops, cfile, crow>>
+             ELSE /\ vol' = [vol EXCEPT ![d][T(ops[p].part)] = 0]
+                  /\ ops' = [ops EXCEPT ![p].st = "undone"]
+                  /\ EndJob(f, d)
+                  /\ pc' = [ph |-> "copy", i |-> pc.i + 1]
+    /\ UNCHANGED <<objs, dur, dstat, mgen, cdisk, nextOp, tjob, tick, sess, look, cnt, nver, ghost>>
 
 (* The target resolved, the rename without replacing anything, which moves the copy's change time: a path taken since
    the look ends as conflict, with nothing overwritten (§14). Then a look at the copy, in the same step: what it finds of
@@ -2059,7 +2119,9 @@ VTrashResolveNames(d, v, hasRow, rgen) ==
                 [] s.tg = "other" /\ s.sr = "absent" -> [v0 EXCEPT ![M(f)] = v0[X(p)], ![X(p)] = 0]
                 [] OTHER -> v0
     IN /\ vol' = [vol EXCEPT ![d] = v1]
-       /\ dur' = [dur EXCEPT ![d][M(f)] = v1[M(f)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
+       /\ dur' = IF s.tg = "absent" /\ s.sr # "same"
+                 THEN [dur EXCEPT ![d][M(f)] = IF v1[M(f)] = vol[d][M(f)] THEN @ ELSE v1[M(f)], ![d][T(p)] = v1[T(p)]]
+                 ELSE [dur EXCEPT ![d][M(f)] = v1[M(f)], ![d][X(p)] = v1[X(p)], ![d][T(p)] = v1[T(p)]]
        /\ objs' = SyncObjs(objs, {v1[M(f)], v1[X(p)]} \ {0})
 (* §17.2: what the deletion's move through tmp/ left there has no name to go to, and the operation stays planned. *)
 VTrashWaits(d, v) == VUnparked(d, v, VRowHas(v), VRowGen(v))[T(vops[v].p)] # 0
@@ -2297,7 +2359,7 @@ VDelete(f) ==
           /\ ops' = [ops EXCEPT ![nextOp] = [k |-> "trash", d |-> d, f |-> f, key |-> key, st |-> "planned", part |-> 0,
                                               reason |-> "deleted", link |-> FALSE]]
           /\ vops' = [vops EXCEPT ![nextV] = [NoVOp EXCEPT !.k = "unlink", !.d = d, !.f = f, !.p = nextOp, !.key = key,
-                                                !.gen = objs[key].gen, !.cg = objs[key].cg, !.st = "planned"]]
+                                                !.gen = objs[key].gen, !.cg = objs[key].cg, !.at = tick, !.st = "planned"]]
           /\ vpart' = IF vfile.open /\ vfile.f = f
                       THEN [e \in Disks |-> IF vpart[e].st \in {"live", "failed"} THEN [vpart[e] EXCEPT !.st = "drop"] ELSE vpart[e]]
                       ELSE vpart
@@ -2495,7 +2557,7 @@ Atoll ==
     \/ RepriseOp \/ RepriseCommit \/ RepriseTidy \/ RepriseLost \/ RepriseEnd
     \/ WalkStart \/ WalkEnd \/ WalkDone
     \/ DecideFile \/ DecideSkip \/ DecideDone
-    \/ ModifyFile \/ ModifySkip \/ ModifyDone
+    \/ ModifyFile \/ ModifyRecord \/ ModifySkip \/ ModifyDone
     \/ TrashPick \/ TrashMove \/ TrashTmpLook \/ TrashLinkSync \/ TrashLetGo \/ TrashTake \/ TrashGive
     \/ TrashResolve \/ TrashResolved \/ TrashSync \/ TrashCommit
     \/ TrashLost

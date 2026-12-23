@@ -70,6 +70,10 @@ type compared struct {
 	viewPlanned map[string]bool
 	// viewRenamed holds the view's renames done on this disk that no pass has taken in, by their old names.
 	viewRenamed map[string][]ViewRename
+	// viewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in.
+	viewTrashed []ViewTrash
+	// openKeys holds the inodes of the rows whose name does not hold them (viaView).
+	openKeys map[string]bool
 	// behind holds the paths of files whose copy on this disk still sits elsewhere.
 	behind map[string]bool
 	clocks []catalog.CopyClock
@@ -291,6 +295,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		}
 	}
 	gone := map[string]bool{}
+	c.openKeys = make(map[string]bool, len(c.open))
+	for _, o := range c.open {
+		if o.k.fileKey != "" {
+			c.openKeys[o.k.fileKey] = true
+		}
+	}
 	for _, o := range c.open {
 		known := o.k.known()
 		in := solver.VerdictInput{Row: RowLook(&known)}
@@ -306,9 +316,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 			}
 		}
 		v, target := solver.VerdictOf(&in)
+		if v == solver.VerdictReplaced && o.at == nil && c.trashedByView(&o.k) {
+			v = solver.VerdictGone
+		}
 		var through *FoundFile
 		if v == solver.VerdictGone {
-			if through = c.viaView(index, o.k.path); through != nil {
+			if through = c.viaView(index, o.k.path, o.k.fileKey); through != nil {
 				v, target = solver.VerdictMoved, through.Path
 			}
 		}
@@ -321,7 +334,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 		// read its copies as moved by the first, and the view presented them nowhere for a pass
 		// (conformance/models/README.md, flaw 45). One of Atoll's own left planned, as a pass killed in its rename
 		// leaves one, holds only what its own names hold: a copy moved there is moved.
-		if v == solver.VerdictMoved && atOrBelow(c.viewPlanned, target) {
+		// So does the very copy such an operation sent to the trash, whose row is at the name an earlier rename of the
+		// view took it from, whatever is at that name since: a replacement half done, which its reprise ends, or undoes,
+		// the copy back at its name.
+		// Before, it read as deleted, and the file's other copies went to the trash for a replacement not made.
+		if v == solver.VerdictMoved && atOrBelow(c.viewPlanned, target) ||
+			(v == solver.VerdictGone || v == solver.VerdictReplaced) && c.halfTrashed(o.k.fileKey) {
 			v = solver.VerdictUnknown
 		}
 		o.verdict = v
@@ -358,6 +376,23 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 	return nil
 }
 
+// trashedByView says that the view sent a row's copy to the trash, by an operation no pass has taken in: its inode, or
+// what its name held, a file a program saved there directly that no pass recorded (flaw 113). A folder or a symbolic
+// link at its name since then was made there once it was deleted, and the copy is gone, where one that replaced a file
+// directly is only reported, as nothing says whether the file went elsewhere (specs.md §15.4, §15.12; the maintainer's
+// remedy of 2026-12-19, "deleted, then replaced", for flaw 116 of conformance/models/README.md). Before, such a deletion
+// was never decided, and the operations of the view at that name never taken in.
+func (c *compared) trashedByView(k *knownRow) bool {
+	return slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool {
+		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey
+	})
+}
+
+// halfTrashed says that an operation of the view left planned or under way sent the copy of an inode to the trash.
+func (c *compared) halfTrashed(fileKey string) bool {
+	return fileKey != "" && slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.Planned && t.FileKey == fileKey })
+}
+
 // renamedFrom gives the view's renames by their old names, each name's in the order of their ids.
 func renamedFrom(list []ViewRename) map[string][]ViewRename {
 	if len(list) == 0 {
@@ -371,29 +406,48 @@ func renamedFrom(list []ViewRename) map[string][]ViewRename {
 }
 
 // viaView gives the file a copy gone from a name went to through the view's renames on this disk, none when they took
-// none there: the file at the new name of one from that name, or from a name such renames took it to on the way, that
-// holds the inode it renamed, at a name no row holds or whose row is another file's. Its row's inode is not looked
-// at: a file a program saved at that name directly before the view's rename, which no pass recorded, is another inode
-// than its row's, and that is what the view renamed (specs.md §15.12, §21.2; conformance/models/README.md, flaw 78, the
-// maintainer's remedy of 2026-12-12, "the source too"). Before, its copy read as removed directly, was made again
-// under deletes.direct = "restore", and the view's operation was never taken in.
-func (c *compared) viaView(index map[string]*FoundFile, from string) *FoundFile {
-	if c.viewRenamed == nil {
+// none there: the file at the new name of one from that name, or from a name such renames took it to on the way, each
+// made after the one before it, that holds the inode it renamed, at a name no row holds or whose row is another file's.
+// Its row's inode is not looked at: a file a program saved at that name directly before the view's rename, which no
+// pass recorded, is another inode than its row's, and that is what the view renamed (specs.md §15.12, §21.2;
+// conformance/models/README.md, flaw 78, the maintainer's remedy of 2026-12-12, "the source too"). Before, its copy
+// read as removed directly, was made again under deletes.direct = "restore", and the view's operation was never taken
+// in.
+// A copy the view sent to the trash followed none of its later renames: its row's inode is the one the view sent, or
+// the view sent what the copy's name held, a rename made from that name since having carried the file that took it
+// (flaw 113, the maintainer's remedy of 2026-12-19, "trashed claims no name"). Before, a file renamed through the view
+// onto another, then renamed again, was two files moved to one name: neither followed, and both were made again at
+// their old names on every disk, the view hiding them.
+// Nor does a copy follow a rename of an inode the row of another copy of this disk holds, whose name does not hold it:
+// that is the copy the view renamed, moved there directly before, and the copy whose name it took was overwritten, as
+// by a direct `mv` (flaw 159, the maintainer's remedy of 2026-12-22, "by the inode", as for flaw 156). Before, both rows
+// followed one file, and the rename of the one overwritten ended changed at each pass, for good.
+func (c *compared) viaView(index map[string]*FoundFile, from, fileKey string) *FoundFile {
+	if c.viewRenamed == nil || fileKey != "" && slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.FileKey == fileKey }) {
 		return nil
 	}
-	names, seen := []string{from}, map[string]bool{}
-	for len(names) > 0 {
-		name := names[0]
-		names = names[1:]
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		for _, r := range c.viewRenamed[name] {
+	// The names the copy got to, each with the operation that took it there: the view's operations after that one alone
+	// say where it went next.
+	type place struct {
+		name  string
+		since int64
+	}
+	places, followed := []place{{name: from}}, map[int64]bool{}
+	for len(places) > 0 {
+		at := places[0]
+		places = places[1:]
+		for _, r := range c.viewRenamed[at.name] {
+			if followed[r.ID] || r.ID <= at.since || slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool { return t.Path == at.name && t.ID > at.since && t.ID < r.ID }) {
+				continue
+			}
+			if r.FileKey != fileKey && c.openKeys[r.FileKey] {
+				continue
+			}
 			if f := findFile(index[r.FileKey], r.To); f != nil {
 				return f
 			}
-			names = append(names, r.To)
+			followed[r.ID] = true
+			places = append(places, place{name: r.To, since: r.ID})
 		}
 	}
 	return nil
@@ -450,7 +504,8 @@ func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 		if !c.quiet {
 			c.r.Moved = append(c.r.Moved, MovedCopy{Path: k.Path, To: target.Path})
 		}
-	case v == solver.VerdictGone && isOwn(&k, own):
+	case v == solver.VerdictGone && isOwn(&k, own) && !c.trashedByView(&o.k):
+		// What the view replaced on another disk is in the trash by the pass, on the view's behalf (flaw 117).
 		v = solver.VerdictOwn
 	case v == solver.VerdictGone && k.GoneKind.String == string(solver.VerdictUncertain):
 		// Its names got rows of their own, and they say no more than the first look did (specs.md §15.12).
@@ -467,6 +522,9 @@ func (c *compared) finish(o *openRow, own map[string][]solver.FileLook) {
 		c.r.Whole = c.r.Whole || whole
 	}
 	seen.Verdict = v
+	if o.at != nil && o.at.claims != 1 && (v == solver.VerdictMoved || v == solver.VerdictGone || v == solver.VerdictUncertain) {
+		c.r.NoRow = append(c.r.NoRow, o.at.Path)
+	}
 	switch v {
 	case solver.VerdictReplaced:
 		c.r.Changed = append(c.r.Changed, k.Path)

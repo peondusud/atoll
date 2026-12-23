@@ -233,3 +233,55 @@ func TestAFileMovedOntoANameWhoseCopyThereIsStillToMakeJoinsIt(t *testing.T) {
 		t.Errorf("h.mkv holds %q on t1 and %q on t2", h, g)
 	}
 }
+
+// A file overwritten directly on one disk, and its folder then renamed through the view before a pass: g.mkv renamed onto
+// B/g.mkv on t1 alone, then B to C through the view on every disk, C/g.mkv holds g.mkv's version on t1 and B/g.mkv's on
+// the others. The file whose copies the view moved there, where it presents it, is a rival as one moved directly: the
+// passes make C/g.mkv a conflict that holds both versions, the view's rename is taken in, and the pool settles, as after
+// the same renames made directly on each disk (specs.md §15.12, Rivals; flaw 110 of conformance/models/README.md, the
+// maintainer's remedy of 2026-12-18, "rivals through the view too"). Before, the first by path took the name, its renames
+// on the other disks found it taken, and the other waited for it, path-taken, pass after pass, the view's rename never
+// taken in.
+func TestAFolderRenamedThroughTheViewAboveAnOverwriteMakesAConflict(t *testing.T) {
+	for _, way := range []string{"directly", "through the view"} {
+		t.Run(way, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
+			for _, id := range []string{"t1", "t2", "t3"} {
+				b.write(id, "Films/g.mkv", "film g")
+				b.write(id, "Shows/B/g.mkv", "film b")
+			}
+			b.scan(true)
+			b.realClock()
+			pastTick()
+			b.rename("t1", "Films/g.mkv", "Shows/B/g.mkv")
+			if way == "directly" {
+				for _, id := range []string{"t1", "t2", "t3"} {
+					b.rename(id, "Shows/B", "Shows/C")
+				}
+			} else if err := b.viewOf().Rename(t.Context(), "Shows/B", "Shows/C", false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			var last *Outcome
+			for i := range 8 {
+				// Every copy read whole, as what moved there waits for the copy at that name to be verified.
+				if i == 4 {
+					b.scan(true)
+				}
+				b.realClock()
+				b.now += settleNS + 60_000_000_000
+				last = b.pass()
+			}
+			if len(last.Decisions) != 0 || len(last.Operations) != 0 || b.stateOf("Shows/C/g.mkv") != "conflict" {
+				t.Errorf("the eighth pass decides %+v and runs %+v, C/g.mkv %s; want nothing left to do, C/g.mkv in conflict", last.Decisions, last.Operations, b.stateOf("Shows/C/g.mkv"))
+			}
+			for id, want := range map[string]string{"t1": "film g", "t2": "film b", "t3": "film b"} {
+				if got := b.readMedia(id, "Shows/C/g.mkv"); got != want {
+					t.Errorf("C/g.mkv on %s holds %q, want %q", id, got, want)
+				}
+			}
+			if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL"); n != 0 {
+				t.Errorf("%d operations of the view never taken in", n)
+			}
+		})
+	}
+}

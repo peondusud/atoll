@@ -273,7 +273,7 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 		}
 	}
 	if !decision.Finish {
-		return false, decision.Warn, moved, d.syncUndone(src, dst)
+		return false, decision.Warn, moved, d.syncFound(target, source, src, dst)
 	}
 	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return false, false, moved, err
@@ -349,7 +349,10 @@ func (d *Disk) recoverRestore(ctx context.Context, db *sql.DB, op *Op, nowNS int
 		return err
 	}
 	if !decision.Finish {
-		return d.undoMove(ctx, db, op, src, dst, decision.Warn, nowNS)
+		if err := d.syncFound(target, source, src, dst); err != nil {
+			return err
+		}
+		return d.Undo(ctx, db, op, decision.Warn, nowNS)
 	}
 	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, 0); err != nil {
 		return err
@@ -383,6 +386,18 @@ func (d *Disk) undoMove(ctx context.Context, db *sql.DB, op *Op, src, dst []stri
 		return err
 	}
 	return d.Undo(ctx, db, op, warn, nowNS)
+}
+
+// syncFound is syncUndone for a move undone from what its two names hold: one whose file is at neither, with nothing at
+// its target, left nothing there to make durable, and syncs neither folder. Another process of Atoll's may be moving that
+// very file: its name here would go from the disk for good before the one it was given is there, and a power cut then
+// would leave it neither, where a filesystem writes the two names of a rename apart (specs.md §17.2;
+// conformance/models/README.md, flaw 119, the maintainer's remedy of 2026-12-19, "nothing moved, nothing synced").
+func (d *Disk) syncFound(target, source Seen, src, dst []string) error {
+	if target == SeenAbsent && source != SeenSame {
+		return nil
+	}
+	return d.syncUndone(src, dst)
 }
 
 // syncUndone makes what an undone move left durable: the file at the source, then the folders of both names.
@@ -541,7 +556,10 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		return err
 	}
 	if !decision.Finish {
-		return d.undoMove(ctx, db, op, src, dst, decision.Warn, nowNS)
+		if err := d.syncFound(target, source, src, dst); err != nil {
+			return err
+		}
+		return d.Undo(ctx, db, op, decision.Warn, nowNS)
 	}
 	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return err
@@ -598,6 +616,9 @@ func (d *Disk) seenRenamed(path []string, op *Op, row *catalog.KnownCopy) (Seen,
 	case keyOf(&st) != op.FileKey:
 		return SeenOther, st, nil
 	case st.Kind == fsx.KindDir:
+		return SeenSame, st, nil
+	case st.Kind == fsx.KindSymlink && !row.FileKey.Valid:
+		// A rename of the view, which a look's inode alone resolves (ResolveViewRename): the link it renamed.
 		return SeenSame, st, nil
 	case st.Kind != fsx.KindFile:
 		return SeenOther, st, nil
@@ -691,7 +712,11 @@ func (d *Disk) dropName(path []string, fileKey string, through int64) error {
 	}
 	defer parent.close()
 	name := path[len(path)-1]
+	// A symbolic link the view renamed is one, and nothing else of that inode is, as its other name leads to it.
 	found, err := holds(parent.Dir, name, byKey(fileKey))
+	if errors.Is(err, ErrGone) {
+		found, err = holdsKind(parent.Dir, name, fsx.KindSymlink, byKey(fileKey))
+	}
 	switch {
 	case errors.Is(err, ErrGone):
 		return nil

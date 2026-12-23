@@ -181,10 +181,12 @@ type Walk struct {
 // file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
 // the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). So is one whose
 // file Atoll's own view deleted and then made again on that disk, the view's journal saying so, before a pass decided
-// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2). Its row holds what
-// the walk found but its file key and its change time, NULL: every look finds it replaced, and no read takes it for
-// the file's (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the
-// walk found, the look of a copy replaced that the pass decides on.
+// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2), or replaced
+// there by a file renamed onto its name on that disk, a save whose temporary file was made where no copy of it was (his
+// remedy of 2026-12-19 for flaw 133, "as on one disk"). Its row holds what the walk found but its file key and its
+// change time, NULL: every look finds it replaced, and no read takes it for the file's (watch.matchesRow), until the
+// modification gives it what its look found. CtimeNS and Nlink are what the walk found, the look of a copy replaced that
+// the pass decides on.
 type MadeAgain struct {
 	FileID  int64
 	CtimeNS int64
@@ -194,15 +196,18 @@ type MadeAgain struct {
 // WriteWalk writes what the walk of one disk found, in one transaction, so a walk is written whole
 // or not at all (specs.md §15.10). Files new to the catalog take their ids in the order given. A
 // copy of another size than its file makes that file a conflict, but for the file made again, which it gives back,
-// by the order of the copies given (MadeAgain).
-func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) ([]MadeAgain, error) {
-	var again []MadeAgain
+// by the order of the copies given (MadeAgain), and for a copy at a name the view renamed its file away from, which it
+// leaves with no row (Written).
+func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Walk) (*Written, error) {
+	out := &Written{}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		// A transaction tried again starts over.
+		out.Again, out.NoRow = nil, nil
 		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
 		if err != nil {
 			return err
 		}
-		if err := writeCopies(ctx, tx, disk, nowNS, looked, w.Copies, &again); err != nil {
+		if err := writeCopies(ctx, tx, disk, nowNS, looked, w.Copies, out); err != nil {
 			return err
 		}
 		if err := writeClocks(ctx, tx, disk, nowNS, w.Clocks); err != nil {
@@ -219,7 +224,18 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 	if err != nil {
 		return nil, fmt.Errorf("walk of %q: %w", disk, err)
 	}
-	return again, nil
+	return out, nil
+}
+
+// Written is what WriteWalk says of the copies it wrote: the files made again (MadeAgain), and in NoRow, in the order
+// given, the names of the copies new to their disk it left with no row, as Atoll's own view renamed the file at that
+// name, or a folder above it, away by an operation no pass took in yet: such a copy is another file, which the next
+// pass, at once, records at that name once the rename is taken in (the maintainer, 2026-12-21, "two files", flaw 150
+// of conformance/models/README.md; specs.md §15.10). Before, it joined the file renamed away, still at that name in the
+// catalog, of another size a conflict.
+type Written struct {
+	Again []MadeAgain
+	NoRow []string
 }
 
 // DisksWithGoneCopies gives the disks holding a copy whose row says it went or moved, by id: the clock of each runs
@@ -304,20 +320,30 @@ func writeModes(ctx context.Context, tx *sql.Tx, disk string, modes []CopyMode) 
 	return nil
 }
 
+// lostFileSQL says whether every copy of a file is on a disk never read again, failed or taken out of the pool.
+const lostFileSQL = `SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ?1 AND state <> 'pending') AND NOT EXISTS(SELECT 1 FROM copies c
+	JOIN disks d ON d.id = c.disk_id WHERE c.file_id = ?1 AND c.state <> 'pending' AND d.state NOT IN ('failed', 'retired'))`
+
 // writeCopies records copies new to their disk. Given again, a walk's, it takes the file made again for a change of it,
 // which it adds there (MadeAgain); a restore gives none, its copy that of a file the catalog holds as any other.
-func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, again *[]MadeAgain) error {
+func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, looked sql.NullInt64, copies []NewCopy, out *Written) error {
 	// The file's state says whether it is in conflict, or corrupt, which holds the conflict (specs.md §4), and the jobs
 	// whether its deletion is decided and waits for a trash job (made-again-replaces); or the view's journal, whether it
 	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
 	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
-	// (the view's journal, flaw 107).
-	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
+	// (the view's journal, flaw 107), whatever put it there, a file made, moved there for room, renamed or linked; or
+	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133); or
+	// one that replaced it elsewhere on this disk and the view brought back there since (carriedSave, flaw 149). Of none
+	// of these, the view's journal may say it renamed that file away, and no pass took that in yet: this copy is another
+	// file, which waits with no row (Written, flaw 150). Only a walk's copies, out given, are read so.
+	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
-		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.lpath = u.lpath AND c.id > u.id
+		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL)
+		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
+			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
-			AND c.kind = 'create' AND c.disk_id = ? AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
-		FROM files f WHERE f.lpath = ?`)
+			AND c.disk_id = ?1 AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
+		FROM files f WHERE f.lpath = ?2`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -377,8 +403,8 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	for i := range copies {
 		c := &copies[i]
 		var id, size int64
-		var leaving, made bool
-		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &leaving)
+		var settled, leaving, made bool
+		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &settled, &leaving)
 		switch {
 		case err == nil:
 			var running bool
@@ -388,15 +414,93 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			if running {
 				continue
 			}
+			// What the view saved there for another file than the one there waits for that file (flaw 160, "in order"),
+			// even once the deletion of the one there is decided.
+			if out != nil {
+				another, err := savedForAnother(ctx, tx, c.Path, id, c.FileKey)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if another {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
-			made = again != nil && leaving
-			if !made && size != c.Size {
+			made = out != nil && leaving
+			if !made && out != nil && settled {
+				if made, err = carriedSave(ctx, tx, disk, id, c.Path, c.FileKey); err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+			}
+			if !made && out != nil {
+				away, err := renamedAway(ctx, tx, c.Path, id)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if away {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
+			lost := false
+			if !made && out != nil {
+				if err := tx.QueryRowContext(ctx, lostFileSQL, id).Scan(&lost); err != nil {
+					return fmt.Errorf("%q: copies: %w", c.Path, err)
+				}
+			}
+			if !lost && out != nil {
+				// The file's copy on this disk still sits behind a rename, at another name: one disk holds one row of a
+				// file. What a walk found at the file's path waits with no row until that copy's rename, or its way to
+				// the trash, lets go of the row, whether the view made it there again or not (the random test of the
+				// passes, seeds 82942 and 124039). Before, a second row for the file on the disk failed the walk, and
+				// every pass with it.
+				var behind bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)", id, disk).Scan(&behind); err != nil {
+					return fmt.Errorf("%q: copy: %w", c.Path, err)
+				}
+				if behind {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
+			if lost {
+				// No disk of the pool holds the file that had this name any more: this one takes it.
+				if _, err := tx.ExecContext(ctx, "DELETE FROM copies WHERE file_id = ?", id); err != nil {
+					return fmt.Errorf("%q: copies: %w", c.Path, err)
+				}
+				if err := dropFileIfEmpty(ctx, tx, id); err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				result, err := addFile.ExecContext(ctx, []byte(c.Path), keyOf(c.Path), c.Size, c.MtimeNS, nowNS, nowNS)
+				if err != nil {
+					return fmt.Errorf("%q: file: %w", c.Path, err)
+				}
+				if id, err = result.LastInsertId(); err != nil {
+					return fmt.Errorf("%q: file: %w", c.Path, err)
+				}
+			} else if !made && size != c.Size {
 				if _, err := conflict.ExecContext(ctx, nowNS, id); err != nil {
 					return fmt.Errorf("%q: conflict: %w", c.Path, err)
 				}
 			}
 		case isNoRows(err):
+			if out != nil {
+				waits, err := deletedThere(ctx, tx, c.Path)
+				if err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if !waits {
+					if waits, err = savedForAnother(ctx, tx, c.Path, 0, c.FileKey); err != nil {
+						return fmt.Errorf("%q: %w", c.Path, err)
+					}
+				}
+				if waits {
+					out.NoRow = append(out.NoRow, c.Path)
+					continue
+				}
+			}
 			result, err := addFile.ExecContext(ctx, []byte(c.Path), keyOf(c.Path), c.Size, c.MtimeNS, nowNS, nowNS)
 			if err != nil {
 				return fmt.Errorf("%q: file: %w", c.Path, err)
@@ -417,7 +521,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			if _, err := addAgain.ExecContext(ctx, id, disk, c.Nlink, c.Size, c.MtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID); err != nil {
 				return fmt.Errorf("%q: copy: %w", c.Path, err)
 			}
-			*again = append(*again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
+			out.Again = append(out.Again, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
 			continue
 		}
 		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID, looked); err != nil {
@@ -425,6 +529,186 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		}
 	}
 	return nil
+}
+
+// renamedAway says that Atoll's own view renamed the file the catalog holds at a name, or a folder above it, away: a
+// rename or a replacement from that name, done, that no pass took in yet, on a disk where that file still has a copy
+// (flaw 150). One only planned moved nothing. Where the file the catalog holds at that name has no copy on the disk of
+// the view's rename, it is not what the view renamed away: the passes took that one to its new name, and another took
+// the name since, which a copy new to its disk faces as any copy does. Before, that copy waited with no row for the
+// rename to be taken in, which waited for the catalog to present that copy at the name, for good (the random test of
+// the passes, seed 105499).
+func renamedAway(ctx context.Context, tx *sql.Tx, path string, fileID int64) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT v.lpath, v.folder FROM view_ops v WHERE v.kind IN ('rename', 'replace') AND v.state = 'done'
+		AND v.taken_ns IS NULL AND (v.lpath = ? OR v.folder)
+		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ? AND c.disk_id = v.disk_id)`, []byte(path), fileID)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var from []byte
+		var folder bool
+		if err := rows.Scan(&from, &folder); err != nil {
+			return false, fmt.Errorf("view journal: %w", err)
+		}
+		if !folder && string(from) == path || folder && strings.HasPrefix(path, string(from)+"/") {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return false, nil
+}
+
+// deletedThere says that Atoll's own view deleted a file at a name, or replaced it there, by an operation done that no
+// pass took in yet, and that the catalog still holds the copy it sent to the trash, of a file not at that name: one the
+// view had brought there, by a folder's rename of its own, that the passes have yet to take there, then from there. A
+// copy new to its disk at that name waits with no row until that file went, as the view's journal had it go before the
+// name was taken again (specs.md §21.2; flaw 160 of conformance/models/README.md, the maintainer's remedy of 2026-12-22,
+// "in order"). Before, a save there took the name first, and the file the view had replaced there followed its folder's
+// rename on the other disks instead of going to the trash, then waited for that name, at each pass, for good.
+//
+// But a file the view had taken from that name before, by a rename or a replacement done of a copy of it, and not
+// brought back there since: the copy the view sent to the trash there was that file's, left behind its rename for the
+// passes to carry, never the one the view presented (flaw 145's "left for"). The copy new to its disk is another file,
+// as flaw 145's remedy has it. Before, a third save through the view at the old name of a film the view had renamed
+// waited, and the film's copies the saves replaced read as the film deleted through the view, which then went to the
+// trash on its last disk too.
+func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
+	var waits bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops v LEFT JOIN ops o ON o.id = v.op_id
+		JOIN copies c ON c.disk_id = CASE WHEN v.kind = 'replace' AND o.disk_id IS NOT NULL THEN o.disk_id ELSE v.disk_id END
+			AND c.file_key = CASE WHEN v.kind = 'unlink' THEN v.file_key ELSE o.file_key END
+		JOIN files f ON f.id = c.file_id
+		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
+			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash')
+			AND EXISTS (SELECT 1 FROM view_ops w WHERE w.id < v.id AND w.state = 'done' AND w.taken_ns IS NULL
+				AND w.kind IN ('rename', 'replace')
+				AND (NOT w.folder AND w.lpath = COALESCE(c.old_lpath, f.lpath) OR w.folder
+					AND substr(COALESCE(c.old_lpath, f.lpath), 1, length(w.lpath) + 1) = CAST(w.lpath || x'2f' AS BLOB)))
+			AND NOT EXISTS (SELECT 1 FROM view_ops r JOIN copies k ON k.file_id = c.file_id AND k.disk_id = r.disk_id
+					AND k.file_key = r.file_key
+				WHERE r.id < v.id AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder
+					AND r.kind IN ('rename', 'replace') AND r.lpath = ?1 AND r.lpath2 <> ?1
+					AND NOT EXISTS (SELECT 1 FROM view_ops b JOIN copies m ON m.file_id = c.file_id AND m.disk_id = b.disk_id
+							AND m.file_key = b.file_key
+						WHERE b.id > r.id AND b.id < v.id AND b.state = 'done' AND b.taken_ns IS NULL AND NOT b.folder
+							AND b.kind IN ('rename', 'replace') AND b.lpath2 = ?1)))`,
+		[]byte(path)).Scan(&waits)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return waits, nil
+}
+
+// savedForAnother says that a copy a walk found at a name, of the file fileID there or of none (0), is what Atoll's own
+// view put there after it brought another file there, by operations done that no pass took in yet, the view's journal
+// naming the file each replacement presented (view_ops.presented_id, migration 0039): its replacement or its rename
+// onto that name came after the view replaced there the file now there, then deleted there, or replaced there another
+// the catalog still holds; or, with no file there, it replaced there a file the catalog still holds, which the view
+// brought there by a rename of a copy the catalog holds of it, while that file is at that name or at the one it came
+// from, or at a name an operation of the view before it renamed, the file or a folder above it, which the view's
+// renames may carry there: a save of that file before, or a rename of a copy the catalog no longer holds, brought no other file there (the
+// random test of the passes, seeds 118715, 119160, 120424 and 122119), and a file that left both names since, by a
+// user's rename on a disk, or that the catalog no longer holds, deleted since, never comes there (seeds 144835 and
+// 147677). Before, such a save waited with no row for good, Atoll's own view hiding it, and the view's operations were
+// never taken in. The copy is no version of the file now there, nor a file of its own: it waits with no row until the
+// file the view presented there has come there, and what the view replaced or deleted there before it has gone, as the
+// view's journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-22, "in order"). Before, it joined the file the view replaced there first, which the passes took there first,
+// as a version of it, or as that file made again, or it was a file of its own once that one had gone; and the file the
+// view presented there when it saved it waited for that name for good (the random test of the passes, seed 114984).
+func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64, fileKey string) (bool, error) {
+	if fileKey == "" {
+		return false, nil
+	}
+	var waits bool
+	err := tx.QueryRowContext(ctx, `SELECT CASE WHEN ?2 = 0 THEN EXISTS (SELECT 1 FROM view_ops s JOIN files p ON p.id = s.presented_id
+		WHERE s.kind = 'replace' AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder AND s.lpath2 = ?1
+			AND s.file_key = ?3
+			AND EXISTS (SELECT 1 FROM view_ops r WHERE r.id < s.id AND r.kind IN ('replace', 'rename') AND r.state = 'done'
+				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3
+				AND EXISTS (SELECT 1 FROM copies k WHERE k.file_id = s.presented_id AND k.disk_id = r.disk_id
+					AND k.file_key = r.file_key)
+				AND (p.lpath IN (r.lpath, ?1) OR EXISTS (SELECT 1 FROM view_ops o WHERE o.id < s.id AND o.state = 'done'
+					AND o.taken_ns IS NULL AND o.kind IN ('rename', 'replace')
+					AND (NOT o.folder AND o.lpath = p.lpath OR o.folder AND substr(p.lpath, 1, length(o.lpath) + 1) = CAST(o.lpath || x'2f' AS BLOB))))))
+	ELSE EXISTS (SELECT 1 FROM view_ops r JOIN view_ops s ON s.id > r.id
+		WHERE r.kind = 'replace' AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1
+			AND r.presented_id = ?2
+			AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder
+			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2
+				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id)))
+			AND EXISTS (SELECT 1 FROM view_ops m WHERE m.id >= s.id AND m.kind IN ('replace', 'rename') AND m.state = 'done'
+				AND m.taken_ns IS NULL AND NOT m.folder AND m.lpath2 = ?1 AND m.file_key = ?3)) END`,
+		[]byte(path), fileID, fileKey).Scan(&waits)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return waits, nil
+}
+
+// carriedSave says that a copy a walk found at a file's path, new to its disk, is a save of that file the view made
+// elsewhere on that disk and brought back there: a replacement of the view on the disk that replaced the file, as its
+// journal names it (view_ops.presented_id, migration 0039), then renames of the view on that disk that carried what it
+// put there, the same inode, from name to name to the file's path, none taken in, and nothing else of the view's at
+// those names between (specs.md §15.10; flaw 149 of conformance/models/README.md, the maintainer's remedy of
+// 2026-12-21, "follow the save"). Before, the copy was one more of another size, a conflict with the version the save
+// replaced. A replacement journaled before that migration names no file, and reads as before.
+func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, path, key string) (bool, error) {
+	if key == "" {
+		return false, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT kind, lpath, COALESCE(lpath2, x''), COALESCE(file_key, ''), presented_id FROM view_ops
+		WHERE disk_id = ? AND NOT folder AND state = 'done' AND taken_ns IS NULL AND kind IN ('replace', 'rename', 'unlink', 'create', 'link', 'move')
+		ORDER BY id`, disk)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	type op struct {
+		kind, from, to, key string
+		presented           sql.NullInt64
+	}
+	var list []op
+	for rows.Next() {
+		var o op
+		var from, to []byte
+		if err := rows.Scan(&o.kind, &from, &to, &o.key, &o.presented); err != nil {
+			return false, fmt.Errorf("view journal: %w", err)
+		}
+		o.from, o.to = string(from), string(to)
+		list = append(list, o)
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	for i := range list {
+		r := &list[i]
+		if r.kind != "replace" || r.key != key || !r.presented.Valid || r.presented.Int64 != fileID {
+			continue
+		}
+		at := r.to
+		for j := i + 1; j < len(list) && at != path; j++ {
+			o := &list[j]
+			switch {
+			case (o.kind == "rename" || o.kind == "replace") && o.from == at && o.key == key:
+				at = o.to
+			case o.from == at || o.to == at:
+				// Something else of the view's at the name: what it holds is no longer the save.
+				at = ""
+			}
+			if at == "" {
+				break
+			}
+		}
+		if at == path && at != r.to {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // writeEntries makes the entries of a disk match a walk. A folder Atoll created stays its own, as
@@ -1101,4 +1385,55 @@ func SharedDevices(list []Disk) map[string]string {
 		}
 	}
 	return out
+}
+
+// SavedCopy is a copy of a file a save through Atoll's own view put at the file's path on a disk, which the view moved
+// from there, or sent to the trash, before any walk found it (RecordSaved).
+type SavedCopy struct {
+	FileID int64
+	AtNS   int64
+}
+
+// RecordSaved gives the copies saves through Atoll's own view put on a disk their rows, as a walk between the save and
+// what the view did next would have: the user's, of the size of the version the view presented there, which the save
+// replaced, but with no inode and no times, as the file made again has (writeCopies), so that whatever is found there
+// reads as put in its place, and only the view's journal says where it went. A row of the file there stays, but a stale
+// one, whose copy the save replaced, or a pending one, whose job goes, unless it runs. A file in conflict, or corrupt,
+// gets none: each version it holds is its user's to choose.
+func RecordSaved(ctx context.Context, db *sql.DB, disk string, copies []SavedCopy) error {
+	if len(copies) == 0 {
+		return nil
+	}
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for _, c := range copies {
+			var running bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ? AND state = 'running')", c.FileID, disk).Scan(&running); err != nil {
+				return fmt.Errorf("file %d: job: %w", c.FileID, err)
+			}
+			if running {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO copies(file_id, disk_id, size, created_by, first_seen_ns, state)
+				SELECT id, ?2, size, 'user', ?3, 'ok' FROM files WHERE id = ?1 AND state NOT IN ('conflict', 'corrupt')
+				ON CONFLICT(file_id, disk_id) DO UPDATE SET file_key = NULL, created_by = excluded.created_by,
+					first_seen_ns = excluded.first_seen_ns, state = excluded.state, nlink = NULL, size = excluded.size, mtime_ns = NULL,
+					ctime_ns = NULL, btime_ns = NULL, verified_ns = NULL, verify_began_ns = NULL, looked_ns = NULL, gone_ns = NULL,
+					gone_kind = NULL, mode = NULL, uid = NULL, gid = NULL
+				WHERE copies.state IN ('stale', 'pending') AND copies.old_lpath IS NULL`, c.FileID, disk, c.AtNS)
+			if err != nil {
+				return fmt.Errorf("file %d: copy: %w", c.FileID, err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("file %d: copy: %w", c.FileID, err)
+			}
+			if n == 0 {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE kind = 'replicate' AND file_id = ? AND dst_disk = ?", c.FileID, disk); err != nil {
+				return fmt.Errorf("file %d: job: %w", c.FileID, err)
+			}
+		}
+		return nil
+	})
 }

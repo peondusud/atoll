@@ -147,6 +147,9 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"KnownCopiesByKey", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(KnownCopiesByKey(ctx, db, "u1", []string{"11", "12"}))
 		}},
+		{"CopiesPlacedAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(CopiesPlacedAt(ctx, db, "u1", "A/a"))
+		}},
 		{"EachFolderRowAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			var got []EntryIdentity
 			err := EachFolderRowAt(ctx, db, "u1", []string{"A", "B"}, func(e *EntryIdentity) { got = append(got, *e) })

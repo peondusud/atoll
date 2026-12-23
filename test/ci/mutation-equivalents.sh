@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks that each mutant test/ci/mutation-equivalents.txt names still points at its line of code: the line at its
-# place must read as the list says, its indentation left out, and the list must stay sorted by file, line and column.
+# place must read as the list says, its indentation left out, the list must stay sorted by file, line and column, and
+# no mutant may be named twice, as two entries brought to one line that reads the same as another's are.
 # The mutation gate checks the same after gremlins ran (test/ci/mutation-gate.sh), only on the packages it ran, in the
 # nightly and weekly runs; this check runs with make lint, on each change, so that a change that moves a named line
 # brings its entry up to date, the mutant argued again, in the same commit. Run from the root of the repository:
@@ -39,6 +40,8 @@ grep -v -e '^#' -e '^$' "$list" | awk -F'\t' -v list="$list" '
 		key = sprintf("%s\t%09d\t%09d", file, line, p[3] + 0)
 		if (NR > 1 && key < last) { printf "%s: %s is out of order\n", list, $1 > "/dev/stderr"; bad = 1 }
 		last = key
+		if ($1 "\t" $2 in named) { printf "%s: %s %s named twice\n", list, $1, $2 > "/dev/stderr"; bad = 1 }
+		named[$1 "\t" $2] = 1
 	}
 	END { exit bad }
 '

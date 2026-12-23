@@ -35,11 +35,14 @@ func cacheBench(t *testing.T, more string) *bench {
 	return b
 }
 
-// The window holds the bench's time, now in UTC, or not: it opened this hour and closes two hours later, or it opens
-// in three hours. Each holds the real time: a bench that uses one runs on the real clock, in UTC (scheduledBench).
+// The window holds the bench's time, now in UTC, or not: it opened this hour and closes 23 hours later, or it opens
+// in three hours. Each holds the real time: a bench that uses one runs on the real clock, in UTC (scheduledBench). The
+// open one closed two hours later, which a long run passed: the race detector's on a loaded machine, an hour and a half
+// on 2026-12-22, started late in an hour, ran the cache's tests past its close, where no transfer started, and a test
+// that waited for one waited for good.
 var (
 	hour         = time.Now().UTC().Hour()
-	windowOpen   = fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", hour, (hour+2)%24)
+	windowOpen   = fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", hour, (hour+23)%24)
 	windowClosed = fmt.Sprintf("[replication]\nwindow = \"%02d:00-%02d:00\"\n", (hour+3)%24, (hour+5)%24)
 )
 

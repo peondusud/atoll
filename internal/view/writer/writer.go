@@ -54,7 +54,7 @@ var (
 	ErrWaits      = errors.New("something waits at or below that folder's names")
 	ErrHolderAway = errors.New("a disk that holds that folder is not in service")
 	// ErrHeld says that a file's rename, replacement or deletion of the view left planned holds the name, its old one,
-	// which its reprise may give back to the file (heldName): EBUSY, for the program to try again once the reprise
+	// which its reprise may give back to the file, or a replacement's new one (heldName): EBUSY, for the program to try again once the reprise
 	// resolved it.
 	ErrHeld = errors.New("an operation of the view left planned holds that name")
 	// ErrNameLeftThere says that the disk a file's rename is made on holds something at the new name, which the view
@@ -601,7 +601,27 @@ func (w *Writer) free(ctx context.Context, path string) error {
 	case n != nil:
 		return ErrExists
 	}
-	return w.heldName(ctx, path)
+	if err := w.heldName(ctx, path); err != nil {
+		return err
+	}
+	return w.heldAway(ctx, path)
+}
+
+// heldAway says, ErrNoHandle, that the name it presents nothing at is a file's whose copy is on a disk held missing: a
+// missing disk is never empty, and nothing is made or renamed there while it is away, as before a pass found it missing,
+// when the view presented that file from it and could not write there (invariant 4; specs.md §21.2;
+// conformance/models/README.md, flaw 162, the maintainer's remedy of 2026-12-22, "refuse"). Before, what the view put
+// there landed on another disk, and was in conflict with the file once the disk came back, the view presenting the
+// version before (the random test of the passes, seed 130342; in v0.1.1 too).
+func (w *Writer) heldAway(ctx context.Context, path string) error {
+	held, err := catalog.HeldOnMissing(ctx, w.db, path)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w", err)
+	case held:
+		return ErrNoHandle
+	}
+	return nil
 }
 
 // knownBelow says, ErrNotEmpty, that the catalog holds a file whose row the view's operations place below a folder,
@@ -646,12 +666,14 @@ func (w *Writer) knownBelow(ctx context.Context, path string) error {
 
 // heldName says, ErrHeld, that a file's rename, replacement or deletion of the view left planned holds a name, its old
 // one: the view presents nothing there, as the operation is to leave it, and its reprise may yet find it not made and
-// undo it, the file back at that name. A folder's rename holds nothing: one left planned of a disk lost may be taken
+// undo it, the file back at that name. A replacement holds its new name too, where its reprise is to put the file, the
+// copy it replaced in the trash. A folder's rename holds nothing: one left planned of a disk lost may be taken
 // back through the view meanwhile, which flaw 41's remedy ("later-reached") resolves once that disk is back. Nothing is made, linked or renamed onto it meanwhile (specs.md §21.2;
 // conformance/models/README.md, flaw 88, the maintainer's remedy of 2026-12-14, "hold the old name": before, a file of
 // another disk took it through the view, and the reprise's undoing then left two files at one name, for good; flaw 89,
 // his remedy of 2026-12-15, "hold the deleted name too": before, a new file made there was taken for a copy of the old
-// one, hidden behind it). A folder's removal holds nothing: it removes an empty folder, and one made again at its name
+// one, hidden behind it; flaw 122, his remedy of 2026-12-19, "both names held, and undone if taken": before, what took the
+// new name of a replacement kept its reprise from ending, the file hidden for good). A folder's removal holds nothing: it removes an empty folder, and one made again at its name
 // merges with it.
 func (w *Writer) heldName(ctx context.Context, path string) error {
 	open, err := catalog.OpenViewOps(ctx, w.db)
@@ -660,7 +682,7 @@ func (w *Writer) heldName(ctx context.Context, path string) error {
 	}
 	if slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
 		return v.State == catalog.OpPlanned && (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewUnlink) &&
-			!v.Folder && v.Path == path
+			!v.Folder && (v.Path == path || v.Kind == catalog.ViewReplace && v.Path2 == path)
 	}) {
 		return ErrHeld
 	}
@@ -1595,6 +1617,11 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 	if err := w.heldName(ctx, to); err != nil {
 		return err
 	}
+	if !replace {
+		if err := w.heldAway(ctx, to); err != nil {
+			return err
+		}
+	}
 	var holders []string
 	if n.Kind == view.NodeDir {
 		holders, err = w.folderHolders(ctx, from)
@@ -1623,12 +1650,19 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		return ErrNoHandle
 	}
 	trash := n.Disk
-	if replace && t.Disk != n.Disk {
-		if trash, err = w.replacedOn(ctx, a, n.Disk, to, t); err != nil {
-			return err
+	// The file the view presents at the name, which a replacement journals (flaw 148).
+	var presented int64
+	if replace {
+		if presented, err = w.tree.FileAt(ctx, to); err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		if t.Disk != n.Disk {
+			if trash, err = w.replacedOn(ctx, a, n.Disk, to, t); err != nil {
+				return err
+			}
 		}
 	}
-	return w.renameFile(ctx, n.Disk, trash, from, to, replace, who, a)
+	return w.renameFile(ctx, n.Disk, trash, from, to, replace, presented, who, a)
 }
 
 // replacedOn gives the disk whose copy a rename onto a name presented from another disk than its source's sends to the
@@ -1638,7 +1672,12 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 // deletion removes one. ErrNoHandle where the view holds no handle on that other disk: nothing is looked at there,
 // and nothing changes.
 func (w *Writer) replacedOn(ctx context.Context, a *asker, disk, to string, t *view.Node) (string, error) {
-	if a.checked(disk)[to].Found {
+	if at := a.checked(disk)[to]; at.Found {
+		if t.Kind == view.NodeSymlink || at.Kind == fsx.KindSymlink {
+			// A symbolic link at the name on one of the two disks, behind or before what the other holds: nothing moves, and
+			// the caller copies, as across two filesystems.
+			return "", ErrNameLeftThere
+		}
 		return disk, nil
 	}
 	if err := w.mayCreate(ctx, a, disk, to); err != nil {
@@ -1672,12 +1711,16 @@ func (w *Writer) gate(ctx context.Context, v *catalog.ViewOp, who Caller, a *ask
 	for _, id := range w.handles.Disks() {
 		up[id] = !a.blind[id]
 	}
-	err := catalog.BeginFolderRename(ctx, w.db, v, func(waits bool, below []string) error {
+	lost, err := w.lostForGood(ctx)
+	if err != nil {
+		return err
+	}
+	err = catalog.BeginFolderRename(ctx, w.db, v, func(waits bool, below []string) error {
 		if waits {
 			return ErrWaits
 		}
 		for _, id := range append(slices.Clone(v.Holders), below...) {
-			if !up[id] {
+			if !up[id] && !lost[id] {
 				return ErrHolderAway
 			}
 		}
@@ -1760,7 +1803,7 @@ func (w *Writer) collidesOn(a *asker, id string, d *config.Disk, from, to string
 // renameFile renames, on its disk, the file a's checks found at from; with replace, onto a name the view presents, a
 // copy of whose file goes to the trash first on the disk trash names: the one the checks found at to on the rename's
 // disk, or the one they found there on another, where the rename's disk holds nothing at to.
-func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, replace bool, who Caller, a *asker) error {
+func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, replace bool, presented int64, who Caller, a *asker) error {
 	c := a.checked(disk)
 	return w.handles.Use(disk, func(d *ops.Disk) error {
 		st, found, err := d.StatRoot(from)
@@ -1788,7 +1831,7 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 			return err
 		}
 		if trash == disk {
-			return w.replace(ctx, d, d, from, to, key, who, c, c)
+			return w.replace(ctx, d, d, from, to, key, presented, who, c, c)
 		}
 		// The copy presented goes, on its own disk: this one still holds nothing at the name, as the rename's checks
 		// found, so that the rename lands on nothing once that copy is in the trash; nor does it hold, at the name of
@@ -1806,7 +1849,7 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 			return fmt.Errorf("%w: %s holds no folder on the way to %s", ops.ErrPathTaken, disk, to)
 		}
 		return w.handles.Use(trash, func(t *ops.Disk) error {
-			return w.replace(ctx, d, t, from, to, key, who, c, a.checked(trash))
+			return w.replace(ctx, d, t, from, to, key, presented, who, c, a.checked(trash))
 		})
 	})
 }
@@ -1816,18 +1859,23 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 // presented, on its own disk t, journaled as the replacement's operation of ops on that disk (specs.md §21.2; the
 // maintainer's decision 8 of 2026-12-09). c is what the rename's checks found on d, and ct what they found on t. A
 // rename that fails once the copy is in the trash is resolved at once when its disk says it cannot be made (unmade),
-// and otherwise leaves the operation planned, for the view's reprise.
-func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key string, who Caller, c, ct ops.Checked) error {
+// and otherwise leaves the operation planned, for the view's reprise. presented is the file of the catalog the view
+// presents at to, 0 for its own, which the operation journals: the passes read by it which file the replacement
+// replaced, whatever name a rename they decide since gives it (view_ops.presented_id; specs.md §21.2; flaw 148 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "journal the file presented").
+func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key string, presented int64, who Caller, c, ct ops.Checked) error {
 	st, found, err := t.StatRoot(to)
 	switch {
 	case err != nil:
 		return err //nolint:wrapcheck // ops says what failed
 	case !found:
 		return ErrNotFound
-	case st.Kind != fsx.KindFile:
+	case st.Kind == fsx.KindDir:
 		return ErrIsFolder
 	case !ct.Holds(to, &st):
 		return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, to, st.Ino)
+	case st.Kind == fsx.KindSymlink:
+		return w.replaceLink(ctx, d, t, from, to, key, who, c, ct)
 	}
 	if err := folderHolds(t, ct, to); err != nil {
 		return err
@@ -1838,7 +1886,7 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 	}
 	now := w.now()
 	v := &catalog.ViewOp{Kind: catalog.ViewReplace, Disk: d.ID, Path: from, Path2: to, FileKey: key, AtNS: now, Asker: who.asker(),
-		ThroughTmp: d.MovesThroughTmp()}
+		ThroughTmp: d.MovesThroughTmp(), Presented: sql.NullInt64{Int64: presented, Valid: true}}
 	op, err := catalog.BeginViewTrash(ctx, w.db, v, &catalog.TrashStart{
 		Disk: t.ID, Path: to, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: "overwritten", NowNS: now,
 		ExpiresNS: expires(now, w.retention),
@@ -1867,6 +1915,25 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 		return fmt.Errorf("%w: %w", ops.ErrDiskLost, err)
 	}
 	return w.finish(ctx, v, nil)
+}
+
+// replaceLink removes the symbolic link t holds at to, an operation of the view of its own, then renames from onto the
+// name it left on d (the maintainer's remedy of 2026-12-19, "links renamed as files are", for flaw 118 of
+// conformance/models/README.md): a link holds no data, so that none goes to the trash, and a stop between the two
+// leaves the name free and what was to move at its old one.
+func (w *Writer) replaceLink(ctx context.Context, d, t *ops.Disk, from, to, key string, who Caller, c, ct ops.Checked) error {
+	gone := &catalog.ViewOp{Kind: catalog.ViewUnlink, Disk: t.ID, Path: to}
+	if err := w.journal(ctx, gone, who); err != nil {
+		return err
+	}
+	if err := w.finish(ctx, gone, t.RemoveUser(to, false, ct)); err != nil {
+		return err
+	}
+	v := &catalog.ViewOp{Kind: catalog.ViewRename, Disk: d.ID, Path: from, Path2: to, FileKey: key, ThroughTmp: d.MovesThroughTmp()}
+	if err := w.journal(ctx, v, who); err != nil {
+		return err
+	}
+	return w.finishRename(ctx, d, v, w.renameOn(ctx, d, v, c))
 }
 
 // unmade resolves at once a replacement whose rename failed once its copy was in the trash, its disk answering: a rename
@@ -2076,8 +2143,26 @@ func (w *Writer) fileHolders(ctx context.Context, path string, n *view.Node) ([]
 	return sortedKeys(set), nil
 }
 
+// lostForGood gives the disks failed or out of the pool: no pass reads them again, whatever their rows say they hold
+// (specs.md §18).
+func (w *Writer) lostForGood(ctx context.Context) (map[string]bool, error) {
+	rows, err := catalog.ViewDisks(ctx, w.db)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	lost := map[string]bool{}
+	for i := range rows {
+		if s := solver.DiskState(rows[i].State); s == solver.DiskFailed || s == solver.DiskRetired {
+			lost[rows[i].ID] = true
+		}
+	}
+	return lost, nil
+}
+
 // folderHolders gives the disks that hold a folder the view presents: those whose entry the catalog holds, and those
-// the view made it or something below it on.
+// the view made it or something below it on. A disk lost for good comes last, whatever its name: what the view does to
+// the folder begins on a disk it can write to (specs.md §21.2; the maintainer's remedy of 2026-12-20, "a lost disk
+// holds no folder", observation 34 of conformance/models/README.md).
 func (w *Writer) folderHolders(ctx context.Context, path string) ([]string, error) {
 	paths, open, err := w.resolved(ctx, path)
 	if err != nil {
@@ -2113,7 +2198,21 @@ func (w *Writer) folderHolders(ctx context.Context, path string) ([]string, erro
 			set[o.Disk] = true
 		}
 	}
-	return sortedKeys(set), nil
+	lost, err := w.lostForGood(ctx)
+	if err != nil {
+		return nil, err
+	}
+	holders := sortedKeys(set)
+	slices.SortStableFunc(holders, func(a, b string) int {
+		switch {
+		case lost[a] == lost[b]:
+			return 0
+		case lost[b]:
+			return -1
+		}
+		return 1
+	})
+	return holders, nil
 }
 
 // resolved gives the catalog paths whose rows hold what a path presents, with the view's open operations: those it

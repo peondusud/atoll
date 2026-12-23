@@ -318,3 +318,42 @@ func TestACopySetAsideBesideAFailedDiskOfTheFilesContentIsMetadata(t *testing.T)
 		t.Errorf("t2's copy is %s, want it ok and verified by the read", got)
 	}
 }
+
+// Another copy of the file is changed, at its size or at another, beside a copy set aside that no read saw: that copy is
+// read before the change makes it stale (the maintainer, 2026-12-18, "unread-looked", for observation 24 of
+// conformance/models/README.md; specs.md §15.4). An older version a disk added brought makes a conflict, every version
+// where it is, where it went to the trash, overwritten, with nothing said; the pool's version goes as any other copy.
+func TestAChangeReadsTheCopySetAsideItWouldMakeStale(t *testing.T) {
+	for _, written := range []string{"version 3", "another version"} {
+		t.Run("an older version, "+written, func(t *testing.T) {
+			b := broughtOnADiskAdded(t, "version 1")
+			b.write("t1", "a", written)
+			b.decided("t1")
+			b.settle()
+			if got := b.text("SELECT state FROM files"); got != "conflict" {
+				t.Errorf("the file is %s, want a conflict: copies %s, jobs %s", got, copiesOf(b), jobsOf(b))
+			}
+			if n := b.count("SELECT count(*) FROM trash"); n != 0 {
+				t.Errorf("%d entries in a trash, want none", n)
+			}
+			if t1, t2 := b.readMedia("t1", "a"), b.readMedia("t2", "a"); t1 != written || t2 != "version 1" {
+				t.Errorf("t1 holds %q and t2 %q, want each its own", t1, t2)
+			}
+		})
+		t.Run("the pool's version, "+written, func(t *testing.T) {
+			b := broughtOnADiskAdded(t, "version 2")
+			b.write("t1", "a", written)
+			b.decided("t1")
+			b.settle()
+			if got := b.text("SELECT state FROM files"); got == "conflict" {
+				t.Errorf("the file is in conflict: copies %s", copiesOf(b))
+			}
+			if n := b.count("SELECT count(*) FROM trash WHERE reason = 'overwritten'"); n != 1 {
+				t.Errorf("%d entries overwritten in a trash, want t2's", n)
+			}
+			if got := b.readMedia("t1", "a"); got != written {
+				t.Errorf("t1 holds %q, want %q", got, written)
+			}
+		})
+	}
+}

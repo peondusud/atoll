@@ -12,20 +12,24 @@
    then each other copy in turn: on a disk that cannot be reached it stays, one no longer there loses its row, any
    other has its row brought to what its disk holds and goes to the trash, `overwritten`, a move checked against that
    row right before it (trash.Session.Send); once none is left, the file pending from the kept copy, which the next
-   pass copies to the other disk. With Corrupt, the file starts corrupt instead, disk 1's copy rotted, and its repair
+   pass copies to the other disk. A pass records each version as its disk holds it (jobs.recordVersions, flaw 125), a
+   copy stale from a change before the conflict ok from then on (flaw 126), and ends the conflict once a user deleted
+   the other version (solver's clearsConflict, catalog.keepStaleLeft), the copy left in sync, as the one a resolve
+   keeps (flaw 126). With Corrupt, the file starts corrupt instead, disk 1's copy rotted, and its repair
    by chunk (§16.1): a copy that changed since it was found corrupt settled before anything is written, a conflict
    when it holds another version, nothing written; otherwise its bad chunks written from the healthy copy, the copy
    compared with its row right before the first write. A user writes into a copy in place, replaces it by an atomic
    save, or deletes it, on either disk at any moment; through the view, opens the copy it presents, writes and closes;
    a disk is lost and mounted again.
 
-   What it leaves out: the passes but their copy (Replication.tla's), the scrub's other steps and the repair by file,
+   What it leaves out: the passes but their copy and what they make of a conflict (Replication.tla's), the scrub's other steps and the repair by file,
    a chunk's bytes (a version stands for the content), more copies and disks, the steps of a move and their reprise,
    the power cut. *)
 EXTENDS Integers, FiniteSets, Sequences, TLC
 
 CONSTANTS
     StartVer,   \* [Disks -> version]: the version each disk's copy holds at the start, the file in conflict
+    StartStale, \* the disks whose copy was stale as the conflict was found, unchanged by its user since (§15.4)
     StartOrig,  \* the disk whose copy the view presented before the conflict
     Corrupt,    \* the start is a file corrupt instead: disk 1's copy rotted, disk 2's healthy, a repair to run (§16.1)
     UserActs,   \* some of "write", "save", "delete": a user directly on a disk
@@ -40,6 +44,7 @@ Disks == 1..NDisks
 FixNames == {}
 
 ASSUME /\ StartVer \in [Disks -> 1..2] /\ StartVer[1] # StartVer[2] /\ StartOrig \in Disks /\ Corrupt \in BOOLEAN
+       /\ StartStale \subseteq Disks /\ (Corrupt => StartStale = {})
        /\ UserActs \subseteq {"write", "save", "delete"} /\ MaxUser \in Nat /\ MaxView \in Nat /\ MaxDrop \in Nat
        /\ Fixes \subseteq FixNames
 
@@ -50,6 +55,7 @@ VARIABLES
     orig,   \* the disk the catalog names as the file's original (0 for none)
     row,    \* [Disks -> object id or 0]: the copy each row records, as its identity and change count say
     rver,   \* [Disks -> version or 0]: the version each row records
+    stale,  \* the disks whose copy's row says stale
     rs,     \* the resolve under way: [ph, keep, seen, sv, i, stayed]
     rp,     \* the repair of disk 1's copy under way: "idle" or "write"
     vh,     \* the view's handle: [o |-> object or 0, n |-> writes]
@@ -57,7 +63,7 @@ VARIABLES
     cnt,    \* [user, drop]
     ghost   \* [written, udest, said, flags]
 
-vars == <<objs, up, fst, orig, row, rver, rs, rp, vh, nver, cnt, ghost>>
+vars == <<objs, up, fst, orig, row, rver, stale, rs, rp, vh, nver, cnt, ghost>>
 
 AtPath(d) == IF \E o \in DOMAIN objs : objs[o].disk = d /\ objs[o].at = "path"
              THEN CHOOSE o \in DOMAIN objs : objs[o].disk = d /\ objs[o].at = "path" ELSE 0
@@ -72,6 +78,7 @@ Init ==
     /\ orig = StartOrig
     /\ row = [d \in Disks |-> d]
     /\ rver = IF Corrupt THEN [d \in Disks |-> 1] ELSE StartVer
+    /\ stale = StartStale
     /\ rs = RIdle
     /\ rp = "idle"
     /\ vh = [o |-> 0, n |-> 0]
@@ -90,42 +97,43 @@ UWrite(d) ==
        /\ objs' = [objs EXCEPT ![o].ver = nver + 1]
        /\ ghost' = [ghost EXCEPT !.written = @ \cup {nver + 1}, !.udest = @ \cup {objs[o].ver}]
     /\ nver' = nver + 1 /\ cnt' = [cnt EXCEPT !.user = @ + 1]
-    /\ UNCHANGED <<up, fst, orig, row, rver, rs, vh, rp>>
+    /\ UNCHANGED <<up, fst, orig, row, rver, stale, rs, vh, rp>>
 USave(d) ==
     /\ UAllowed("save") /\ up[d] /\ AtPath(d) # 0
     /\ LET o == AtPath(d) IN
        /\ objs' = Append([objs EXCEPT ![o].at = "gone"], [ver |-> nver + 1, disk |-> d, at |-> "path"])
        /\ ghost' = [ghost EXCEPT !.written = @ \cup {nver + 1}, !.udest = @ \cup {objs[o].ver}]
     /\ nver' = nver + 1 /\ cnt' = [cnt EXCEPT !.user = @ + 1]
-    /\ UNCHANGED <<up, fst, orig, row, rver, rs, vh, rp>>
+    /\ UNCHANGED <<up, fst, orig, row, rver, stale, rs, vh, rp>>
 UDelete(d) ==
     /\ UAllowed("delete") /\ up[d] /\ AtPath(d) # 0
     /\ LET o == AtPath(d) IN
        /\ objs' = [objs EXCEPT ![o].at = "gone"]
        /\ ghost' = [ghost EXCEPT !.udest = @ \cup {objs[o].ver}]
     /\ cnt' = [cnt EXCEPT !.user = @ + 1]
-    /\ UNCHANGED <<up, fst, orig, row, rver, rs, vh, nver, rp>>
+    /\ UNCHANGED <<up, fst, orig, row, rver, stale, rs, vh, nver, rp>>
 Drop(d) ==
     /\ cnt.drop < MaxDrop /\ up[d]
     /\ up' = [up EXCEPT ![d] = FALSE] /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
-    /\ UNCHANGED <<objs, fst, orig, row, rver, rs, vh, nver, ghost, rp>>
+    /\ UNCHANGED <<objs, fst, orig, row, rver, stale, rs, vh, nver, ghost, rp>>
 Return(d) ==
     /\ ~up[d] /\ up' = [up EXCEPT ![d] = TRUE]
-    /\ UNCHANGED <<objs, fst, orig, row, rver, rs, vh, nver, cnt, ghost, rp>>
+    /\ UNCHANGED <<objs, fst, orig, row, rver, stale, rs, vh, nver, cnt, ghost, rp>>
 
 (* Atoll's own view: the copy it presents (view.presentFile): of a file in conflict the original it presented before,
    of another the first copy whose row holds it on a disk there; a program opens it to write, writes into the object
    it opened wherever that object is then, and closes it. *)
 Presented ==
+    LET can(d) == row[d] # 0 /\ up[d] /\ d \notin stale IN
     IF fst \in {"conflict", "corrupt"}
-    THEN IF row[orig] # 0 /\ up[orig] THEN orig ELSE 0
-    ELSE IF \E d \in Disks : row[d] # 0 /\ up[d] THEN CHOOSE d \in Disks : row[d] # 0 /\ up[d] /\ \A e \in Disks : e < d => ~(row[e] # 0 /\ up[e])
+    THEN IF can(orig) THEN orig ELSE 0
+    ELSE IF \E d \in Disks : can(d) THEN CHOOSE d \in Disks : can(d) /\ \A e \in Disks : e < d => ~can(e)
          ELSE 0
 VOpen ==
     /\ vh.o = 0 /\ vh.n < MaxView /\ Presented # 0 /\ AtPath(Presented) # 0 /\ objs[AtPath(Presented)].disk = Presented
     /\ vh' = [vh EXCEPT !.o = AtPath(Presented)]
     /\ ghost' = Flag(ghost, "presents-sent", objs[AtPath(Presented)].ver \in ghost.sent)
-    /\ UNCHANGED <<objs, up, fst, orig, row, rver, rs, nver, cnt, rp>>
+    /\ UNCHANGED <<objs, up, fst, orig, row, rver, stale, rs, nver, cnt, rp>>
 VWrite ==
     /\ vh.o # 0 /\ vh.n < MaxView /\ up[objs[vh.o].disk]
     /\ objs' = [objs EXCEPT ![vh.o].ver = nver + 1]
@@ -134,10 +142,10 @@ VWrite ==
     \* into a file a user's own save or deletion took from its name, what it writes is that user's to lose
     /\ ghost' = [ghost EXCEPT !.written = @ \cup {nver + 1},
                               !.udest = @ \cup {objs[vh.o].ver} \cup (IF objs[vh.o].at = "gone" THEN {nver + 1} ELSE {})]
-    /\ UNCHANGED <<up, fst, orig, row, rver, rs, cnt, rp>>
+    /\ UNCHANGED <<up, fst, orig, row, rver, stale, rs, cnt, rp>>
 VClose ==
     /\ vh.o # 0 /\ vh' = [vh EXCEPT !.o = 0]
-    /\ UNCHANGED <<objs, up, fst, orig, row, rver, rs, nver, cnt, ghost, rp>>
+    /\ UNCHANGED <<objs, up, fst, orig, row, rver, stale, rs, nver, cnt, ghost, rp>>
 
 -----------------------------------------------------------------------------
 (* atoll conflicts resolve <path> --keep <disk> (trash.Session.Resolve). Refused, with nothing done, unless the file
@@ -153,7 +161,7 @@ RStart(k) ==
           ELSE /\ rs' = [ph |-> "other", keep |-> k, seen |-> seen, sv |-> sv, i |-> 1, stayed |-> FALSE]
                /\ row' = [row EXCEPT ![k] = seen[k]] /\ rver' = [rver EXCEPT ![k] = sv[k]]
                /\ ghost' = [ghost EXCEPT !.said = @ \cup {sv[d] : d \in {d \in Disks \ {k} : seen[d] > 0}}]
-    /\ UNCHANGED <<objs, up, fst, orig, vh, nver, cnt, rp>>
+    /\ UNCHANGED <<objs, up, fst, orig, stale, vh, nver, cnt, rp>>
 
 (* Each other copy in turn: on a disk that could not be reached it stays; gone, its row goes; otherwise its row is
    brought to what was seen, then the move to the trash, checked against that row right before it: a copy that is no
@@ -177,16 +185,36 @@ ROther ==
                     /\ row' = [row EXCEPT ![d] = 0] /\ rver' = [rver EXCEPT ![d] = 0]
                     /\ rs' = next
                     /\ ghost' = [ghost EXCEPT !.sent = @ \cup {objs[s].ver}]
-    /\ UNCHANGED <<up, fst, orig, vh, nver, cnt, rp>>
+    /\ UNCHANGED <<up, fst, orig, stale, vh, nver, cnt, rp>>
 
-(* Once every copy was taken: with none left but the kept one, the file pending from it, its original. *)
+(* Once every copy was taken: with none left but the kept one, the file pending from it, its original, in sync, one that
+   was stale too (the maintainer, 2026-12-19, "kept is in sync", flaw 126 of README.md). *)
 REnd ==
     /\ rs.ph = "other" /\ rs.i > NDisks
     /\ IF ~rs.stayed /\ \A d \in Disks \ {rs.keep} : row[d] = 0
-       THEN /\ fst' = "pending" /\ orig' = rs.keep
-       ELSE UNCHANGED <<fst, orig>>
+       THEN /\ fst' = "pending" /\ orig' = rs.keep /\ stale' = {}
+       ELSE UNCHANGED <<fst, orig, stale>>
     /\ rs' = RIdle
     /\ UNCHANGED <<objs, up, row, rver, vh, nver, cnt, ghost, rp>>
+
+(* A pass, the catalog's lock its own: it records a version that changed since its row as its disk holds it, a stale one
+   ok from then on (jobs.recordVersions, catalog.takeVersion); and once a user deleted one version, its disk there, with
+   one copy left, the conflict ends: the file is that copy's, one that was stale in sync (solver's decideRest,
+   catalog.keepStaleLeft). *)
+Recordable(d) == /\ fst = "conflict" /\ rs.ph = "idle" /\ up[d] /\ row[d] # 0 /\ AtPath(d) # 0
+                 /\ (AtPath(d) # row[d] \/ objs[AtPath(d)].ver # rver[d])
+PassRecord(d) ==
+    /\ Recordable(d)
+    /\ row' = [row EXCEPT ![d] = AtPath(d)] /\ rver' = [rver EXCEPT ![d] = objs[AtPath(d)].ver]
+    /\ stale' = stale \ {d}
+    /\ UNCHANGED <<objs, up, fst, orig, rs, vh, nver, cnt, ghost, rp>>
+PassKept(d) ==
+    /\ fst = "conflict" /\ rs.ph = "idle" /\ up[d] /\ row[d] # 0 /\ AtPath(d) = 0
+    /\ LET e == CHOOSE e \in Disks : e # d
+       IN /\ row[e] # 0 /\ up[e] /\ AtPath(e) # 0 /\ ~Recordable(e)
+          /\ row' = [row EXCEPT ![d] = 0] /\ rver' = [rver EXCEPT ![d] = 0]
+          /\ fst' = "pending" /\ orig' = e /\ stale' = {}
+    /\ UNCHANGED <<objs, up, rs, vh, nver, cnt, ghost, rp>>
 
 (* The next pass's copy of a pending file from its original to the other disk, where nothing is at the path, as the
    object it reads holds the version its row says; the file ok. *)
@@ -194,11 +222,11 @@ Replicate ==
     /\ fst = "pending" /\ rs.ph = "idle"
     /\ LET k == orig
            e == CHOOSE e \in Disks : e # k
-       IN /\ up[k] /\ up[e] /\ AtPath(k) # 0 /\ AtPath(k) = row[k] /\ objs[row[k]].ver = rver[k] /\ AtPath(e) = 0
+       IN /\ up[k] /\ up[e] /\ k \notin stale /\ AtPath(k) # 0 /\ AtPath(k) = row[k] /\ objs[row[k]].ver = rver[k] /\ AtPath(e) = 0
           /\ objs' = Append(objs, [ver |-> rver[k], disk |-> e, at |-> "path"])
           /\ row' = [row EXCEPT ![e] = Len(objs) + 1] /\ rver' = [rver EXCEPT ![e] = rver[k]]
           /\ fst' = "ok"
-    /\ UNCHANGED <<up, orig, rs, vh, nver, cnt, ghost, rp>>
+    /\ UNCHANGED <<up, orig, stale, rs, vh, nver, cnt, ghost, rp>>
 
 (* The repair of disk 1's corrupt copy, by chunk (§16.1): a copy whose name holds another object, or another version,
    than its row says, was touched since it was found corrupt, and is settled before anything is written: holding the
@@ -222,27 +250,32 @@ RLook ==
        ELSE /\ fst' = IF objs[o].ver = rver[1] THEN "ok" ELSE "conflict"
             /\ row' = [row EXCEPT ![1] = o] /\ rver' = [rver EXCEPT ![1] = objs[o].ver]
             /\ UNCHANGED rp
-    /\ UNCHANGED <<objs, up, orig, rs, vh, nver, cnt, ghost>>
+    /\ UNCHANGED <<objs, up, orig, stale, rs, vh, nver, cnt, ghost>>
 RWrite ==
     /\ rp = "write" /\ rp' = "idle"
     /\ IF up[1] /\ AtPath(1) = row[1] /\ objs[row[1]].ver = 0
        THEN /\ objs' = [objs EXCEPT ![row[1]].ver = rver[1]]
             /\ fst' = "ok"
        ELSE UNCHANGED <<objs, fst>>
-    /\ UNCHANGED <<up, orig, row, rver, rs, vh, nver, cnt, ghost>>
+    /\ UNCHANGED <<up, orig, row, rver, stale, rs, vh, nver, cnt, ghost>>
 
 Next ==
     \/ \E d \in Disks : UWrite(d) \/ USave(d) \/ UDelete(d) \/ Drop(d) \/ Return(d)
     \/ VOpen \/ VWrite \/ VClose
     \/ \E k \in Disks : RStart(k)
     \/ ROther \/ REnd \/ Replicate \/ RLook \/ RWrite
+    \/ \E d \in Disks : PassRecord(d) \/ PassKept(d)
 
 Spec == Init /\ [][Next]_vars
 (* Liveness: the repair runs once it can, and a disk lost comes back. *)
 LiveSpec == Spec /\ WF_vars(RLook) /\ WF_vars(RWrite) /\ \A d \in Disks : WF_vars(Return(d))
+(* Liveness of the passes: a resolve goes on once begun, the passes run, and a disk lost comes back. *)
+LivePassSpec == /\ Spec /\ WF_vars(ROther) /\ WF_vars(REnd) /\ SF_vars(Replicate)
+                /\ \A d \in Disks : WF_vars(Return(d)) /\ SF_vars(PassRecord(d)) /\ SF_vars(PassKept(d))
 
 -----------------------------------------------------------------------------
 TypeOK == fst \in {"conflict", "pending", "ok", "corrupt"} /\ rs.ph \in {"idle", "other"} /\ rp \in {"idle", "write"}
+          /\ stale \subseteq Disks
 
 (* A version is held at a path on a disk, or in a trash. *)
 AtAPath(v) == \E o \in DOMAIN objs : objs[o].ver = v /\ objs[o].at = "path"
@@ -269,4 +302,15 @@ ViewNeverSentAway ==
 Decided == fst = "corrupt" => \/ AtPath(1) = 0
                               \/ AtPath(2) = 0 /\ AtPath(1) = row[1] /\ objs[row[1]].ver = 0
 EventuallyDecided == <>[]Decided
+
+(* §15.7, §15.12 (flaw 126): once its conflict ended, no copy of the file is left stale: what the user kept is the file's
+   version, presented and copied. *)
+KeptIsInSync == fst \in {"pending", "ok"} => stale = {}
+
+(* Liveness, §15.4, §15.7 (flaw 125): once the world is done, the row of each version of a file in conflict says what its
+   disk holds, which the view presents and `atoll conflicts list` gives; and a file whose conflict ended has its copies
+   again (flaw 126), but one whose copy kept is gone, or written into since, which the passes' other decisions settle. *)
+EventuallyRecorded == <>[](\A d \in Disks : ~Recordable(d))
+EventuallyCopied == <>[](fst = "pending" => \/ AtPath(orig) = 0 \/ AtPath(orig) # row[orig] \/ objs[row[orig]].ver # rver[orig]
+                                           \/ \E d \in Disks \ {orig} : AtPath(d) # 0)
 =============================================================================

@@ -61,6 +61,10 @@ type Report struct {
 	// the limit of its mergerfs branch while their folder's is not (specs.md §15.8). Nothing is concluded of them or of
 	// what is below them, and while there is one, a copy the walk found nowhere is uncertain, never gone: it may be there.
 	TooLong []string
+	// NoRow holds the names of the files the walk found and left with no row, as another copy's says that name is its
+	// own, though it went from there, or as a folder above was found renamed and its move is not decided yet: each gets
+	// a row of its own by a look once that is (specs.md §15.12, The next pass, at once).
+	NoRow []string
 	// Seen holds the verdict about each copy that is not as its row says, by file id, and FolderMoves
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
@@ -82,6 +86,21 @@ type Report struct {
 	// longer found, which a walk of the whole disk must look for.
 	Looked []string
 	Whole  bool
+	// unread holds the files whose copy the look found changed, moved or gone: a full scan reads none of these.
+	unread map[int64]bool
+}
+
+// notAsTheirRows gives the files whose copy a look found other than its row says, by their id: by its name, the copy of
+// another file there, as one a user moved onto it, would be left unread too, and the files that wait for a read of it
+// would wait on (specs.md §15.12, Rivals; the random test of the passes, seed 204625).
+func notAsTheirRows(seen []CopySeen) map[int64]bool {
+	out := map[int64]bool{}
+	for i := range seen {
+		if v := seen[i].Verdict; v != solver.VerdictThere && v != solver.VerdictUnknown {
+			out[seen[i].FileID] = true
+		}
+	}
+	return out
 }
 
 // MovedCopy is a copy found at a new name.
@@ -142,6 +161,9 @@ func Scan(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, op
 		report, err := LookAtDisk(ctx, db, c, m, d, verdicts[i], now, look)
 		if err != nil {
 			return nil, err
+		}
+		if opts.Full {
+			report.unread = notAsTheirRows(report.Seen)
 		}
 		// What the look found of each copy is for a pass to decide on, and a scan reports none of it: held through
 		// the plan, it is one more entry for each copy of a disk renamed whole (specs.md §26).
@@ -303,9 +325,19 @@ func diskRows(c *config.Config, verdicts []disks.Verdict, m disks.Machine, now i
 }
 
 // ViewRename is a rename of a file Atoll's own view made on a disk: from its old name to its new one, the inode it
-// renamed.
+// renamed, and the id of the operation, in whose order the view made them.
 type ViewRename struct {
+	ID                int64
 	From, To, FileKey string
+}
+
+// ViewTrash is a copy Atoll's own view sent to the trash of a disk: the name it was at, its inode, and the id of the
+// operation that sent it, a deletion's, or a replacement's, which found it at its new name. Planned says that this
+// operation is left planned or under way: whether that copy goes, or comes back, only it can say.
+type ViewTrash struct {
+	ID            int64
+	Path, FileKey string
+	Planned       bool
 }
 
 // Look says what a look at a disk may do besides reading it. Write says that it records what it found.
@@ -321,6 +353,16 @@ type Look struct {
 	// replacements' among them, in the order of their ids: a copy gone from the old name of one went where it took the
 	// inode it renamed, whatever inode its row holds (specs.md §15.12, §21.2).
 	ViewRenamed []ViewRename
+	// ViewTrashed holds the copies of this disk the view sent to the trash by operations no pass has taken in: such a copy
+	// followed no rename the view made later (specs.md §15.12, §21.2).
+	ViewTrashed []ViewTrash
+	// ViewLeft holds the places on this disk of versions the view replaced, on another disk, that the pass could not send
+	// to the trash yet, or that a dry run leaves: the look takes each for gone (specs.md §21.2).
+	ViewLeft []string
+	// ViewSaved holds the copies saves through the view put on this disk, over something else than a copy in sync of their
+	// file, and that the view moved or sent to the trash since: a look that writes gives each its row before it compares
+	// anything (specs.md §21.2).
+	ViewSaved []catalog.SavedCopy
 	// Own gives what the disk's own trash and tmp hold of those inodes.
 	Own func(d *config.Disk, inodes map[string]bool) (map[string][]solver.FileLook, error)
 	// Confirm is asked before anything is concluded from an absence, or with ConfirmEach before anything a walk found is
@@ -416,6 +458,11 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	// The look's time, before anything of the disk is looked at: what its copies hold now was stamped no later, and a
 	// change made after it is stamped at it or later (specs.md §9, §15.4).
 	stamp := fsx.StampTime()
+	if err == nil && look.Write {
+		if err := catalog.RecordSaved(ctx, db, d.ID, look.ViewSaved); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+	}
 	if err == nil {
 		found, err = lookAt(ctx, db, c, m, d, r, now, look)
 	}
@@ -448,14 +495,18 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 	}
 	if look.Write {
 		found.StampNS = stamp
-		again, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
+		written, err := catalog.WriteWalk(ctx, db, d.ID, now, found)
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
+		// A copy at a name the view renamed its file away from, which no pass took in yet, is another file: it waits with
+		// no row, and the next pass, at once, records it once the rename is taken in (flaw 150).
+		r.NoRow = append(r.NoRow, written.NoRow...)
+		r.New -= len(written.NoRow)
 		// The file made again at the path of one whose deletion waits is a change of that file, which the pass decides
 		// once due, as it does an atomic save's: what it looks at is a copy replaced by a regular file, at the change
 		// time the walk found (made-again-replaces; specs.md §15.10).
-		for _, a := range again {
+		for _, a := range written.Again {
 			r.Seen = append(r.Seen, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
 		}
 	}
@@ -596,12 +647,17 @@ func withoutOwnLinks(m disks.Machine, d *config.Disk, w *Walked) error {
 func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Disk, w *Walked, r *Report, look *Look, now int64, named *namedLook) (*catalog.Walk, error) {
 	r.Unreadable, r.Refused = w.Unreadable, w.Refused
 	r.OtherMounts, r.TooLong = w.OtherMounts, w.TooLong
+	if len(look.ViewLeft) > 0 {
+		left := pathSet(look.ViewLeft)
+		w.Files = slices.DeleteFunc(w.Files, func(f FoundFile) bool { return left[f.Path] })
+	}
 	slices.SortFunc(w.Files, func(a, b FoundFile) int { return cmp.Compare(a.Path, b.Path) })
 	found := func(f *FoundFile) {
 		r.Files++
 		r.Bytes += f.Size
 	}
-	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), viewRenamed: renamedFrom(look.ViewRenamed), r: r, found: found,
+	cmpr := compared{notReached: pathSet(w.Unreadable, w.OtherMounts, w.TooLong, look.Planned), planned: pathSet(look.Planned), viewPlanned: pathSet(look.ViewPlanned), viewRenamed: renamedFrom(look.ViewRenamed), viewTrashed: look.ViewTrashed,
+		r: r, found: found,
 		quiet: look.Own != nil, named: named, tooLong: len(w.TooLong) > 0}
 	next := 0
 	each := func(fn func(*catalog.KnownCopy)) error { return catalog.EachKnownCopy(ctx, db, d.ID, fn) }
@@ -715,6 +771,7 @@ func freshFile(c *config.Config, f *FoundFile, r *Report, out *catalog.Walk, top
 	// folder is that one sits below its new name, and a new file must not pass for that. Nor in a folder made
 	// again at its old name, where it would read as a copy left behind, and the folder would wait for good.
 	if atOrBelow(tops, f.Path) || isStrictlyBelow(out.Kept, f.Path) {
+		r.NoRow = append(r.NoRow, f.Path)
 		found(f)
 		return
 	}
@@ -1571,7 +1628,7 @@ func hashWalked(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		if !report.Walked {
 			continue
 		}
-		reader := &diskReader{report: report, skip: pathSet(report.Changed, report.Absent, movedFrom(report)),
+		reader := &diskReader{report: report, skip: report.unread,
 			notReached: pathSet(report.Unreadable, report.OtherMounts, report.TooLong), machine: m}
 		if d := diskOf(c, report.ID); d != nil {
 			reader.disk = d
@@ -1647,7 +1704,7 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 		if verdicts[i].State == disks.Missing || d.State == config.DiskFailed {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[string]bool{}, notReached: map[string]bool{},
+		reader := &diskReader{report: &Report{ID: d.ID, Verdict: verdicts[i], Walked: true}, skip: map[int64]bool{}, notReached: map[string]bool{},
 			disk: d, machine: m}
 		if reader.root, err = m.OpenRoot(d.Mount, d.Root); err != nil {
 			reader.fail(err)
@@ -1722,14 +1779,6 @@ func hashNew(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine,
 	}
 }
 
-func movedFrom(r *Report) []string {
-	list := make([]string, 0, len(r.Moved))
-	for i := range r.Moved {
-		list = append(list, r.Moved[i].Path)
-	}
-	return list
-}
-
 func diskOf(c *config.Config, id string) *config.Disk {
 	for i := range c.Disks {
 		if c.Disks[i].ID == id {
@@ -1743,7 +1792,7 @@ func diskOf(c *config.Config, id string) *config.Disk {
 type diskReader struct {
 	report *Report
 	root   fsx.Dir
-	skip   map[string]bool
+	skip   map[int64]bool // the files whose copy there is not as its row says, by id
 	// notReached holds what the walk did not get to. A path through another mount would even
 	// lead to a file of that mount.
 	notReached map[string]bool
@@ -1796,7 +1845,7 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		if !readable(d.ID) {
 			continue
 		}
-		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[string]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
+		reader := &diskReader{report: &Report{ID: d.ID}, skip: map[int64]bool{}, notReached: map[string]bool{}, disk: d, machine: m}
 		root, err := m.OpenRoot(d.Mount, d.Root)
 		if err != nil {
 			reader.fail(err)
@@ -1895,7 +1944,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 		}
 		reader := readers[cp.Disk]
 		place := cp.Place(f)
-		if reader == nil || reader.failed || reader.skip[place] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
+		if reader == nil || reader.failed || reader.skip[f.ID] || atOrBelow(reader.notReached, place) || carriedOutOfReach(reader.report.FolderMoves, reader.notReached, place) {
 			continue
 		}
 		var going *copyReading

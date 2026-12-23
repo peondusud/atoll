@@ -386,6 +386,30 @@ func (d *Disk) LookAtTarget(logical string) (string, []string, error) {
 	return TargetFree, nil, nil
 }
 
+// NoFileAt says whether a logical path holds something that is no regular file, a symbolic link, a folder or any other,
+// or lies below a symbolic link: what a walk calls a copy replaced by no file (specs.md §15.12). A path that holds
+// nothing is none.
+func (d *Disk) NoFileAt(logical string) (bool, error) {
+	if err := d.Verify(); err != nil {
+		return false, err
+	}
+	parts := d.rootPlace(logical)
+	for i := len(components(d.config.Root)) + 1; i <= len(parts); i++ {
+		st, there, err := d.stat(parts[:i])
+		switch {
+		case err != nil:
+			return false, err
+		case !there:
+			return false, nil
+		case i == len(parts):
+			return st.Kind != fsx.KindFile, nil
+		case st.Kind != fsx.KindDir:
+			return st.Kind == fsx.KindSymlink, nil
+		}
+	}
+	return false, nil
+}
+
 // DropPart removes a part, and is fine with one already gone.
 func (d *Disk) DropPart(name string) error {
 	if err := d.Verify(); err != nil {

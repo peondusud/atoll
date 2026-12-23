@@ -41,26 +41,46 @@ type Look func(ctx context.Context, disk, path string) (*Node, bool, error)
 
 // TakenIn says which of the view's operations no pass has taken in a pass takes in (specs.md §21.2): each done, in the
 // order of their ids, once the catalog alone presents at each path it touched what the view presents with all of them,
-// and for a folder once every disk the pass could read was walked, so that nothing presented changes then. One that is
-// not taken in holds back each later one at, below or above one of its paths. cacheInView says that the view presents
+// or at one the view emptied what took that name since (refilled), and for a folder once every disk the pass could read
+// was walked, so that nothing presented changes then. One that is not taken in holds back each later one at, below or above one of its paths. cacheInView says that the view presents
 // the cache disks, as with view.engine = "atoll" (specs.md §19): what it made there, the catalog presents too. moot
 // names those a user undid directly on a disk, which the pass takes in as they are, whatever the catalog presents, the
 // catalog then presenting what the disks hold (conformance/models/README.md, flaws 20 and 21, the maintainer's remedy,
-// 2026-11-24).
-func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot map[int64]bool) ([]int64, error) {
+// 2026-11-24). apart names those among them done on a disk never read again, which the operations before them are
+// compared without: what they left went with that disk, or is on the others, where the catalog alone presents it.
+// Before, the view presented the name from that disk, no look reads it, and neither they nor any operation before them
+// there were taken in: the view hid what the other disks hold at that name, for good (flaw 134). One of those is taken
+// in even where an operation before it waits at the name of a file in conflict, which stands until someone resolves
+// it: the view presents nothing of its own, and laid over the others it presented that name from a disk never read
+// again, which answered an error until the conflict was resolved (flaw 155, the maintainer's remedy of 2026-12-21, "as
+// flaw 132"). Any other wait holds it back, as a pass reads from it, while it is open, what it left on the others.
+// Nor does what the catalog holds on a disk failed count in what is compared, as one retired presents nothing: no pass
+// changes that, so nothing at that name waits for it. Before, a film's copy left on such a disk alone, which the catalog
+// presents last, never agreed with a name the view had emptied or taken on another disk (a gap of flaw 134's remedy).
+func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, cacheInView bool, look Look, moot, apart map[int64]bool) ([]int64, error) {
 	t := &Tree{db: db, cacheInView: cacheInView}
 	disks, err := t.disks(ctx)
 	if err != nil {
 		return nil, err
 	}
+	for i := range disks {
+		if disks[i].State == solver.DiskFailed {
+			disks[i].State = solver.DiskRetired
+		}
+	}
 	ops := make([]Op, 0, len(open))
+	laid := make([]catalog.ViewOp, 0, len(open))
 	for i := range open {
-		ops = append(ops, OpOf(&open[i]))
+		if !apart[open[i].ID] {
+			ops, laid = append(ops, OpOf(&open[i])), append(laid, open[i])
+		}
 	}
 	if t.unheld, err = unheldOf(ctx, db, open); err != nil {
 		return nil, err
 	}
-	var held []string
+	// held holds the paths of the operations not taken in, and hard those of them not at the name of a file in
+	// conflict, which alone hold back an operation done on a disk never read again (flaw 155).
+	var held, hard []string
 	var taken []int64
 	for i := range open {
 		v := &open[i]
@@ -68,8 +88,12 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 		if v.Path2 != "" {
 			paths = append(paths, v.Path2)
 		}
+		holding := held
+		if apart[v.ID] {
+			holding = hard
+		}
 		blocked := slices.ContainsFunc(paths, func(p string) bool {
-			return slices.ContainsFunc(held, func(h string) bool { return at(p, h) || at(h, p) })
+			return slices.ContainsFunc(holding, func(h string) bool { return at(p, h) || at(h, p) })
 		})
 		ok := !blocked && v.State == catalog.OpDone && (!v.Folder || walkedAll)
 		compare := paths
@@ -80,14 +104,42 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 			if ok, err = t.agrees(ctx, disks, ops, compare[j], look); err != nil {
 				return nil, err
 			}
+			if !ok {
+				if ok, err = t.refilled(ctx, disks, laid, compare[j], look); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if ok {
 			taken = append(taken, v.ID)
-		} else {
-			held = append(held, paths...)
+			continue
+		}
+		held = append(held, paths...)
+		if len(apart) == 0 {
+			continue
+		}
+		conflict, err := t.atConflict(ctx, paths)
+		if err != nil {
+			return nil, err
+		}
+		if !conflict {
+			hard = append(hard, paths...)
 		}
 	}
 	return taken, nil
+}
+
+// atConflict says whether one of an operation's paths is the name of a file the catalog holds in conflict, which stands
+// until someone resolves it: what it holds back at its paths, an operation done on a disk never read again passes
+// (TakenIn; flaw 155).
+func (t *Tree) atConflict(ctx context.Context, paths []string) (bool, error) {
+	rows, err := catalog.ViewRowsOf(ctx, t.db, paths)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return rows[p].File != nil && rows[p].File.State == string(solver.StateConflict)
+	}), nil
 }
 
 // carriedOn gives the paths of a file's operation of the view and each place the later folders' renames of the view
@@ -238,6 +290,72 @@ func (t *Tree) dropUnheld(rows map[string]catalog.ViewAt) {
 	}
 }
 
+// refilled says whether a name the view emptied is another's since, given it directly on a disk: the last operation of
+// the view at that name is a file's rename, replacement or deletion, done, that took the file away from it, and the
+// catalog presents there what its disk holds, a file's copies all settled, none moved, gone or on its way to the trash,
+// and the one on the operation's disk, if any, the inode found there, as a pass records it of a file in conflict too
+// (jobs.recordVersions). Nothing of the operation is left to wait for at that name (specs.md §21.2;
+// conformance/models/README.md, flaw 111, the maintainer's remedy of 2026-12-19, "refilled").
+// Before, as the view presents nothing at a name it emptied, where the catalog holds that file, the operation was never
+// taken in: the view hid the file, and refused a folder's rename above it, for good.
+func (t *Tree) refilled(ctx context.Context, disks []Disk, open []catalog.ViewOp, path string, look Look) (bool, error) {
+	var v *catalog.ViewOp
+	for i := range open {
+		if at(path, open[i].Path) || at(path, open[i].Path2) {
+			v = &open[i]
+		}
+	}
+	emptied := v != nil && v.Path == path && !v.Folder && v.State == catalog.OpDone &&
+		slices.Contains([]string{catalog.ViewRename, catalog.ViewReplace, catalog.ViewUnlink}, v.Kind)
+	if !emptied {
+		return false, nil
+	}
+	rows, err := catalog.ViewRowsOf(ctx, t.db, []string{path})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	alone, err := t.present(disks, Source{Kind: FromCatalog, Paths: []string{path}}, path, rows)
+	if err != nil || alone == nil {
+		return false, err
+	}
+	held := map[string]string{alone.Disk: alone.FileKey}
+	if f := rows[path].File; f != nil {
+		for i := range f.Copies {
+			c := &f.Copies[i]
+			if neverRead(disks, c.Disk) {
+				continue
+			}
+			if c.GoneKind != "" || c.Deleted {
+				return false, nil
+			}
+			if c.Disk == v.Disk {
+				held[c.Disk] = c.FileKey
+			}
+		}
+	}
+	for disk, key := range held {
+		live, looked, err := look(ctx, disk, path)
+		if err != nil || !looked || live == nil || live.Kind != alone.Kind {
+			return false, err
+		}
+		if live.FileKey != key {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// neverRead says that a disk is failed or out of the pool: what its rows say of a copy there waits for nothing.
+func neverRead(disks []Disk, id string) bool {
+	at := slices.IndexFunc(disks, func(d Disk) bool { return d.ID == id })
+	return at < 0 || disks[at].State == solver.DiskFailed || disks[at].State == solver.DiskRetired
+}
+
+// isLost says that every copy of a file is on a disk never read again.
+func isLost(disks []Disk, file *catalog.ViewFile) bool {
+	return !slices.ContainsFunc(file.Copies, func(c catalog.ViewCopy) bool { return !neverRead(disks, c.Disk) })
+}
+
 // agrees says whether the catalog alone presents at a path what the view presents with its operations, but for what
 // a disk that held none of a folder the view renamed holds below its old name (dropUnheld).
 func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, look Look) (bool, error) {
@@ -283,10 +401,13 @@ func (t *Tree) agrees(ctx context.Context, disks []Disk, ops []Op, path string, 
 		return false, nil
 	}
 	switch live.Kind {
+	// A folder or a link at the name of a file the catalog still holds there, one the view deleted, whose deletion no pass
+	// has decided yet: what is left of it is still to take in (specs.md §21.2; conformance/models/README.md, flaw 116).
+	// One that only disks never read again held leaves nothing to take in: its row says what they took along (flaw 138).
 	case NodeDir:
-		return true, nil
+		return rows[path].File == nil || isLost(disks, rows[path].File), nil
 	case NodeSymlink:
-		return live.Target == alone.Target, nil
+		return live.Target == alone.Target && (rows[path].File == nil || isLost(disks, rows[path].File)), nil
 	case NodeFile:
 	}
 	if alone.Size != live.Size {

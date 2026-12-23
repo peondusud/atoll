@@ -97,14 +97,9 @@ func isChanged(c *solver.ModCopy) bool {
 // modInput says what a modification needs of a file, but for the size a changed copy has now, which takes a look.
 // What is not due yet counts in waiting.
 func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow, positions map[string]int, states map[string]solver.DiskState) (*solver.ModInput, map[string]int64, error) {
-	running, err := finder.Running(ctx, f.ID)
+	running, err := p.isRunning(ctx, finder, f)
 	if err != nil {
-		return nil, nil, fmt.Errorf("catalog: %w", err)
-	}
-	// What an operation left planned at a copy's name, only a reprise can tell (specs.md §17.2).
-	for i := range f.Copies {
-		place := f.Copies[i].Place(f)
-		running = running || slices.ContainsFunc(p.planned[f.Copies[i].Disk], func(name string) bool { return isAtOrBelow(place, name) })
+		return nil, nil, err
 	}
 	size := f.Size
 	settle := p.config.Policy(f.Path, &size).Settle.Nanoseconds()
@@ -118,8 +113,20 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		// A pending copy is nothing on its disk yet (specs.md §14.1). A copy on a failed or retired disk is no copy for
 		// a modification, as it is none for the original, the sources and the level: never the reference, nothing to
 		// wait for (specs.md §15.4; flaw 85 of conformance/models/README.md, the maintainer's remedy of 2026-12-13,
-		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19).
-		if c.State == string(solver.CopyPending) || states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+		// "failed out"). It still keeps a copy a disk added brought set aside, above (observation 19). One that an
+		// operation of the view not taken in deleted or replaced there has its file wait all the same, as one gone from a
+		// disk present does, until what becomes of the file is decided, where a copy changed keeps it (specs.md §15.4,
+		// §21.2; flaw 131, the maintainer's remedy of 2026-12-19, "the change stays": before, the change was decided first,
+		// the copy changed then read as in sync, and the next pass deleted the file with it).
+		if c.State == string(solver.CopyPending) {
+			continue
+		}
+		if states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
+			if s := p.carriedOut(f, c); s != nil && s.Verdict == solver.VerdictGone {
+				in.Copies = append(in.Copies, solver.ModCopy{
+					Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
+				})
+			}
 			continue
 		}
 		s := p.verdictOf(f, c)
@@ -186,10 +193,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f == nil {
 		return nil
 	}
-	// Nothing changes for a file in conflict, and what it has changed waits for nothing (specs.md §15.4).
+	// Nothing changes for a file in conflict or corrupt, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
-		p.decidedFile(f.ID)
-		return nil
+		return p.recordVersions(ctx, finder, f)
 	}
 	in, ctimes, err := p.modInput(ctx, finder, f, positions, states)
 	if err != nil {
@@ -199,8 +205,14 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if kind, err := solver.ModifyGate(in); err != nil || kind != solver.ModRead {
 		if kind == solver.ModWait {
 			p.unsettle(in)
+			// What the view's journal alone says went from a disk never read again has it wait for the decision of the
+			// file the view put there, which no look nor any job's end follows: the next pass comes at once where this
+			// one takes something further (nextGoesOn; the random test of the passes, seed 209703).
+			p.waits = p.waits || slices.ContainsFunc(in.Copies, func(c solver.ModCopy) bool {
+				return c.Verdict == solver.VerdictGone && p.takenOut(c.Disk)
+			})
 		}
-		if kind == solver.ModNone {
+		if kind == solver.ModNone && !p.changeLeft(f) {
 			p.decidedFile(f.ID)
 		}
 		return err
@@ -231,6 +243,20 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		// A row with no modification time bounds nothing: as one that moved.
 		row := copyOn(f, mc.Disk)
 		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
+		// A replacement of the view replaced the version it presented, whatever that disk held (flaw 144).
+		mc.ViewReplaced = mc.Verdict == solver.VerdictReplaced && p.replacedByView(f, row, look.FileKey)
+		if mc.Verdict == solver.VerdictReplaced && !mc.ViewReplaced {
+			// A replacement of the view journaled since this pass read the journal may be what the look found: the
+			// file waits for the next pass, at once, which reads it.
+			since, err := p.replacedSince(ctx, f, row)
+			if err != nil || since {
+				p.unsettle(in)
+				if since {
+					p.asksNext()
+				}
+				return err
+			}
+		}
 		looks[mc.Disk] = look
 	}
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
@@ -278,8 +304,12 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	if d.Kind == solver.ModWait {
 		p.unsettle(in)
+		if p.modWaited == nil {
+			p.modWaited = map[int64]bool{}
+		}
+		p.modWaited[f.ID] = true
 	}
-	if d.Kind == solver.ModNone {
+	if d.Kind == solver.ModNone && !p.changeLeft(f) {
 		p.decidedFile(f.ID)
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
@@ -296,7 +326,178 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		return err
 	}
 	p.decidedFile(f.ID)
+	// What the change made of it says whether another file that waits for its name may have it.
+	p.moved = true
 	return nil
+}
+
+// takeBack gives a file whose copies in sync are all gone, the last one taken by another file's move onto its name or
+// lost with its disk, failed or out of the pool, its version before back: its newest stale copy this pass can read, as
+// its walk found it where its row says, becomes its version, read again as an unverified copy, presented and
+// replicated, and its copies of the version gone become stale (specs.md §15.4; conformance/models/README.md, flaws 153
+// and 154, the maintainer's remedies of 2026-12-21, "the old one comes back", "the old one stays"). Before, that copy
+// stayed hidden by Atoll's own view for good, or went to the trash for a refresh nothing could make. A file with a copy
+// in sync on a disk that may come back, missing or read-only, waits for it; one in conflict keeps every version.
+func (p *pass) takeBack(ctx context.Context) error {
+	ids, err := catalog.FilesWithStale(ctx, p.db)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	positions, err := p.positions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		f, err := catalog.FileByID(ctx, p.db, id)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if f == nil || f.State == string(solver.StateConflict) {
+			continue
+		}
+		if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+			return (c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus) || c.State == string(solver.CopyCorrupt)) && !p.takenOut(c.Disk)
+		}) {
+			continue
+		}
+		best := -1
+		for i := range f.Copies {
+			c := &f.Copies[i]
+			if c.State != string(solver.CopyStale) || !c.FileKey.Valid || !c.Size.Valid || !c.MtimeNS.Valid || c.GoneNS.Valid || c.OldPath != nil ||
+				p.takenOut(c.Disk) || !p.session.Readable(c.Disk) || !p.looked(c.Disk) || !foundAtItsRow(p.verdictOf(f, c), c.Place(f)) {
+				continue
+			}
+			if best < 0 || c.MtimeNS.Int64 > f.Copies[best].MtimeNS.Int64 ||
+				c.MtimeNS.Int64 == f.Copies[best].MtimeNS.Int64 && positions[c.Disk] < positions[f.Copies[best].Disk] {
+				best = i
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		p.decided(Decision{Path: f.Path, Kind: string(solver.ModModified)})
+		p.decidedFile(f.ID)
+		if !p.apply {
+			continue
+		}
+		disk := f.Copies[best].Disk
+		slog.Warn("a file with no copy in sync left takes back its version before", "path", f.Path, "disk", disk)
+		if err := catalog.TakeBack(ctx, p.db, p.now, f.ID, disk); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+// foundAtItsRow says that the look of this pass found a copy where its row now says it is: there, or moved to the name a
+// rename this pass decided gave its file.
+func foundAtItsRow(s *watch.CopySeen, place string) bool {
+	return s.Verdict == solver.VerdictThere || s.Verdict == solver.VerdictMoved && s.Target == place
+}
+
+// refreshable says whether a stale copy of a file can go to the trash for its refresh now: a copy ok or surplus to
+// make it again from is on a disk this pass can read, or there is none at all, and the job then goes (jobStands).
+// Until then the stale copy may be the one version of its file the pool can read, and it waits (specs.md §17;
+// conformance/models/README.md, flaw 154, the maintainer's remedy of 2026-12-21, "the old one stays").
+func (p *pass) refreshable(f *catalog.FileRow) bool {
+	sources := false
+	for i := range f.Copies {
+		o := &f.Copies[i]
+		if o.State != string(solver.CopyOK) && o.State != string(solver.CopySurplus) {
+			continue
+		}
+		if p.session.Readable(o.Disk) {
+			return true
+		}
+		sources = true
+	}
+	return !sources
+}
+
+// changeLeft says that a copy of a file this pass's look found changed sits in no row of that file any more: a decision of
+// this pass, a rename of the file, left it at its name, a file of its own. Its change is left to the next pass, which
+// comes at once (leftChanged; specs.md §15.12, flaw 120's "next pass at once"); the file is not one whose change this
+// pass decided. Before, it was: the passes came to rest, and the change, a save the view made, waited for the rescan,
+// its version in one copy (the random test of the passes, seed 80349).
+func (p *pass) changeLeft(f *catalog.FileRow) bool {
+	for disk, list := range p.seen {
+		if slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk }) {
+			continue
+		}
+		if slices.ContainsFunc(list, func(s watch.CopySeen) bool {
+			return s.FileID == f.ID && (s.Verdict == solver.VerdictEdited || s.Verdict == solver.VerdictReplaced)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// gaveToAWait says that a job of this pass changed a copy of a file whose modification waited in it, for a copy in sync
+// to compare its change with: a stale copy that went to the trash, or a copy made. That file still waits, and the pass
+// took something further, so that the next pass comes at once and decides it (specs.md §15.12; flaw 152 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-21, "next pass at once"). Before, the passes came to
+// rest, and the change waited for the rescan, its version in one copy.
+func (p *pass) gaveToAWait(fileID int64, outcome string) {
+	if p.modWaited[fileID] && (outcome == trash.OutcomeTrashed || outcome == OutcomeReplicated) {
+		p.waits, p.moved = true, true
+	}
+}
+
+// recordVersions records what each changed copy of a file nothing is decided of holds now, as a look finds it. Of a file
+// in conflict, a copy that changed since is another version, whose row takes the look, its size and times what Atoll's
+// own view presents and atoll conflicts list gives. Of a corrupt file, and of a copy corrupt by its row, its row takes
+// the size alone, as a repair has yet to see that it changed (specs.md §15.4, §15.7, §16.1; flaw 125 of
+// conformance/models/README.md, the maintainer's remedy of 2026-12-19). As it decides nothing, it waits for no settle
+// and no guard, and says nothing. A copy that changed again since its walk is left to the next look, and so is every
+// copy while a job of the file runs or an operation is left planned at one's name. A dry run writes nothing.
+func (p *pass) recordVersions(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow) error {
+	running, err := p.isRunning(ctx, finder, f)
+	if err != nil || running {
+		return err
+	}
+	conflict := f.State == string(solver.StateConflict) || f.ConflictHeld
+	var versions, sized []catalog.ChangedCopy
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		s := p.verdictOf(f, c)
+		changed := s.Verdict == solver.VerdictEdited || (s.Verdict == solver.VerdictReplaced && s.Regular)
+		if !changed || c.State == string(solver.CopyPending) {
+			continue
+		}
+		look, ok, err := p.lookAgain(ctx, f, c, s.CtimeNS)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+		case conflict && c.State != string(solver.CopyCorrupt):
+			versions = append(versions, changedCopy(c.Disk, look, s.Verdict == solver.VerdictReplaced))
+		case look.Size != c.Size.Int64:
+			sized = append(sized, changedCopy(c.Disk, look, s.Verdict == solver.VerdictReplaced))
+		}
+	}
+	if len(versions)+len(sized) > 0 && p.apply {
+		if err := catalog.RecordVersions(ctx, p.db, p.now, f.ID, versions, sized); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		p.session.MarkChanged()
+	}
+	p.decidedFile(f.ID)
+	return nil
+}
+
+// isRunning says that a job of a file runs, or that an operation is left planned at or above the name of a copy of it:
+// what is there, only a reprise can tell (specs.md §15.4, §17.2).
+func (p *pass) isRunning(ctx context.Context, finder *catalog.FileFinder, f *catalog.FileRow) (bool, error) {
+	running, err := finder.Running(ctx, f.ID)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for i := range f.Copies {
+		place := f.Copies[i].Place(f)
+		running = running || slices.ContainsFunc(p.planned[f.Copies[i].Disk], func(name string) bool { return isAtOrBelow(place, name) })
+	}
+	return running, nil
 }
 
 // decidedFile records that this pass decided what a change of a file is, or found nothing to decide: which takes in
@@ -913,7 +1114,9 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 
 // lookAtFile looks at each copy of a file where it sits, as a walk would, for a slice of reads: what a pass found of
 // it may be hours old by the time its slice comes. A copy that is no longer at its name is gone, as far as this look
-// can tell, which leaves its file to the next pass; so does a copy this slice cannot get to.
+// can tell, which leaves its file to the next pass; so does a copy this slice cannot get to. A file the view replaced since, a
+// version it put there before still on another disk, is not looked at: the next pass sends that one to the trash first
+// (sendReplaced).
 func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id int64) error {
 	clear(p.seen)
 	clear(p.walked)
@@ -922,6 +1125,24 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 		return fmt.Errorf("catalog: %w", err)
 	}
 	if f == nil {
+		return nil
+	}
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	left, err := replacementsOf(ctx, p.db, open, p.takenOut)
+	if err != nil {
+		return err
+	}
+	standing := standingOps(open, left)
+	elsewhere, err := p.replacedElsewhere(ctx, standing)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(replacedVersions(standing, elsewhere), func(l *viewVersion) bool {
+		return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == l.disk && c.Place(f) == l.name })
+	}) {
 		return nil
 	}
 	for i := range f.Copies {
