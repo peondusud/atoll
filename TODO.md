@@ -11,7 +11,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 466399, is fixed or was the test's own fault; the last run, 6,400 seeds from 460000 on, is the first since the test was extended that found nothing. The next starts at 466400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: lines 324 to 344 of `CONFIRM.md`, choices made alone on 2026-12-23, to confirm; the tag `v0.1.2`, his to say, after a 24 h soak.
+- **Waiting for the maintainer**: the tag `v0.1.2`, his to say, after a 24 h soak.
 
 ## Models (TLA+)
 
