@@ -12,6 +12,8 @@ internal/alerts/after.go:133:32	CONDITIONALS_BOUNDARY	for i := 1; i < tries && w
 internal/alerts/conditions.go:70:17	CONDITIONALS_BOUNDARY	if found || at >= FirstN {	at > FirstN: a path that sorts past the FirstN kept is put at FirstN, then cut at once by the length check below it, the list as it was.
 internal/alerts/conditions.go:74:18	CONDITIONALS_BOUNDARY	if len(r.First) > FirstN {	len(r.First) >= FirstN: a list of FirstN cut at FirstN is the same list.
 internal/alerts/smtp.go:42:12	CONDITIONALS_BOUNDARY	if len(p) > b.left {	len(p) >= b.left: a buffer of exactly the bytes left, cut to them, is the same buffer.
+internal/catalog/catalog.go:135:16	CONDITIONALS_BOUNDARY	if m.Version > current {	m.Version >= current: apply reads the version again in its own transaction, and applies nothing at or below it.
+internal/catalog/viewops.go:595:22	CONDITIONALS_BOUNDARY	if chained && o.id > start && !slices.Contains(steps, o.id) {	o.id >= start: the operation at start is the first rename of a whole chain, which is one of steps, so the last condition leaves it out either way.
 internal/config/edit.go:129:22	CONDITIONALS_BOUNDARY	case t.stateLine[1] > 0 && state == "":	t.stateLine[1] >= 0: a disk with no state line has its stateLine at 0 and 0, and the text cut at 0 and joined again is the text, which the case state == "" gives
 internal/config/edit.go:209:18	CONDITIONALS_BOUNDARY	case len(key) > 0 && key[0] == "disk":	len(key) >= 0: the header of a table names a key of one part at least, all of which keyOf gives
 internal/config/edit.go:218:25	CONDITIONALS_BOUNDARY	if inRoot && len(key) > 0 && key[0] == "disk" {	len(key) >= 0: a key-value always has a key of one part at least, so key[0] is there either way

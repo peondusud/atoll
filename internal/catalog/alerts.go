@@ -89,9 +89,9 @@ func CountFileAlerts(ctx context.Context, db *sql.DB, seenByNS int64) (*FileAler
 			return nil, fmt.Errorf("files: %w", err)
 		}
 		if manual {
-			out.Manual += n
+			out.Manual = n
 		} else {
-			out.ByState[state] += n
+			out.ByState[state] = n
 		}
 	}
 	if err := rows.Err(); err != nil {

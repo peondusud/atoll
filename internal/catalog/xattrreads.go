@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 )
 
 // XattrRead is one read of the extended attributes of the user. namespace of a file or a folder of a disk, by a look,
@@ -247,7 +246,7 @@ func viewPathsAfter(ctx context.Context, tx *sql.Tx, id int64) ([]string, error)
 
 // touchedAt says whether a path is one of the paths given, or below one.
 func touchedAt(paths []string, p string) bool {
-	return slices.ContainsFunc(paths, func(t string) bool { return p == t || strings.HasPrefix(p, t+"/") })
+	return slices.ContainsFunc(paths, func(t string) bool { return pathAtOrBelow(p, t) })
 }
 
 // viewXattrsFileSQL gives the read of a file's copy on a disk, while the catalog holds that copy at its file's path

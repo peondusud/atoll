@@ -79,9 +79,9 @@ func ScrubDue(ctx context.Context, db *sql.DB, disk string, dueNS int64, after S
 			// Before the copies never verified: from the first.
 			from = math.MinInt64
 		}
-		page, err := scrubPage(ctx, db, scrubNeverSQL, disk, dueNS, ScrubKey{VerifiedNS: -1, FileID: from}, limit, under)
-		if err != nil || len(page) >= limit {
-			return page, err
+		page, err := scrubPage(ctx, db, scrubNeverSQL, disk, dueNS, ScrubKey{FileID: from}, limit, under)
+		if err != nil {
+			return nil, err
 		}
 		// Past every copy never verified: each verified one is past (-1, any file).
 		list, after = page, ScrubKey{VerifiedNS: -1, FileID: math.MaxInt64}
@@ -119,7 +119,7 @@ func scrubPage(ctx context.Context, db *sql.DB, query, disk string, dueNS int64,
 func ScrubCopyOf(ctx context.Context, db *sql.DB, disk string, fileID int64) (ScrubCopy, bool, error) {
 	row := db.QueryRowContext(ctx, `SELECT `+scrubColumns+`
 		FROM copies c JOIN files f ON f.id = c.file_id LEFT JOIN file_chunks fc ON fc.file_id = f.id
-		WHERE c.file_id = ?3 AND `+scrubDue, disk, int64(1<<62), fileID)
+		WHERE c.file_id = ?3 AND `+scrubDue, disk, int64(math.MaxInt64), fileID)
 	cp, err := scanScrubCopy(row)
 	switch {
 	case isNoRows(err):

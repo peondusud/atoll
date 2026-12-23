@@ -34,13 +34,9 @@ func TopNames(names []string) []string {
 	list = slices.Compact(list)
 	out := list[:0]
 	for _, n := range list {
-		if len(out) > 0 {
-			last := out[len(out)-1]
-			if n == last || strings.HasPrefix(n, last+"/") {
-				continue
-			}
+		if len(out) == 0 || !pathAtOrBelow(n, out[len(out)-1]) {
+			out = append(out, n)
 		}
-		out = append(out, n)
 	}
 	return out
 }
@@ -68,22 +64,15 @@ func EachKnownCopyAt(ctx context.Context, db *sql.DB, disk string, names []strin
 			return fmt.Errorf("copies of %q: %w", disk, err)
 		}
 		for i := range all {
-			if all[i].Path == name || strings.HasPrefix(all[i].Path, name+"/") {
+			if pathAtOrBelow(all[i].Path, name) {
 				behind = append(behind, all[i])
 			}
 		}
 	}
-	byPath := func(a, b KnownCopy) int { return cmp.Compare(a.Path, b.Path) }
-	slices.SortStableFunc(settled, byPath)
-	slices.SortStableFunc(behind, byPath)
-	for len(settled) > 0 || len(behind) > 0 {
-		if len(settled) > 0 && (len(behind) == 0 || settled[0].Path <= behind[0].Path) {
-			fn(&settled[0])
-			settled = settled[1:]
-			continue
-		}
-		fn(&behind[0])
-		behind = behind[1:]
+	all := slices.Concat(settled, behind)
+	slices.SortStableFunc(all, func(a, b KnownCopy) int { return cmp.Compare(a.Path, b.Path) })
+	for i := range all {
+		fn(&all[i])
 	}
 	return nil
 }
@@ -97,18 +86,8 @@ func eachKnown(ctx context.Context, db *sql.DB, isBehind bool, list *[]KnownCopy
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k KnownCopy
-		var place, file []byte
-		more := []any{}
-		if isBehind {
-			more = append(more, &file)
-		}
-		if err := scanKnown(rows, &k, &place, more...); err != nil {
+		if err := scanPlaced(rows, &k, isBehind); err != nil {
 			return err
-		}
-		k.Path = string(place)
-		k.FilePath = k.Path
-		if isBehind {
-			k.FilePath = string(file)
 		}
 		*list = append(*list, k)
 	}

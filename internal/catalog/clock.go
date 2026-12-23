@@ -117,10 +117,7 @@ func TrashHeldByClock(ctx context.Context, db *sql.DB, retention time.Duration) 
 // (specs.md §15.6, §17).
 func RestartHeld(ctx context.Context, db *sql.DB, nowNS int64, retention time.Duration) (int64, error) {
 	r := max(retention.Nanoseconds(), 0)
-	end := int64(math.MaxInt64)
-	if nowNS <= math.MaxInt64-r {
-		end = nowNS + r
-	}
+	end := nowNS + min(r, math.MaxInt64-max(nowNS, 0))
 	res, err := db.ExecContext(ctx, `UPDATE trash AS t SET expires_ns = ?2 WHERE `+heldWhere, r, end)
 	if err != nil {
 		return 0, fmt.Errorf("trash: %w", err)

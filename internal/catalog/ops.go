@@ -413,7 +413,7 @@ func keyTakenBy(ctx context.Context, db *sql.DB, disk, path, except string, leav
 		return false, nil
 	}
 	isLeaving := func(name string) bool {
-		return slices.ContainsFunc(leaving, func(from string) bool { return name == from || strings.HasPrefix(name, from+"/") })
+		return slices.ContainsFunc(leaving, func(from string) bool { return pathAtOrBelow(name, from) })
 	}
 	check := func(query string) (bool, error) {
 		rows, err := db.QueryContext(ctx, query, disk, key, []byte(path))
@@ -426,7 +426,7 @@ func keyTakenBy(ctx context.Context, db *sql.DB, disk, path, except string, leav
 			if err := rows.Scan(&name); err != nil {
 				return false, fmt.Errorf("names: %w", err)
 			}
-			if s := string(name); s != except && !strings.HasPrefix(s, except+"/") && !isLeaving(s) {
+			if s := string(name); !pathAtOrBelow(s, except) && !isLeaving(s) {
 				return true, nil
 			}
 		}
@@ -994,7 +994,7 @@ func EachTrashEntryBelow(ctx context.Context, db *sql.DB, under string, fn func(
 		}
 		for i := range page {
 			e := &page[i]
-			if e.Path != under && !strings.HasPrefix(e.Path, under+"/") {
+			if !pathAtOrBelow(e.Path, under) {
 				continue
 			}
 			if err := fn(e); err != nil {
@@ -1108,11 +1108,7 @@ func TrashUsed(ctx context.Context, db *sql.DB) (map[string]int64, error) {
 		if err := rows.Scan(&disk, &size); err != nil {
 			return nil, fmt.Errorf("trash: %w", err)
 		}
-		if size > math.MaxInt64-used[disk] {
-			used[disk] = math.MaxInt64
-		} else {
-			used[disk] += size
-		}
+		used[disk] += min(size, math.MaxInt64-used[disk])
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("trash: %w", err)

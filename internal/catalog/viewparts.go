@@ -205,11 +205,8 @@ func adoptions(ctx context.Context, tx *sql.Tx) ([]adoption, error) {
 	for i := range parts {
 		h := &parts[i]
 		path, err := PartPathNow(ctx, tx, &h.ViewOp)
-		if err != nil || path == "" {
-			if err != nil {
-				return nil, err
-			}
-			continue
+		if err != nil {
+			return nil, err
 		}
 		var job int64
 		switch err := tx.QueryRowContext(ctx, partJobSQL, h.Disk, []byte(path)).Scan(&job); {

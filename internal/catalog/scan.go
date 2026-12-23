@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -72,21 +73,8 @@ func mergeKnown(settled, behind *sql.Rows, fn func(*KnownCopy)) error {
 		if !rows.Next() {
 			return false, rows.Err()
 		}
-		var place, file []byte
-		more := []any{}
-		if isBehind {
-			more = append(more, &file)
-		}
-		if err := scanKnown(rows, k, &place, more...); err != nil {
-			return false, err
-		}
-		// One string for both, where they are the same: a pass holds every copy of a disk at once.
-		k.Path = string(place)
-		k.FilePath = k.Path
-		if isBehind {
-			k.FilePath = string(file)
-		}
-		return true, nil
+		err := scanPlaced(rows, k, isBehind)
+		return err == nil, err
 	}
 	var a, b KnownCopy
 	hasA, err := next(settled, &a, false)
@@ -111,6 +99,24 @@ func mergeKnown(settled, behind *sql.Rows, fn func(*KnownCopy)) error {
 		if hasB, err = next(behind, &b, true); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func scanPlaced(rows *sql.Rows, k *KnownCopy, isBehind bool) error {
+	var place, file []byte
+	more := []any{}
+	if isBehind {
+		more = append(more, &file)
+	}
+	if err := scanKnown(rows, k, &place, more...); err != nil {
+		return err
+	}
+	// One string for both, where they are the same: a pass holds every copy of a disk at once.
+	k.Path = string(place)
+	k.FilePath = k.Path
+	if isBehind {
+		k.FilePath = string(file)
 	}
 	return nil
 }
@@ -714,7 +720,7 @@ func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, pat
 // writeEntries makes the entries of a disk match a walk. A folder Atoll created stays its own, as
 // only it may remove it (specs.md §6.1).
 func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryRow, kept map[string]bool, names []string) error {
-	seen := make(map[string]bool, len(entries)+len(kept))
+	seen := make(map[string]bool, len(entries))
 	for p := range kept {
 		seen[p] = true
 	}
@@ -928,8 +934,8 @@ func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
 	// The copies of the file being read, gathered here, then given to it as a list of their own count.
 	var copies []CopyRow
 	flush := func() {
-		if n := len(files); n > 0 && len(copies) > 0 {
-			files[n-1].Copies = slices.Clone(copies)
+		if len(copies) > 0 {
+			files[len(files)-1].Copies = slices.Clone(copies)
 		}
 		copies = copies[:0]
 	}
@@ -1339,6 +1345,8 @@ func JoinDevice(physical []string) string {
 // gets the id of the first of its group by position, and the others get none. Two disks share when their physical
 // disks meet, and a group holds every disk that meets another of it. A retired disk holds nothing, and is no part of it.
 func SharedDevices(list []Disk) map[string]string {
+	list = slices.Clone(list)
+	slices.SortFunc(list, func(a, b Disk) int { return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID)) })
 	physical := make([][]string, len(list))
 	for i := range list {
 		if list[i].Device != "" && list[i].State != "retired" {
@@ -1356,22 +1364,12 @@ func SharedDevices(list []Disk) map[string]string {
 		}
 		return i
 	}
-	first := func(a, b int) bool {
-		return list[a].Position < list[b].Position || list[a].Position == list[b].Position && list[a].ID < list[b].ID
-	}
 	for i := range list {
 		for j := i + 1; j < len(list); j++ {
-			if !slices.ContainsFunc(physical[i], func(name string) bool { return slices.Contains(physical[j], name) }) {
-				continue
+			if slices.ContainsFunc(physical[i], func(name string) bool { return slices.Contains(physical[j], name) }) {
+				a, b := top(i), top(j)
+				lead[max(a, b)] = min(a, b)
 			}
-			a, b := top(i), top(j)
-			if a == b {
-				continue
-			}
-			if first(b, a) {
-				a, b = b, a
-			}
-			lead[b] = a
 		}
 	}
 	size := make([]int, len(list))
