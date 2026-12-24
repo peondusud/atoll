@@ -1318,6 +1318,29 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### Flaw 173, 2026-12-24: a film moved onto a name waits for a scrub
+
+Found while a scenario of flaw 99's rule was written; until then specs.md §15.12 said it as a limit.
+
+1. A film g is on t1 and t2. t2 is away; its user renames g to h on t1, and the pass follows it: h's copy on t1, its change time moved, is no longer verified, and t2's stays behind, at g.
+2. On t2, another film x is moved onto the name h; t2 comes back.
+3. h's copy behind may go to the trash only once a read verified a copy at the name. Nothing read it but the next scrub or `atoll scan --full`: until then, x was `path-taken` at each pass, with no replica, and Atoll's own view presented it nowhere.
+
+For a new file made at that name, flaw 167's remedy reads the copies itself. The candidates: (a) **"read first"**, recommended: the same for a file moved there; (b) the limit kept.
+
+The remedy, (a), chosen by the maintainer on 2026-12-24. `Folders.tla`, the one model a user's move onto a held name is in, leaves out a holder that gives way, as its comment says (`NoHolderMoves`), and holds no read: confirmed unchanged. The tests are the vectors of `propagation.json` that name it, two of them flaw 99's whose decisions change, and the scenario `daemon-rival-joins-holder.json`.
+
+The same reading comes before a file moved to several names joins one that would give way there (flaw 127). The limit of observation 25 is narrower for it: of three files moved directly onto one another's names, one waits no more for a name whose holder is there too, once that one is read, as `daemon-rename-overwritten-behind.json` shows.
+
+### Two gaps of flaw 141's remedy, 2026-12-24: the models confirmed unchanged
+
+Two seeds of the random test, 483074 and 483236, both with a pass between a folder's rename through the view and what the view did next (`internal/jobs/viewmidpass_test.go`; two vectors of `propagation.json`):
+
+1. The view deleted a file at the name its folder's rename gave it, then renamed another there, and the disk it deleted the file on went away. Its copy read as unknown, so that the deletion was not seen: the two were rivals, the file deleted came back, in conflict with the other. It goes to that name first now, its deletion following once the disk is back, or taken out.
+2. A file was saved through the view, a pass took in what the save made as its copy, and the view renamed it onto another file's name. Its copy the save had replaced read as deleted at that name, before the other's: the other was not deleted, and the three versions were in conflict. A copy set aside among those that moved there says now that the file was not deleted.
+
+`ViewNames.tla` has no debounce between a pass that finds a move and the one that decides it, nor a file set aside: neither can be said in it.
+
 ### The trial port's gaps, 2026-12-24: the models confirmed unchanged
 
 The trial port of the daemon (phase 2c, item 4) named what specs.md left out of its §9, §14.1, §15.6, §15.10 and §15.12, which say it now. No rule changed: each sentence says what the code did already. What a model holds of them agrees: in `Guards.tla`, an event counts while it is less than its window old (`DelCount`), and a reject lets go of what the disk it answers for asked. The others, what a report lists and counts, which row a file made anew takes its first time from, are below what the models tell apart.

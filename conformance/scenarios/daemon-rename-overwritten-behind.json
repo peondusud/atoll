@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md §15.12",
-  "description": "Three files, each moved onto the name of another, on a disk each, the disk where one was overwritten unplugged meanwhile. Back, the copy overwritten there leaves the catalog, and its file gets its replica again. The file moved onto it waits for its name.",
+  "description": "Three files, each moved onto the name of another, on a disk each, the disk where one was overwritten unplugged meanwhile. Back, the copy overwritten there leaves the catalog, and its file gets its replica again. The file moved onto it joins the one its user renamed to that name, in conflict, once the pass has read that one there.",
   "disks": [
     {
       "id": "t1",
@@ -188,6 +188,14 @@
       ]
     },
     {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ]
+    },
+    {
       "do": "expect_tree",
       "disk": "t1",
       "tree": [
@@ -196,7 +204,7 @@
           "text": "film b"
         },
         {
-          "path": "media/h",
+          "path": "Atoll/trash/2030-01-01/2/h",
           "text": "film h"
         }
       ]
@@ -224,51 +232,43 @@
       "disk": "t3",
       "tree": [
         {
-          "path": "media/b",
-          "text": "film b"
-        },
-        {
           "path": "media/h",
           "text": "film g"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/3/b",
+          "text": "film b"
         }
       ]
     },
     {
       "do": "expect_catalog",
-      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.state, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
       "rows": [
         [
-          "b",
+          "g",
+          "conflict",
           "t1",
           "ok",
           null
         ],
         [
-          "b",
-          "t3",
-          "ok",
-          null
-        ],
-        [
           "g",
-          "t1",
-          "ok",
-          "h"
-        ],
-        [
-          "g",
+          "conflict",
           "t2",
           "ok",
           null
         ],
         [
           "h",
+          "ok",
           "t2",
           "ok",
           null
         ],
         [
           "h",
+          "ok",
           "t3",
           "ok",
           null
