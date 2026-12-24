@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +19,8 @@ const (
 	serveWait  = 20 * time.Second
 	servedLook = 10 * time.Millisecond
 	devFuse    = "/dev/fuse"
+	notifyEnv  = "NOTIFY_SOCKET"
+	ready      = "READY=1"
 
 	exitCrashed = 137
 )
@@ -106,8 +110,14 @@ func (b *sandbox) serve(s *step) (err error) {
 	if err != nil {
 		return err
 	}
+	socket := &net.UnixAddr{Name: filepath.Join(b.dir, "notify.sock"), Net: "unixgram"}
+	told, err := net.ListenUnixgram(socket.Net, socket)
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+	defer func() { err = errors.Join(err, told.Close(), os.Remove(socket.Name)) }()
 	v := &served{cmd: commandOf(b.bin, args...), exited: make(chan struct{})}
-	v.cmd.Dir, v.cmd.Env = b.dir, b.environment()
+	v.cmd.Dir, v.cmd.Env = b.dir, append(b.environment(), notifyEnv+"="+socket.Name)
 	v.cmd.Stdout, v.cmd.Stderr = &v.said, &v.said
 	if err := v.cmd.Start(); err != nil {
 		return fmt.Errorf("serve: %w", err)
@@ -117,18 +127,30 @@ func (b *sandbox) serve(s *step) (err error) {
 		_ = v.cmd.Wait()
 		close(v.exited)
 	}()
-	for end := time.Now().Add(serveWait); time.Now().Before(end); time.Sleep(servedLook) {
+	state := make([]byte, 4096)
+	for end := time.Now().Add(serveWait); time.Now().Before(end); {
 		select {
 		case <-v.exited:
 			delete(b.served, s.At)
 			return fmt.Errorf("serve: it stopped, exit code %d: %s", v.cmd.ProcessState.ExitCode(), v.said.String())
 		default:
 		}
+		if err := told.SetReadDeadline(time.Now().Add(servedLook)); err != nil {
+			return fmt.Errorf("serve: %w", err)
+		}
+		n, err := told.Read(state)
+		if errors.Is(err, os.ErrDeadlineExceeded) || err == nil && !slices.Contains(strings.Split(string(state[:n]), "\n"), ready) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("serve: %w", err)
+		}
 		if mounted, err := isMounted(at); err != nil || mounted {
 			return err
 		}
+		return fmt.Errorf("serve: ready with nothing mounted at %q", s.At)
 	}
-	return fmt.Errorf("serve: nothing mounted at %q within %s", s.At, serveWait)
+	return fmt.Errorf("serve: not ready within %s", serveWait)
 }
 
 func commandOf(bin string, args ...string) *exec.Cmd {
