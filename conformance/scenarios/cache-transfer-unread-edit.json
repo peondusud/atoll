@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a719",
-  "description": "A subtitle on the SSD cache, in sync on both data disks and read, is corrected in place on the cache, its size and times kept, and renamed: Atoll follows the name and has not read the copy again. Its residency over, it is read before it leaves: another version, so the file is a conflict and both stay. Before, the transfer purged the only copy of the correction (flaw 172 of conformance/models/README.md).",
+  "description": "A subtitle on the SSD cache, in sync on both data disks and read, is corrected in place on the cache, its size and times kept, and renamed: Atoll follows the name and has not read the copy again. Its residency is over, the clock years past its change time, and once replication.window opens it is read before it leaves: another version, so the file is a conflict and both stay. Before, the transfer purged the only copy of the correction (flaw 172 of conformance/models/README.md).",
   "disks": [
     {
       "id": "c",
@@ -43,7 +43,7 @@
       ]
     }
   ],
-  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"c\"\nuuid = \"9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b\"\nmount = \"${SANDBOX}/disks/c\"\nfs = \"ext4\"\nrole = \"cache\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[defaults]\nsettle = \"0s\"\n[cache]\nenabled = true\nmin_age = \"7d\"\n",
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"c\"\nuuid = \"9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b\"\nmount = \"${SANDBOX}/disks/c\"\nfs = \"ext4\"\nrole = \"cache\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[defaults]\nsettle = \"0s\"\n[replication]\nwindow = \"23:00-01:00\"\n[cache]\nenabled = true\nmin_age = \"7d\"\n",
   "steps": [
     {
       "do": "atoll",
@@ -109,7 +109,7 @@
     },
     {
       "do": "advance",
-      "by": "192h"
+      "by": "9h"
     },
     {
       "do": "atoll",
@@ -159,5 +159,5 @@
       ]
     }
   ],
-  "clock": "real"
+  "clock": "2030-01-01T12:00:00Z"
 }
