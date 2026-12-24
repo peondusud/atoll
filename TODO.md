@@ -2,18 +2,18 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-24, about 00:05 UTC)
+## Where things stand (2026-12-24, about 02:00 UTC)
 
-- **Branches.** Pull request #45, a draft, holds flaws 164 to 167 with the gaps found beside them, the tests of `catalog`, `cmd/atoll`, `disks` and `fsx`, and items 1 to 3 of phase 2c. `origin/beta` is `5a95bf9e`; its CI passed but for `qemu-part (mainline)`, one test of ours too strict about which pass finds a disk gone, corrected since. `origin/main` is `20f98780`, whose CI run was cancelled by its `cover` job alone, cut at 45 minutes, no test failing (`fa26efc4` splits those tests): the next push to `main` or a dispatch must pass before a release tag.
-- **The next push**: what `beta` holds past it (the model of flaw 167, the documents' gaps, flaw 168, the corrected test), once the full local check passes on it, the loop-device tests in qemu included. That check runs on `3046236c`. The pull request leaves its draft once the CI is green on its last commit; its merge is the maintainer's word.
-- **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, and the ones checked first turned up flaws 169 to 172, fixed since (DONE.md, 2026-12-24).
+- **Branches.** Pull request #45, a draft, holds phase 2c, whole, and flaws 164 to 173 with the gaps found beside them. `origin/beta` is `3046236c`; the only failure of its CI is a container image that GitHub could not pull (`race-part (1)`), and `qemu-part (mainline)`, which had failed on the push before, passed. `origin/main` is `20f98780`, whose CI run was cancelled by its `cover` job alone, cut at 45 minutes, no test failing (`fa26efc4` splits those tests): the next push to `main` or a dispatch must pass before a release tag.
+- **The next push**: `a64b4cc6`, with flaws 169 to 173, the documents' gaps and the scenarios that phase 2c lacked, once the race run of its full local check ends; lint, conformance and integration passed. The pull request leaves its draft once the CI is green on its last commit; its merge is the maintainer's word.
+- **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
 - **The mutants of `catalog`**: the run was cut by a restart with 1,606 killed and 10 living of 1,853, 237 of them in functions its own tests did not reach. `internal/catalog/rowrules_test.go` reaches them; the whole package is being measured again, then its floor goes up. `cmd/atoll` and `view` come next.
 - **Flaws 109 to 173 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 173): reasons for a `v0.1.2`.
 - **Observation 25**: a limit (specs.md §15.12); what it still covers is there.
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 466399, is fixed or was the test's own fault; the last 19,200, from 460000 to 479199, found nothing. The next starts at 479200. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 483236, is fixed or was the test's own fault; the 6,400 from 485600 to 491999 found nothing. The next starts at 498400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: the tag `v0.1.2`, his to say, after a 24 h soak.
+- **Waiting for the maintainer**: lines 349 to 351 of `CONFIRM.md`; the merge of pull request #45, once ready; the tag `v0.1.2`, his to say, after a 24 h soak.
 
 ## Models (TLA+)
 
