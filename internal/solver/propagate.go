@@ -968,21 +968,20 @@ func splits(files []PropFile, direct string, out map[string]PropDecision) map[st
 		if !ok {
 			continue
 		}
-		primed := *f
-		primed.Copies = slices.Clone(f.Copies)
-		for k := range primed.Copies {
-			if c := &primed.Copies[k]; c.Verdict == VerdictMoved {
-				c.Verdict, c.Target, c.ViewMoved = VerdictGone, "", false
-			}
-		}
 		if unread := slices.DeleteFunc(slices.Clone(joins), func(to join) bool { return !to.unread }); len(unread) > 0 {
 			for _, to := range unread {
 				h := &files[to.holder]
 				out[h.Path] = PropDecision{Path: h.Path, Kind: PropRead, Copies: everyCopy(h, ActStay)}
 			}
 			out[f.Path] = PropDecision{Path: f.Path, Kind: PropWait, Copies: everyCopy(f, ActStay)}
-			files[j] = primed
 			continue
+		}
+		primed := *f
+		primed.Copies = slices.Clone(f.Copies)
+		for k := range primed.Copies {
+			if c := &primed.Copies[k]; c.Verdict == VerdictMoved {
+				c.Verdict, c.Target, c.ViewMoved = VerdictGone, "", false
+			}
 		}
 		behind := false
 		for _, to := range joins {
