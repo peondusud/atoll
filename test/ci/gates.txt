@@ -107,12 +107,15 @@ mutation ./internal/jobs 98 93
 # out), margins 9 and 3; its 11 unnamed lived are killed or named since, and 20 of its not covered reached.
 # daemon raised on 17fcb3a8 (2026-12-18), the lived mutants of the weekly run of 2026-12-13 killed or named: 10
 # workers, 38 min, 99.76 % and 93.51 % (822 killed, 2 unnamed lived, 12 named, 58 not covered), margins 6 and 4; its 2
-# unnamed lived are killed since. fsx and disks raised on 2026-12-23 (DONE.md).
+# unnamed lived are killed since. fsx and disks raised on 2026-12-23 (DONE.md). view measured again on 466ce2be
+# (2026-12-24), 6 workers, 1 h 03, 98.88 % and 95.13 % (1,061 killed, 12 unnamed lived, 21 named, 56 not covered, 4 timed
+# out); its 12 unnamed lived and 38 of its not covered are killed since, each played by hand, which gives 98.4 % of
+# coverage: 99 and 97.
 mutation ./internal/fsx 98 89
 mutation ./internal/disks 99 96
 mutation ./internal/catalog 91 88
 mutation ./internal/daemon 99 93
-mutation ./internal/view 98 94
+mutation ./internal/view 99 97
 mutation ./internal/view/writer 99 91
 mutation ./cmd/atoll 85 92
 #
