@@ -1318,6 +1318,18 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### Flaw 169, 2026-12-23: a stale copy that waits is read for its file's hash, and makes a conflict
+
+Found by the trial port of the daemon, which had nowhere to read what `atoll scan --full` does of a `stale` copy; in v0.1.1 too.
+
+1. Film a is on t1 and t2, and t2 becomes read-only. a is edited on t1: the pass takes the edit, t2's copy is `stale`, and its trip to the trash waits for the disk.
+2. The daemon reads whole files in the background for their hash (§15.13), or `atoll scan --full` runs: t2's copy is read as any other. It has no `verified_ns` and another hash: the file is a `conflict`.
+3. t2 can be written to again: the refresh is `canceled`, as a file in conflict has none.
+
+The user edited one copy of their film, and has a conflict to resolve by hand. Nothing is lost. The candidates: (a) **"never read for the hash"**, recommended: a stale copy is known to hold a version that came before, so it is left out as a `corrupt` one is; (b) read and compared, in sync again when it holds the version of its file; (c) a written limit.
+
+The remedy, (a), chosen by the maintainer on 2026-12-23. The models that cite §15.10 are confirmed unchanged: none reads a file's hash from a copy its state calls stale. The tests are `internal/jobs/stalehash_test.go` and the scenario `scan-full-stale.json`.
+
 ### Flaw 168, 2026-12-23: nothing brings a pass once the grace of a missing disk is over
 
 Found by reading, while looking for why a loop-device test had failed in the CI; in v0.1.1 too, by its code.

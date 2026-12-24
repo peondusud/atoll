@@ -1945,10 +1945,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	}
 	copies := make([]*catalog.CopyRow, 0, len(f.Copies))
 	for i := range f.Copies {
-		// A pending copy has nothing on its disk to read yet (specs.md §14.1), and a corrupt one holds another content
-		// than its file's by what found it so: the scrub and the repair settle it (§16.1). Read as an unverified copy
-		// with another hash, it made its file hold a conflict, which a repair then left it with, its copies all alike.
-		if state := f.Copies[i].State; state != string(solver.CopyPending) && state != string(solver.CopyCorrupt) {
+		if state := solver.CopyState(f.Copies[i].State); state != solver.CopyPending && state != solver.CopyCorrupt && state != solver.CopyStale {
 			copies = append(copies, &f.Copies[i])
 		}
 	}
