@@ -110,10 +110,12 @@ mutation ./internal/jobs 98 93
 # unnamed lived are killed since. fsx and disks raised on 2026-12-23 (DONE.md). view measured again on 466ce2be
 # (2026-12-24), 6 workers, 1 h 03, 98.88 % and 95.13 % (1,061 killed, 12 unnamed lived, 21 named, 56 not covered, 4 timed
 # out); its 12 unnamed lived and 38 of its not covered are killed since, each played by hand, which gives 98.4 % of
-# coverage: 99 and 97.
+# coverage: 99 and 97. catalog measured on the code of the same commit, 6 workers, 6 h 35 beside other runs, 99.05 % and
+# 94.79 % (2,700 killed, 26 unnamed lived, 2 named, 150 not covered, 4 timed out), margins 1 and 22; 17 of its unnamed
+# lived are killed since and one named, each played by hand, which leaves 8 and a margin of 19.
 mutation ./internal/fsx 98 89
 mutation ./internal/disks 99 96
-mutation ./internal/catalog 91 88
+mutation ./internal/catalog 99 94
 mutation ./internal/daemon 99 93
 mutation ./internal/view 99 97
 mutation ./internal/view/writer 99 91
