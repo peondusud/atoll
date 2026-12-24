@@ -105,6 +105,98 @@ func TestAJobCarriesARenameBackOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+func TestAJobCarriesBackOnlyARenameThatKeyedItsFolder(t *testing.T) {
+	type move struct{ from, to, u1, u2, state string }
+	for _, c := range []struct {
+		what  string
+		moves []move
+		want  bool
+	}{
+		{"under way", []move{{"U/x", "U/y", "5", "8", OpPlanned}}, true},
+		{"done", []move{{"U/x", "U/y", "5", "8", OpDone}}, false},
+		{"of another folder", []move{{"U/x", "U/y", "5", "7", OpDone}}, true},
+		{
+			"after one of another folder to the same names",
+			[]move{{"S/x", "R/x", "5", "7", OpDone}, {"R/x", "R/y", "5", "8", OpDone}, {"R", "S", "1", "2", OpDone}, {"S", "U", "1", "2", OpDone}},
+			false,
+		},
+	} {
+		b := newPropagationDB(t)
+		for i, m := range c.moves {
+			v := &ViewOp{Kind: ViewRename, Disk: "u1", Path: m.from, Path2: m.to, Folder: true, FileKey: m.u1, Holders: []string{"u1", "u2"}, AtNS: int64(10 + i)}
+			if err := BeginViewOp(t.Context(), b.sql(), v); err != nil {
+				t.Fatal(err)
+			}
+			for disk, key := range map[string]string{"u1": m.u1, "u2": m.u2} {
+				if err := KeyViewHolder(t.Context(), b.sql(), v.ID, disk, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if m.state == OpPlanned {
+				continue
+			}
+			if err := FinishViewOp(t.Context(), b.sql(), v, m.state, false, v.AtNS); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := ViewHoldsRename(t.Context(), b.sql(), "u2", "U/y", "U/x", "8", &ViewHold{Back: true, BackAt: map[string]string{"u1": "5", "u2": "8"}})
+		if err != nil || got != c.want {
+			t.Errorf("%s: held %v, %v; want %v", c.what, got, err, c.want)
+		}
+	}
+}
+
+func TestTheFileAnOperationPresentedIsAReplacementsAlone(t *testing.T) {
+	for _, c := range []struct {
+		kind      string
+		presented sql.NullInt64
+		want      string
+	}{
+		{ViewReplace, sql.NullInt64{Int64: 7, Valid: true}, "7"},
+		{ViewReplace, sql.NullInt64{Int64: 0, Valid: true}, "0"},
+		{ViewReplace, sql.NullInt64{}, "none"},
+		{ViewRename, sql.NullInt64{Int64: 7, Valid: true}, "none"},
+	} {
+		b := newPropagationDB(t)
+		v := &ViewOp{Kind: c.kind, Disk: "u1", Path: "a", Path2: "b", FileKey: "5", Presented: c.presented, AtNS: 10}
+		if c.kind == ViewReplace {
+			b.op(80, OpTrash, "b", "80/b")
+			v.OpID = 80
+		}
+		if err := BeginViewOp(t.Context(), b.sql(), v); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.text("SELECT COALESCE(CAST(presented_id AS TEXT), 'none') FROM view_ops"); got != c.want {
+			t.Errorf("%s of %v: %s, want %s", c.kind, c.presented, got, c.want)
+		}
+	}
+}
+
+func TestWhereAPartsFileIsNow(t *testing.T) {
+	folder := func(from, to string) viewStep { return viewStep{ViewRename, from, to, true, OpDone} }
+	file := func(from, to string) viewStep { return viewStep{ViewRename, from, to, false, OpDone} }
+	for _, c := range []struct {
+		what  string
+		steps []viewStep
+		want  string
+	}{
+		{"nothing since", nil, "F/a.!qB"},
+		{"renamed, then its folder", []viewStep{file("F/a.!qB", "F/a"), folder("F", "G")}, "G/a"},
+		{"another renamed", []viewStep{file("F/b", "F/c")}, "F/a.!qB"},
+		{"another put at its name, then renamed", []viewStep{file("F/b", "F/a.!qB"), file("F/a.!qB", "F/a")}, ""},
+		{"removed, then its name made again", []viewStep{{ViewUnlink, "F/a.!qB", "", false, OpDone}, {ViewCreate, "F/a.!qB", "", false, OpDone}}, ""},
+	} {
+		b := newPropagationDB(t)
+		part := b.viewOp(ViewCreate, "F/a.!qB", "", false, OpDone)
+		for _, s := range c.steps {
+			b.viewOp(s.kind, s.path, s.path2, s.folder, s.state)
+		}
+		if got, err := PartPathNow(t.Context(), b.sql(), part); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.what, got, err, c.want)
+		}
+	}
+}
+
 func TestTheChainOfAFoldersRename(t *testing.T) {
 	first := ViewOp{ID: 5, Kind: ViewRename, State: OpDone, Path: "D", Path2: "E", Folder: true}
 	for _, c := range []struct {
@@ -115,6 +207,7 @@ func TestTheChainOfAFoldersRename(t *testing.T) {
 	}{
 		{"alone", nil, "E", true},
 		{"carried on", []ViewOp{{Kind: ViewRename, State: OpDone, Path: "E", Path2: "F", Folder: true}}, "F", true},
+		{"written in, then carried on", []ViewOp{{Kind: ViewWrite, State: OpDone, Path: "E/x"}, {Kind: ViewRename, State: OpDone, Path: "E", Path2: "F", Folder: true}}, "F", true},
 		{"a file's rename from its end", []ViewOp{{Kind: ViewRename, State: OpDone, Path: "E", Path2: "F"}}, "E", false},
 		{"a rename under way from its end", []ViewOp{{Kind: ViewRename, State: OpPlanned, Path: "E", Path2: "F", Folder: true}}, "E", false},
 		{"a removal of its end", []ViewOp{{Kind: ViewRmdir, State: OpDone, Path: "E", Folder: true}}, "E", false},
@@ -386,6 +479,9 @@ func TestAMoveThatRemovesTheCopyAtItsPathDropsItsRow(t *testing.T) {
 		}
 		if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 'u1'"); (got == 0) != (state == OpDone) {
 			t.Errorf("%s: %d copies left on u1", state, got)
+		}
+		if got := b.text("SELECT state FROM view_ops WHERE kind = 'move'"); got != OpDone {
+			t.Errorf("%s: the move is %s", state, got)
 		}
 	}
 }
