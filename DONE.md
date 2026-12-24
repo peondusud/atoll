@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-24
+
+- **About 00:23 UTC**, flaw 172, "read first", a loss: with the SSD cache on, a file edited on the cache with its size and times kept, then renamed before a pass, was purged from the cache at the end of its residency with nothing having read the edit, and the data disks held the version before. A copy leaves the cache only once it was read since it last changed: the pass reads it first, and another version makes a conflict, both kept. The rule of v0.1.1 is the same (`conformance/models/README.md`). Its details are line 347 of `CONFIRM.md`.
+- **About 00:11 UTC**, flaw 170, "theirs": a folder a user removed and made again at the name of one Atoll had made for a replica was still recorded as Atoll's, and went once Atoll had sent its last copy to the trash. It turns to its user's as soon as its inode or its creation time is no longer the one recorded. Found by the trial port of the daemon; the code of v0.1.1 is the same, no file lost (`conformance/models/README.md`). Its details are line 346 of `CONFIRM.md`.
+- **About 00:11 UTC**, flaw 171, "no hash": a copy edited in place, renamed, then deleted through the view before anything read it again went to the trash with the hash of the version before, and `atoll trash restore --to` refused the edit, `io-error`, as if it was damaged. Such a copy goes with no hash now. Found by the trial port too; the code of v0.1.1 is the same, nothing lost.
+
 ## The maintainer's answers of 2026-12-23
 
 - **About 02:05 UTC**, "tout confirmer": the 61 lines the register held, 262 to 265 and 267 to 323, in a block (`git show dc89c2cc:CONFIRM.md`). The question named five to look at first: 262, the net that lets go of an operation of the view after 24 hours, with a warning of the log alone; 273, the column `view_ops.presented_id`; 280, a trash job held is reported `disk-unavailable`; 283, with `deletes.direct = "restore"`, a file whose last copy in sync is deleted takes back its version before; 304, the view answers `EROFS` to a file made at a name whose copies are on a disk missing.

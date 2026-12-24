@@ -128,7 +128,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "5f32be42b2cebbe25921a2e974236f8f932be169adc2401b763533723c189c93"
+      "sha256": "a9542be0b02d8db8fa14d5c47200e78970bb8f6dc5c63a95d034624bee6ce304"
     },
     {
       "section": "15.12",
@@ -153,12 +153,12 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "4bd419fd70b34b45a76fd9120b07b01c37311555f75cecc41a6ee2a71574c0c5"
+      "sha256": "e7af402bfaebd4df2a3e0e1a998b5827f1af40f51f537dc325067ef811918948"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "2ed2ccdfdba547951954b177b295b3041a445ccf70dd2f856545dff17e526f0d"
+      "sha256": "ae62f1ddb8bee375c34120fb257386842d5d94dcb3043755bddf469ab8b09aad"
     },
     {
       "section": "17.2",
@@ -188,7 +188,7 @@
     {
       "section": "19",
       "title": "## 19. SSD cache (phase 2b)",
-      "sha256": "7d1d9440235afa420d6656f477ac1cda50aed641946747ac21c259e3272d8d7a"
+      "sha256": "95c74094e9a608bd79efa6286d826236f1df19fadde420ae8bcdc7e599356e50"
     },
     {
       "section": "20",

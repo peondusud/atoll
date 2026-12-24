@@ -1318,6 +1318,42 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### Flaw 172, 2026-12-24: the SSD cache's transfer destroys an edit nothing read
+
+Found while the remedy of flaw 171 was built; the rule of v0.1.1 is the same. It needs the SSD cache.
+
+1. A subtitle is on the cache disk c and on both data disks, each copy read. On c its user corrects it in place, its size and modification time kept, and renames it before a pass sees either.
+2. The pass follows the name on the data disks. c's copy, whose change time moved, is no longer verified; nothing reads it.
+3. Its residency ends. The copies on the data disks are at its level and verified: c's copy is sent to the trash and purged at once. The correction is gone, and the disks hold the version before.
+
+The plan asked that the copies it leans on were read, and nothing of the one it destroys. The candidates: (a) **"read first"**, recommended: a copy leaves the cache only once read since it last changed, read by the pass otherwise, a conflict when it holds another version; (b) kept in the cache's trash for its retention; (c) a written limit.
+
+The remedy, (a), chosen by the maintainer on 2026-12-24. `Replication.tla`, the one model of the transfer, asks the same of the cache's copy now (`XCached`). None of its instances reaches a copy to read, as it renames no file and sets aside one it adopts: each instance with a cache disk was run once with that as an invariant, and passes. The tests are `internal/jobs/transferunread_test.go`, two vectors of `plan.json`, and the scenarios `cache-transfer-unread-edit.json` and `cache-transfer-unread-same.json`.
+
+### Flaw 170, 2026-12-24: a folder its user made again at the name of one of Atoll's is removed
+
+Found by the trial port of the daemon, which had nowhere to read whose such a folder is; the code of v0.1.1 is the same.
+
+1. Atoll makes folder B on t2 for a replica: `created_by = atoll`.
+2. On t2 the user removes B, makes it again and puts file y in it. The walk sees another inode, and the row takes it, `created_by` left as it was.
+3. y, replicated on t1, is deleted there. Atoll sends t2's copy to the trash, finds B empty and its own by the row, and removes it.
+
+A folder its user made goes, which §6.1 leaves to them. No file is lost. The candidates: (a) **"theirs"**, recommended: the row turns to `user` as soon as the inode or the creation time is no longer the one recorded; (b) a written limit.
+
+The remedy, (a), chosen by the maintainer on 2026-12-24. The record of a folder Atoll makes now takes its identity also where a row was left at its name: before, that row kept the old one until the next walk. No model holds who made a folder; the models that cite §15.10 are confirmed unchanged. The scenario is `daemon-own-folder-made-again.json`.
+
+### Flaw 171, 2026-12-24: an edit that nothing read goes to the trash with the hash of the version before
+
+Found by the trial port too; the code of v0.1.1 is the same.
+
+1. Film a is on t1 and t2, both read. On t2 it is edited in place, its size and modification time kept, and renamed to b. The pass follows the name on t1, and t2's copy, whose change time moved, is no longer verified.
+2. b is deleted through the view before anything reads that copy. The pass sends it to the trash with the hash of its file, the version before.
+3. `atoll trash restore b --to t1` copies the entry, reads the copy, finds another hash and refuses it, `io-error`: the edit reads as damaged, and it is intact. A restore on t2 itself works.
+
+The candidates: (a) **"no hash"**, recommended: a copy nothing read goes with none, as a stale one does; (b) read it before it goes, tens of gigabytes for a deletion; (c) a written limit.
+
+The remedy, (a), chosen by the maintainer on 2026-12-24. Of the copies Atoll sends to the trash with a hash, those a prune, a balance, a refused name or a rename left behind sends are verified by their own rules: only a deletion could send one that was not. The models that cite §17.1 are confirmed unchanged: an entry of theirs holds the version it is, and none records a hash apart from it. The scenario is `view-delete-unread-copy.json`.
+
 ### Flaw 169, 2026-12-23: a stale copy that waits is read for its file's hash, and makes a conflict
 
 Found by the trial port of the daemon, which had nowhere to read what `atoll scan --full` does of a `stale` copy; in v0.1.1 too.

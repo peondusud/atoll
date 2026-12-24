@@ -723,7 +723,7 @@ func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, pat
 }
 
 // writeEntries makes the entries of a disk match a walk. A folder Atoll created stays its own, as
-// only it may remove it (specs.md §6.1).
+// only it may remove it (specs.md §6.1), and another one made at its name since is its user's (§15.10).
 func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryRow, kept map[string]bool, names []string) error {
 	seen := make(map[string]bool, len(entries))
 	for p := range kept {
@@ -740,6 +740,8 @@ func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryR
 			INSERT INTO entries(lpath, lpath_key, disk_id, kind, mode, mtime_ns, target, created_by, file_key, btime_ns, size, uid, gid)
 			VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)
 			ON CONFLICT(lpath, disk_id) DO UPDATE SET
+				created_by = CASE WHEN entries.file_key IS excluded.file_key AND COALESCE(entries.btime_ns = excluded.btime_ns, 1)
+					THEN entries.created_by ELSE 'user' END,
 				kind = excluded.kind, mode = excluded.mode, mtime_ns = excluded.mtime_ns, target = excluded.target,
 				file_key = excluded.file_key, btime_ns = excluded.btime_ns, size = excluded.size, uid = excluded.uid, gid = excluded.gid`,
 			[]byte(e.Path), keyOf(e.Path), disk, e.Kind, e.Mode, e.MtimeNS, target, e.FileKey, e.BtimeNS, e.Size, e.UID, e.GID)

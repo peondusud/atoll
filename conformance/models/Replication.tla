@@ -1525,7 +1525,9 @@ CopyLost ==
 (* §19 The SSD cache's transfer (internal/jobs/transfer.go, trash.Session.Transfer): after the copies, each file that
    leaves the cache is planned again alone, from the catalog as it stands (watch.CacheTransfers): once the copies on
    data disks that count reach its level, each ok, verified since it last changed, at its path and on a disk online,
-   with no job and no pending copy, its copy on a cache disk, ok, at its path and on a disk online, gets a transfer.
+   with no job and no pending copy, its copy on a cache disk, ok, verified too, at its path and on a disk online, gets a
+   transfer. One not verified is read first (README.md, flaw 172, the maintainer's remedy of 2026-12-24), which no
+   instance here reaches: no file is renamed, and a copy adopted is set aside (XUnread).
    It waits while an operation of the view no pass has taken in touches its path (touchedByView). Under the file's lock,
    a user copy there hands its part to a copy on a data disk first, in one transaction (catalog.HandOver); then the copy
    goes to the cache's trash as surplus, a move checked against its row (§17.1), and is purged from there at once, a
@@ -1537,7 +1539,9 @@ Data == Disks \ CacheDisks
    that may go. *)
 XOk(f) == {d \in Data : crow[f][d].st = "ok"}
 XCounted(f) == {d \in XOk(f) : ~Aside(f, d)}
-XCached(f) == {c \in CacheDisks : crow[f][c].st = "ok" /\ crow[f][c].gone = "no" /\ cdisk[c] = "online"}
+XHere(f) == {c \in CacheDisks : crow[f][c].st = "ok" /\ crow[f][c].gone = "no" /\ cdisk[c] = "online"}
+XCached(f) == {c \in XHere(f) : crow[f][c].verified}
+XUnread(f) == {c \in XHere(f) \ XCached(f) : ~Aside(f, c)}
 XDue(f) ==
     /\ cfile[f].on /\ ~cfile[f].conflict /\ ~Leaving(f)
     /\ ~\E d \in Disks : crow[f][d].st = "pending" \/ rjob[f][d].on

@@ -1248,8 +1248,8 @@ func (p *planner) mirrorCopy(f *planFile, jobs []Job) ([]Job, error) {
 
 // transfers gives each copy of a file leaving the SSD cache its transfer job (specs.md §19), once the copies that count
 // reach its level and can be leaned on: each ok, verified, at its path, on a disk online, standby or readonly, with no
-// job and no pending copy. A copy on a cache disk goes when it is ok or surplus, at its path, on a disk online or
-// standby; by position.
+// job and no pending copy. A copy on a cache disk goes when it is ok or surplus, verified, at its path, on a disk
+// online or standby; by position.
 func (p *planner) transfers(f *planFile, jobs []Job) []Job {
 	if f.jobs > 0 || f.pending > 0 || len(f.counted) < f.level() {
 		return jobs
@@ -1263,7 +1263,7 @@ func (p *planner) transfers(f *planFile, jobs []Job) []Job {
 			return jobs
 		}
 		// A copy set aside never goes: it may hold another version than those its file's level leans on (adopted-pending).
-		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Aside && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
+		if d.Role == RoleCache && (c.State == CopyOK || c.State == CopySurplus) && !c.Unverified && !c.Aside && !c.Away && c.OldPath == "" && up && !leftAsItIs(f, c, d) {
 			from = append(from, d)
 		}
 	}
