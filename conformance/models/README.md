@@ -1330,6 +1330,8 @@ For a new file made at that name, flaw 167's remedy reads the copies itself. The
 
 The remedy, (a), chosen by the maintainer on 2026-12-24. `Folders.tla`, the one model a user's move onto a held name is in, leaves out a holder that gives way, as its comment says (`NoHolderMoves`), and holds no read: confirmed unchanged. The tests are the vectors of `propagation.json` that name it, two of them flaw 99's whose decisions change, and the scenario `daemon-rival-joins-holder.json`.
 
+A copy at the name that cannot be read puts its file in conflict, as any read of it would (specs.md §16): the copy behind stays, the only one whose bytes can be read, and the passes rest (`internal/jobs/readholder_test.go`).
+
 The same reading comes before a file moved to several names joins one that would give way there (flaw 127). The limit of observation 25 is narrower for it: of three files moved directly onto one another's names, one waits no more for a name whose holder is there too, once that one is read, as `daemon-rename-overwritten-behind.json` shows.
 
 ### Two gaps of flaw 141's remedy, 2026-12-24: the models confirmed unchanged
