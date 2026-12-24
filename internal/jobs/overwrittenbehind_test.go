@@ -37,18 +37,19 @@ func TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk(t *testing.T) {
 						t.Errorf("the last pass does %+v", o)
 					}
 				}
-				for _, film := range []string{"film b", "film g", "film h"} {
-					n := 0
-					for _, id := range b.ids() {
-						for _, name := range []string{b1, g1, h1} {
-							if b.readMedia(id, name) == film {
-								n++
-							}
-						}
+				for at, want := range map[string]string{
+					"t2 " + h1: "film g", "t3 " + h1: "film g",
+					"t1 " + g1: "film b", "t2 " + g1: "film h",
+				} {
+					if got := b.readMedia(at[:2], at[3:]); got != want {
+						t.Errorf("%s holds %q, want %q: %s", at, got, want, b.filesLine())
 					}
-					if n < 2 {
-						t.Errorf("%s has %d copies: %s", film, n, b.filesLine())
-					}
+				}
+				if state := b.text("SELECT state FROM files WHERE lpath = CAST('" + g1 + "' AS BLOB)"); state != "conflict" {
+					t.Errorf("the two films at the name are %s: %s", state, b.filesLine())
+				}
+				if n, m := inTrash(b, b1, "deleted"), inTrash(b, h1, "renamed"); n != 1 || m != 1 {
+					t.Errorf("the trash holds %d second copies of film b and %d of film h, want one of each", n, m)
 				}
 			})
 		}
