@@ -4,6 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The maintainer's answers of 2026-12-24
 
+- **About 13:32 UTC**, pull request #45 is merged by Claude, its CI green on its last commit: `6b6387dd`.
 - **About 00:50 UTC**, flaw 173, "read first": a film moved on one disk onto the name another film's rename is still to take there waited, `path-taken`, hidden by Atoll's own view and with no replica, until a scrub or a full scan read the other's copy at that name. The pass reads it itself now, as for a new file made there (flaw 167), and the two are in conflict at the name two passes later, both kept (`conformance/models/README.md`).
 - **About 00:50 UTC**, the register's lines 345 to 348 confirmed in a block (`git show 19c74318:CONFIRM.md`): what wakes the daemon at the end of a missing disk's grace, whose a folder is once a backup of a disk is restored, the read of a film only renamed on the SSD cache, and a dry run outside `[replication].window`.
 - **About 00:23 UTC**, flaw 172, "read first", a loss: with the SSD cache on, a file edited on the cache with its size and times kept, then renamed before a pass, was purged from the cache at the end of its residency with nothing having read the edit, and the data disks held the version before. A copy leaves the cache only once it was read since it last changed: the pass reads it first, and another version makes a conflict, both kept. The rule of v0.1.1 is the same (`conformance/models/README.md`). Its details are line 347 of `CONFIRM.md`.
