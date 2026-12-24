@@ -6,7 +6,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 - **Branches.** Pull request #45, a draft, holds flaws 164 to 167 with the gaps found beside them, the tests of `catalog`, `cmd/atoll`, `disks` and `fsx`, and items 1 to 3 of phase 2c. `origin/beta` is `5a95bf9e`; its CI passed but for `qemu-part (mainline)`, one test of ours too strict about which pass finds a disk gone, corrected since. `origin/main` is `20f98780`, whose CI run was cancelled by its `cover` job alone, cut at 45 minutes, no test failing (`fa26efc4` splits those tests): the next push to `main` or a dispatch must pass before a release tag.
 - **The next push**: what `beta` holds past it (the model of flaw 167, the documents' gaps, flaw 168, the corrected test), once the full local check passes on it, the loop-device tests in qemu included. That check runs on `3046236c`. The pull request leaves its draft once the CI is green on its last commit; its merge is the maintainer's word.
-- **The trial port** (phase 2c, item 4) passes the 269 scenarios of renames and deletions, written from the documents alone. It has written 23 gaps so far (`GAPS.md`, a copy in `bin/port/`): each is being checked against the code, then closed in the documents. The first ones checked turned up flaws 169 to 172, fixed since.
+- **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, and the ones checked first turned up flaws 169 to 172, fixed since (DONE.md, 2026-12-24).
 - **The mutants of `catalog`**: the run was cut by a restart with 1,606 killed and 10 living of 1,853, 237 of them in functions its own tests did not reach. `internal/catalog/rowrules_test.go` reaches them; the whole package is being measured again, then its floor goes up. `cmd/atoll` and `view` come next.
 - **Flaws 109 to 172 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172): reasons for a `v0.1.2`.
 - **Observation 25**: a limit (specs.md §15.12); what it still covers is there.
@@ -55,6 +55,6 @@ Each needs the maintainer, his machine or his go-ahead.
 
 ## Phase 2c: before the Rust rewrite
 
-What the maintainer named phase 2c on 2026-12-23, in the pull request after #44. Three of its four items are done (`DONE.md`, 2026-12-23); one is left:
+What the maintainer named phase 2c on 2026-12-23, in the pull request after #44. Its four items are done (`DONE.md`, 2026-12-23 and 2026-12-24); left beside them:
 
-- Judge a port written from the documents alone on the scenarios of renames and deletions, which needs a port of the daemon.
+- **What no scenario shows a pass do**, as the trial port told, so that nothing but vectors would judge it in the Rust version: `deletes.direct = "restore"` making a copy again; rivals for one name, a holder that gives way, and a new file at the name of a copy behind (flaws 98, 99 and 167); a file moved to several names none of which frees (flaw 127); a folder renamed onto the old name another disk's folder leaves (flaw 52); a copy with no room.

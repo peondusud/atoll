@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "f5efd6102f31156f621d733c1124acdebbf6505612def279bd1f7c8ee8632e1d"
+      "sha256": "38c092402938c31bc4c64f1cf3b27f1002a3baf88e20b80bfe6bc604949afd5a"
     },
     {
       "section": "10",
@@ -68,12 +68,12 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "aa47b2a0d46d46b3e4dea7668f3e056e9a3c6ca32713139567bb2add28fba9f6"
+      "sha256": "2f4b0c64c19e7226a7a4ffd84c7a0376c0f307786725475ac67e06e192bc1a82"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "ec7a99aa55ccce1b0ad99fc47fda25f1d54c635af1d87e55564cf0f886376f87"
+      "sha256": "59c0c03cb1f39fceeb07bc5f7dcd05aac6b11626c57f27e5295695f852ad47ba"
     },
     {
       "section": "14.2",
@@ -113,7 +113,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "87cf4b1c90b44e4c9ebc4f7641f577a8cd847579cec870df55094632b4c05ba6"
+      "sha256": "d5671f18e074a8dbbf5057e6ed065a46abac0f5c3f25b75523128652496490dc"
     },
     {
       "section": "15.7",
@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "a9542be0b02d8db8fa14d5c47200e78970bb8f6dc5c63a95d034624bee6ce304"
+      "sha256": "24eac37b2688ac58c61334e6e1a1714bb68ec1ab95cfa3fec346e099ad625b38"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "ce42533ff957490b30213f13fe0d40b153f2a08df55dd824fb740e3b71148e75"
+      "sha256": "e34500e21a757705af4aa49427390355cf53c3b5f445bbb97246d1601d160604"
     },
     {
       "section": "15.13",

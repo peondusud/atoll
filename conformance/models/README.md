@@ -1318,6 +1318,10 @@ Found by the random test of the passes, seed 407827; in v0.1.1 too. Direct moves
 
 Nothing is lost while t3 holds. The candidates: (a) **"gone from the disk"**, recommended, as flaw 146's remedy: a copy behind that another file's copy, moved there, overwrote, and that its disk's walk found nowhere else, leaves that disk's catalog; no deletion is taken anywhere, and the replica is made again in the same pass; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-23 (about 14:12 UTC), in specs.md §15.12 and in the code: `jobs.pass.forgetReplaced`. Film b still waits, as observation 25 has it. Choices of implementation (`CONFIRM.md`, line 330). `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` (`internal/jobs/overwrittenbehind_test.go`) and the scenario `daemon-rename-overwritten-behind.json` failed before.
 
+### The trial port's gaps, 2026-12-24: the models confirmed unchanged
+
+The trial port of the daemon (phase 2c, item 4) named what specs.md left out of its §9, §14.1, §15.6, §15.10 and §15.12, which say it now. No rule changed: each sentence says what the code did already. What a model holds of them agrees: in `Guards.tla`, an event counts while it is less than its window old (`DelCount`), and a reject lets go of what the disk it answers for asked. The others, what a report lists and counts, which row a file made anew takes its first time from, are below what the models tell apart.
+
 ### Flaw 172, 2026-12-24: the SSD cache's transfer destroys an edit nothing read
 
 Found while the remedy of flaw 171 was built; the rule of v0.1.1 is the same. It needs the SSD cache.
