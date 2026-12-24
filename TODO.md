@@ -2,7 +2,7 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-24, about 13:35 UTC)
+## Where things stand (2026-12-24, about 14:50 UTC)
 
 - **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 13:32 UTC: `origin/main` is `6b6387dd`, the tree of `origin/beta`, `466ce2be`, whose CI passed whole twice; the CI of the merge itself runs, and must pass before a release tag. `beta` holds tests, gates and documents past it, not pushed: they take a full local check, once the soak is over, then the next pull request, a draft.
 - **The 24 h soak** runs on `466ce2be` since 06:46 UTC (container `soak-24h`, `bin/soak6/`), to end on 25 December at about 06:50: nothing heavy runs beside it. `v0.1.2` needs it.
@@ -13,7 +13,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 483236, is fixed or was the test's own fault; the last 12,800, from 485600 to 498399, found nothing. The next starts at 498400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: lines 349 to 351 of `CONFIRM.md`; the tag `v0.1.2`, his to say, after a 24 h soak.
+- **Waiting for the maintainer**: the tag `v0.1.2`, his to say, after a 24 h soak.
 
 ## Models (TLA+)
 

@@ -4,6 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The maintainer's answers of 2026-12-24
 
+- **About 14:46 UTC**, the register's lines 349 to 351 confirmed in a block (`git show c888463f:CONFIRM.md`): the pass's own reading for a file moved to several names, a deletion through the view that stands while the disk it was made on is away, and a file saved, then renamed onto another through the view, which keeps that name.
 - **About 13:32 UTC**, pull request #45 is merged by Claude, its CI green on its last commit: `6b6387dd`.
 - **About 00:50 UTC**, flaw 173, "read first": a film moved on one disk onto the name another film's rename is still to take there waited, `path-taken`, hidden by Atoll's own view and with no replica, until a scrub or a full scan read the other's copy at that name. The pass reads it itself now, as for a new file made there (flaw 167), and the two are in conflict at the name two passes later, both kept (`conformance/models/README.md`).
 - **About 00:50 UTC**, the register's lines 345 to 348 confirmed in a block (`git show 19c74318:CONFIRM.md`): what wakes the daemon at the end of a missing disk's grace, whose a folder is once a backup of a disk is restored, the read of a film only renamed on the SSD cache, and a dry run outside `[replication].window`.
