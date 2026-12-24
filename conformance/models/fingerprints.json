@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "520aee909b5c0f2d420bda48baa39dd59a9a3d16df3eb0a5492cce2b68f925fc"
+      "sha256": "38c092402938c31bc4c64f1cf3b27f1002a3baf88e20b80bfe6bc604949afd5a"
     },
     {
       "section": "10",
@@ -53,7 +53,7 @@
     {
       "section": "12.4",
       "title": "### 12.4 Placement",
-      "sha256": "2ed568cff08975c7948b35e3682772296f2c44d9dbe801f0b0c804be9e18fcd7"
+      "sha256": "86af7d3c12ccc74ef5cb1c63f02815f5f1aad8a885f36ee0158079a16e33975c"
     },
     {
       "section": "13.3",
@@ -68,12 +68,12 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "aa47b2a0d46d46b3e4dea7668f3e056e9a3c6ca32713139567bb2add28fba9f6"
+      "sha256": "2f4b0c64c19e7226a7a4ffd84c7a0376c0f307786725475ac67e06e192bc1a82"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "ec7a99aa55ccce1b0ad99fc47fda25f1d54c635af1d87e55564cf0f886376f87"
+      "sha256": "59c0c03cb1f39fceeb07bc5f7dcd05aac6b11626c57f27e5295695f852ad47ba"
     },
     {
       "section": "14.2",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "e7a10670585bc6274f1aadbb42338b1922c692985492f8a6e7f2c5d57bb70e9e"
+      "sha256": "6d884a9e03d1114a885a86667bc80fd237ed14a25a7ecf8b6ca050abdc536bf9"
     },
     {
       "section": "15.5",
@@ -113,7 +113,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "87cf4b1c90b44e4c9ebc4f7641f577a8cd847579cec870df55094632b4c05ba6"
+      "sha256": "d5671f18e074a8dbbf5057e6ed065a46abac0f5c3f25b75523128652496490dc"
     },
     {
       "section": "15.7",
@@ -128,17 +128,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "bb53e24b7b7866b4e1a95226b2ffab9efd36da941ff167b81b60ff8f04515fdf"
+      "sha256": "24eac37b2688ac58c61334e6e1a1714bb68ec1ab95cfa3fec346e099ad625b38"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "32ee9f3e711b342362a5087236942c097a56c2fddc459349b62263ad8bd247f2"
+      "sha256": "1e18488c68d2fa7ad8d0dfffcdab9a5a6157fc4ef7046b2c2842989ff5370290"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "089926cccf35c4f32ae87f688d392700d3e05c72089844fe8e87dff365d77292"
+      "sha256": "17593d912ff5e3ed0690cfbbcca1e68ae2bbfc27b83edf1bef58464bf7e7708d"
     },
     {
       "section": "16",
@@ -153,12 +153,12 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "4bd419fd70b34b45a76fd9120b07b01c37311555f75cecc41a6ee2a71574c0c5"
+      "sha256": "e7af402bfaebd4df2a3e0e1a998b5827f1af40f51f537dc325067ef811918948"
     },
     {
       "section": "17.1",
       "title": "### 17.1 Sending a copy to the trash",
-      "sha256": "2ed2ccdfdba547951954b177b295b3041a445ccf70dd2f856545dff17e526f0d"
+      "sha256": "ae62f1ddb8bee375c34120fb257386842d5d94dcb3043755bddf469ab8b09aad"
     },
     {
       "section": "17.2",
@@ -183,12 +183,12 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "93b0f6d1301e8bfe9dc2b4f1dd71f9a15d724643edbec1af387598873d015e7d"
+      "sha256": "07cd1ccf5a6a75a354835db4a5aef0e0dcc69e59d637d7c3a6f981dc39275b33"
     },
     {
       "section": "19",
       "title": "## 19. SSD cache (phase 2b)",
-      "sha256": "7d1d9440235afa420d6656f477ac1cda50aed641946747ac21c259e3272d8d7a"
+      "sha256": "95c74094e9a608bd79efa6286d826236f1df19fadde420ae8bcdc7e599356e50"
     },
     {
       "section": "20",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "18b87aa8632c816d7cbd234fd3d6716385862f01d7c595a8a0cbaa733973d1b6"
+      "sha256": "f5ebeb804d577dceaedca4f37596802a73736bc1082f0e513eb6050928b51ed1"
     },
     {
       "section": "22",

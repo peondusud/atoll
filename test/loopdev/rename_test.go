@@ -14,27 +14,20 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/watch"
 )
 
 // passBench is a pool of two real filesystems: an ext4 disk, and the driver under test, with a debounce
 // short enough to wait for.
 type passBench struct {
-	t      *testing.T
-	db     *sql.DB
-	config *config.Config
-	// configText is what config was read from.
+	t          *testing.T
+	db         *sql.DB
+	file       string
 	configText string
 	catalog    string
 	keep       string
 	at         string
-	machine    disks.Machine
+	disks      []poolDisk
+	env        []string
 }
 
 const shortDebounce = 1100 * time.Millisecond
@@ -56,7 +49,7 @@ func newPassBenchWith(t *testing.T, v *volume, at, more string) *passBench {
 // newPassBenchGuarded is newPassBenchWith with guards of its own in place of benchGuards.
 func newPassBenchGuarded(t *testing.T, v *volume, at, guards, more string) *passBench {
 	t.Helper()
-	return newPassBenchKept(t, newVolume(t, names.Ext4), v, at, guards, more)
+	return newPassBenchKept(t, newVolume(t, fsExt4), v, at, guards, more)
 }
 
 // newPassBenchKept is newPassBenchGuarded with a volume of the caller's for the disk k.
@@ -69,59 +62,48 @@ func newPassBenchKept(t *testing.T, kept, v *volume, at, guards, more string) *p
 			t.Fatal(err)
 		}
 	}
-	dir := t.TempDir()
-	file := filepath.Join(dir, "catalog.db")
-	text := fmt.Sprintf("pool_id = \"p\"\ncatalog = %q\n[view]\nmount = %q\n", file, filepath.Join(dir, "pool")) +
+	text := fmt.Sprintf("[view]\nmount = %q\n", filepath.Join(t.TempDir(), "pool")) +
 		fmt.Sprintf("[[disk]]\nid = \"k\"\nuuid = %q\nmount = %q\nfs = %q\n", kept.uuid, keep, kept.fs) +
 		fmt.Sprintf("[[disk]]\nid = \"v\"\nuuid = %q\nmount = %q\nfs = %q\n", v.uuid, at, v.fs) +
 		guards + more
-	c, err := config.Parse([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := catalog.Create(t.Context(), file, "p"); err != nil {
-		t.Fatal(err)
-	}
-	db, err := catalog.OpenPool(t.Context(), file, "p")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	machine, err := disks.NewMachine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &passBench{t: t, db: db, config: c, configText: text, catalog: file, keep: keep, at: at, machine: machine}
+	file, db := newCatalog(t, text)
+	return &passBench{t: t, db: db, file: file, configText: text, catalog: filepath.Join(filepath.Dir(file), "catalog.db"), keep: keep, at: at,
+		disks: []poolDisk{{"k", kept.uuid, keep, kept.fs}, {"v", v.uuid, at, v.fs}}}
 }
 
-// reconfigure reads the bench's configuration again with more, as whole tables it does not have yet.
-func (b *passBench) reconfigure(more string) *config.Config {
+func (b *passBench) reconfigure(more string) {
 	b.t.Helper()
-	c, err := config.Parse([]byte(b.configText + more))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	return c
-}
-
-func (b *passBench) scan(full bool) {
-	b.t.Helper()
-	if _, err := watch.Scan(b.t.Context(), b.db, b.config, b.machine, watch.Options{Full: full}); err != nil {
+	text := fmt.Sprintf("pool_id = \"p\"\ncatalog = %q\n", b.catalog) + b.configText + more
+	if err := os.WriteFile(b.file, []byte(text), 0o600); err != nil {
 		b.t.Fatal(err)
 	}
 }
 
-func (b *passBench) pass() *jobs.Outcome {
+func (b *passBench) configure(text string) {
 	b.t.Helper()
-	out, err := jobs.Run(b.t.Context(), b.db, b.config, b.machine, true)
-	if err != nil {
-		b.t.Fatal(err)
+	b.configText = text
+	b.reconfigure("")
+}
+
+func (b *passBench) scan(full bool) scanOutcome {
+	b.t.Helper()
+	args := []string{"scan"}
+	if full {
+		args = append(args, "--full")
 	}
+	out, _ := readJSON[scanOutcome](b.t, b.file, []int{exitDone, exitPartial}, args...)
 	return out
 }
 
+func (b *passBench) pass() *passOutcome {
+	b.t.Helper()
+	out, code := readJSON[passOutcome](b.t, b.file, []int{exitDone, exitHeld, exitPartial}, "daemon", "--until-idle")
+	out.Partial, out.Held = code == exitPartial, code == exitHeld
+	return &out
+}
+
 // settle looks, lets the debounce go by, and looks again.
-func (b *passBench) settle() *jobs.Outcome {
+func (b *passBench) settle() *passOutcome {
 	b.t.Helper()
 	b.pass()
 	time.Sleep(shortDebounce)
@@ -217,11 +199,11 @@ func TestRenamesOnEachDriver(t *testing.T) {
 				t.Fatalf("partial: %+v", out)
 			}
 			for _, op := range out.Operations {
-				if op.Outcome != jobs.OutcomeRenamed {
+				if op.Outcome != outcomeRenamed {
 					t.Errorf("%+v", op)
 				}
 			}
-			folder := slices.ContainsFunc(out.Operations, func(op jobs.Operation) bool { return op.Kind == jobs.KindFolder && op.Path == "d" && op.To == "e" })
+			folder := slices.ContainsFunc(out.Operations, func(op passOperation) bool { return op.Kind == kindFolder && op.Path == "d" && op.To == "e" })
 			if !folder {
 				t.Errorf("no folder operation: %+v", out.Operations)
 			}
@@ -321,10 +303,7 @@ func TestDeletionsOnEachDriver(t *testing.T) {
 				t.Fatalf("partial: %+v", out)
 			}
 			dropCaches(t)
-			entries, err := catalog.TrashEntries(t.Context(), b.db)
-			if err != nil {
-				t.Fatal(err)
-			}
+			entries := b.trashEntries()
 			if len(entries) != 2 {
 				t.Fatalf("%d entries", len(entries))
 			}
@@ -367,16 +346,13 @@ func TestADeviceThatFailsDuringARename(t *testing.T) {
 					rename(t, b.keep, "a", to)
 					b.pass()
 					time.Sleep(shortDebounce)
-					real := b.machine
-					b.machine = &failingAt{Machine: real, point: point, fire: func() { m.fail(t) }}
-					out := b.pass()
+					out := b.passStaged(stage{StopAt: point}, func() { m.fail(t) })
 					t.Logf("while it was dead: %+v", out.Operations)
 					state := b.text("SELECT COALESCE(max(state), '') FROM ops WHERE kind = 'rename'")
 					if state == "done" && point == "journaled" {
 						t.Error("done, with the device dead before the move")
 					}
 					bringBack(t, m, tc.driver, at, options)
-					b.machine = real
 					after := b.settle()
 					dropCaches(t)
 					source, target := filepath.Join(at, "media", "a"), filepath.Join(at, "media", filepath.FromSlash(to))
@@ -395,7 +371,7 @@ func TestADeviceThatFailsDuringARename(t *testing.T) {
 
 // renameLeft requires what a rename that a device failure interrupted must leave once it is resolved: the
 // file at its target, nothing at its source, and nothing planned or behind.
-func renameLeft(t *testing.T, b *passBench, after *jobs.Outcome, source, target string) {
+func renameLeft(t *testing.T, b *passBench, after *passOutcome, source, target string) {
 	t.Helper()
 	if got := b.text("SELECT count(*) FROM ops WHERE state = 'planned'"); got != "0" {
 		t.Errorf("%s operations left planned: %+v", got, after)
@@ -461,16 +437,13 @@ func TestADeviceThatFailsDuringAFolderRename(t *testing.T) {
 				}
 				b.pass()
 				time.Sleep(shortDebounce)
-				real := b.machine
-				b.machine = &failingAt{Machine: real, point: point, fire: func() { m.fail(t) }}
-				out := b.pass()
+				out := b.passStaged(stage{StopAt: point}, func() { m.fail(t) })
 				t.Logf("while it was dead: %+v", out.Operations)
 				state := b.text("SELECT COALESCE(max(state), '') FROM ops WHERE kind = 'rename'")
 				if state == "done" && point == "journaled" {
 					t.Error("done, with the device dead before the move")
 				}
 				bringBack(t, m, tc.driver, at, options)
-				b.machine = real
 				after := b.settle()
 				dropCaches(t)
 				old, renamed := filepath.Join(at, "media", "d"), filepath.Join(at, "media", "e")

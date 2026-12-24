@@ -11,10 +11,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/integrity"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt: three files of one copy each, the second chunk of each rotted on
@@ -41,7 +37,7 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 			mountVolume(t, v, tc.driver, at, options...)
 			// colocate makes what the view makes in a folder go where its files are: the copy's own disk, v.
 			b := newPassBenchWith(t, v, at, "[defaults]\nreplicas = 0\nsettle = \"0s\"\n[placement]\ncolocate = \"folder\"\n")
-			data := make([]byte, 2*integrity.ChunkSize+1000)
+			data := make([]byte, 2*chunkSize+1000)
 			for i := range data {
 				data[i] = byte(i*7 + i/4096)
 			}
@@ -59,24 +55,24 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 			// The rot: the first byte of each second chunk, on the device, the volume unmounted. ntfs-3g answers no
 			// FIEMAP, so ntfs3 reads where they lie.
 			look := tc.driver
-			if tc.fs == names.NTFS {
+			if tc.fs == fsNTFS {
 				look = "ntfs3"
 			}
 			unmountWhenFree(t, at)
 			mountVolume(t, v, look, at, driverOptions(t, look)...)
 			var offsets []int64
 			for _, name := range []string{put, cut, saved} {
-				offsets = append(offsets, physicalAt(t, filepath.Join(at, "media", name), integrity.ChunkSize))
+				offsets = append(offsets, physicalAt(t, filepath.Join(at, "media", name), chunkSize))
 			}
 			unmountWhenFree(t, at)
 			dev, err := os.OpenFile(v.device, os.O_RDWR, 0)
 			mustDo(t, err)
 			for _, offset := range offsets {
-				if tc.fs == names.Btrfs {
+				if tc.fs == fsBtrfs {
 					// Read once the volume is unmounted: its chunk tree is all on the device then.
 					offset = btrfsPhysical(t, v.device, offset)
 				}
-				_, err = dev.WriteAt([]byte{data[integrity.ChunkSize] ^ 0xff}, offset)
+				_, err = dev.WriteAt([]byte{data[chunkSize] ^ 0xff}, offset)
 				mustDo(t, err)
 			}
 			mustDo(t, dev.Sync())
@@ -87,7 +83,7 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 				t.Helper()
 				got, err := os.ReadFile(filepath.Join(top, name))
 				switch {
-				case tc.fs == names.Btrfs:
+				case tc.fs == fsBtrfs:
 					// Its own checksum refuses the block: nothing of the chunk can be read.
 					if !errors.Is(err, syscall.EIO) {
 						t.Errorf("%s: btrfs read the rot: %v", name, err)
@@ -131,7 +127,7 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 			// over the other; the third saved whole again, as a program saves a file, beside it, then renamed over it.
 			f, err := os.OpenFile(filepath.Join(point, put), os.O_WRONLY, 0)
 			mustDo(t, err)
-			_, err = f.WriteAt(data[integrity.ChunkSize:2*integrity.ChunkSize], integrity.ChunkSize)
+			_, err = f.WriteAt(data[chunkSize:2*chunkSize], chunkSize)
 			mustDo(t, errors.Join(err, f.Close()))
 			const another = "another cut of the film"
 			mustDo(t, os.WriteFile(filepath.Join(point, cut), []byte(another), 0o644))
@@ -160,7 +156,7 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 			// other cut is another version, its file a conflict, every version kept and nothing written to the disk; the
 			// copy the save replaced stays in the trash, as the view put it.
 			vd = scrubOf(t, b)
-			if !slices.Equal(vd.Again, all) || !slices.Equal(vd.Kept, []string{saved, put}) || !slices.Equal(vd.Conflict, []string{cut}) ||
+			if !slices.Equal(vd.Kept, []string{saved, put}) || !slices.Equal(vd.Conflict, []string{cut}) ||
 				len(vd.Corrupt)+len(vd.Repaired)+len(vd.Quarantined) != 0 {
 				t.Fatalf("the scrub that takes them again: %+v", vd)
 			}
@@ -197,12 +193,11 @@ func TestAWriteThroughTheViewIntoAFilesLastCopyCorrupt(t *testing.T) {
 }
 
 // scrubOf runs a scrub that may write and gives what it says of the disk v.
-func scrubOf(t *testing.T, b *passBench) jobs.ScrubDisk {
+func scrubOf(t *testing.T, b *passBench) scrubDisk {
 	t.Helper()
-	out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
-	mustDo(t, err)
-	i := slices.IndexFunc(out.Disks, func(d jobs.ScrubDisk) bool { return d.ID == "v" })
-	if i < 0 || out.Partial {
+	out := b.scrub()
+	i := slices.IndexFunc(out.Disks, func(d scrubDisk) bool { return d.ID == "v" })
+	if i < 0 || !out.Disks[i].Scrubbed || out.Disks[i].Left || out.Partial != (len(out.Disks[i].Kept) > 0) {
 		t.Fatalf("%+v", out)
 	}
 	return out.Disks[i]

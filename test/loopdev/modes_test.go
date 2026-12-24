@@ -6,9 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/view"
 )
 
 // TestBranchModes: mergerfs takes at runtime the modes a draining and a failed disk get, NC and RO, and keeps them:
@@ -20,7 +17,7 @@ import (
 func TestBranchModes(t *testing.T) {
 	needRoot(t)
 	needMergerfs(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBench(t, v, at)
@@ -32,8 +29,8 @@ func TestBranchModes(t *testing.T) {
 	third := filepath.Join(t.TempDir(), "third")
 	mustDo(t, os.MkdirAll(third, 0o755))
 	want := keep + "=NC:" + third + "=RW,1M:" + other + "=RO"
-	mustDo(t, view.WriteBranches(pool, want))
-	got, err := view.ReadBranches(pool)
+	mustDo(t, writeBranches(pool, want))
+	got, err := readBranches(pool)
 	mustDo(t, err)
 	if got != want {
 		t.Errorf("branches %q, want %q", got, want)

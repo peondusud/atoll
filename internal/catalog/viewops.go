@@ -363,7 +363,7 @@ func viewAt(ctx context.Context, tx *sql.Tx, path, query string, args ...any) (b
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
+	below := pathAtOrBelow
 	for rows.Next() {
 		var lpath, lpath2 []byte
 		if err := rows.Scan(&lpath, &lpath2); err != nil {
@@ -535,9 +535,7 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, disk, path, target, key st
 				continue
 			}
 			if c := ViewChainOf(all, v); c.Whole && c.From == path && c.End == target {
-				if !chained || v.ID < start {
-					start = v.ID
-				}
+				start = cmp.Or(start, v.ID)
 				same, chained = max(same, c.Last), true
 				steps = append(steps, c.Steps...)
 			}
@@ -583,7 +581,7 @@ func viewHoldsRename(ctx context.Context, tx *sql.Tx, disk, path, target, key st
 			}
 		}
 	}
-	below := func(p, at string) bool { return p == at || strings.HasPrefix(p, at+"/") }
+	below := pathAtOrBelow
 	made := false
 	for _, o := range list {
 		if slices.Contains(carried, o.id) {
@@ -949,7 +947,7 @@ func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
 			continue
 		}
 		list[at].Holders = append(list[at].Holders, disk)
-		if key.Valid && key.String != "" {
+		if key.String != "" {
 			if list[at].HolderKeys == nil {
 				list[at].HolderKeys = map[string]string{}
 			}
@@ -969,8 +967,7 @@ func TakeViewOps(ctx context.Context, db *sql.DB, ids []int64, nowNS int64) erro
 	}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		for chunk := range slices.Chunk(ids, 500) {
-			args := make([]any, 0, len(chunk)+1)
-			args = append(args, nowNS)
+			args := []any{nowNS}
 			for _, id := range chunk {
 				args = append(args, id)
 			}

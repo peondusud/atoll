@@ -4,18 +4,13 @@ package loopdev
 
 import (
 	"encoding/hex"
-	"errors"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestTheTimePrecisionOfEachFilesystem: the head of what mkfs makes says how finely its driver holds a time, and the
@@ -25,38 +20,40 @@ func TestTheTimePrecisionOfEachFilesystem(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name, driver string
-		fs           names.Filesystem
+		fs           fsKind
 		mkfs         []string
 		want         int64
 		ext4         string // the revision at 1100 and the inode size at 1112, in hexadecimal
 	}{
-		{"ext4", "", names.Ext4, nil, 1, "01000000 0001"},
-		{"ext4 with 128-byte inodes", "", names.Ext4, []string{"-I", "128"}, 1_000_000_000, "01000000 8000"},
-		{"xfs", "", names.XFS, nil, 1, ""},
-		{"btrfs", "", names.Btrfs, nil, 1, ""},
-		{"ntfs3", "ntfs3", names.NTFS, nil, 100, ""},
-		{"ntfs", "ntfs", names.NTFS, nil, 100, ""},
-		{"ntfs-3g", "ntfs-3g", names.NTFS, nil, 100, ""},
-		{"lowntfs-3g", "lowntfs-3g", names.NTFS, nil, 100, ""},
+		{"ext4", "", fsExt4, nil, 1, "01000000 0001"},
+		{"ext4 with 128-byte inodes", "", fsExt4, []string{"-I", "128"}, 1_000_000_000, "01000000 8000"},
+		{"xfs", "", fsXFS, nil, 1, ""},
+		{"btrfs", "", fsBtrfs, nil, 1, ""},
+		{"ntfs3", "ntfs3", fsNTFS, nil, 100, ""},
+		{"ntfs", "ntfs", fsNTFS, nil, 100, ""},
+		{"ntfs-3g", "ntfs-3g", fsNTFS, nil, 100, ""},
+		{"lowntfs-3g", "lowntfs-3g", fsNTFS, nil, 100, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs, tc.mkfs...)
-			head, err := fsx.ReadBlockHead(v.device, disks.HeadSize)
-			if err != nil {
-				t.Fatal(err)
-			}
 			if tc.ext4 != "" {
-				if got := hex.EncodeToString(head.Data[1100:1104]) + " " + hex.EncodeToString(head.Data[1112:1114]); got != tc.ext4 {
+				head := readDevice(t, v.device, 0, 2048)
+				if got := hex.EncodeToString(head[1100:1104]) + " " + hex.EncodeToString(head[1112:1114]); got != tc.ext4 {
 					t.Errorf("mkfs.ext4 wrote %s", got)
 				}
 			}
-			id, err := disks.ReadIdentity(tc.fs, head.Data)
-			if err != nil || id.TimePrecisionNS != tc.want {
-				t.Fatalf("%+v, %v, want %d ns", id, err, tc.want)
-			}
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
+			mustDo(t, os.Mkdir(filepath.Join(at, "media"), 0o755))
+			config, _ := newCatalog(t, diskOf(v, at).toml())
+			readJSON[json.RawMessage](t, config, []int{exitDone}, "scan")
+			said, _ := readJSON[struct {
+				Precision *int64 `json:"time_precision_ns"`
+			}](t, config, []int{exitDone}, "disk", "show", "t1")
+			if said.Precision == nil || *said.Precision != tc.want {
+				t.Errorf("disk show says %v, want %d ns", said.Precision, tc.want)
+			}
 			file := filepath.Join(at, "f")
 			if err := os.WriteFile(file, nil, 0o644); err != nil {
 				t.Fatal(err)
@@ -77,31 +74,9 @@ func TestTheTimePrecisionOfEachFilesystem(t *testing.T) {
 	}
 }
 
-// crashAt stops a pass at a point, as kill -9 would: nothing after it runs.
-type crashAt struct {
-	disks.Machine
-	point string
-}
-
-var errCrash = errors.New("stopped")
-
-func (c *crashAt) Checkpoint(point string) {
-	if point == c.point {
-		panic(errCrash) //nolint:forbidigo // what stands for kill -9
-	}
-}
-
 func (b *passBench) crashAt(point string) {
 	b.t.Helper()
-	machine := b.machine
-	defer func() {
-		b.machine = machine
-		if err, ok := recover().(error); !ok || !errors.Is(err, errCrash) {
-			b.t.Fatalf("it did not stop at %s: %v", point, err)
-		}
-	}()
-	b.machine = &crashAt{Machine: machine, point: point}
-	_, _ = jobs.Run(b.t.Context(), b.db, b.config, b.machine, true)
+	b.crashing(point, "daemon", "--until-idle")
 }
 
 // TestARepriseOfATimeOnEachDriver: a pass killed once a time is set on a copy, before that is recorded. The reprise
@@ -115,18 +90,15 @@ func TestARepriseOfATimeOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			writeBytes(t, b.keep, "big", threeChunks(), time.Unix(1500000000, 0))
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			touched := time.Unix(0, 1_600_000_000_123_456_789)
 			if err := os.Chtimes(filepath.Join(b.keep, "media", "big"), touched, touched); err != nil {
 				t.Fatal(err)
 			}
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			b.crashAt("times-set")
 			out := b.pass()
 			if got := b.text("SELECT group_concat(state, ',') FROM (SELECT state FROM ops WHERE kind = 'utimens' ORDER BY id)"); got != "done" {
@@ -135,7 +107,7 @@ func TestARepriseOfATimeOnEachDriver(t *testing.T) {
 			if got := b.text("SELECT count(*) FROM events WHERE kind = 'op-undone'"); got != "0" {
 				t.Errorf("%s warnings", got)
 			}
-			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "big", Kind: "metadata"}}) || len(out.Operations) != 0 || out.Partial {
+			if !slices.Equal(out.Decisions, []passDecision{{Path: "big", Kind: "metadata"}}) || len(out.Operations) != 0 || out.Partial {
 				t.Errorf("%+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}
 			dropCaches(t)
@@ -155,4 +127,15 @@ func TestARepriseOfATimeOnEachDriver(t *testing.T) {
 			}
 		})
 	}
+}
+
+func readDevice(t *testing.T, device string, off int64, n int) []byte {
+	t.Helper()
+	f, err := os.Open(device)
+	mustDo(t, err)
+	defer func() { _ = f.Close() }()
+	data := make([]byte, n)
+	_, err = f.ReadAt(data, off)
+	mustDo(t, err)
+	return data
 }

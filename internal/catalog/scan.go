@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -72,21 +73,8 @@ func mergeKnown(settled, behind *sql.Rows, fn func(*KnownCopy)) error {
 		if !rows.Next() {
 			return false, rows.Err()
 		}
-		var place, file []byte
-		more := []any{}
-		if isBehind {
-			more = append(more, &file)
-		}
-		if err := scanKnown(rows, k, &place, more...); err != nil {
-			return false, err
-		}
-		// One string for both, where they are the same: a pass holds every copy of a disk at once.
-		k.Path = string(place)
-		k.FilePath = k.Path
-		if isBehind {
-			k.FilePath = string(file)
-		}
-		return true, nil
+		err := scanPlaced(rows, k, isBehind)
+		return err == nil, err
 	}
 	var a, b KnownCopy
 	hasA, err := next(settled, &a, false)
@@ -111,6 +99,24 @@ func mergeKnown(settled, behind *sql.Rows, fn func(*KnownCopy)) error {
 		if hasB, err = next(behind, &b, true); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func scanPlaced(rows *sql.Rows, k *KnownCopy, isBehind bool) error {
+	var place, file []byte
+	more := []any{}
+	if isBehind {
+		more = append(more, &file)
+	}
+	if err := scanKnown(rows, k, &place, more...); err != nil {
+		return err
+	}
+	// One string for both, where they are the same: a pass holds every copy of a disk at once.
+	k.Path = string(place)
+	k.FilePath = k.Path
+	if isBehind {
+		k.FilePath = string(file)
 	}
 	return nil
 }
@@ -202,7 +208,7 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 	out := &Written{}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		// A transaction tried again starts over.
-		out.Again, out.NoRow = nil, nil
+		out.Again, out.NoRow, out.Behind = nil, nil, nil
 		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
 		if err != nil {
 			return err
@@ -234,8 +240,9 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 // of conformance/models/README.md; specs.md §15.10). Before, it joined the file renamed away, still at that name in the
 // catalog, of another size a conflict.
 type Written struct {
-	Again []MadeAgain
-	NoRow []string
+	Again  []MadeAgain
+	NoRow  []string
+	Behind []string
 }
 
 // DisksWithGoneCopies gives the disks holding a copy whose row says it went or moved, by id: the clock of each runs
@@ -461,7 +468,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 					return fmt.Errorf("%q: copy: %w", c.Path, err)
 				}
 				if behind {
-					out.NoRow = append(out.NoRow, c.Path)
+					out.NoRow, out.Behind = append(out.NoRow, c.Path), append(out.Behind, c.Path)
 					continue
 				}
 			}
@@ -533,15 +540,19 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 
 // renamedAway says that Atoll's own view renamed the file the catalog holds at a name, or a folder above it, away: a
 // rename or a replacement from that name, done, that no pass took in yet, on a disk where that file still has a copy
-// (flaw 150). One only planned moved nothing. Where the file the catalog holds at that name has no copy on the disk of
-// the view's rename, it is not what the view renamed away: the passes took that one to its new name, and another took
+// first seen before that rename (flaw 150). One only planned moved nothing. Where the file the catalog holds at that name has no copy on the disk of
+// the view's rename, or another file has the inode that rename moved at the name it went to, it is not what the view renamed away: the passes took that one to its new name, and another took
 // the name since, which a copy new to its disk faces as any copy does. Before, that copy waited with no row for the
 // rename to be taken in, which waited for the catalog to present that copy at the name, for good (the random test of
 // the passes, seed 105499).
 func renamedAway(ctx context.Context, tx *sql.Tx, path string, fileID int64) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT v.lpath, v.folder FROM view_ops v WHERE v.kind IN ('rename', 'replace') AND v.state = 'done'
-		AND v.taken_ns IS NULL AND (v.lpath = ? OR v.folder)
-		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ? AND c.disk_id = v.disk_id)`, []byte(path), fileID)
+		AND v.taken_ns IS NULL AND (v.lpath = ?1 OR v.folder)
+		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?2 AND c.disk_id = v.disk_id AND c.first_seen_ns <= v.at_ns)
+		AND NOT EXISTS (SELECT 1 FROM copies o JOIN files g ON g.id = o.file_id
+			JOIN view_ops w ON w.disk_id = o.disk_id AND w.file_key = o.file_key AND w.lpath2 = COALESCE(o.old_lpath, g.lpath)
+			WHERE o.disk_id = v.disk_id AND o.file_key = v.file_key AND o.file_id <> ?2
+				AND w.id >= v.id AND w.kind IN ('rename', 'replace') AND w.state = 'done')`, []byte(path), fileID)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
@@ -712,9 +723,9 @@ func carriedSave(ctx context.Context, tx *sql.Tx, disk string, fileID int64, pat
 }
 
 // writeEntries makes the entries of a disk match a walk. A folder Atoll created stays its own, as
-// only it may remove it (specs.md §6.1).
+// only it may remove it (specs.md §6.1), and another one made at its name since is its user's (§15.10).
 func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryRow, kept map[string]bool, names []string) error {
-	seen := make(map[string]bool, len(entries)+len(kept))
+	seen := make(map[string]bool, len(entries))
 	for p := range kept {
 		seen[p] = true
 	}
@@ -729,6 +740,8 @@ func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryR
 			INSERT INTO entries(lpath, lpath_key, disk_id, kind, mode, mtime_ns, target, created_by, file_key, btime_ns, size, uid, gid)
 			VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)
 			ON CONFLICT(lpath, disk_id) DO UPDATE SET
+				created_by = CASE WHEN entries.file_key IS excluded.file_key AND COALESCE(entries.btime_ns = excluded.btime_ns, 1)
+					THEN entries.created_by ELSE 'user' END,
 				kind = excluded.kind, mode = excluded.mode, mtime_ns = excluded.mtime_ns, target = excluded.target,
 				file_key = excluded.file_key, btime_ns = excluded.btime_ns, size = excluded.size, uid = excluded.uid, gid = excluded.gid`,
 			[]byte(e.Path), keyOf(e.Path), disk, e.Kind, e.Mode, e.MtimeNS, target, e.FileKey, e.BtimeNS, e.Size, e.UID, e.GID)
@@ -928,8 +941,8 @@ func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
 	// The copies of the file being read, gathered here, then given to it as a list of their own count.
 	var copies []CopyRow
 	flush := func() {
-		if n := len(files); n > 0 && len(copies) > 0 {
-			files[n-1].Copies = slices.Clone(copies)
+		if len(copies) > 0 {
+			files[len(files)-1].Copies = slices.Clone(copies)
 		}
 		copies = copies[:0]
 	}
@@ -1339,6 +1352,8 @@ func JoinDevice(physical []string) string {
 // gets the id of the first of its group by position, and the others get none. Two disks share when their physical
 // disks meet, and a group holds every disk that meets another of it. A retired disk holds nothing, and is no part of it.
 func SharedDevices(list []Disk) map[string]string {
+	list = slices.Clone(list)
+	slices.SortFunc(list, func(a, b Disk) int { return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID)) })
 	physical := make([][]string, len(list))
 	for i := range list {
 		if list[i].Device != "" && list[i].State != "retired" {
@@ -1356,22 +1371,12 @@ func SharedDevices(list []Disk) map[string]string {
 		}
 		return i
 	}
-	first := func(a, b int) bool {
-		return list[a].Position < list[b].Position || list[a].Position == list[b].Position && list[a].ID < list[b].ID
-	}
 	for i := range list {
 		for j := i + 1; j < len(list); j++ {
-			if !slices.ContainsFunc(physical[i], func(name string) bool { return slices.Contains(physical[j], name) }) {
-				continue
+			if slices.ContainsFunc(physical[i], func(name string) bool { return slices.Contains(physical[j], name) }) {
+				a, b := top(i), top(j)
+				lead[max(a, b)] = min(a, b)
 			}
-			a, b := top(i), top(j)
-			if a == b {
-				continue
-			}
-			if first(b, a) {
-				a, b = b, a
-			}
-			lead[b] = a
 		}
 	}
 	size := make([]int, len(list))

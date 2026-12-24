@@ -642,11 +642,11 @@ func TestRunFolder(t *testing.T) {
 	}
 	write("README.md", "not a scenario, and not refused")
 	write("a.json", steps(`{"do": "atoll"}`))
-	if err := run(ok, folder, nil); err != nil {
+	if err := run(ok, folder, nil, false); err != nil {
 		t.Errorf("a good folder: %v", err)
 	}
 	write("b.json", steps(`{"do": "atoll", "exit": 9}`))
-	err := run(ok, folder, nil)
+	err := run(ok, folder, nil, false)
 	if err == nil || !strings.Contains(err.Error(), "1 of 2") || !strings.Contains(err.Error(), "b.json") {
 		t.Errorf("one failure in two: %v", err)
 	}
@@ -654,16 +654,16 @@ func TestRunFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(other, "notes.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ok, other, nil); err == nil {
+	if err := run(ok, other, nil, false); err == nil {
 		t.Error("a file that is no scenario was skipped")
 	}
-	if err := run(filepath.Join(t.TempDir(), "absent"), folder, nil); err == nil {
+	if err := run(filepath.Join(t.TempDir(), "absent"), folder, nil, false); err == nil {
 		t.Error("a binary that does not exist was accepted")
 	}
-	if err := run(ok, filepath.Join(t.TempDir(), "absent"), nil); err == nil {
+	if err := run(ok, filepath.Join(t.TempDir(), "absent"), nil, false); err == nil {
 		t.Error("a folder that does not exist was accepted")
 	}
-	if err := run(ok, t.TempDir(), nil); err == nil {
+	if err := run(ok, t.TempDir(), nil, false); err == nil {
 		t.Error("a folder with no scenario was accepted")
 	}
 }
@@ -701,7 +701,7 @@ func TestCoverDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "a.json"), []byte(steps(`{"do": "atoll"}, {"do": "atoll"}`)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(bin, folder, env); err != nil {
+	if err := run(bin, folder, env, false); err != nil {
 		t.Errorf("with the flag: %v", err)
 	}
 	if runs, err := os.ReadDir(counters); err != nil || len(runs) != 2 {

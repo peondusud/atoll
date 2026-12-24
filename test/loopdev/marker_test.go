@@ -5,12 +5,8 @@ package loopdev
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/layout"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/ops"
 )
 
 // TestTheMarkerOnEachDriver: the marker disk add and disk mark write, ops.(*Disk).WriteMarker through a handle held to
@@ -24,15 +20,15 @@ func TestTheMarkerOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name    string
-		fs      names.Filesystem
+		fs      fsKind
 		driver  func(t *testing.T) string
 		options func(t *testing.T) []string
 	}{
-		{"ext4", names.Ext4, func(*testing.T) string { return "" }, func(*testing.T) []string { return nil }},
-		{"ntfs3", names.NTFS, ntfs3Type, ntfs3Options},
-		{"ntfs", names.NTFS, ntfsType, func(*testing.T) []string { return ntfsOptions }},
-		{"ntfs-3g", names.NTFS, func(*testing.T) string { return "ntfs-3g" }, func(*testing.T) []string { return nil }},
-		{"lowntfs-3g", names.NTFS, func(*testing.T) string { return "lowntfs-3g" }, func(*testing.T) []string { return nil }},
+		{"ext4", fsExt4, func(*testing.T) string { return "" }, func(*testing.T) []string { return nil }},
+		{"ntfs3", fsNTFS, ntfs3Type, ntfs3Options},
+		{"ntfs", fsNTFS, ntfsType, func(*testing.T) []string { return ntfsOptions }},
+		{"ntfs-3g", fsNTFS, func(*testing.T) string { return "ntfs-3g" }, func(*testing.T) []string { return nil }},
+		{"lowntfs-3g", fsNTFS, func(*testing.T) string { return "lowntfs-3g" }, func(*testing.T) []string { return nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			driver := tc.driver(t)
@@ -41,51 +37,47 @@ func TestTheMarkerOnEachDriver(t *testing.T) {
 			mountVolume(t, v, driver, at, tc.options(t)...)
 			mustDo(t, os.MkdirAll(filepath.Join(at, "media"), 0o755))
 			d := diskOf(v, at)
-			d.ID, d.Workdir = "t1", "Atoll"
-			m, err := disks.NewMachine()
-			mustDo(t, err)
-			want(t, disks.CheckKnown(m, d, "p", false), disks.Online, "")
-			want(t, disks.CheckKnown(m, d, "p", true), disks.Missing, disks.NoMarker)
+			file, _ := newCatalog(t, d.toml())
+			look := func() verdict { return checkIn(t, file, d.ID) }
+			want(t, look(), stateOnline, "")
 
-			text, err := layout.MarkerText(layout.Marker{PoolID: "p", DiskID: d.ID, FSUUID: d.UUID})
+			if code, stdout, stderr := runAtoll(t.Context(), t, file, nil, "disk", "mark", d.ID, "--yes"); code != exitDone {
+				t.Fatalf("disk mark: exit %d: %s%s", code, stdout, stderr)
+			}
+			marker := filepath.Join(at, "Atoll", markerName)
+			data, err := os.ReadFile(marker)
 			mustDo(t, err)
-			handle, err := ops.Open(m, d, 0)
-			mustDo(t, err)
-			mustDo(t, handle.Verify())
-			mustDo(t, handle.WriteMarker(text))
-			handle.Close()
-			marker := filepath.Join(at, "Atoll", layout.MarkerName)
-			if got, err := os.ReadFile(marker); err != nil || string(got) != text {
-				t.Fatalf("the marker written: %q, %v", got, err)
+			text := string(data)
+			for _, part := range []string{"p", d.ID, d.UUID} {
+				if !strings.Contains(text, part) {
+					t.Errorf("the marker does not say %s: %s", part, text)
+				}
 			}
 			if names, err := os.ReadDir(filepath.Join(at, "Atoll")); err != nil || len(names) != 1 {
 				t.Errorf("beside the marker: %v, %v", names, err)
 			}
-			want(t, disks.CheckKnown(m, d, "p", true), disks.Online, "")
+			want(t, look(), stateOnline, "")
 
-			// Kept for as long as the same mount holds the path; read again once mounted anew.
 			mustDo(t, os.Remove(marker))
-			want(t, disks.CheckKnown(m, d, "p", true), disks.Online, "")
+			want(t, look(), stateMissing, reasonNoMarker)
 			unmountFor(t, driver, at)
-			want(t, disks.CheckKnown(m, d, "p", true), disks.Missing, disks.NotMounted)
+			want(t, look(), stateMissing, reasonNotMounted)
 			mustDo(t, remount(t, v, driver, at, tc.options(t)))
 			letGo(t, at)
-			want(t, disks.CheckKnown(m, d, "p", true), disks.Missing, disks.NoMarker)
+			want(t, look(), stateMissing, reasonNoMarker)
 
-			other, err := layout.MarkerText(layout.Marker{PoolID: "q", DiskID: d.ID, FSUUID: d.UUID})
-			mustDo(t, err)
+			other := strings.Replace(text, "\"p\"", "\"q\"", 1)
+			if other == text {
+				t.Fatalf("no pool id to change in %s", text)
+			}
 			mustDo(t, os.WriteFile(marker, []byte(other), 0o644))
-			fresh, err := disks.NewMachine()
-			mustDo(t, err)
-			want(t, disks.CheckKnown(fresh, d, "p", true), disks.Readonly, disks.OtherMarker)
+			want(t, look(), stateReadonly, reasonOtherMarker)
 			mustDo(t, os.Remove(marker))
 			if err := os.Symlink("/etc/hostname", marker); err != nil {
 				t.Logf("no symbolic link on %s: %v", tc.name, err)
 				return
 			}
-			fresh, err = disks.NewMachine()
-			mustDo(t, err)
-			want(t, disks.CheckKnown(fresh, d, "p", true), disks.Readonly, disks.OtherMarker)
+			want(t, look(), stateReadonly, reasonOtherMarker)
 		})
 	}
 }

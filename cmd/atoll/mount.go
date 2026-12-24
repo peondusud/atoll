@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -69,9 +70,7 @@ func runMount(configPath string, args []string, stderr io.Writer) (code int) {
 	}
 	defer release()
 	defer func() {
-		if err := db.Close(); err != nil && code == exitOK {
-			code = failure(stderr, err)
-		}
+		code = closedWith(code, db.Close(), stderr)
 	}()
 	// A signal that comes before the view is mounted unmounts it at once.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -85,35 +84,46 @@ func runMount(configPath string, args []string, stderr io.Writer) (code int) {
 	applyTelemetry(ctx, tel, c, log)
 	defer stopTelemetry(tel, log)
 	// systemd is told once every point is mounted; one that fails or is unmounted stops the others.
-	var mounted atomic.Int32
-	ready := func() {
-		if int(mounted.Add(1)) < len(points) {
-			return
-		}
-		if err := daemon.Notify("READY=1"); err != nil {
-			log.Warn("systemd was not told the view is ready", "error", err)
-		}
-	}
+	ready := readyAfter(len(points), daemon.Notify, log)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ended := make(chan error, len(points))
 	for _, p := range points {
 		go func() {
-			err := readonly.Run(ctx, readonly.Options{Config: c, DB: db, Machine: machine, Point: p.path, Writes: p.writes, Ready: ready, Log: log})
-			if err != nil {
-				cancel()
+			opts := readonly.Options{Config: c, DB: db, Machine: machine, Point: p.path, Writes: p.writes, Ready: ready, Log: log}
+			err := stageView(&opts)
+			if err == nil {
+				err = readonly.Run(ctx, opts)
 			}
+			cancel()
 			ended <- err
 		}()
 	}
 	var failed error
 	for range points {
-		if err := <-ended; err != nil && failed == nil {
-			failed = err
-		}
+		failed = cmp.Or(failed, <-ended)
 	}
 	if failed != nil {
 		return failure(stderr, failed)
 	}
 	return exitOK
+}
+
+func closedWith(code int, err error, stderr io.Writer) int {
+	if err == nil || code != exitOK {
+		return code
+	}
+	return failure(stderr, err)
+}
+
+func readyAfter(points int, notify func(string) error, log *slog.Logger) func() {
+	var mounted atomic.Int32
+	return func() {
+		if int(mounted.Add(1)) < points {
+			return
+		}
+		if err := notify("READY=1"); err != nil {
+			log.Warn("systemd was not told the view is ready", "error", err)
+		}
+	}
 }

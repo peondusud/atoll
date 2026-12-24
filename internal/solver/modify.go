@@ -74,6 +74,7 @@ const (
 )
 
 // ModDecision is what a modification decides, each list by position. Read lists what to read before asking again;
+// Gone lists the copies replaced by what is no regular file, which leave their disk's catalog with it (flaw 166);
 // Reference is the copy read to compare with, where the file had no hash; Hash is what the file's hash becomes, nil
 // when nothing says.
 type ModDecision struct {
@@ -81,6 +82,7 @@ type ModDecision struct {
 	Read      []string
 	Changed   []string
 	Stale     []string
+	Gone      []string
 	Reference string
 	Hash      []byte
 }
@@ -95,7 +97,7 @@ func Modify(in *ModInput) (ModDecision, error) {
 		return ModDecision{Kind: g.kind}, err
 	}
 	copies, changed, others := g.copies, g.changed, g.others
-	d := ModDecision{Changed: disksOf(changed)}
+	d := ModDecision{Changed: disksOf(changed), Gone: disksOf(g.gone)}
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
 	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
 	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
@@ -287,8 +289,8 @@ func ModifyGate(in *ModInput) (ModKind, error) {
 
 // gated is a file's copies by position, the changed ones apart, and what stops a decision before any size counts.
 type gated struct {
-	kind                    ModKind
-	copies, changed, others []*ModCopy
+	kind                          ModKind
+	copies, changed, others, gone []*ModCopy
 }
 
 func gate(in *ModInput) (gated, error) {
@@ -302,9 +304,12 @@ func gate(in *ModInput) (gated, error) {
 	}
 	slices.SortFunc(g.copies, func(a, b *ModCopy) int { return cmp.Compare(a.Position, b.Position) })
 	for _, c := range g.copies {
-		if (c.Verdict == VerdictEdited || c.Verdict == VerdictReplaced) && !c.Other {
+		switch {
+		case c.Other:
+			g.gone = append(g.gone, c)
+		case c.Verdict == VerdictEdited || c.Verdict == VerdictReplaced:
 			g.changed = append(g.changed, c)
-		} else {
+		default:
 			g.others = append(g.others, c)
 		}
 	}
@@ -326,10 +331,8 @@ func mustWaitMod(in *ModInput, copies []*ModCopy) bool {
 		switch c.Verdict {
 		case VerdictMoved, VerdictGone, VerdictUncertain, VerdictOwn:
 			return true
-		case VerdictEdited:
-			return !c.Due
-		case VerdictReplaced:
-			return c.Other || !c.Due
+		case VerdictEdited, VerdictReplaced:
+			return !c.Other && !c.Due
 		case VerdictUnknown, VerdictThere:
 		}
 		return false

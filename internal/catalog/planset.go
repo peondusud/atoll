@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // PlanSet gives the ids of the files a plan limited to what may have changed takes (specs.md §15.13): the files at or
@@ -131,7 +130,7 @@ func behindAt(ctx context.Context, db *sql.DB, disk string, names []string, out 
 			return fmt.Errorf("%w", err)
 		}
 		for _, name := range names {
-			if string(p) == name || strings.HasPrefix(string(p), name+"/") {
+			if pathAtOrBelow(string(p), name) {
 				out[id] = true
 			}
 		}

@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md \u00a715.3, \u00a715.10, \u00a715.12",
-  "description": "A file at the target on the disk that is behind stays, is reported, and gets no row, as a disk holds one copy of a file. Gone, the rename runs.",
+  "description": "A file at the target on the disk that is behind stays, is reported, and gets no row, as a disk holds one copy of a file; the next pass, asked at once, decides it (flaw 167). Gone before it, the rename runs.",
   "disks": [
     {
       "id": "t1",
@@ -128,7 +128,7 @@
         ],
         "guards": [],
         "waiting": 0,
-        "next_due": null
+        "next_due": "2026-01-01T00:01:30.000000000Z"
       }
     },
     {

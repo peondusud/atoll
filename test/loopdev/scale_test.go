@@ -3,27 +3,22 @@
 package loopdev
 
 import (
-	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime/debug"
+	"slices"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/metrics"
-	"github.com/peondusud/atoll/internal/telemetry"
-	"github.com/peondusud/atoll/internal/watch"
 )
 
 var (
@@ -45,15 +40,15 @@ func TestScale(t *testing.T) {
 	if *scaleFiles <= 0 {
 		skipped(t, "-atoll.scale is not set")
 	}
-	asTheBinary(t)
+	more := ""
 	if *scaleOTLP {
-		exportEverySecond(t)
+		more = exportEverySecond(t)
 	}
 	n := *scaleFiles
 	v := sizedVolume(t, n)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
-	b := newPassBenchKept(t, sizedVolume(t, n), v, at, benchGuards, "")
+	b := newPassBenchKept(t, sizedVolume(t, n), v, at, benchGuards, more)
 	start := time.Now()
 	for i := range n {
 		for _, top := range []string{b.keep, at} {
@@ -61,62 +56,51 @@ func TestScale(t *testing.T) {
 		}
 	}
 	t.Logf("%d files written on each disk in %v", n, time.Since(start).Round(time.Second))
-	var mem goMemory
-	go mem.watch(t.Context())
-	measure := func(what string, do func()) {
+	measure := func(what string, allowed []int, args ...string) []byte {
 		t.Helper()
-		// Each step logs its own peak. What the step before left resident goes back to the system first: the peak
-		// starts from what the process holds, and a step that holds less would log the one before it.
-		debug.FreeOSMemory()
-		resetPeak(t)
-		mem.take()
-		mem.takePeak()
 		began := time.Now()
-		do()
-		took := time.Since(began).Round(time.Millisecond)
-		live, held := mem.take()
-		peak := mem.takePeak()
-		s := sampleMemory(t, start, b.catalog)
-		t.Logf("%s: %v; heap in use %.1f MiB, resident %.1f MiB, at most %.1f MiB, of which the runtime held at most %.1f MiB and the heap %.1f MiB live, catalog %.1f MiB; %v",
-			what, took, float64(s.heap)/(1<<20), float64(s.rss)/(1<<20), float64(s.hwm)/(1<<20), float64(held)/(1<<20), float64(live)/(1<<20), float64(s.catalog)/(1<<20), peak)
+		code, stdout, stderr, peak := measured(t, b.file, append(args, "--json")...)
+		if !slices.Contains(allowed, code) {
+			t.Fatalf("%s: exit %d: %.2000s%.2000s", what, code, stdout, stderr)
+		}
+		size := int64(0)
+		for _, name := range []string{b.catalog, b.catalog + "-wal"} {
+			if info, err := os.Stat(name); err == nil {
+				size += info.Size()
+			}
+		}
+		t.Logf("%s: %v; resident at most %.1f MiB, catalog %.1f MiB", what, time.Since(began).Round(time.Millisecond), float64(peak)/(1<<20), float64(size)/(1<<20))
+		return stdout
 	}
-	measure("the first pass, which finds every copy", func() { b.pass() })
-	measure("a scan with every copy known", func() { b.scan(false) })
-	measure("reading the hash of every copy", func() {
-		var keeper watch.HashKeeper
-		defer keeper.Drop()
-		if out, err := keeper.HashNew(t.Context(), b.db, b.config, b.machine, math.MaxInt64, true); err != nil || out.Left {
-			t.Fatalf("%+v, %v", out, err)
-		}
-	})
-	measure("a pass with nothing to do", func() {
-		if out := b.pass(); len(out.Decisions) != 0 {
-			t.Errorf("%d decisions", len(out.Decisions))
-		}
-	})
-	status := func(misplaced map[string]bool) *watch.Status {
+	pass := func(what string) passOutcome {
 		t.Helper()
-		s, err := watch.ReadStatus(t.Context(), b.db, "", misplaced, func(*catalog.FileRow) error { return nil })
-		mustDo(t, err)
-		return s
+		var out passOutcome
+		mustDo(t, json.Unmarshal(measure(what, []int{exitDone, exitPartial}, "daemon", "--until-idle"), &out))
+		return out
 	}
-	measure("atoll status", func() {
-		if s := status(nil); s.FilesTotal != n || s.BytesPlaced != s.BytesTotal {
-			t.Errorf("%+v", s)
+	pass("the first pass, which finds every copy")
+	measure("a scan with every copy known", []int{exitDone}, "scan")
+	measure("a scan that reads every copy", []int{exitDone}, "scan", "--full")
+	if out := pass("a pass with nothing to do"); len(out.Decisions) != 0 {
+		t.Errorf("%d decisions", len(out.Decisions))
+	}
+	status := func(what string) {
+		t.Helper()
+		var s struct {
+			Files  int   `json:"files_total"`
+			Bytes  int64 `json:"bytes_total"`
+			Placed int64 `json:"bytes_placed"`
 		}
-	})
-	strict := b.reconfigure("[[rule]]\nlabel = \"usb\"\npath = \"**\"\ntags = [\"usb\"]\ntags_mode = \"strict\"\n")
-	measure("atoll status with a strict rule, its plan of the pool included", func() {
-		misplaced, err := jobs.MisplacedFiles(t.Context(), b.db, strict, b.machine.Now())
-		mustDo(t, err)
-		// Every copy is the user's, and no user copy is ever misplaced: the plan is what is measured.
-		if s := status(misplaced); len(misplaced) != 0 || s.BytesPlaced != s.BytesTotal {
-			t.Errorf("%d misplaced, %+v", len(misplaced), s)
+		mustDo(t, json.Unmarshal(measure(what, []int{exitDone}, "status"), &s))
+		if s.Files != n || s.Placed != s.Bytes {
+			t.Errorf("%s: %+v", what, s)
 		}
-	})
-	off := b.config
-	b.config = b.reconfigure("[trash]\nlink_guard = true\n")
-	measure("the first pass with the link guard, which makes a link for each copy", func() { b.pass() })
+	}
+	status("atoll status")
+	b.reconfigure("[[rule]]\nlabel = \"usb\"\npath = \"**\"\ntags = [\"usb\"]\ntags_mode = \"strict\"\n")
+	status("atoll status with a strict rule, its plan of the pool included")
+	b.reconfigure("[trash]\nlink_guard = true\n")
+	pass("the first pass with the link guard, which makes a link for each copy")
 	for _, top := range []string{b.keep, at} {
 		links, err := os.ReadDir(filepath.Join(top, "Atoll", "links"))
 		mustDo(t, err)
@@ -124,9 +108,9 @@ func TestScale(t *testing.T) {
 			t.Errorf("%s: %d links for %d copies", top, len(links), n)
 		}
 	}
-	measure("a pass with the link guard", func() { b.pass() })
-	b.config = off
-	measure("the pass that removes the links, the guard off", func() { b.pass() })
+	pass("a pass with the link guard")
+	b.reconfigure("")
+	pass("the pass that removes the links, the guard off")
 	for _, top := range []string{b.keep, at} {
 		if _, err := os.Stat(filepath.Join(top, "Atoll", "links")); !os.IsNotExist(err) {
 			t.Errorf("%s: the links folder stays: %v", top, err)
@@ -139,7 +123,7 @@ func TestScale(t *testing.T) {
 // process's log through the export's handler, every record queued for the collector. The collector is a server in
 // the test's own process that reads each request and keeps nothing, so that the process's memory holds what the export
 // holds, as the daemon's would, and what the server reads of one request at a time besides.
-func exportEverySecond(t *testing.T) {
+func exportEverySecond(t *testing.T) string {
 	t.Helper()
 	var requests, bytes atomic.Int64
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,24 +133,26 @@ func exportEverySecond(t *testing.T) {
 		w.Header().Set("Content-Type", "application/x-protobuf")
 		w.WriteHeader(http.StatusOK)
 	}))
-	logs := telemetry.NewLogs(io.Discard)
-	before := slog.Default()
-	slog.SetDefault(slog.New(logs))
-	export := telemetry.NewManager(telemetry.Options{Logs: logs, Metrics: metrics.NewRecorder("scale"), Version: "scale"})
-	settings := config.Telemetry{LogFormat: config.LogJSON, Endpoint: collector.URL, Metrics: true, Logs: true,
-		Interval: time.Second, Timeout: 10 * time.Second}
-	if err := export.Apply(t.Context(), settings); err != nil {
-		collector.Close()
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := export.Shutdown(ctx); err != nil {
-			t.Errorf("the export: %v", err)
-		}
-		slog.SetDefault(before)
 		collector.Close()
 		t.Logf("the export sent %d requests, %.1f MiB", requests.Load(), float64(bytes.Load())/(1<<20))
 	})
+	return fmt.Sprintf("[telemetry]\notlp_endpoint = %q\notlp_metrics = true\notlp_logs = true\notlp_interval = \"1s\"\n", collector.URL)
+}
+
+func measured(t *testing.T, file string, args ...string) (code int, stdout []byte, stderr string, peak int64) {
+	t.Helper()
+	needAtoll(t)
+	cmd := exec.CommandContext(t.Context(), atollBinary, append([]string{"--config", file}, args...)...) //nolint:gosec // the binary under test
+	var out, errs strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	if usage, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
+		peak = usage.Maxrss << 10
+	}
+	return cmd.ProcessState.ExitCode(), []byte(out.String()), errs.String(), peak
 }

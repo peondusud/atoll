@@ -32,12 +32,20 @@ func (p *pass) copies(ctx context.Context) error {
 	if err := p.planOnly(ctx); err != nil {
 		return err
 	}
+	schedule, err := scheduleOf(p.config)
+	if err != nil {
+		return err
+	}
 	var lines []copyLine
 	rep := &watch.Replicate{DryRun: !p.apply, Queue: func(jobs []watch.PlannedJob) error {
 		jobs = p.settledCopies(ctx, jobs)
 		if !p.apply {
 			for i := range jobs {
-				lines = append(lines, copyLine{path: jobs[i].Path, dst: jobs[i].Dst, src: jobs[i].Src, priority: jobs[i].Priority})
+				j := &jobs[i]
+				if p.waitsForWindow(&catalog.ReplicateJob{Path: j.Path, Size: j.Size}, schedule) {
+					continue
+				}
+				lines = append(lines, copyLine{path: j.Path, dst: j.Dst, src: j.Src, priority: j.Priority})
 			}
 			return nil
 		}
@@ -60,10 +68,6 @@ func (p *pass) copies(ctx context.Context) error {
 	}
 	p.settled = true
 	r := &replicator{db: p.db, config: p.config, machine: p.machine, session: p.session, now: p.now, sum: &ReplicateSummary{Applied: true}}
-	schedule, err := scheduleOf(p.config)
-	if err != nil {
-		return err
-	}
 	reader := catalog.NewDueReader(p.db, p.now)
 	skip := func(job *catalog.ReplicateJob) bool {
 		if p.clockHoldsJob() || p.batteryHolds() || p.waitsForWindow(job, schedule) {

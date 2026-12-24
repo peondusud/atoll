@@ -13,10 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // badExtent maps the 4 KiB at a byte offset of a mapped volume to dm-error, the rest of it read and written as before,
@@ -51,10 +47,10 @@ func failsToRead(t *testing.T, path string) {
 // places in its own address space, which its chunk tree maps.
 var badExtentDrivers = []struct {
 	name string
-	fs   names.Filesystem
+	fs   fsKind
 }{
-	{"ext4", names.Ext4},
-	{"xfs", names.XFS},
+	{"ext4", fsExt4},
+	{"xfs", fsXFS},
 }
 
 // TestAScrubOfAChunkThatCannotBeReadOnEachDriver: a chunk of a copy that the device fails to read, the rest of the
@@ -86,9 +82,8 @@ func TestAScrubOfAChunkThatCannotBeReadOnEachDriver(t *testing.T) {
 			// Due now, verified long ago by a read begun long after the copy's last change, as in TestScrubFindsRot.
 			_, err := b.db.ExecContext(t.Context(), "UPDATE copies SET verified_ns = 1, verify_began_ns = ctime_ns + 3600000000000")
 			mustDo(t, err)
-			out, err := jobs.Scrub(t.Context(), b.db, b.config, b.machine, jobs.ScrubOptions{Apply: true, Quarantine: true})
-			mustDo(t, err)
-			var k, vd *jobs.ScrubDisk
+			out := b.scrub()
+			var k, vd *scrubDisk
 			for i := range out.Disks {
 				switch out.Disks[i].ID {
 				case "k":
@@ -97,7 +92,7 @@ func TestAScrubOfAChunkThatCannotBeReadOnEachDriver(t *testing.T) {
 					vd = &out.Disks[i]
 				}
 			}
-			if k == nil || vd == nil || k.Read != 1 || !slices.Equal(vd.Corrupt, []string{"a.mkv"}) || !slices.Equal(vd.Quarantined, []string{"a.mkv"}) {
+			if k == nil || vd == nil || k.CopiesRead != 1 || !slices.Equal(vd.Corrupt, []string{"a.mkv"}) || !slices.Equal(vd.Quarantined, []string{"a.mkv"}) {
 				t.Fatalf("%+v", out)
 			}
 			if got := b.text("SELECT state FROM disks WHERE id = 'v'"); got != "online" {
@@ -140,7 +135,7 @@ func TestACopyFromAChunkThatCannotBeReadOnEachDriver(t *testing.T) {
 			failsToRead(t, path)
 
 			items := b.replicate("big")
-			if len(items) != 1 || items[0].Outcome != trash.OutcomeIOError || items[0].Source != "v" {
+			if len(items) != 1 || items[0].Outcome != outcomeIOError || items[0].Source != "v" {
 				t.Fatalf("from a source a chunk of which cannot be read: %+v", items)
 			}
 			if _, err := os.Lstat(filepath.Join(b.keep, "media", "big")); !os.IsNotExist(err) {
@@ -183,7 +178,7 @@ func TestAChangedCopyThatCannotBeReadOnEachDriver(t *testing.T) {
 			m := newMapped(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, m.volume, "", at)
-			b := newPassBench(t, m.volume, at)
+			b := newPassBenchWith(t, m.volume, at, "[defaults]\nsettle = \"0s\"\n")
 			content := threeChunks()
 			when := time.Unix(1500000000, 0)
 			for _, top := range []string{b.keep, at} {
@@ -199,9 +194,8 @@ func TestAChangedCopyThatCannotBeReadOnEachDriver(t *testing.T) {
 			m.badExtent(t, physicalOffset(t, path))
 			failsToRead(t, path)
 
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			out := b.pass()
-			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "a.mkv", Kind: "conflict"}}) || len(out.Operations) != 0 || out.Partial || out.FoundCorrupt {
+			if !slices.Equal(out.Decisions, []passDecision{{Path: "a.mkv", Kind: "conflict"}}) || len(out.Operations) != 0 || out.Partial {
 				t.Fatalf("%+v", out)
 			}
 			if got := b.text("SELECT state FROM disks WHERE id = 'v'"); got != "online" {

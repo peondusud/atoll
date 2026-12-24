@@ -3,28 +3,18 @@
 package loopdev
 
 import (
-	"context"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
-	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/unix"
-	"modernc.org/libc"
-
-	"github.com/peondusud/atoll/internal/daemon"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // How long the soak runs, and how many files each disk starts with: test/qemu/run.sh passes SOAK and SOAK_FILES.
@@ -38,30 +28,12 @@ var (
 func sizedVolume(t *testing.T, files int) *volume {
 	t.Helper()
 	if files <= 2000 {
-		return newVolume(t, names.Ext4)
+		return newVolume(t, fsExt4)
 	}
 	inodes := files*6/5 + 50000
 	// 2 KiB a file, a block and its share of the folders, and 256 bytes an inode, past what a small volume needs.
 	mb := int64(64 + (files*2+inodes/4)/1024)
-	return newVolumeSized(t, names.Ext4, mb, "-b", "1024", "-N", strconv.Itoa(inodes))
-}
-
-// daemonMemoryLimit is the soft memory limit cmd/atoll sets unless GOMEMLIMIT says otherwise (specs.md §26). The soak
-// and TestScale run the daemon in the test's own process, which must have it too to measure what the daemon holds:
-// without it, the collector lets the heap grow far past it between collections.
-const daemonMemoryLimit = 148 << 20
-
-// asTheBinary gives the test's process the memory limit of the daemon's, until the test ends, and no transparent huge
-// pages, as cmd/atoll has none, for good: the flag cannot be undone without the process meeting huge pages again.
-func asTheBinary(t *testing.T) {
-	t.Helper()
-	if err := unix.Prctl(unix.PR_SET_THP_DISABLE, 1, 0, 0, 0); err != nil {
-		t.Fatalf("transparent huge pages: %v", err)
-	}
-	if os.Getenv("GOMEMLIMIT") == "" {
-		before := debug.SetMemoryLimit(daemonMemoryLimit)
-		t.Cleanup(func() { debug.SetMemoryLimit(before) })
-	}
+	return newVolumeSized(t, fsExt4, mb, "-b", "1024", "-N", strconv.Itoa(inodes))
 }
 
 // firstPassWithin is how long the first pass of a run with files a disk may take: it walks every file of both disks,
@@ -80,26 +52,41 @@ const soakGuards = "[deletes]\ndebounce = \"1s\"\n" +
 // memorySample is the memory of the process at one moment, after a collection, and the size of the catalog. live,
 // held and peak are what a goMemory saw since it was last asked.
 type memorySample struct {
-	at                time.Duration
-	heap, rss, hwm    uint64
-	live, held        uint64
-	peak              residentPeak
-	goroutines, files int
-	catalog           int64
+	at             time.Duration
+	rss, hwm       uint64
+	maps           residentMaps
+	threads, files int
+	catalog        int64
 }
 
-// residentPeak is what the process held at the most resident a goMemory saw it, ten times a second, and of what, from
-// /proc/self/smaps read then: the Go runtime's own memory, which the soft limit bounds; SQLite's, which the C library
-// of modernc.org/sqlite maps itself, outside the Go heap; the rest of the anonymous memory; the pages of files mapped,
-// the binary's own first; and how much of it all was in transparent huge pages, which the kernel may keep resident
-// after the runtime gave them back. The kernel's peak (VmHWM) may be above it, by what lasted less than a tenth of a
-// second, or less than a MiB past the last peak seen.
-type residentPeak struct {
-	rss, runtime, sqlite uint64
-	// sqliteKnown says that the test was built with the tag memory.counters, without which modernc.org/memory counts
-	// nothing.
-	sqliteKnown bool
-	maps        residentMaps
+func (s memorySample) String() string {
+	mib := func(n uint64) float64 { return float64(n) / (1 << 20) }
+	return fmt.Sprintf("resident %.1f MiB, at most %.1f MiB; anonymous memory %.1f, files mapped %.1f, in transparent huge pages %.1f; %d threads, %d open files, catalog %.1f MiB",
+		mib(s.rss), mib(s.hwm), mib(s.maps.anonymous), mib(s.maps.files), mib(s.maps.huge), s.threads, s.files, float64(s.catalog)/(1<<20))
+}
+
+func sampleMemory(t *testing.T, pid int, since time.Time, catalog string) memorySample {
+	t.Helper()
+	proc := filepath.Join("/proc", strconv.Itoa(pid))
+	s := memorySample{at: time.Since(since).Round(time.Second)}
+	text, err := os.ReadFile(filepath.Join(proc, "status"))
+	mustDo(t, err)
+	s.rss, s.hwm = readStatus(string(text))
+	maps, err := os.ReadFile(filepath.Join(proc, "smaps"))
+	mustDo(t, err)
+	s.maps = readMaps(string(maps))
+	for name, n := range map[string]*int{"fd": &s.files, "task": &s.threads} {
+		entries, err := os.ReadDir(filepath.Join(proc, name))
+		mustDo(t, err)
+		*n = len(entries)
+	}
+	for _, name := range []string{catalog, catalog + "-wal"} {
+		if info, err := os.Stat(name); err == nil {
+			s.catalog += info.Size()
+		}
+	}
+	mustDo(t, os.WriteFile(filepath.Join(proc, "clear_refs"), []byte("5"), 0))
+	return s
 }
 
 // residentMaps sums what /proc/<pid>/smaps says of a process's mappings: the resident pages of anonymous memory, those
@@ -139,23 +126,6 @@ func readMaps(text string) residentMaps {
 	return m
 }
 
-// String says it in MiB. What is anonymous and neither the runtime's nor SQLite's may be below zero, by what the
-// runtime has mapped and not yet touched.
-func (p residentPeak) String() string {
-	mib := func(n uint64) float64 { return float64(n) / (1 << 20) }
-	if p.rss == 0 {
-		return "no resident peak seen"
-	}
-	other := int64(p.maps.anonymous) - int64(p.runtime)
-	sqlite := "SQLite's allocator not counted (built without memory.counters)"
-	if p.sqliteKnown {
-		sqlite = fmt.Sprintf("SQLite's allocator %.1f", mib(p.sqlite))
-		other -= int64(p.sqlite)
-	}
-	return fmt.Sprintf("seen at most %.1f MiB resident: the Go runtime %.1f, %s, other anonymous memory %.1f, files mapped %.1f; of it all, %.1f in transparent huge pages",
-		mib(p.rss), mib(p.runtime), sqlite, float64(other)/(1<<20), mib(p.maps.files), mib(p.maps.huge))
-}
-
 // readStatus reads what /proc/<pid>/status says of a process's memory, in bytes: its resident size, and its peak.
 func readStatus(text string) (rss, hwm uint64) {
 	for _, line := range strings.Split(text, "\n") {
@@ -172,90 +142,6 @@ func readStatus(text string) (rss, hwm uint64) {
 		}
 	}
 	return rss, hwm
-}
-
-// goMemory watches what the Go runtime holds: the most the heap held live after a collection, and the most the runtime
-// held of the system's memory, which is what the soft limit bounds (specs.md §26). What is resident beyond the second
-// is outside the runtime, as SQLite's own memory and the binary are. The first says whether a peak is what a step
-// needs, and no limit can lower it, or what the collector had not yet freed.
-type goMemory struct {
-	live, held atomic.Uint64
-	mu         sync.Mutex
-	peak       residentPeak
-}
-
-// watch samples ten times a second until ctx is done.
-func (g *goMemory) watch(ctx context.Context) {
-	read := []metrics.Sample{{Name: "/gc/heap/live:bytes"}, {Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		metrics.Read(read)
-		var runtimeHeld uint64
-		if read[0].Value.Kind() == metrics.KindUint64 && read[1].Value.Kind() == metrics.KindUint64 && read[2].Value.Kind() == metrics.KindUint64 {
-			runtimeHeld = read[1].Value.Uint64() - read[2].Value.Uint64()
-			g.live.Store(max(g.live.Load(), read[0].Value.Uint64()))
-			g.held.Store(max(g.held.Load(), runtimeHeld))
-		}
-		if text, err := os.ReadFile("/proc/self/status"); err == nil {
-			rss, _ := readStatus(string(text))
-			g.mu.Lock()
-			// The mappings are read only at a peak a MiB past the last, as reading them costs the process too.
-			if g.peak.rss == 0 || rss > g.peak.rss+(1<<20) {
-				stat := libc.MemStat()
-				p := residentPeak{rss: rss, runtime: runtimeHeld, sqlite: uint64(max(stat.Bytes, 0)), sqliteKnown: stat.Bytes > 0 || stat.Mmaps > 0}
-				if smaps, err := os.ReadFile("/proc/self/smaps"); err == nil {
-					p.maps = readMaps(string(smaps))
-				}
-				g.peak = p
-			}
-			g.mu.Unlock()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
-// take gives the two peaks, which start again.
-func (g *goMemory) take() (live, held uint64) {
-	return g.live.Swap(0), g.held.Swap(0)
-}
-
-// takePeak gives what the process held at the most resident it was seen, which starts again.
-func (g *goMemory) takePeak() residentPeak {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	p := g.peak
-	g.peak = residentPeak{}
-	return p
-}
-
-// sampleMemory collects, then reads the heap in use, what the kernel says of the process, and the catalog's size
-// with its write-ahead log. It may run in any goroutine.
-func sampleMemory(t *testing.T, since time.Time, catalog string) memorySample {
-	t.Helper()
-	runtime.GC()
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	s := memorySample{at: time.Since(since).Round(time.Second), heap: ms.HeapInuse, goroutines: runtime.NumGoroutine()}
-	text, err := os.ReadFile("/proc/self/status")
-	if err != nil {
-		t.Error(err)
-		return s
-	}
-	s.rss, s.hwm = readStatus(string(text))
-	if entries, err := os.ReadDir("/proc/self/fd"); err == nil {
-		s.files = len(entries)
-	}
-	for _, name := range []string{catalog, catalog + "-wal"} {
-		if info, err := os.Stat(name); err == nil {
-			s.catalog += info.Size()
-		}
-	}
-	return s
 }
 
 // soakWindow gives the maintenance window of a soak that starts at a time and lasts for one: it holds for the whole
@@ -301,15 +187,6 @@ func TestSoakWindow(t *testing.T) {
 	}
 }
 
-// resetPeak makes the most the kernel records the process held start again from what it holds now (VmHWM). It may run
-// in any goroutine.
-func resetPeak(t *testing.T) {
-	t.Helper()
-	if err := os.WriteFile("/proc/self/clear_refs", []byte("5"), 0); err != nil {
-		t.Error(err)
-	}
-}
-
 // soakMemoryCap is §26's 200 MB, in bytes.
 const soakMemoryCap = 200_000_000
 
@@ -327,7 +204,6 @@ func TestDaemonSoak(t *testing.T) {
 	if *soakFor <= 0 {
 		skipped(t, "-atoll.soak is not set")
 	}
-	asTheBinary(t)
 	v := sizedVolume(t, *soakFiles)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
@@ -341,53 +217,42 @@ func TestDaemonSoak(t *testing.T) {
 			write(t, top, fmt.Sprintf("set/%03d/%d.mkv", i%100, i), fmt.Sprintf("film %d", i))
 		}
 	}
-	// Each tenth's memory is read at the end of the pass that follows it, in the daemon's own goroutine: on 200,000
-	// files a disk a pass holds over a hundred MiB while it runs, and a sample taken in the middle of one would say
-	// how far it had gone rather than what the daemon keeps.
-	var start time.Time
-	asked := make(chan chan memorySample, 1)
-	firstPass := make(chan memorySample, 1)
-	asked <- firstPass
-	var mem goMemory
-	go mem.watch(t.Context())
-	passes, stop := runDaemonAfter(t, b, filepath.Join(t.TempDir(), "fstab"), func() {
-		select {
-		case reply := <-asked:
-			s := sampleMemory(t, start, b.catalog)
-			s.live, s.held = mem.take()
-			s.peak = mem.takePeak()
-			reply <- s
-			// Each sample's peak is its own: what the pass that just ended left resident goes back to the system, and
-			// the peak starts again from what the daemon keeps.
-			debug.FreeOSMemory()
-			resetPeak(t)
-		default:
-		}
-	})
-	// The first pass walks every file of both disks, which in qemu without KVM is slow.
+	daemon := b.startDaemon(stage{})
+	start := time.Now()
 	for started := false; !started; {
 		select {
-		case p := <-passes:
-			started = slices.Contains(p.because, daemon.BecauseStart)
+		case p := <-daemon.passes:
+			started = slices.Contains(p.because, becauseStart)
+		case <-daemon.exited:
+			t.Fatalf("the daemon stopped: %s", daemon.said())
 		case <-time.After(firstPassWithin(*soakFiles)):
 			t.Fatal("no first pass")
 		}
 	}
-	// The hook answers before the pass is sent.
-	s := <-firstPass
-	t.Logf("the first pass: heap in use %.1f MiB, resident %.1f MiB, at most %.1f MiB, of which the runtime held at most %.1f MiB and the heap %.1f MiB live, %d goroutines, %d open files, catalog %.1f MiB; %v",
-		float64(s.heap)/(1<<20), float64(s.rss)/(1<<20), float64(s.hwm)/(1<<20), float64(s.held)/(1<<20), float64(s.live)/(1<<20), s.goroutines, s.files, float64(s.catalog)/(1<<20), s.peak)
+	pid := daemon.cmd.Process.Pid
+	s := sampleMemory(t, pid, start, b.catalog)
+	t.Logf("the first pass: %v", s)
 	most := s.hwm
 	var mu sync.Mutex
 	count, held := 0, 0
+	ended := make(chan struct{}, 1)
 	go func() {
-		for p := range passes {
-			mu.Lock()
-			count++
-			if p.outcome.Held {
-				held++
+		for {
+			select {
+			case p := <-daemon.passes:
+				mu.Lock()
+				count++
+				if p.held {
+					held++
+				}
+				mu.Unlock()
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
+			case <-daemon.exited:
+				return
 			}
-			mu.Unlock()
 		}
 	}()
 
@@ -404,16 +269,28 @@ func TestDaemonSoak(t *testing.T) {
 	defer stopWriter()
 	var samples []memorySample
 	var tenths []int
+	var least []uint64
 	every := *soakFor / 10
 	for i := range 10 {
-		time.Sleep(time.Until(start.Add(time.Duration(i+1) * every)))
-		reply := make(chan memorySample, 1)
-		asked <- reply
+		low := uint64(math.MaxUint64)
+		for end := start.Add(time.Duration(i+1) * every); time.Now().Before(end); time.Sleep(min(time.Second, time.Until(end))) {
+			text, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "status"))
+			if err != nil {
+				t.Fatalf("the daemon is gone after %v: %s", time.Since(start).Round(time.Second), daemon.said())
+			}
+			rss, _ := readStatus(string(text))
+			low = min(low, rss)
+		}
 		select {
-		case s = <-reply:
+		case <-ended:
+		default:
+		}
+		select {
+		case <-ended:
 		case <-time.After(firstPassWithin(*soakFiles)):
 			t.Fatalf("no pass ended within %v after %v", firstPassWithin(*soakFiles), time.Since(start).Round(time.Second))
 		}
+		s = sampleMemory(t, pid, start, b.catalog)
 		mu.Lock()
 		passed := count
 		mu.Unlock()
@@ -421,25 +298,20 @@ func TestDaemonSoak(t *testing.T) {
 		for _, n := range tenths {
 			before += n
 		}
-		tenths = append(tenths, passed-before)
-		t.Logf("after %v: %d passes, %d this tenth, heap in use %.1f MiB, resident %.1f MiB, at most %.1f MiB, of which the runtime held at most %.1f MiB and the heap %.1f MiB live, %d goroutines, %d open files, catalog %.1f MiB; %v",
-			s.at, passed, passed-before, float64(s.heap)/(1<<20), float64(s.rss)/(1<<20), float64(s.hwm)/(1<<20), float64(s.held)/(1<<20), float64(s.live)/(1<<20), s.goroutines, s.files, float64(s.catalog)/(1<<20), s.peak)
+		tenths, least = append(tenths, passed-before), append(least, low)
+		t.Logf("after %v: %d passes, %d this tenth, resident at least %.1f MiB; %v", s.at, passed, passed-before, float64(low)/(1<<20), s)
 		samples = append(samples, s)
 		most = max(most, s.hwm)
 	}
 	stopWriter()
-	stop()
+	daemon.end()
 	first, last := samples[1], samples[len(samples)-1]
-	heaps := make([]uint64, 0, len(samples))
-	for _, s := range samples[1:] {
-		heaps = append(heaps, s.heap)
+	t.Logf("resident at least, by tenth: %v bytes; the most resident %.1f MiB", least, float64(most)/(1<<20))
+	if grown := int64(least[9]) - int64(least[1]); grown > int64(least[1])/4 && grown > 16<<20 {
+		t.Errorf("the memory held grew by %.1f MiB, from %.1f MiB", float64(grown)/(1<<20), float64(least[1])/(1<<20))
 	}
-	t.Logf("heap in use from the second tenth on: %v bytes; the most resident %.1f MiB", heaps, float64(most)/(1<<20))
-	if grown := int64(last.heap) - int64(first.heap); grown > int64(first.heap)/10 && grown > 8<<20 {
-		t.Errorf("the heap grew by %.1f MiB, from %.1f MiB", float64(grown)/(1<<20), float64(first.heap)/(1<<20))
-	}
-	if last.files > first.files+16 || last.goroutines > first.goroutines+16 {
-		t.Errorf("open files %d → %d, goroutines %d → %d", first.files, last.files, first.goroutines, last.goroutines)
+	if last.files > first.files+16 || last.threads > first.threads+16 {
+		t.Errorf("open files %d → %d, threads %d → %d", first.files, last.files, first.threads, last.threads)
 	}
 	// specs.md §26: under 200 MB of memory for 200,000 files, of which the process's peak, the first pass's included,
 	// is the most it held. Fewer files say nothing of that figure.

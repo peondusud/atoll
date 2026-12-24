@@ -17,9 +17,6 @@ import (
 	"unicode/utf16"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
 )
 
 // The journals the tests below write to a volume's $LogFile, as its two restart pages of a log page of 4 KiB, as
@@ -157,7 +154,7 @@ func logFileOf(t *testing.T, device string) (start, length, size int64) {
 func writeLogFile(t *testing.T, device string, major, minor int16, open, none, broken, empty bool) []byte {
 	t.Helper()
 	start, length, size := logFileOf(t, device)
-	if length < disks.LogFileHead {
+	if length < logFileHead {
 		t.Fatalf("%s: $LogFile's first run holds %d bytes", device, length)
 	}
 	head := bytes.Repeat([]byte{0xff}, 8192)
@@ -184,7 +181,7 @@ func logFileOnDevice(t *testing.T, device string) (int64, []byte) {
 	f, err := os.Open(device)
 	mustDo(t, err)
 	defer func() { _ = f.Close() }()
-	head := make([]byte, disks.LogFileHead)
+	head := make([]byte, logFileHead)
 	_, err = f.ReadAt(head, start)
 	mustDo(t, err)
 	return size, head
@@ -235,12 +232,53 @@ func mountLogged(t *testing.T, v *volume, driver, at string, options []string) (
 	return said, nil
 }
 
-// readOnlyMount says whether the mount table shows a mount read-only, as the check reads it.
-func readOnlyMount(e *disks.MountEntry) bool {
-	return slices.Contains(e.MountOptions, "ro") || slices.Contains(e.SuperOptions, "ro")
+func readOnlyMount(t *testing.T, at string) bool {
+	t.Helper()
+	for _, column := range []string{"VFS-OPTIONS", "FS-OPTIONS"} {
+		if slices.Contains(strings.Split(must(t, "findmnt", "-n", "-o", column, "--mountpoint", at), ","), "ro") {
+			return true
+		}
+	}
+	return false
 }
 
-// quiet waits until a device has no request under way and its count of reads holds still for 200 ms.
+const (
+	logFileHead   = 128 << 10
+	journalEmpty  = "empty"
+	journalClean  = "clean"
+	journalOpen   = "unclean"
+	journalTwo    = "version-2"
+	journalBroken = "invalid"
+)
+
+func journalOf(head []byte) string {
+	if bytes.Equal(head[:8192], bytes.Repeat([]byte{0xff}, 8192)) {
+		return journalEmpty
+	}
+	var page []byte
+	var newest uint64
+	for _, at := range []int{0, 4096} {
+		p := head[at : at+4096]
+		if string(p[:4]) != "RSTR" || binary.LittleEndian.Uint16(p[6:]) != 1+4096/512 {
+			continue
+		}
+		if lsn := binary.LittleEndian.Uint64(p[binary.LittleEndian.Uint16(p[24:]):]); page == nil || lsn > newest {
+			page, newest = p, lsn
+		}
+	}
+	if page == nil {
+		return journalBroken
+	}
+	area := page[binary.LittleEndian.Uint16(page[24:]):]
+	switch {
+	case binary.LittleEndian.Uint16(area[12:]) != 0xffff && binary.LittleEndian.Uint16(area[14:])&2 == 0:
+		return journalOpen
+	case binary.LittleEndian.Uint16(page[28:]) == 2:
+		return journalTwo
+	}
+	return journalClean
+}
+
 func quiet(t *testing.T, device string) {
 	t.Helper()
 	inflight := filepath.Join("/sys/block", filepath.Base(device), "inflight")
@@ -270,31 +308,28 @@ func TestALogFileIsReadOncePerMount(t *testing.T) {
 	mustDo(t, remount(t, v, driver, at, options))
 	letGo(t, at)
 	d := diskOf(v, at)
-	daemon, err := disks.NewMachine()
-	mustDo(t, err)
-	want(t, disks.Check(daemon, d), disks.Online, "")
+	daemon := newPassBenchWith(t, v, at, "").startWatched(stage{CheckEvery: "200ms"})
+	daemon.waitState("v", stateOnline)
+	waitPass(t, daemon.passes, becauseStart)
 
-	// The read of its first 128 KiB set the kernel's readahead going past them, which may end after the check: what is
-	// counted is what the next check reads once the device is quiet.
-	logFile := filepath.Join(at, disks.LogFileName)
+	logFile := filepath.Join(at, logFileName)
 	quiet(t, v.device)
 	dropPages(t, logFile)
 	reads := readsOf(t, v.device)
-	want(t, disks.Check(daemon, d), disks.Online, "")
+	daemon.keepsState("v", stateOnline)
 	if got := readsOf(t, v.device); got != reads {
-		t.Errorf("a check of the same mount read the device: %d reads, then %d", reads, got)
+		t.Errorf("the checks of the same mount read the device: %d reads, then %d", reads, got)
 	}
-	other, err := disks.NewMachine()
-	mustDo(t, err)
-	want(t, disks.Check(other, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	if got := readsOf(t, v.device); got == reads {
-		t.Log("a new machine read $LogFile from the page cache: the measure above may be blind")
+		t.Log("another process read $LogFile from the page cache: the measure above may be blind")
 	}
+	daemon.end()
 
 	must(t, "umount", at)
 	writeLogFile(t, v.device, 2, 0, true, false, false, false)
 	mustDo(t, remount(t, v, driver, at, append([]string{"ro"}, options...)))
-	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)
+	want(t, check(t, d), stateReadonly, reasonHibernated)
 }
 
 // TestAnUncleanLogFileOnEachDriver: what each NTFS driver does with a volume whose $LogFile Windows left unclean, at a
@@ -311,11 +346,11 @@ func TestAnUncleanLogFileOnEachDriver(t *testing.T) {
 		name, driver string
 		options      func(t *testing.T) []string
 		// first is the reason a driver's options give before hibernated, where they give one.
-		first disks.Reason
+		first string
 	}{
 		{"ntfs3", "ntfs3", ntfs3Options, ""},
 		{"ntfs", "ntfs", func(*testing.T) []string { return ntfsOptions }, ""},
-		{"ntfs errors=continue", "ntfs", func(*testing.T) []string { return []string{"iocharset=utf8"} }, disks.ErrorsContinue},
+		{"ntfs errors=continue", "ntfs", func(*testing.T) []string { return []string{"iocharset=utf8"} }, reasonErrorsContinue},
 		{"ntfs-3g", "ntfs-3g", func(*testing.T) []string { return nil }, ""},
 		{"lowntfs-3g", "lowntfs-3g", func(*testing.T) []string { return nil }, ""},
 		// recover, their default, empties a journal left in use as they mount it read-write; norecover does not.
@@ -341,39 +376,25 @@ func TestAnUncleanLogFileOnEachDriver(t *testing.T) {
 					}
 				}
 				letGo(t, at)
-				m, err := disks.NewMachine()
-				mustDo(t, err)
-				entry := m.Mount(at).Entry
-				if entry == nil {
-					t.Fatalf("%s is not mounted", at)
-				}
 				size, onDevice := logFileOnDevice(t, v.device)
-				journal, note := disks.JournalOf(size, onDevice)
-				t.Logf("mounted %s as %s: %s; the journal once mounted: %s, which reads %s %s", how, mountedAs(t, m, at), said,
-					whatBecameOf(was, onDevice), journal, note)
+				journal := journalOf(onDevice)
+				t.Logf("mounted %s as %s: %s; the journal of %d bytes once mounted: %s, which reads %s", how, mountedAs(t, at), said,
+					size, whatBecameOf(was, onDevice), journal)
 
-				// What the mount shows at $LogFile is the device's journal.
-				top, err := fsx.OpenDir(at)
-				mustDo(t, err)
-				seen := disks.ReadLogFile(top)
-				mustDo(t, top.Close())
-				if seen.File != disks.LogFileFile || seen.Journal != journal {
-					t.Errorf("through the mount: %+v, on the device: %s %s", seen, journal, note)
-				}
-				logFile := filepath.Join(at, disks.LogFileName)
+				logFile := filepath.Join(at, logFileName)
 				var before unix.Stat_t
 				mustDo(t, unix.Lstat(logFile, &before))
 
-				state, why := disks.Online, disks.Reason("")
+				state, why := stateOnline, ""
 				switch {
 				case driver.first != "":
-					state, why = disks.Readonly, driver.first
-				case journal != disks.JournalEmpty && journal != disks.JournalClean:
-					state, why = disks.Readonly, disks.Hibernated
-				case readOnlyMount(entry):
-					state, why = disks.Readonly, disks.ReadOnlyMount
+					state, why = stateReadonly, driver.first
+				case journal != journalEmpty && journal != journalClean:
+					state, why = stateReadonly, reasonHibernated
+				case readOnlyMount(t, at):
+					state, why = stateReadonly, reasonReadOnlyMount
 				}
-				got := disks.Check(m, diskOf(v, at))
+				got := check(t, diskOf(v, at))
 				want(t, got, state, why)
 				t.Logf("the check: %s %q (%s)", got.State, got.Reason, got.Message)
 

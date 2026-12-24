@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -78,8 +79,7 @@ const idsPerQuery = 500
 
 // eachIDs runs a query once for each slice of ids, its last parameters being those ids.
 func eachIDs(ids []int64, run func(marks string, args []any) error) error {
-	for start := 0; start < len(ids); start += idsPerQuery {
-		part := ids[start:min(start+idsPerQuery, len(ids))]
+	for part := range slices.Chunk(ids, idsPerQuery) {
 		args := make([]any, len(part))
 		for i, id := range part {
 			args[i] = id

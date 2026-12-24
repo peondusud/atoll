@@ -6,8 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/names"
+	"time"
 )
 
 // The loop-device tests of the remedies of flaws 13 and 14 (the maintainer, 2026-11-23; conformance/models/README.md):
@@ -22,7 +21,7 @@ import (
 func TestAnExchangeBackOnEachDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
-		if tc.fs == names.NTFS {
+		if tc.fs == fsNTFS {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,16 +40,13 @@ func TestAnExchangeBackOnEachDriver(t *testing.T) {
 			rename(t, b.keep, "t", "d/b")
 			const saved = "a file a program saved at d/b"
 			exchanges := 0
-			b.machine = &faultTop{Machine: b.machine, fail: map[string]func(string, string) error{at: func(call, _ string) error {
-				if call == "exchange" {
-					if exchanges++; exchanges == 1 {
-						write(t, at, "d/b.new", saved)
-						rename(t, at, "d/b.new", "d/b")
-					}
-				}
-				return nil
-			}}}
-			b.settle()
+			b.pass()
+			time.Sleep(shortDebounce)
+			p := b.startStaged(&stage{Calls: []stagedCall{{Mount: at, Calls: []string{"exchange"}, Stop: true}}}, nil, nil, "daemon", "--until-idle")
+			exchanges = p.actStopped(func() {
+				write(t, at, "d/b.new", saved)
+				rename(t, at, "d/b.new", "d/b")
+			})
 			if exchanges != 2 {
 				t.Fatalf("%d exchanges, want the exchange and the one back", exchanges)
 			}
@@ -89,16 +85,14 @@ func TestAFolderPutBackOnEachDriver(t *testing.T) {
 			rename(t, b.keep, "D", "E")
 			const made = "a file of the new folder"
 			rotated := false
-			b.machine = &faultTop{Machine: b.machine, fail: map[string]func(string, string) error{at: func(call, name string) error {
-				if (call == "rename" || call == "plainrename") && name == "E" && !rotated {
-					rotated = true
-					rename(t, at, "D", "F")
-					mustDo(t, os.Mkdir(filepath.Join(at, "media", "D"), 0o755))
-					write(t, at, "D/new", made)
-				}
-				return nil
-			}}}
-			b.settle()
+			b.pass()
+			time.Sleep(shortDebounce)
+			p := b.startStaged(&stage{Calls: []stagedCall{{Mount: at, Calls: []string{"rename", "plainrename"}, Name: "E", Nth: 1, Stop: true}}}, nil, nil, "daemon", "--until-idle")
+			rotated = p.actStopped(func() {
+				rename(t, at, "D", "F")
+				mustDo(t, os.Mkdir(filepath.Join(at, "media", "D"), 0o755))
+				write(t, at, "D/new", made)
+			}) > 0
 			if !rotated {
 				b.settle()
 			}

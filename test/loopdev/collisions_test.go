@@ -3,29 +3,25 @@
 package loopdev
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/ops"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // queue has the plan queue the copies a pool lacks, as a pass would, without running them.
 func (b *passBench) queue() {
 	b.t.Helper()
-	if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-		b.t.Fatal(err)
+	for _, lpath := range b.cataloged() {
+		readJSON[json.RawMessage](b.t, b.file, []int{exitDone}, "replicate", lpath)
 	}
 }
 
 // outcomeOn gives the outcome of the copy of a path on the disk v among a run's.
-func outcomeOn(items []jobs.ReplicateItem, path string) string {
+func outcomeOn(items []copyItem, path string) string {
 	for _, i := range items {
 		if i.Path == path && i.Disk == "v" {
 			return i.Outcome
@@ -49,12 +45,12 @@ func outcomeOn(items []jobs.ReplicateItem, path string) string {
 func TestNoCollidingNameOnEachNTFSDriver(t *testing.T) {
 	needRoot(t)
 	for _, tc := range trashDrivers {
-		if tc.fs != names.NTFS {
+		if tc.fs != fsNTFS {
 			continue
 		}
 		bench := func(t *testing.T) *passBench {
 			t.Helper()
-			v := newVolume(t, names.NTFS)
+			v := newVolume(t, fsNTFS)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, driverOptions(t, tc.driver)...)
 			return newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -67,7 +63,7 @@ func TestNoCollidingNameOnEachNTFSDriver(t *testing.T) {
 			_, err := os.Lstat(filepath.Join(b.at, "media", "Films"))
 			t.Logf("%s: a look at Films beside films: %v", tc.driver, err)
 			items := b.replicate("Films/a.mkv")
-			if got := outcomeOn(items, "Films/a.mkv"); got != trash.OutcomeNameRefused {
+			if got := outcomeOn(items, "Films/a.mkv"); got != outcomeNameRefused {
 				t.Errorf("the copy ended %q: %+v", got, items)
 			}
 			dropCaches(t)
@@ -86,7 +82,7 @@ func TestNoCollidingNameOnEachNTFSDriver(t *testing.T) {
 			b.scan(true)
 			mustDo(t, os.Mkdir(filepath.Join(b.at, "media", "films"), 0o755))
 			items := b.replicate("Films/a.mkv")
-			if got := outcomeOn(items, "Films/a.mkv"); got != trash.OutcomeNameRefused {
+			if got := outcomeOn(items, "Films/a.mkv"); got != outcomeNameRefused {
 				t.Errorf("the copy ended %q: %+v", got, items)
 			}
 			dropCaches(t)
@@ -104,14 +100,13 @@ func TestNoCollidingNameOnEachNTFSDriver(t *testing.T) {
 			if got := b.text("SELECT count(*) FROM copies WHERE disk_id = 'v' AND state = 'pending'"); got != "1" {
 				t.Fatalf("%s copies queued for v", got)
 			}
-			on := b.config
-			b.config = b.reconfigure("[replication]\nenabled = false\n")
+			b.reconfigure("[replication]\nenabled = false\n")
 			rename(t, b.keep, "Other/b.mkv", "films/b.mkv")
 			b.settle()
 			wantContent(t, b.at, "films/b.mkv", "another film")
-			b.config = on
+			b.reconfigure("")
 			items := b.replicate("")
-			if got := outcomeOn(items, "Films/a.mkv"); got != trash.OutcomeNameRefused {
+			if got := outcomeOn(items, "Films/a.mkv"); got != outcomeNameRefused {
 				t.Errorf("the copy ended %q: %+v", got, items)
 			}
 			dropCaches(t)
@@ -133,11 +128,11 @@ func TestWhatAKeyLookCostsOnEachNTFSDriver(t *testing.T) {
 	}
 	n := *scaleFiles
 	for _, tc := range trashDrivers {
-		if tc.fs != names.NTFS {
+		if tc.fs != fsNTFS {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
-			v := newVolume(t, names.NTFS)
+			v := newVolume(t, fsNTFS)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, driverOptions(t, tc.driver)...)
 			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
@@ -146,34 +141,23 @@ func TestWhatAKeyLookCostsOnEachNTFSDriver(t *testing.T) {
 			for i := range n {
 				mustDo(t, os.WriteFile(filepath.Join(big, fmt.Sprintf("film %06d.mkv", i)), nil, 0o644))
 			}
-			handle, err := ops.Open(b.machine, &b.config.Disks[1], 0)
-			mustDo(t, err)
-			defer handle.Close()
-			mustDo(t, handle.Verify())
-			look := func() time.Duration {
-				began := time.Now()
-				if target, _, err := handle.LookAtTarget("big/new.mkv"); err != nil || target != ops.TargetFree {
-					t.Fatalf("%q, %v", target, err)
-				}
-				return time.Since(began)
-			}
 			dropCaches(t)
-			cold := look()
-			const tries = 20
-			var warm time.Duration
-			for range tries {
-				warm += look()
-			}
 			writeBytes(t, b.keep, "big/new.mkv", make([]byte, 1<<20), time.Now().Add(-time.Hour))
 			b.scan(true)
 			began := time.Now()
 			items := b.replicate("big/new.mkv")
 			copied := time.Since(began)
-			if got := outcomeOn(items, "big/new.mkv"); got != jobs.OutcomeReplicated {
+			if got := outcomeOn(items, "big/new.mkv"); got != outcomeReplicated {
 				t.Fatalf("the copy ended %q", got)
 			}
-			t.Logf("%s, %d names in the folder: a look %v cold, %v warm; the copy of 1 MiB there, its two looks included, %v",
-				tc.driver, n, cold.Round(time.Microsecond), (warm / tries).Round(time.Microsecond), copied.Round(time.Millisecond))
+			writeBytes(t, b.keep, "small/new.mkv", make([]byte, 1<<20), time.Now().Add(-time.Hour))
+			b.scan(true)
+			began = time.Now()
+			if got := outcomeOn(b.replicate("small/new.mkv"), "small/new.mkv"); got != outcomeReplicated {
+				t.Fatalf("the copy in a small folder ended %q", got)
+			}
+			t.Logf("%s, %d names in the folder: the copy of 1 MiB there, its two looks included, %v; in a folder with no other name, %v",
+				tc.driver, n, copied.Round(time.Millisecond), time.Since(began).Round(time.Millisecond))
 		})
 	}
 }

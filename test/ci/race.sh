@@ -2,7 +2,8 @@
 # The tests with the race detector (make test-race), whole, or in parts: RACE_PART=i/n runs the i-th of n parts, as the
 # CI's race-part jobs do, since one runner's 45 minutes no longer hold them all (2026-12-06: internal/jobs alone took
 # 33 minutes there). Part 1 is every package but internal/jobs; the others share internal/jobs's tests, each by its
-# index in the list go test gives, so that every test runs in exactly one part.
+# index in the list go test gives, so that every test runs in exactly one part. Whole or in parts, test/ci/jobs.sh runs
+# those of internal/jobs in several processes at once.
 #
 # Whole, a package has 150 minutes, where a part has the 45 of its runner: test/ci/run.sh runs the race beside qemu and
 # TLC on one machine, and internal/jobs, whose tests sync every write, passed 45 minutes there beside other runs
@@ -15,9 +16,14 @@ set -euo pipefail
 
 GO=${GO:-go}
 heavy=github.com/peondusud/atoll/internal/jobs
+shared=$(dirname "$0")/jobs.sh
 
 if [ -z "${RACE_PART:-}" ]; then
-	exec $GO test -race -timeout 150m ./...
+	mapfile -t pkgs < <($GO list ./... | grep -vxF "$heavy")
+	status=0
+	$GO test -race -timeout 150m "${pkgs[@]}" || status=1
+	LIMIT=150m bash "$shared" -race || status=1
+	exit "$status"
 fi
 
 i=${RACE_PART%/*}
@@ -32,17 +38,4 @@ if [ "$i" -eq 1 ]; then
 	exec $GO test -race -timeout 45m "${pkgs[@]}"
 fi
 
-mapfile -t tests < <($GO test -list '.*' "$heavy" | grep -E '^(Test|Fuzz|Example)')
-mine=()
-for k in "${!tests[@]}"; do
-	if [ $((k % (n - 1) + 2)) -eq "$i" ]; then
-		mine+=("${tests[$k]}")
-	fi
-done
-if [ "${#mine[@]}" -eq 0 ]; then
-	echo "part $RACE_PART: no test of $heavy"
-	exit 0
-fi
-echo "part $RACE_PART: ${#mine[@]} of the ${#tests[@]} tests of $heavy"
-re="^($(IFS='|'; echo "${mine[*]}"))\$"
-exec $GO test -race -timeout 45m -run "$re" "$heavy"
+PART=$((i - 1))/$((n - 1)) exec bash "$shared" -race

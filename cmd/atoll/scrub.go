@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,15 +79,11 @@ func runScrub(configPath string, args []string, stdout, stderr io.Writer) int {
 		return failure(stderr, err)
 	}
 	result := scrubOutput{Applied: !parsed.dryRun, Disks: make([]scrubDiskOutput, 0, len(out.Disks))}
-	quarantine, kept := false, false
 	for i := range out.Disks {
 		d := &out.Disks[i]
 		result.Disks = append(result.Disks, scrubDiskOutput{ID: d.ID, Scrubbed: d.Scrubbed, CopiesRead: d.Read, BytesRead: d.Bytes,
 			Corrupt: pathItems(d.Corrupt), Repaired: pathItems(d.Repaired), Quarantined: pathItems(d.Quarantined), Kept: pathItems(d.Kept),
 			Changed: pathItems(d.Changed), Conflict: pathItems(d.Conflict), Left: d.Left})
-		quarantine = quarantine || len(d.Quarantined) > 0 || len(d.Repaired) > 0
-		// A conflict found stays for the user to resolve, as a corrupt copy with no healthy one does.
-		kept = kept || len(d.Kept) > 0 || len(d.Conflict) > 0
 	}
 	if parsed.asJSON {
 		err = writeJSON(stdout, result)
@@ -96,14 +93,15 @@ func runScrub(configPath string, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	switch {
-	case out.Partial || kept:
-		return exitPartial
-	case quarantine && !parsed.yes && !parsed.dryRun:
-		return exitConfirm
-	default:
-		return exitOK
-	}
+	kept, found := scrubFound(out.Disks)
+	return exitOfFound(out.Partial || kept, found, parsed.yes, parsed.dryRun)
+}
+
+// A conflict found stays for the user to resolve, as a corrupt copy with no healthy one does.
+func scrubFound(list []jobs.ScrubDisk) (kept, toMove bool) {
+	kept = slices.ContainsFunc(list, func(d jobs.ScrubDisk) bool { return len(d.Kept)+len(d.Conflict) > 0 })
+	toMove = slices.ContainsFunc(list, func(d jobs.ScrubDisk) bool { return len(d.Quarantined)+len(d.Repaired) > 0 })
+	return kept, toMove
 }
 
 func scrub(ctx context.Context, c *config.Config, m disks.Machine, p *scrubArgs) (out *jobs.ScrubOutcome, err error) {

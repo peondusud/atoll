@@ -73,3 +73,71 @@ func TestACopyAtANameTheViewRenamedAwayWaitsWithNoRow(t *testing.T) {
 		})
 	}
 }
+
+func TestACopyAtANameFacesTheFileThatCameThereOnceTheOneRenamedAwayFollowed(t *testing.T) {
+	type op struct {
+		kind, disk, from, to, state, key string
+	}
+	away := op{"rename", "t2", "S/h", "S/g", "done", "2"}
+	for name, c := range map[string]struct {
+		ops  []op
+		at   string
+		left string
+		wait bool
+		own  string
+		disk string
+	}{
+		"it followed":                          {[]op{away}, "S/g", "", false, "", "t2"},
+		"it followed, by a replacement":        {[]op{{"replace", "t2", "S/h", "S/g", "done", "2"}}, "S/g", "", false, "", "t2"},
+		"it has yet to follow":                 {[]op{away}, "F/g", "", true, "", "t2"},
+		"it followed on, renamed since":        {[]op{away, {"rename", "t2", "S/g", "S/i", "done", "2"}}, "S/i", "", false, "", "t2"},
+		"it followed on, replacing another":    {[]op{away, {"replace", "t2", "S/g", "S/i", "done", "2"}}, "S/i", "", false, "", "t2"},
+		"its next rename is only planned":      {[]op{away, {"rename", "t2", "S/g", "S/i", "planned", "2"}}, "S/i", "", true, "", "t2"},
+		"it is where it was before":            {[]op{{"rename", "t2", "S/i", "S/h", "done", "2"}, away}, "S/i", "", true, "", "t2"},
+		"it is where an earlier rename put it": {[]op{{"rename", "t2", "S/j", "S/i", "done", "2"}, away}, "S/i", "", true, "", "t2"},
+		"linked there since":                   {[]op{away, {"link", "t2", "S/g", "S/i", "done", "2"}}, "S/i", "", true, "", "t2"},
+		"renamed on another disk":              {[]op{away, {"rename", "t1", "S/g", "S/i", "done", "2"}}, "S/i", "", true, "", "t2"},
+		"its copy is there, behind its file":   {[]op{away}, "S/i", "S/g", false, "", "t2"},
+		"its copy is behind, elsewhere":        {[]op{away}, "S/g", "S/i", true, "", "t2"},
+		"another file moved since":             {[]op{{"rename", "t2", "S/h", "S/g", "done", "7"}, {"rename", "t2", "F/x", "F/g", "done", "2"}}, "F/g", "", true, "", "t2"},
+		"another disk's file moved since":      {[]op{away, {"rename", "t1", "F/x", "F/g", "done", "2"}}, "F/g", "", true, "", "t1"},
+		"its own copy went, not its file":      {[]op{away}, "F/g", "", true, "S/g", "t2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _ := newPool(t)
+			ctx := t.Context()
+			if err := SyncDisks(ctx, db, []Disk{oneDisk("t1", "u1", 0), oneDisk("t2", "u2", 1)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := WriteWalk(ctx, db, "t2", 1, &Walk{Copies: []NewCopy{
+				{Path: "S/h", Size: 4, FileKey: "1", Nlink: 1, Mode: 0o644}, {Path: c.at, Size: 5, FileKey: "2", Nlink: 1, Mode: 0o644}}}); err != nil {
+				t.Fatal(err)
+			}
+			if c.left != "" {
+				exec(t, db, "UPDATE copies SET old_lpath = ? WHERE file_key = '2'", []byte(c.left))
+			}
+			exec(t, db, "UPDATE copies SET disk_id = ? WHERE file_key = '2'", c.disk)
+			if c.own != "" {
+				exec(t, db, "UPDATE copies SET file_key = '5' WHERE file_key = '2'")
+				exec(t, db, "UPDATE copies SET file_key = '2', old_lpath = ? WHERE file_key = '1'", []byte(c.own))
+			}
+			for i, o := range c.ops {
+				var opID any
+				if o.kind == "replace" {
+					opID = int64(i + 100)
+					exec(t, db, `INSERT INTO ops(id, disk_id, kind, path, file_key, started_ns, state) VALUES (?, 't2', 'trash', ?, '3', 5, 'done')`, opID, []byte(o.to))
+				}
+				exec(t, db, `INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, state, at_ns) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+					o.kind, o.disk, []byte(o.from), []byte(o.to), o.key, opID, o.state, int64(i+2))
+			}
+			written, err := WriteWalk(ctx, db, "t1", 10, &Walk{Copies: []NewCopy{{Path: "S/h", Size: 7, FileKey: "9", Nlink: 1, Mode: 0o644}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := countOf(t, db, "SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = 't1' AND f.lpath = CAST('S/h' AS BLOB)")
+			if c.wait != slices.Equal(written.NoRow, []string{"S/h"}) || c.wait != (held == 0) {
+				t.Errorf("no row %q, %d copies on t1: want it to wait %v", written.NoRow, held, c.wait)
+			}
+		})
+	}
+}

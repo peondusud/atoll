@@ -171,20 +171,16 @@ func EndViewMove(ctx context.Context, db *sql.DB, v *ViewOp, opState, viewState 
 			return err
 		}
 		switch {
-		case op.Kind == OpTrash && opState == OpDone:
-			if err := finishCopy(ctx, tx, op.Op); err != nil {
-				return err
-			}
-		case op.Kind == OpTrash && opState == OpUndone:
+		case opState == OpUndone:
 			if _, err := tx.ExecContext(ctx, undoTrashSQL, []byte(op.Path), op.ID); err != nil {
 				return fmt.Errorf("trash: %w", err)
 			}
-		case op.Kind == OpUnlink && opState == OpDone && op.Path2 == "":
-			// Removed at its path: the copy's row goes, as a trash done drops it.
+		case op.Kind == OpTrash, op.Kind == OpUnlink && op.Path2 == "":
+			// Removed at its path, the copy's row goes as a trash done drops it.
 			if err := finishCopy(ctx, tx, op.Op); err != nil {
 				return err
 			}
-		case op.Kind == OpUnlink && opState == OpDone:
+		case op.Kind == OpUnlink:
 			if err := dropTrashRow(ctx, tx, op.Op); err != nil {
 				return err
 			}

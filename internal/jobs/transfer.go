@@ -46,6 +46,7 @@ func (p *pass) transfers(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	p.unread = nil
 	for i := range list {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("transfer: %w", err)
@@ -61,6 +62,10 @@ func (p *pass) transfers(ctx context.Context) error {
 		}
 		// A transfer writes a copy on a data disk: it waits while the clock guard stands (flaw 93, specs.md §15.6).
 		if p.clockHoldsJob() || p.batteryHolds() {
+			continue
+		}
+		if t.Unread {
+			p.unread = append(p.unread, t.FileID)
 			continue
 		}
 		if !p.apply {
@@ -83,7 +88,8 @@ func (p *pass) transfers(ctx context.Context) error {
 			return p.sinkErr
 		}
 	}
-	return nil
+	p.unread = slices.Compact(p.unread)
+	return p.readUnread(ctx)
 }
 
 // touchedByView says whether an operation of the view that no pass has taken in touches a path: at it, above it, or

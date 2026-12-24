@@ -10,24 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/names"
 )
 
-// cli runs the atoll binary the guest has with the bench's configuration, written beside its catalog, and gives its
+// cli runs the atoll binary the guest has with the bench's configuration, beside its catalog, and gives its
 // exit code and what it wrote.
 func (b *passBench) cli(args ...string) (int, string) {
 	b.t.Helper()
 	if _, err := os.Stat(atollBinary); err != nil {
 		lack(b.t, "no %s: make qemu-build builds it, and test/qemu/run.sh puts it there", atollBinary)
 	}
-	file := filepath.Join(filepath.Dir(b.catalog), "atoll.toml")
-	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(file, []byte(b.configText), 0o600); err != nil {
-			b.t.Fatal(err)
-		}
-	}
-	out, err := exec.CommandContext(b.t.Context(), atollBinary, append([]string{"--config", file}, args...)...).CombinedOutput()
+	out, err := exec.CommandContext(b.t.Context(), atollBinary, append([]string{"--config", b.file}, args...)...).CombinedOutput()
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit):
@@ -99,7 +91,7 @@ func TestADiskRemovedOnEachDriver(t *testing.T) {
 // (specs.md §18, §25).
 func TestAFailedDiskReplacedAndRemoved(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	// No settle: the copy on the spare, a new replica, goes at the next pass (specs.md §12.3).
@@ -120,7 +112,7 @@ func TestAFailedDiskReplacedAndRemoved(t *testing.T) {
 		t.Fatalf("disk fail v --yes: exit %d\n%s", code, out)
 	}
 	spare := mountPoint(t)
-	mountVolume(t, newVolume(t, names.Ext4), "", spare)
+	mountVolume(t, newVolume(t, fsExt4), "", spare)
 	if err := os.MkdirAll(filepath.Join(spare, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}

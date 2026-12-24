@@ -35,7 +35,8 @@
    one of its names first (ops.Disk.unpark).
 
    What it leaves out: the file's content beyond a version (edits, modifications and conflicts are Replication.tla's),
-   the trash (a copy gone has its row go: Kept), refused names, NTFS's names and collisions (a disk outside ExDisks only
+   the trash (a copy gone has its row go: Kept) but for a copy behind whose name a new file took, which goes there in
+   the step that decides it, its version held there (flaw 167 of README.md), refused names, NTFS's names and collisions (a disk outside ExDisks only
    lacks the exchange, and swaps through tmp/), folders below folders, a folder's mode (Rename.tla's), Atoll's own empty
    folders (Rename.tla's), the guards and the debounce (everything is due), the link variant of a move (Rename.tla's),
    the making of tmp/ (it is there), a copy moved to two targets by two disks, two files moved to one name that no
@@ -214,7 +215,7 @@ Init ==
     /\ cnt = [user |-> 0, crash |-> 0, cut |-> 0, drop |-> 0]
     /\ nver = NFiles
     /\ ghost = [written |-> {f \in FileIds : StartPath[f] # None}, udest |-> {}, flags |-> {}, umoved |-> {},
-                fmap |-> [F \in FNames |-> F]]
+                fmap |-> [F \in FNames |-> F], bin |-> {}]
 
 -----------------------------------------------------------------------------
 (* The world. A user acts on one disk, durably, with what came before on that disk, as in Rename.tla; a folder a
@@ -524,6 +525,7 @@ WalkCommit(d, fs, ds) ==
         \* the place holds another row's copy, moved there or at home there, as a half-resolved exchange leaves it: the
         \* code reads that copy gone, and decides Kept (internal/jobs flaws test of 2026-11-23, README.md, observation 3)
         claimed(p, f) == \E g \in FileIds : g # f /\ Ok2(g, d) /\ fs[p] = cc[g][d].obj /\ ~PlannedAt(d, Place(g, d))
+        clock(v, old) == CASE v = "moved" -> "moved" [] v = "gone" -> "gone" [] v = "unknown" -> old [] OTHER -> "none"
         verdict(f) ==
             LET pl == Place(f, d) IN
             IF PlannedAt(d, pl) THEN "unknown"
@@ -531,13 +533,15 @@ WalkCommit(d, fs, ds) ==
             ELSE IF movedTo(f) # {} THEN "moved"
             ELSE IF fs[pl] # 0 /\ ~claimed(pl, f) THEN "replaced"
             ELSE "gone"
-        clock(v, old) == CASE v = "moved" -> "moved" [] v = "gone" -> "gone" [] v = "unknown" -> old [] OTHER -> "none"
+        saved(p) == \E f \in FileIds : Ok2(f, d) /\ Place(f, d) = p /\ verdict(f) = "replaced"
+        newAt(p) == fs[p] # 0 /\ ~known(fs[p]) /\ ~PlannedAt(d, p) /\ p[1] \notin tops /\ ~saved(p)
+        newThere(f, v) == v \in {"there", "replaced", "unknown"} /\ cc[f][d].old # None /\ cf[f].on /\ newAt(cf[f].path)
         cc1 == [f \in FileIds |-> [e \in Disks |->
                   IF e # d \/ ~Ok2(f, e) THEN cc[f][e]
                   ELSE LET v == verdict(f) IN
-                       [cc[f][e] EXCEPT !.v = v, !.to = IF v = "moved" THEN TheOne(movedTo(f), <<"a copy found at two names", d, f>>) ELSE None,
+                       [cc[f][e] EXCEPT !.v = v, !.to = IF v = "moved" THEN TheOne(movedTo(f), <<"a copy found at two names", d, f>>)
+                                                       ELSE IF newThere(f, v) THEN cf[f].path ELSE None,
                                         !.gk = clock(v, cc[f][e].gk)]]]
-        newAt(p) == fs[p] # 0 /\ ~known(fs[p]) /\ ~PlannedAt(d, p) /\ p[1] \notin tops
         atPath(p) == {f \in FileIds : cf[f].on /\ cf[f].path = p}
         \* a copy new to the catalog of the file at that path, when that file has none on this disk
         joins(f, p) == newAt(p) /\ f \in atPath(p) /\ cc1[f][d].st = "none"
@@ -602,7 +606,21 @@ MovedOn(f) == {d \in Session : Ok2(f, d) /\ cc[f][d].v = "moved"}
    moved elsewhere: the target is that copy's, and the one caught up follows behind where it is (solver.wanted,
    caughtUp). Before, the first moved copy by position gave the target, the file's own path when it was that one. *)
 Movers(f) == {d \in MovedOn(f) : cc[f][d].to # cf[f].path}
-Tgt(f) == IF Movers(f) = {} THEN cf[f].path ELSE cc[f][Min(Movers(f))].to
+NewThere(f) == {d \in Session : Ok2(f, d) /\ cc[f][d].v \in {"there", "replaced", "unknown"} /\ cc[f][d].to # None}
+AtName(f) == {d \in Disks : Ok2(f, d) /\ cc[f][d].old = None}
+SameAtName(f, d) == \E e \in AtName(f) \cap Session : cc[f][e].v = "there" /\ objs[cc[f][e].obj].ver = objs[cc[f][d].obj].ver
+Room(f) ==
+    IF \/ NewThere(f) = {} \/ ~cf[f].on \/ Waits16(f)
+       \/ \E d \in Session : Ok2(f, d) /\ cc[f][d].v \in {"moved", "gone"}
+       \/ \E d \in Session, m \in FNames \X FNames : m \in moves[d] /\ m[1] = cf[f].path[1]
+       \/ \E d \in NewThere(f) : cc[f][d].v = "unknown"
+    THEN "none"
+    ELSE IF AtName(f) = {} \/ \E d \in NewThere(f) : cc[f][d].v = "replaced" THEN "back"
+    ELSE IF ~\E e \in AtName(f) \cap Session : cc[f][e].v = "there" THEN "none"
+    ELSE IF \A d \in NewThere(f) : SameAtName(f, d) THEN "trash" ELSE "back"
+BackTo(f) == LET changed == {d \in NewThere(f) : cc[f][d].v = "replaced"}
+             IN cc[f][Min(IF changed = {} THEN NewThere(f) ELSE changed)].old
+Tgt(f) == IF Movers(f) # {} THEN cc[f][Min(Movers(f))].to ELSE IF Room(f) = "back" THEN BackTo(f) ELSE cf[f].path
 Keep(S) == {f \in S :
                /\ ~\E g \in FileIds \ S : g # f /\ cf[g].on /\ cf[g].path = Tgt(f)
                /\ ~\E g \in S : g # f /\ cf[g].path = Tgt(f) /\ Tgt(g) = cf[g].path}
@@ -630,11 +648,16 @@ RealMove(d, m) ==
 
 DecideFiles ==
     /\ pc.ph = "decide"
-    /\ LET S0 == {f \in FileIds : cf[f].on /\ MovedOn(f) # {} /\ ~Waits16(f)}
+    /\ LET S0 == {f \in FileIds : cf[f].on /\ (MovedOn(f) # {} \/ Room(f) = "back") /\ ~Waits16(f)}
            R == Fix(S0)
+           binned(f) == IF Room(f) # "trash" THEN {}
+                        ELSE {d \in NewThere(f) : Ok(d) /\ At(d, Place(f, d)) = cc[f][d].obj}
+           bin == UNION {{cc[f][d].obj : d \in binned(f)} : f \in FileIds}
+           emptied(k) == [n \in Names |-> IF k[n] \in bin THEN 0 ELSE k[n]]
            row(f, d) ==
                LET r == cc[f][d] IN
                IF r.st # "ok" \/ Waits16(f) THEN r
+               ELSE IF d \in binned(f) THEN NoCopy
                ELSE IF ~InSess(d) THEN IF f \in R THEN [r EXCEPT !.old = IF Place(f, d) = Tgt(f) THEN None ELSE Place(f, d)] ELSE r
                ELSE IF f \in R
                THEN CASE r.v = "moved" /\ r.to = Tgt(f) -> [r EXCEPT !.old = None, !.gk = "none"]
@@ -650,7 +673,8 @@ DecideFiles ==
            \* again (catalog.dropJobsAbove, §15.12)
            cleared(d) == {cc[f][d].old : f \in {g \in R : Ok2(g, d) /\ cc[g][d].old # None /\ cc[g][d].v # "moved"
                                                           /\ Place(g, d) = Tgt(g)}}
-       IN /\ cc' = [f \in FileIds |-> IF left(f) THEN cc1[f] ELSE [d \in Disks |-> NoCopy]]
+       IN /\ objs' = [o \in DOMAIN objs |-> [objs[o] EXCEPT !.kids = emptied(@), !.dkids = emptied(@)]]
+          /\ cc' = [f \in FileIds |-> IF left(f) THEN cc1[f] ELSE [d \in Disks |-> NoCopy]]
           /\ fj' = [d \in Disks |-> {j \in fj[d] : ~\E c \in cleared(d) : c[1] = j[1]}]
           /\ cf' = [f \in FileIds |->
                 IF ~left(f) THEN [cf[f] EXCEPT !.on = FALSE]
@@ -664,11 +688,11 @@ DecideFiles ==
                     moved |-> S0]
           \* a file takes only a path a user moved one of its copies to, or the latest name a user gave its folder; a
           \* copy that caught up with its file's own path is no rename
-          /\ ghost' = Flag(ghost, "rename-reverted",
-                           \E f \in R : /\ Tgt(f) # cf[f].path
+          /\ ghost' = Flag([ghost EXCEPT !.bin = @ \cup {objs[o].ver : o \in bin}], "rename-reverted",
+                           \E f \in R : /\ Tgt(f) # cf[f].path /\ Movers(f) # {}
                                         /\ <<cc[f][Min(Movers(f))].obj, Tgt(f)>> \notin ghost.umoved
                                         /\ Tgt(f) # <<ghost.fmap[cf[f].path[1]], cf[f].path[2]>>)
-    /\ UNCHANGED <<disk, ce, moves, cdisk, ops, nextOp, sess, cnt, nver>>
+    /\ UNCHANGED <<root, droot, dstat, mgen, ce, moves, cdisk, ops, nextOp, sess, cnt, nver>>
 
 (* The folders found renamed, each in its own step, in the order of their jobs (jobs.movesInOrder): one that lands in
    another's old name after that one. A folder whose disk still holds copies below its old name, but for those no pass
@@ -1294,7 +1318,7 @@ FairSpec == Spec /\ WF_vars(Atoll) /\ \A d \in Disks : WF_vars(Return(d))
 
 (* No version a user wrote is lost: each is durably at a path of some disk, missing disks included, unless a user's
    own action took its last copy. *)
-NoUserDataLost == \A v \in ghost.written \ ghost.udest : Held(v)
+NoUserDataLost == \A v \in ghost.written \ (ghost.udest \cup ghost.bin) : Held(v)
 
 (* 4. Nothing a walk of a disk gone found is recorded. *)
 Inv4_UnknownNeverAbsent == "inv4" \notin ghost.flags
@@ -1327,5 +1351,14 @@ Followed ==
     /\ \A o \in OpIds : ops[o].st # "planned"
 
 EventuallyFollowed == <>[]Followed
+
+Recorded ==
+    \A d \in Disks, p \in Paths :
+        At(d, p) # 0 => \E f \in FileIds : cf[f].on /\ Ok2(f, d) /\ (cc[f][d].obj = At(d, p) \/ Place(f, d) = p)
+
+SavedAtName ==
+    \E f \in FileIds, d \in Disks : cf[f].on /\ Ok2(f, d) /\ cc[f][d].old = None /\ At(d, cf[f].path) \notin {0, cc[f][d].obj}
+
+EventuallyRecorded == <>[](Recorded \/ SavedAtName)
 
 =============================================================================

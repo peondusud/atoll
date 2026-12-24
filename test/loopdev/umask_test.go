@@ -3,45 +3,12 @@
 package loopdev
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/fsx"
-	"github.com/peondusud/atoll/internal/jobs"
+	"time"
 )
-
-// faultTop is a machine whose disks' tops, by mount, can make a call fail, as the unit tests' fault layer does
-// (internal/fsx): here, a look that finds a folder absent on a real filesystem.
-type faultTop struct {
-	disks.Machine
-	fail map[string]func(call, name string) error
-}
-
-func (m *faultTop) OpenTop(mount string) (fsx.Dir, error) {
-	dir, err := m.Machine.OpenTop(mount)
-	if err != nil || m.fail[mount] == nil {
-		return dir, err //nolint:wrapcheck // a test double
-	}
-	return fsx.Fault(dir, m.fail[mount]), nil
-}
-
-// replicateStopping runs a copy of a path that stops at a point, as kill -9 would.
-func (b *passBench) replicateStopping(path, point string) {
-	b.t.Helper()
-	machine := b.machine
-	defer func() {
-		b.machine = machine
-		if err, ok := recover().(error); !ok || !errors.Is(err, errCrash) {
-			b.t.Fatalf("it did not stop at %s: %v", point, err)
-		}
-	}()
-	b.machine = &crashAt{Machine: machine, point: point}
-	_, _ = jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Path: path, Now: true}, func(*jobs.ReplicateItem) error { return nil })
-}
 
 // TestAFolderWithNoModelOnEachDriver: under the units' mask, 0027, a folder a copy makes below the root that stands for
 // none is 0755 on ext4, XFS, btrfs, ntfs3 and the type ntfs, whose mkdir gave it 0750, a media server running under
@@ -61,12 +28,10 @@ func TestAFolderWithNoModelOnEachDriver(t *testing.T) {
 			write(t, b.keep, "q/b", "another film")
 			b.scan(false)
 			// Neither folder reads as there on the source's disk, as for a copy behind at its old path: no model.
-			b.machine = &faultTop{Machine: b.machine, fail: map[string]func(string, string) error{b.keep: func(call, name string) error {
-				if call == "stat" && (name == "p" || name == "q") {
-					return syscall.ENOENT
-				}
-				return nil
-			}}}
+			noModel := []stagedCall{
+				{Mount: b.keep, Calls: []string{"stat"}, Name: "p", Error: "ENOENT"},
+				{Mount: b.keep, Calls: []string{"stat"}, Name: "q", Error: "ENOENT"},
+			}
 			old := syscall.Umask(0o027)
 			t.Cleanup(func() { syscall.Umask(old) })
 			modeOn := func(folder string) uint32 {
@@ -85,7 +50,7 @@ func TestAFolderWithNoModelOnEachDriver(t *testing.T) {
 				made, wanted = 0o777, 0o777
 			}
 
-			if items := b.replicate("p"); len(items) != 1 || items[0].Outcome != jobs.OutcomeReplicated {
+			if items := b.replicateStaged(stage{Calls: noModel}, "p"); len(items) != 1 || items[0].Outcome != outcomeReplicated {
 				t.Fatalf("%+v", items)
 			}
 			t.Logf("%s: a folder made with no model is %04o", tc.name, modeOn("p"))
@@ -96,7 +61,10 @@ func TestAFolderWithNoModelOnEachDriver(t *testing.T) {
 				t.Errorf("p's operation: %q", got)
 			}
 
-			b.replicateStopping("q", "mkdir-made")
+			crashed := b.startStaged(&stage{CrashAt: "mkdir-made", Calls: noModel}, nil, nil, "replicate", "--now", "q")
+			if code := crashed.wait(time.Minute); code != crashExit {
+				t.Fatalf("it did not stop at mkdir-made: exit %d", code)
+			}
 			t.Logf("%s: as mkdir made it, %04o", tc.name, modeOn("q"))
 			if got := modeOn("q"); got != made {
 				t.Errorf("q as mkdir made it: %04o, want %04o", got, made)
@@ -104,7 +72,7 @@ func TestAFolderWithNoModelOnEachDriver(t *testing.T) {
 			if got := opState("q"); got != "planned" {
 				t.Fatalf("q's operation: %q", got)
 			}
-			if items := b.replicate("q"); len(items) != 1 || items[0].Outcome != jobs.OutcomeReplicated {
+			if items := b.replicateStaged(stage{Calls: noModel}, "q"); len(items) != 1 || items[0].Outcome != outcomeReplicated {
 				t.Errorf("after the reprise: %+v", items)
 			}
 			t.Logf("%s: after the reprise, %04o", tc.name, modeOn("q"))

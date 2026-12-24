@@ -134,7 +134,9 @@ jobs:
   conformance:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    container: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
+    container:
+      image: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,7 +149,7 @@ jobs:
             ~/.cache/go-build
           key: go-conformance-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-conformance-${{ runner.arch }}-
-      - run: make conformance
+      - run: make conformance RUNNER=--no-skip
 
   lint:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -168,7 +170,7 @@ jobs:
           restore-keys: go-lint-${{ runner.arch }}-
       # As test/ci/run.sh's lint job: the delivered build and the conformance build, then the loopdev and mediaservers tests.
       - run: make lint
-      - run: golangci-lint run --build-tags loopdev ./test/loopdev/...
+      - run: golangci-lint run --build-tags loopdev,goonly ./test/loopdev/...
       - run: golangci-lint run --build-tags mediaservers ./test/mediaservers/...
 
   # The TLA+ model of conformance/models/, each instance against what it expects (specs.md §27), by TLC in the image of
@@ -330,7 +332,9 @@ jobs:
           key: go-test-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-test-${{ runner.arch }}-
       # 40 minutes rather than go test's 10: jobs' tests alone ran past 10 on these runners (2026-11-23).
-      - run: go test -timeout 40m ./...
+      - run: |
+          go test -timeout 40m $(go list ./... | grep -v '/internal/jobs$')
+          LIMIT=40m bash test/ci/jobs.sh
       # What the CPU has, whether SVE2, the code zeebo/blake3 takes on it, and its throughput, to the log and the summary.
       - run: bash test/ci/blake3.sh
 

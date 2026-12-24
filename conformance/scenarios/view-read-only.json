@@ -1,0 +1,148 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "The view read only presents each file once, from either disk, and refuses every write with EROFS, the disks as they were.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        },
+        {
+          "path": "media/Shows/c.mkv",
+          "text": "show c"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "ro",
+      "args": [
+        "mount",
+        "${SANDBOX}/ro"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "at": "ro",
+      "tree": [
+        {
+          "path": "Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "Films/b.mkv",
+          "text": "film b"
+        },
+        {
+          "path": "Shows/c.mkv",
+          "text": "show c"
+        }
+      ]
+    },
+    {
+      "do": "write",
+      "at": "ro",
+      "path": "Films/a.mkv",
+      "text": "another",
+      "errno": "EROFS"
+    },
+    {
+      "do": "write",
+      "at": "ro",
+      "path": "Films/new.mkv",
+      "text": "new",
+      "errno": "EROFS"
+    },
+    {
+      "do": "rename",
+      "at": "ro",
+      "path": "Films/a.mkv",
+      "to": "Films/z.mkv",
+      "errno": "EROFS"
+    },
+    {
+      "do": "delete",
+      "at": "ro",
+      "path": "Films/a.mkv",
+      "errno": "EROFS"
+    },
+    {
+      "do": "mkdir",
+      "at": "ro",
+      "path": "New",
+      "errno": "EROFS"
+    },
+    {
+      "do": "unserve",
+      "at": "ro"
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        },
+        {
+          "path": "media/Shows/c.mkv",
+          "text": "show c"
+        }
+      ]
+    }
+  ]
+}

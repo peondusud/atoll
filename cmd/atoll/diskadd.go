@@ -326,7 +326,7 @@ func (a *diskAdding) checkTopology(c *config.Config, entry *disks.MountEntry) er
 		for i := range c.Disks {
 			other := &c.Disks[i]
 			seen := a.machine.Mount(other.Mount)
-			if seen.Path != disks.PathOK || seen.Entry == nil || seen.Entry.MountPoint != other.Mount {
+			if seen.Entry == nil || seen.Entry.MountPoint != other.Mount {
 				unchecked = true
 				continue
 			}

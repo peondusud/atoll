@@ -4,15 +4,13 @@ package loopdev
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestTopologyAndImmutable: two filesystems on device-mapper targets of one loop device live on that one disk, and
@@ -40,7 +38,7 @@ func TestTopologyAndImmutable(t *testing.T) {
 		must(t, "mkfs.ext4", "-q", "/dev/mapper/"+name)
 		mapped = append(mapped, "/dev/mapper/"+name)
 	}
-	other := newVolume(t, names.Ext4)
+	other := newVolume(t, fsExt4)
 	at := []string{mountPoint(t), mountPoint(t), mountPoint(t)}
 	for _, p := range at {
 		mustDo(t, os.MkdirAll(p, 0o755))
@@ -52,33 +50,45 @@ func TestTopologyAndImmutable(t *testing.T) {
 	mount(t, at[1], "mount", mapped[1])
 	mountVolume(t, other, "", at[2])
 
-	m, err := disks.NewMachine()
-	mustDo(t, err)
-	topo, ok := m.(disks.Topology)
-	if !ok {
-		t.Fatal("the machine cannot tell the topology")
+	uuidOf := func(device string) string { return must(t, "blkid", "-p", "-s", "UUID", "-o", "value", device) }
+	added := []*lookedDisk{{ID: "t1", UUID: uuidOf(mapped[0]), Mount: at[0], FS: fsExt4, Root: "media"},
+		{ID: "t2", UUID: uuidOf(mapped[1]), Mount: at[1], FS: fsExt4, Root: "media"}, diskOf(other, at[2])}
+	added[2].ID = "t3"
+	for _, d := range added {
+		mustDo(t, os.MkdirAll(filepath.Join(d.Mount, "media"), 0o755))
 	}
-	physical := func(mount string) []string {
+	type said struct {
+		Physical []string `json:"physical_disks"`
+		Warnings []string `json:"warnings"`
+	}
+	add := func(in, d *lookedDisk) (int, []byte, string) {
+		file, _ := newCatalog(t, in.toml())
+		return runAtoll(t.Context(), t, file, nil, "disk", "add", d.Mount, "--id", d.ID, "--dry-run", "--json")
+	}
+	look := func(in, d *lookedDisk) said {
 		t.Helper()
-		seen := m.Mount(mount)
-		if seen.Entry == nil {
-			t.Fatalf("%s: not mounted: %+v", mount, seen)
+		code, stdout, stderr := add(in, d)
+		var out said
+		if err := json.Unmarshal(stdout, &out); code != exitDone || err != nil {
+			t.Fatalf("disk add %s: exit %d, %v: %s%s", d.ID, code, err, stdout, stderr)
 		}
-		list, err := topo.PhysicalDisks(names.Ext4, seen.Entry, "")
-		mustDo(t, err)
-		return list
+		return out
 	}
 	base := filepath.Base(loop)
-	if a, b := physical(at[0]), physical(at[1]); !slices.Equal(a, []string{base}) || !slices.Equal(b, []string{base}) {
-		t.Errorf("two targets of %s: %v and %v", loop, a, b)
-	}
-	if c := physical(at[2]); !slices.Equal(c, []string{filepath.Base(other.device)}) {
-		t.Errorf("a loop device of its own, %s: %v", other.device, c)
-	}
-	for i, want := range []bool{true, false, false} {
-		got, err := topo.MountPointImmutable(at[i])
-		if err != nil || got != want {
-			t.Errorf("%s: immutable %v, %v", at[i], got, err)
+	for i, want := range []string{base, base, filepath.Base(other.device)} {
+		beside := added[2]
+		if i == 2 {
+			beside = added[0]
 		}
+		got := look(beside, added[i])
+		if !slices.Equal(got.Physical, []string{want}) {
+			t.Errorf("%s: on %v, want %s", added[i].Mount, got.Physical, want)
+		}
+		if slices.Contains(got.Warnings, "not-immutable") != (i != 0) || slices.Contains(got.Warnings, "immutable-unchecked") {
+			t.Errorf("%s: %+v", added[i].Mount, got.Warnings)
+		}
+	}
+	if code, stdout, stderr := add(added[0], added[1]); code == exitDone {
+		t.Errorf("two filesystems of %s in one pool: %s%s", loop, stdout, stderr)
 	}
 }

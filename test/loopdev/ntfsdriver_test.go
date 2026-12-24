@@ -9,8 +9,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestALinkOnTheTypeNTFSMovesItsTime pins a bug of the driver of the type ntfs, measured on Linux 7.3: link sets every
@@ -22,7 +20,7 @@ func TestALinkOnTheTypeNTFSMovesItsTime(t *testing.T) {
 	for _, driver := range []string{"ntfs3", "ntfs"} {
 		t.Run(driver, func(t *testing.T) {
 			options := driverOptions(t, driver)
-			v := newVolume(t, names.NTFS)
+			v := newVolume(t, fsNTFS)
 			at := mountPoint(t)
 			mountVolume(t, v, driver, at, options...)
 			file := filepath.Join(at, "a")
@@ -47,7 +45,7 @@ func TestALinkOnTheTypeNTFSMovesItsTime(t *testing.T) {
 func TestTheLinkGuardOnTheTypeNTFS(t *testing.T) {
 	needRoot(t)
 	options := driverOptions(t, "ntfs")
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "ntfs", at, options...)
 	b := newPassBenchWith(t, v, at, "[trash]\nlink_guard = true\n")

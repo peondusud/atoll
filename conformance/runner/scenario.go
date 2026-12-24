@@ -47,6 +47,7 @@ type scenario struct {
 	Clock         string `json:"clock"`
 	// Root says that the scenario gives files away, which only root may: it is skipped, and said so, otherwise.
 	Root   bool    `json:"root"`
+	Fuse   bool    `json:"fuse"`
 	Disks  []disk  `json:"disks"`
 	Config *string `json:"config"`
 	Steps  []step  `json:"steps"`
@@ -105,6 +106,9 @@ type step struct {
 	Unread     []string          `json:"unread"`
 	Umask      *string           `json:"umask"` // the mask the binary runs with, as a unit's UMask= gives it
 	Disk       string            `json:"disk"`
+	At         string            `json:"at"`
+	Errno      string            `json:"errno"`
+	Kill       bool              `json:"kill"`
 	Path       *string           `json:"path"`
 	PathB64    *string           `json:"path_b64"`
 	To         *string           `json:"to"`
@@ -141,22 +145,26 @@ func stepFields(do string) ([]string, bool) {
 	switch do {
 	case "atoll":
 		return []string{"args", "exit", "stdout_json", "stdout_has", "stdout_lacks", "crash_at", "full", "unread", "umask"}, true
+	case "serve":
+		return []string{"at", "args", "crash_at"}, true
+	case "unserve":
+		return []string{"at", "exit", "kill"}, true
 	case "write":
-		return []string{"disk", "path", "path_b64", "text", "size", "mtime_ns"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "text", "size", "mtime_ns"}, true
 	case "mkdir", "delete":
-		return []string{"disk", "path", "path_b64"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64"}, true
 	case "rename", "link":
-		return []string{"disk", "path", "path_b64", "to", "to_b64"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "to", "to_b64"}, true
 	case "symlink":
-		return []string{"disk", "path", "path_b64", "target"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "target"}, true
 	case "touch":
-		return []string{"disk", "path", "path_b64", "mtime_ns"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "mtime_ns"}, true
 	case "chmod":
-		return []string{"disk", "path", "path_b64", "mode"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "mode"}, true
 	case "chown":
-		return []string{"disk", "path", "path_b64", "uid", "gid"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "uid", "gid"}, true
 	case "setxattr":
-		return []string{"disk", "path", "path_b64", "name", "text"}, true
+		return []string{"disk", "at", "errno", "path", "path_b64", "name", "text"}, true
 	case "advance", "rewind":
 		return []string{"by"}, true
 	case "config":
@@ -166,7 +174,7 @@ func stepFields(do string) ([]string, bool) {
 	case "unmount", "mount":
 		return []string{"disk"}, true
 	case "expect_tree":
-		return []string{"disk", "tree"}, true
+		return []string{"disk", "at", "tree"}, true
 	case "expect_catalog":
 		return []string{"query", "rows"}, true
 	case "write_system":
@@ -246,6 +254,9 @@ func parseScenario(data []byte) (*scenario, error) {
 			}
 		case st.Do == "atoll":
 			err = checkSaidOfDisks(s.Disks, st)
+		}
+		if err == nil {
+			err = checkServed(&s, st)
 		}
 		if err == nil && st.Do == "atoll" {
 			err = errors.Join(checkTexts("stdout_has", st.StdoutHas), checkTexts("stdout_lacks", st.StdoutLacks))
@@ -425,6 +436,7 @@ type sandbox struct {
 	crashAt string
 	full    []string
 	unread  []string
+	served  map[string]*served
 }
 
 // errNeedsRoot says that a scenario gives files away, which only root may.
@@ -442,12 +454,18 @@ func runFile(bin, file string, env []string) error {
 	if s.Root && os.Geteuid() != 0 {
 		return errNeedsRoot
 	}
+	if s.Fuse {
+		if err := canServe(); err != nil {
+			return err
+		}
+	}
 	dir, err := os.MkdirTemp("", "atoll-scenario-")
 	if err != nil {
 		return fmt.Errorf("sandbox: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	box := &sandbox{bin: bin, env: env, dir: dir, s: s, tops: map[string]map[string]bool{}, hidden: map[string]bool{}, away: map[string]bool{}}
+	box := &sandbox{bin: bin, env: env, dir: dir, s: s, tops: map[string]map[string]bool{}, hidden: map[string]bool{}, away: map[string]bool{}, served: map[string]*served{}}
+	defer box.stopAll()
 	if err := box.setUp(); err != nil {
 		return fmt.Errorf("set up: %w", err)
 	}
@@ -464,11 +482,13 @@ func (b *sandbox) setUp() error {
 	if clock == "" {
 		clock = defaultClock
 	}
-	now, err := time.Parse(time.RFC3339, clock)
-	if err != nil {
-		return fmt.Errorf("clock: %w", err)
+	if clock != realClock {
+		now, err := time.Parse(time.RFC3339, clock)
+		if err != nil {
+			return fmt.Errorf("clock: %w", err)
+		}
+		b.now = now
 	}
-	b.now = now
 	for i := range b.s.Disks {
 		d := &b.s.Disks[i]
 		if d.ID == "" || b.tops[d.ID] != nil {
@@ -501,8 +521,9 @@ func (b *sandbox) setUp() error {
 
 // note records a path the scenario itself creates, which is no fault of the binary's.
 func (b *sandbox) note(id, rel string) {
-	top, _, _ := strings.Cut(rel, "/")
-	b.tops[id][top] = true
+	if top, _, _ := strings.Cut(rel, "/"); id != "" {
+		b.tops[id][top] = true
+	}
 	for name := range strings.SplitSeq(rel, "/") {
 		if strings.HasPrefix(name, ".") {
 			b.hidden[name] = true
@@ -558,7 +579,11 @@ func (b *sandbox) writeControl() error {
 		Now     string        `json:"now"`
 		Disks   []controlDisk `json:"disks"`
 		CrashAt string        `json:"crash_at,omitempty"`
+		Running bool          `json:"running,omitempty"`
 	}{Now: b.now.Format(time.RFC3339), Disks: []controlDisk{}, CrashAt: b.crashAt}
+	if b.s.Clock == realClock {
+		control.Now, control.Running = time.Now().Add(b.now.Sub(time.Time{})).Format(time.RFC3339Nano), true
+	}
 	for i := range b.s.Disks {
 		d := &b.s.Disks[i]
 		if !b.away[d.ID] {
@@ -583,7 +608,19 @@ const tickWait = 20 * time.Millisecond
 func (b *sandbox) do(s *step) error {
 	switch s.Do {
 	case "atoll":
+		if b.s.Clock == realClock {
+			if err := b.writeControl(); err != nil {
+				return err
+			}
+		}
 		if err := b.runAtoll(s); err != nil {
+			return err
+		}
+		return b.checkAlways()
+	case "serve":
+		return b.serve(s)
+	case "unserve":
+		if err := b.unserve(s); err != nil {
 			return err
 		}
 		return b.checkAlways()
@@ -758,6 +795,12 @@ func (b *sandbox) asidePath(id string) string {
 }
 
 func (b *sandbox) diskOf(s *step) (string, error) {
+	if s.At != "" {
+		if b.served[s.At] == nil {
+			return "", fmt.Errorf("nothing is served at %q", s.At)
+		}
+		return filepath.Join(b.dir, s.At), nil
+	}
 	if b.tops[s.Disk] == nil {
 		return "", fmt.Errorf("unknown disk %q", s.Disk)
 	}
@@ -766,6 +809,20 @@ func (b *sandbox) diskOf(s *step) (string, error) {
 
 // fileStep does to a disk what a user would.
 func (b *sandbox) fileStep(s *step) error {
+	err := b.change(s)
+	if s.Errno == "" {
+		return err
+	}
+	switch {
+	case err == nil:
+		return fmt.Errorf("no error, want %s", s.Errno)
+	case !errors.Is(err, errnos[s.Errno]):
+		return fmt.Errorf("%w, want %s", err, s.Errno)
+	}
+	return nil
+}
+
+func (b *sandbox) change(s *step) error {
 	root, err := b.diskOf(s)
 	if err != nil {
 		return err
@@ -797,7 +854,7 @@ func (b *sandbox) fileStep(s *step) error {
 		if at.long(rel) || at.long(to) {
 			return at.inRoot(func(r *os.Root) error { return r.Rename(rel, to) })
 		}
-		return os.Rename(full, filepath.Join(root, to))
+		return syscall.Rename(full, filepath.Join(root, to))
 	case "link":
 		to, err := pathOf(s.To, s.ToB64)
 		if err != nil {
@@ -1041,16 +1098,9 @@ func (b *sandbox) runAtoll(s *step) (err error) {
 			err = errors.Join(err, b.writeControl())
 		}()
 	}
-	args := make([]string, 0, len(s.Args)+2)
-	if b.s.Config != nil {
-		args = append(args, "--config", b.configPath())
-	}
-	for _, raw := range s.Args {
-		arg, err := b.argument(raw)
-		if err != nil {
-			return err
-		}
-		args = append(args, arg)
+	args, err := b.arguments(s)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
 	defer cancel()
@@ -1063,7 +1113,7 @@ func (b *sandbox) runAtoll(s *step) (err error) {
 	cmd.Dir = b.dir
 	// With a set time zone, what "local" means does not depend on the machine. The runner's own two come last, so that
 	// nothing overrides them: of a name given twice, a run gets the last.
-	cmd.Env = append(append(os.Environ(), b.env...), controlEnv+"="+b.controlPath(), "TZ=UTC")
+	cmd.Env = b.environment()
 	cmd.WaitDelay = time.Second // a child holding the output open must not outlast the timeout
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

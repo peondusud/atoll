@@ -14,15 +14,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // volume is a filesystem on a loop device, or on another device for what needs one.
 type volume struct {
-	fs     names.Filesystem
+	fs     fsKind
 	device string
 	uuid   string // as blkid -p reads it, which the code under test does not use
 }
@@ -30,14 +26,14 @@ type volume struct {
 // A filesystem of each kind, as mkfs makes it.
 var makers = []struct {
 	name string
-	fs   names.Filesystem
+	fs   fsKind
 	mb   int64
 	mkfs []string
 }{
-	{"ext4", names.Ext4, 64, []string{"mkfs.ext4", "-q", "-F"}},
-	{"xfs", names.XFS, 512, []string{"mkfs.xfs", "-q", "-f"}},
-	{"btrfs", names.Btrfs, 512, []string{"mkfs.btrfs", "-q", "-f"}},
-	{"ntfs", names.NTFS, 64, []string{"mkntfs", "-F", "-Q", "-q"}},
+	{"ext4", fsExt4, 64, []string{"mkfs.ext4", "-q", "-F"}},
+	{"xfs", fsXFS, 512, []string{"mkfs.xfs", "-q", "-f"}},
+	{"btrfs", fsBtrfs, 512, []string{"mkfs.btrfs", "-q", "-f"}},
+	{"ntfs", fsNTFS, 64, []string{"mkntfs", "-F", "-Q", "-q"}},
 }
 
 func must(t *testing.T, name string, args ...string) string {
@@ -103,13 +99,13 @@ func attempt(t *testing.T, name string, args ...string) error {
 }
 
 // newVolume makes a filesystem on a new loop device, and takes it away at the end.
-func newVolume(t *testing.T, fs names.Filesystem, extra ...string) *volume {
+func newVolume(t *testing.T, fs fsKind, extra ...string) *volume {
 	t.Helper()
 	return newVolumeSized(t, fs, 0, extra...)
 }
 
 // newVolumeSized is newVolume of mb MiB, or of its maker's size with 0.
-func newVolumeSized(t *testing.T, fs names.Filesystem, mb int64, extra ...string) *volume {
+func newVolumeSized(t *testing.T, fs fsKind, mb int64, extra ...string) *volume {
 	t.Helper()
 	for _, m := range makers {
 		if m.fs != fs {
@@ -194,20 +190,34 @@ func mountVolume(t *testing.T, v *volume, driver string, at string, options ...s
 	mount(t, at, command...)
 }
 
-func diskOf(v *volume, at string) *config.Disk {
-	return &config.Disk{ID: "t1", UUID: v.uuid, Mount: at, FS: v.fs, Root: "media", Role: "data"}
+func diskOf(v *volume, at string) *lookedDisk {
+	return &lookedDisk{ID: "t1", UUID: v.uuid, Mount: at, FS: v.fs, Root: "media"}
 }
 
-func check(t *testing.T, d *config.Disk) disks.Verdict {
+func check(t *testing.T, d *lookedDisk) verdict {
 	t.Helper()
-	observer, err := disks.NewMachine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return disks.Check(observer, d)
+	file, _ := newCatalog(t, d.toml())
+	return checkIn(t, file, d.ID)
 }
 
-func want(t *testing.T, got disks.Verdict, state disks.State, reason disks.Reason) {
+func checkIn(t *testing.T, file, id string) verdict {
+	t.Helper()
+	out, _ := readJSON[struct {
+		Disks []struct {
+			ID string `json:"id"`
+			verdict
+		} `json:"disks"`
+	}](t, file, []int{exitDone, exitPartial}, "disk", "list")
+	for _, d := range out.Disks {
+		if d.ID == id {
+			return d.verdict
+		}
+	}
+	t.Fatalf("disk list says nothing of %s", id)
+	return verdict{}
+}
+
+func want(t *testing.T, got verdict, state, reason string) {
 	t.Helper()
 	if got.State != state || got.Reason != reason {
 		t.Errorf("got %s %q (%s), want %s %q", got.State, got.Reason, got.Message, state, reason)
@@ -227,15 +237,15 @@ func TestDiskIdentity(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 		opts   []string
 	}{
-		{"ext4", names.Ext4, "", nil},
-		{"xfs", names.XFS, "", nil},
-		{"btrfs", names.Btrfs, "", nil},
-		{"ntfs-3g", names.NTFS, "ntfs-3g", nil},
-		{"lowntfs-3g", names.NTFS, "lowntfs-3g", nil},
+		{"ext4", fsExt4, "", nil},
+		{"xfs", fsXFS, "", nil},
+		{"btrfs", fsBtrfs, "", nil},
+		{"ntfs-3g", fsNTFS, "ntfs-3g", nil},
+		{"lowntfs-3g", fsNTFS, "lowntfs-3g", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newVolume(t, tc.fs)
@@ -245,32 +255,35 @@ func TestDiskIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := diskOf(v, at)
-			want(t, check(t, d), disks.Online, "")
+			want(t, check(t, d), stateOnline, "")
 			// Nothing was written to it: the top holds only what this test put there.
 			d.UUID = "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d"
-			want(t, check(t, d), disks.Missing, disks.WrongIdentifier)
+			if tc.fs == fsNTFS {
+				d.UUID = "01D9F3A2B4C5E6F8"
+			}
+			want(t, check(t, d), stateMissing, reasonWrongIdentifier)
 		})
 	}
 	t.Run("ntfs3", func(t *testing.T) {
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, ntfs3Type(t), at, ntfs3Options(t)...)
 		if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		want(t, check(t, diskOf(v, at)), disks.Online, "")
+		want(t, check(t, diskOf(v, at)), stateOnline, "")
 	})
 	t.Run("ntfs", func(t *testing.T) {
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, ntfsType(t), at, ntfsOptions...)
 		if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		d := diskOf(v, at)
-		want(t, check(t, d), disks.Online, "")
+		want(t, check(t, d), stateOnline, "")
 		d.UUID = "01D9F3A2B4C5E6F8"
-		want(t, check(t, d), disks.Missing, disks.WrongIdentifier)
+		want(t, check(t, d), stateMissing, reasonWrongIdentifier)
 	})
 }
 
@@ -327,7 +340,7 @@ func ntfs3Type(t *testing.T) string {
 // ntfs3Options gives what §22 recommends: ads=0, where the kernel knows it. Linux 6.12 refuses it.
 func ntfs3Options(t *testing.T) []string {
 	t.Helper()
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	if err := os.MkdirAll(at, 0o755); err != nil {
 		t.Fatal(err)
@@ -342,14 +355,14 @@ func ntfs3Options(t *testing.T) []string {
 // TestMountShapes: what a mount path can look like (docs/research/disk-identity.md).
 func TestMountShapes(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	if err := os.MkdirAll(filepath.Join(at, "media", "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 
 	t.Run("nothing mounted", func(t *testing.T) {
 		empty := mountPoint(t)
@@ -358,7 +371,7 @@ func TestMountShapes(t *testing.T) {
 		}
 		other := *d
 		other.Mount = empty
-		want(t, check(t, &other), disks.Missing, disks.NotMounted)
+		want(t, check(t, &other), stateMissing, reasonNotMounted)
 		entries, err := os.ReadDir(empty)
 		if err != nil || len(entries) != 1 {
 			t.Errorf("written to an empty mount point: %v %v", entries, err)
@@ -367,21 +380,21 @@ func TestMountShapes(t *testing.T) {
 	t.Run("no such path", func(t *testing.T) {
 		other := *d
 		other.Mount = mountPoint(t)
-		want(t, check(t, &other), disks.Missing, disks.NotMounted)
+		want(t, check(t, &other), stateMissing, reasonNotMounted)
 	})
 	t.Run("whole bind", func(t *testing.T) {
 		bind := mountPoint(t)
 		mount(t, bind, "mount", "--bind", at)
 		other := *d
 		other.Mount = bind
-		want(t, check(t, &other), disks.Online, "")
+		want(t, check(t, &other), stateOnline, "")
 	})
 	t.Run("bind of a folder", func(t *testing.T) {
 		bind := mountPoint(t)
 		mount(t, bind, "mount", "--bind", filepath.Join(at, "media"))
 		other := *d
 		other.Mount = bind
-		want(t, check(t, &other), disks.Missing, disks.PartialMount)
+		want(t, check(t, &other), stateMissing, reasonPartialMount)
 	})
 	t.Run("read-only bind", func(t *testing.T) {
 		bind := mountPoint(t)
@@ -389,7 +402,7 @@ func TestMountShapes(t *testing.T) {
 		must(t, "mount", "-o", "remount,bind,ro", bind)
 		other := *d
 		other.Mount = bind
-		want(t, check(t, &other), disks.Readonly, disks.ReadOnlyMount)
+		want(t, check(t, &other), stateReadonly, reasonReadOnlyMount)
 	})
 	t.Run("a symlink to the mount", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
@@ -398,7 +411,7 @@ func TestMountShapes(t *testing.T) {
 		}
 		other := *d
 		other.Mount = link
-		want(t, check(t, &other), disks.Missing, disks.NotMounted)
+		want(t, check(t, &other), stateMissing, reasonNotMounted)
 	})
 	t.Run("a path through a symlinked folder", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
@@ -407,57 +420,60 @@ func TestMountShapes(t *testing.T) {
 		}
 		other := *d
 		other.Mount = filepath.Join(link, filepath.Base(at))
-		want(t, check(t, &other), disks.Missing, disks.NotMounted)
+		want(t, check(t, &other), stateMissing, reasonNotMounted)
 	})
 	t.Run("the root mounted over", func(t *testing.T) {
-		mount(t, filepath.Join(at, "media", "sub"), "mount", "-t", "tmpfs", "tmpfs")
+		if err := os.Mkdir(filepath.Join(at, "covered"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mount(t, filepath.Join(at, "covered"), "mount", "-t", "tmpfs", "tmpfs")
 		other := *d
-		other.Root = "media/sub"
-		want(t, check(t, &other), disks.Missing, disks.NoRoot)
+		other.Root = "covered"
+		want(t, check(t, &other), stateMissing, reasonNoRoot)
 	})
 	t.Run("no root", func(t *testing.T) {
 		other := *d
 		other.Root = "absent"
-		want(t, check(t, &other), disks.Missing, disks.NoRoot)
+		want(t, check(t, &other), stateMissing, reasonNoRoot)
 		if _, err := os.Stat(filepath.Join(at, "absent")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("the check created the root: %v", err)
 		}
 	})
 	t.Run("a tmpfs over the disk", func(t *testing.T) {
 		over := mountPoint(t)
-		fresh := newVolume(t, names.Ext4)
+		fresh := newVolume(t, fsExt4)
 		mountVolume(t, fresh, "", over)
 		mount(t, over, "mount", "-t", "tmpfs", "tmpfs")
-		want(t, check(t, diskOf(fresh, over)), disks.Missing, disks.WrongFilesystem)
+		want(t, check(t, diskOf(fresh, over)), stateMissing, reasonWrongFilesystem)
 	})
 	t.Run("the same disk mounted again over its old mount", func(t *testing.T) {
 		over := mountPoint(t)
-		fresh := newVolume(t, names.Ext4)
+		fresh := newVolume(t, fsExt4)
 		mountVolume(t, fresh, "", over)
 		if err := os.Mkdir(filepath.Join(over, "media"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		mountVolume(t, fresh, "", over)
-		want(t, check(t, diskOf(fresh, over)), disks.Online, "")
+		want(t, check(t, diskOf(fresh, over)), stateOnline, "")
 	})
 	t.Run("a read-only mount", func(t *testing.T) {
 		ro := mountPoint(t)
-		fresh := newVolume(t, names.Ext4)
+		fresh := newVolume(t, fsExt4)
 		mountVolume(t, fresh, "", ro)
 		if err := os.Mkdir(filepath.Join(ro, "media"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		must(t, "mount", "-o", "remount,ro", ro)
-		want(t, check(t, diskOf(fresh, ro)), disks.Readonly, disks.ReadOnlyMount)
+		want(t, check(t, diskOf(fresh, ro)), stateReadonly, reasonReadOnlyMount)
 	})
 	t.Run("a name with a space and a tab", func(t *testing.T) {
 		odd := filepath.Join(t.TempDir(), "x y\tz")
-		fresh := newVolume(t, names.Ext4)
+		fresh := newVolume(t, fsExt4)
 		mountVolume(t, fresh, "", odd)
 		if err := os.Mkdir(filepath.Join(odd, "media"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		want(t, check(t, diskOf(fresh, odd)), disks.Online, "")
+		want(t, check(t, diskOf(fresh, odd)), stateOnline, "")
 	})
 }
 
@@ -468,14 +484,14 @@ func TestAnExt4WithoutAJournal(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		mkfs  []string
-		state disks.State
-		why   disks.Reason
+		state string
+		why   string
 	}{
-		{"without", []string{"-O", "^has_journal"}, disks.Readonly, disks.NoJournal},
-		{"with", nil, disks.Online, ""},
+		{"without", []string{"-O", "^has_journal"}, stateReadonly, reasonNoJournal},
+		{"with", nil, stateOnline, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := newVolume(t, names.Ext4, tc.mkfs...)
+			v := newVolume(t, fsExt4, tc.mkfs...)
 			at := mountPoint(t)
 			mountVolume(t, v, "", at)
 			if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
@@ -496,14 +512,14 @@ func TestNameVariants(t *testing.T) {
 		}
 	}
 	t.Run("ext4 casefold", func(t *testing.T) {
-		v := newVolume(t, names.Ext4, "-O", "casefold")
+		v := newVolume(t, fsExt4, "-O", "casefold")
 		at := mountPoint(t)
 		mountVolume(t, v, "", at)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.Casefold)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonCasefold)
 	})
 	t.Run("xfs ascii-ci", func(t *testing.T) {
-		v := newVolume(t, names.XFS, "-m", "crc=0", "-n", "version=ci")
+		v := newVolume(t, fsXFS, "-m", "crc=0", "-n", "version=ci")
 		at := mountPoint(t)
 		if err := attempt(t, "mount", "--version"); err != nil {
 			lack(t, "%v", err)
@@ -516,26 +532,26 @@ func TestNameVariants(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.ASCIICI)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonASCIICI)
 	})
 	t.Run("lowntfs-3g ignore_case", func(t *testing.T) {
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, "lowntfs-3g", at, "ignore_case")
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.IgnoreCase)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonIgnoreCase)
 	})
 	t.Run("ntfs3 nocase", func(t *testing.T) {
 		kind := ntfs3Type(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at, append(ntfs3Options(t), "nocase")...)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.NoCase)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonNoCase)
 	})
 	t.Run("ntfs3 iocharset", func(t *testing.T) {
 		kind := ntfs3Type(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		if err := os.MkdirAll(at, 0o755); err != nil {
 			t.Fatal(err)
@@ -546,47 +562,47 @@ func TestNameVariants(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.IOCharset)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonIOCharset)
 	})
 	t.Run("ntfs3 ads", func(t *testing.T) {
 		kind := ntfs3Type(t)
 		if ntfs3Options(t) == nil {
 			skipped(t, "this kernel has no ads")
 		}
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.ADS)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonADS)
 	})
 	// The type ntfs is taken as ntfs3 is, and asked errors=remount-ro too (specs.md §10, §22).
 	t.Run("ntfs", func(t *testing.T) {
 		kind := ntfsType(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at, ntfsOptions...)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Online, "")
+		want(t, check(t, diskOf(v, at)), stateOnline, "")
 	})
 	t.Run("ntfs errors=continue", func(t *testing.T) {
 		kind := ntfsType(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.ErrorsContinue)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonErrorsContinue)
 	})
 	t.Run("ntfs nocase", func(t *testing.T) {
 		kind := ntfsType(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at, append(slices.Clone(ntfsOptions), "nocase")...)
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.NoCase)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonNoCase)
 	})
 	t.Run("ntfs iocharset", func(t *testing.T) {
 		kind := ntfsType(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		if err := os.MkdirAll(at, 0o755); err != nil {
 			t.Fatal(err)
@@ -597,14 +613,14 @@ func TestNameVariants(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "umount", "-l", at).Run() })
 		withMedia(t, at)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.IOCharset)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonIOCharset)
 	})
 	// A hiberfil.sys of 10 bytes at the top stands for Windows hibernated, as the driver's source reads it: with
 	// errors=remount-ro the volume is mounted read-only, and the check says why, before it says read-only (measured,
 	// docs/research/ntfs-driver.md; every driver in TestAHibernatedVolumeOnEachDriver).
 	t.Run("ntfs hibernated", func(t *testing.T) {
 		kind := ntfsType(t)
-		v := newVolume(t, names.NTFS)
+		v := newVolume(t, fsNTFS)
 		at := mountPoint(t)
 		mountVolume(t, v, kind, at)
 		withMedia(t, at)
@@ -614,7 +630,7 @@ func TestNameVariants(t *testing.T) {
 		must(t, "umount", at)
 		time.Sleep(200 * time.Millisecond)
 		mountVolume(t, v, kind, at, ntfsOptions...)
-		want(t, check(t, diskOf(v, at)), disks.Readonly, disks.Hibernated)
+		want(t, check(t, diskOf(v, at)), stateReadonly, reasonHibernated)
 		if err := os.WriteFile(filepath.Join(at, "media", "x"), []byte("x"), 0o644); err == nil {
 			t.Error("a file was written to a hibernated volume")
 		}
@@ -630,14 +646,14 @@ func TestDeviceFailures(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 	}{
-		{"ext4", names.Ext4, ""},
-		{"xfs", names.XFS, ""},
-		{"ntfs3", names.NTFS, "ntfs3"},
-		{"ntfs", names.NTFS, "ntfs"},
-		{"ntfs-3g", names.NTFS, "ntfs-3g"},
+		{"ext4", fsExt4, ""},
+		{"xfs", fsXFS, ""},
+		{"ntfs3", fsNTFS, "ntfs3"},
+		{"ntfs", fsNTFS, "ntfs"},
+		{"ntfs-3g", fsNTFS, "ntfs-3g"},
 	} {
 		t.Run("dm-error/"+tc.name, func(t *testing.T) {
 			needDriver(t, tc.driver)
@@ -657,7 +673,7 @@ func TestDeviceFailures(t *testing.T) {
 			}
 			must(t, "sync")
 			d := diskOf(mapped, at)
-			want(t, check(t, d), disks.Online, "")
+			want(t, check(t, d), stateOnline, "")
 
 			swapTable(t, name, "0 "+sectors+" error")
 			_ = exec.CommandContext(context.Background(), "sync").Run()
@@ -665,10 +681,10 @@ func TestDeviceFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := check(t, d)
-			if got.State != disks.Missing {
+			if got.State != stateMissing {
 				t.Errorf("got %s %q (%s), want missing", got.State, got.Reason, got.Message)
 			}
-			if got.Reason == disks.NoRoot || got.Reason == disks.NotMounted {
+			if got.Reason == reasonNoRoot || got.Reason == reasonNotMounted {
 				t.Errorf("an I/O error was read as %q: %s", got.Reason, got.Message)
 			}
 		})
@@ -690,14 +706,14 @@ func optionsFor(t *testing.T, driver string) []string {
 // that holds the same filesystem. It must not vouch for this mount.
 func TestSourceNameChanged(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	must(t, "sync")
 	img := filepath.Join(t.TempDir(), "clone.img")
 	must(t, "dd", "if="+v.device, "of="+img, "bs=1M", "status=none")
@@ -715,7 +731,7 @@ func TestSourceNameChanged(t *testing.T) {
 	if err := os.Symlink(clone, v.device); err != nil {
 		t.Fatal(err)
 	}
-	want(t, check(t, d), disks.Missing, disks.DeviceGone)
+	want(t, check(t, d), stateMissing, reasonDeviceGone)
 	if err := os.Remove(v.device); err != nil {
 		t.Fatal(err)
 	}
@@ -726,29 +742,29 @@ func TestSourceNameChanged(t *testing.T) {
 	if err := os.WriteFile(v.device, head, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want(t, check(t, d), disks.Missing, disks.DeviceGone)
+	want(t, check(t, d), stateMissing, reasonDeviceGone)
 	if err := os.Remove(v.device); err != nil {
 		t.Fatal(err)
 	}
-	want(t, check(t, d), disks.Missing, disks.DeviceGone)
+	want(t, check(t, d), stateMissing, reasonDeviceGone)
 	if err := os.Rename(saved, v.device); err != nil {
 		t.Fatal(err)
 	}
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 }
 
 // TestSourceNameChangedBtrfs: a btrfs entry holds an anonymous number, so nothing can be compared,
 // and only the kind of file stands between a stale name and the bytes it leads to.
 func TestSourceNameChangedBtrfs(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Btrfs)
+	v := newVolume(t, fsBtrfs)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	must(t, "sync")
 	copied := filepath.Join(t.TempDir(), "head")
 	must(t, "dd", "if="+v.device, "of="+copied, "bs=4096", "count=32", "status=none")
@@ -764,14 +780,14 @@ func TestSourceNameChangedBtrfs(t *testing.T) {
 	if err := os.WriteFile(v.device, head, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want(t, check(t, d), disks.Missing, disks.DeviceGone)
+	want(t, check(t, d), stateMissing, reasonDeviceGone)
 }
 
 // TestNoPrivilege: a user who may not read the device cannot confirm a disk, and that is said as
 // it is, not as an absent disk.
 func TestNoPrivilege(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	// Not under t.TempDir, whose folders that user may not enter.
 	at, err := os.MkdirTemp("/", "atoll-no-privilege-")
 	if err != nil {
@@ -786,32 +802,35 @@ func TestNoPrivilege(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
-	if err := syscall.Seteuid(65534); err != nil {
-		t.Fatal(err)
+	want(t, check(t, d), stateOnline, "")
+	const nobody = 65534
+	own, err := os.MkdirTemp("/", "atoll-no-privilege-")
+	mustDo(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(own) })
+	file, db := newCatalogIn(t, own, d.toml())
+	mustDo(t, db.Close())
+	must(t, "chown", "-R", fmt.Sprintf("%d:%d", nobody, nobody), own)
+	code, stdout, stderr := runAtollAs(t.Context(), t, &syscall.Credential{Uid: nobody, Gid: nobody}, file, nil, "disk", "list", "--json")
+	if code != exitDone || !strings.Contains(string(stdout), `"`+reasonDeviceUnread+`"`) || !strings.Contains(string(stdout), `"`+stateMissing+`"`) {
+		t.Errorf("exit %d: %s%s", code, stdout, stderr)
 	}
-	got := check(t, d)
-	if err := syscall.Seteuid(0); err != nil {
-		t.Fatal(err)
-	}
-	want(t, got, disks.Missing, disks.DeviceUnread)
 }
 
 // TestDaemonDies: with the FUSE daemon gone, the path gives ENOTCONN, which says nothing about
 // what the disk holds.
 func TestDaemonDies(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "ntfs-3g", at)
 	if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	must(t, "pkill", "-9", "-f", "ntfs-3g "+v.device+" ")
 	time.Sleep(500 * time.Millisecond)
-	want(t, check(t, d), disks.Missing, disks.IOError)
+	want(t, check(t, d), stateMissing, reasonIOError)
 }
 
 // TestDeviceRemoved: as a USB disk unplugged, with scsi_debug. The mount stays in the table and
@@ -833,14 +852,14 @@ func TestDeviceRemoved(t *testing.T) {
 	name := filepath.Base(links[0])
 	device := "/dev/" + name
 	must(t, "mkfs.ext4", "-q", "-F", device)
-	v := &volume{fs: names.Ext4, device: device, uuid: identifierOf(t, device)}
+	v := &volume{fs: fsExt4, device: device, uuid: identifierOf(t, device)}
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	if err := os.Mkdir(filepath.Join(at, "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d := diskOf(v, at)
-	want(t, check(t, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	if err := os.WriteFile("/sys/block/"+name+"/device/delete", []byte("1"), 0o200); err != nil {
 		t.Fatal(err)
 	}
@@ -850,5 +869,5 @@ func TestDeviceRemoved(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	want(t, check(t, d), disks.Missing, disks.DeviceGone)
+	want(t, check(t, d), stateMissing, reasonDeviceGone)
 }

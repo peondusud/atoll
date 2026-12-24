@@ -1809,7 +1809,7 @@ Missed(v, e) ==
        /\ root[e][P] # 0 /\ (root[e][c.end] = 0 \/ LeftOn(e, c.end))
        \* nor one that holds at the old name a folder made there again, a user's (Made; observation 2 of 2026-12-05,
        \* "holder-keys" read on every holder; jobs.backRenamesOn)
-       /\ e \notin Made(v)
+       /\ e \notin Made(v) /\ e \notin OwnSince(P)
        \* the folder its entry records at the old name or at a name the chain passed
        /\ \E n \in c.names \cup {P} : root[e][P] = ce[e][n]
        \* whatever folder's job of those names is queued for e: the code reads what a disk missed once its folder jobs

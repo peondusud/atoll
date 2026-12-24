@@ -13,10 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/config"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestViewMovesAFileThatRunsOutOfSpace: a new file written through Atoll's own view, served as atoll mount serves it
@@ -54,15 +50,13 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 		{name: "the trash's folders need no block", mkfs: []string{"-O", "inline_data", "-I", "256"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			small := newVolumeSized(t, names.Ext4, 24, tc.mkfs...)
-			v := newVolume(t, names.Ext4)
+			small := newVolumeSized(t, fsExt4, 24, tc.mkfs...)
+			v := newVolume(t, fsExt4)
 			at := mountPoint(t)
 			mountVolume(t, v, "", at)
 			b := newPassBenchKept(t, small, v, at, benchGuards, "[placement]\nnew_files = \"ordered\"\nfill_to = \"99%\"\nmin_free = [\"1MiB\"]\n")
 			text := strings.Replace(b.configText, "[view]\n", "[view]\nmove_on_enospc = true\n", 1)
-			c, err := config.Parse([]byte(text))
-			mustDo(t, err)
-			b.config, b.configText = c, text
+			b.configure(text)
 			b.scan(false)
 			point := filepath.Join(t.TempDir(), "pool")
 			mustDo(t, os.MkdirAll(point, 0o755))
@@ -188,8 +182,7 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 				if kept, err := os.ReadFile(filepath.Join(b.at, "media", "Big.mkv")); err != nil || !bytes.Equal(kept, want) {
 					t.Errorf("the copy kept holds %d bytes, %v, want %d", len(kept), err, len(want))
 				}
-				open, err := catalog.OpenViewOps(t.Context(), b.db)
-				mustDo(t, err)
+				open := b.openViewOps()
 				if len(open) != 0 {
 					t.Errorf("not taken in after the resolve: %+v", open)
 				}
@@ -199,8 +192,7 @@ func TestViewMovesAFileThatRunsOutOfSpace(t *testing.T) {
 			if got := b.text("SELECT group_concat(c.disk_id || ' ' || c.created_by, ', ') FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'Big.mkv'"); got != "v user" {
 				t.Errorf("the copies the pass recorded: %q", got)
 			}
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}

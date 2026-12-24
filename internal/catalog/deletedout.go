@@ -9,13 +9,14 @@ import (
 
 // QueuedDeletion is the trash job of a deletion, queued for a copy of a file on a disk.
 type QueuedDeletion struct {
-	FileID int64
-	Disk   string
+	FileID      int64
+	Disk        string
+	ThroughView bool
 }
 
 // QueuedDeletions gives the trash jobs of deletions still queued, by disk, then by file.
 func QueuedDeletions(ctx context.Context, db *sql.DB) ([]QueuedDeletion, error) {
-	rows, err := db.QueryContext(ctx, "SELECT file_id, dst_disk FROM jobs WHERE kind = 'trash' AND state = ? AND reason = 'deleted' ORDER BY dst_disk, file_id", JobQueued)
+	rows, err := db.QueryContext(ctx, "SELECT file_id, dst_disk, payload FROM jobs WHERE kind = 'trash' AND state = ? AND reason = 'deleted' ORDER BY dst_disk, file_id", JobQueued)
 	if err != nil {
 		return nil, fmt.Errorf("read: %w", err)
 	}
@@ -23,9 +24,15 @@ func QueuedDeletions(ctx context.Context, db *sql.DB) ([]QueuedDeletion, error) 
 	var list []QueuedDeletion
 	for rows.Next() {
 		var q QueuedDeletion
-		if err := rows.Scan(&q.FileID, &q.Disk); err != nil {
+		var payload sql.NullString
+		if err := rows.Scan(&q.FileID, &q.Disk, &payload); err != nil {
 			return nil, fmt.Errorf("read: %w", err)
 		}
+		var job TrashJob
+		if err := job.readPayload(payload); err != nil {
+			return nil, err
+		}
+		q.ThroughView = job.ThroughView
 		list = append(list, q)
 	}
 	if err := rows.Err(); err != nil {

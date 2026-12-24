@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -154,6 +155,19 @@ func Waiting(ctx context.Context, db *sql.DB, debounceNS, nowNS int64) (count in
 		nextDue.Int64 += debounceNS
 	}
 	return count, nextDue, nil
+}
+
+func GraceEnd(ctx context.Context, db *sql.DB, graceNS, nowNS int64) (sql.NullInt64, error) {
+	var end sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT min(last_seen_ns) FROM disks WHERE state = 'missing' AND last_seen_ns > 0 AND last_seen_ns >= ?
+		AND EXISTS(SELECT 1 FROM copies WHERE disk_id = disks.id)`, nowNS-graceNS).Scan(&end)
+	if err != nil {
+		return sql.NullInt64{}, fmt.Errorf("the disks away: %w", err)
+	}
+	if end.Valid {
+		end.Int64 += graceNS + 1
+	}
+	return end, nil
 }
 
 // Unsettled gives, by id in byte order, the disks holding a copy, at its name and not pending, of a file in no conflict
@@ -588,6 +602,21 @@ func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) erro
 	return nil
 }
 
+func FollowCopy(ctx context.Context, db *sql.DB, fileID int64, r *RowChange) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := followRow(ctx, tx, fileID, r); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
 func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *OwnFile) error {
 	var id int64
 	// Another file of this step may have taken that path. Its row goes, and the next walk says what that
@@ -785,7 +814,8 @@ func EachFolderRow(ctx context.Context, db *sql.DB, disk string, fn func(*EntryI
 
 // EachEntryBelow gives the paths of the entries of a disk below a folder.
 func EntriesBelow(ctx context.Context, db *sql.DB, disk, folder string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT lpath FROM entries WHERE disk_id = ? AND lpath > ? ORDER BY lpath", disk, []byte(folder+"/"))
+	lo, hi := folderRange(folder)
+	rows, err := db.QueryContext(ctx, "SELECT lpath FROM entries WHERE disk_id = ? AND lpath >= ? AND lpath < ? ORDER BY lpath", disk, lo, hi)
 	if err != nil {
 		return nil, fmt.Errorf("entries: %w", err)
 	}
@@ -795,9 +825,6 @@ func EntriesBelow(ctx context.Context, db *sql.DB, disk, folder string) ([]strin
 		var p []byte
 		if err := rows.Scan(&p); err != nil {
 			return nil, fmt.Errorf("entries: %w", err)
-		}
-		if !strings.HasPrefix(string(p), folder+"/") {
-			break
 		}
 		list = append(list, string(p))
 	}
@@ -850,14 +877,12 @@ const (
 // rewriteEntries gives the entries of a disk at or below a folder the new folder's path, as what a
 // rename does to them.
 func rewriteEntries(ctx context.Context, tx *sql.Tx, disk, from, to string) error {
-	paths, err := queryAll(ctx, tx, scanBytes, "SELECT lpath FROM entries WHERE disk_id = ? AND (lpath = ? OR lpath > ?) ORDER BY lpath", disk, []byte(from), []byte(from+"/"))
+	lo, hi := folderRange(from)
+	paths, err := queryAll(ctx, tx, scanBytes, "SELECT lpath FROM entries WHERE disk_id = ?1 AND (lpath = ?2 OR lpath >= ?3 AND lpath < ?4) ORDER BY lpath", disk, []byte(from), lo, hi)
 	if err != nil {
 		return fmt.Errorf("entries: %w", err)
 	}
 	for _, p := range paths {
-		if p != from && !strings.HasPrefix(p, from+"/") {
-			continue
-		}
 		next := to + strings.TrimPrefix(p, from)
 		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO entries(lpath, lpath_key, disk_id, kind, mode, mtime_ns, target, created_by, file_key, btime_ns, size, uid, gid)
 			SELECT ?, ?, disk_id, kind, mode, mtime_ns, target, created_by, file_key, btime_ns, size, uid, gid FROM entries WHERE disk_id = ? AND lpath = ?`,
@@ -1201,7 +1226,7 @@ func moveFolderJobs(ctx context.Context, tx *sql.Tx, from, to string) error {
 // FurtherRename says where a job's target goes when a folder is renamed from one name to another, and
 // whether it is at or below that folder at all. A job whose paths then become equal goes.
 func FurtherRename(target, from, to string) (string, bool) {
-	if target != from && !strings.HasPrefix(target, from+"/") {
+	if !pathAtOrBelow(target, from) {
 		return "", false
 	}
 	return to + strings.TrimPrefix(target, from), true
@@ -1254,7 +1279,7 @@ type RenameRow struct {
 }
 
 // ForgetCopyBehind takes out of the catalog the copy of a file on a disk that is behind its file's name at a place that
-// holds no regular file, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
+// holds no regular file, or another file's copy moved onto it, a copy the walk of that disk found nowhere else: nothing of it is on its disk. Nothing is
 // deleted or decided of its file, which keeps its other copies, and the plan makes a replica again as its rules want;
 // what stands at the place stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy
 // of 2026-12-20, "gone from the disk"). A copy no longer behind at that place stays as it is. It says whether the copy
@@ -1721,7 +1746,7 @@ func ReadGuard(ctx context.Context, db *sql.DB, disk string, nowNS, windowNS int
 	case !isNoRows(err):
 		return nil, fmt.Errorf("guard of %q: %w", disk, err)
 	}
-	upTo := int64(-1 << 63)
+	upTo := int64(math.MinInt64)
 	if g.UpTo.Valid {
 		upTo = g.UpTo.Int64
 	}
@@ -1844,7 +1869,7 @@ func WriteGuardEvent(ctx context.Context, db *sql.DB, disk string, nowNS int64) 
 // GuardPaths gives the paths the guard of a disk holds, in byte order: what is gone there, and the
 // trash jobs that wait for it.
 func GuardPaths(ctx context.Context, db *sql.DB, disk string, upTo sql.NullInt64) ([]string, error) {
-	after := int64(-1 << 63)
+	after := int64(math.MinInt64)
 	if upTo.Valid {
 		after = upTo.Int64
 	}

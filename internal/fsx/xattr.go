@@ -27,7 +27,7 @@ const xattrTries = 8
 // too long for it (ERANGE, E2BIG, ENAMETOOLONG), no room for it (ENOSPC, EDQUOT), or a name it does not take (EINVAL,
 // EPERM, as on a symbolic link). It says nothing about the disk.
 func IsXattrRefused(err error) bool {
-	return errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ERANGE) || errors.Is(err, unix.E2BIG) ||
+	return errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.ERANGE) || errors.Is(err, unix.E2BIG) ||
 		errors.Is(err, unix.ENAMETOOLONG) || errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) || errors.Is(err, unix.EINVAL) ||
 		errors.Is(err, unix.EPERM)
 }

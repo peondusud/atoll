@@ -16,11 +16,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // TestWhatTheTypeNTFSDoesWithAWildcardName pins what the type ntfs does with a name holding one of " * < > ?, the
@@ -216,7 +211,7 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 	if _, err := exec.LookPath("ntfs-3g"); err != nil {
 		lack(t, "no ntfs-3g to write the names")
 	}
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mustDo(t, os.MkdirAll(at, 0o755))
 	run(t, "ntfs-3g", v.device, at)
@@ -226,7 +221,7 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 	run(t, "umount", at)
 	time.Sleep(500 * time.Millisecond)
 	mountVolume(t, v, "ntfs", at, options...)
-	b := newPassBenchWith(t, v, at, "[[rule]]\nlabel = \"single\"\npath = \"Single/**\"\nreplicas = 0\n")
+	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n[[rule]]\nlabel = \"single\"\npath = \"Single/**\"\nreplicas = 0\n")
 	for _, logical := range []string{"Who?/q?.mkv", "plain.mkv", "Single/r?.mkv", "Edit?/e?.mkv"} {
 		write(t, b.keep, logical, "film")
 	}
@@ -237,7 +232,7 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 			t.Fatalf("%s: the volume is not writable: %v", when, err)
 		}
 		mustDo(t, os.Remove(probe))
-		if got := disks.Check(b.machine, &b.config.Disks[1]); got.State != disks.Online {
+		if got := b.stateOf("v"); got.State != stateOnline {
 			t.Fatalf("%s: the disk is %s %s: %s", when, got.State, got.Reason, got.Message)
 		}
 		wantContent(t, at, "Who?/q?.mkv", "film")
@@ -256,15 +251,10 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 	if _, err := b.db.ExecContext(t.Context(), "UPDATE copies SET state = 'surplus' WHERE disk_id = 'v' AND file_id = (SELECT id FROM files WHERE CAST(lpath AS TEXT) = 'Single/r?.mkv')"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := trash.Open(t.Context(), b.db, b.config, b.machine, true)
-	mustDo(t, err)
 	var outcomes []string
-	_, err = s.Prune(t.Context(), func(i *trash.PruneItem) error {
+	for _, i := range b.pruned() {
 		outcomes = append(outcomes, i.Disk+" "+i.Path+" "+i.Outcome)
-		return nil
-	})
-	mustDo(t, errors.Join(err, s.Finish(t.Context())))
-	s.Close()
+	}
 	if len(outcomes) != 1 || outcomes[0] != "v Single/r?.mkv name-refused" {
 		t.Errorf("the prune: %v", outcomes)
 	}
@@ -298,15 +288,13 @@ func TestAWildcardNameLeftOnTheTypeNTFS(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	mountVolume(t, v, "ntfs", at, options...)
 	writable("after an edit by ntfs-3g")
-	b.pass()
-	b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
-	out := b.pass()
-	for _, want := range []jobs.Operation{
-		{Disk: "k", Kind: jobs.KindTrash, Path: "Edit?/e?.mkv", Reason: "overwritten", Outcome: "trashed"},
-		{Disk: "k", Kind: jobs.KindReplicate, Path: "Edit?/e?.mkv", Source: "v", Outcome: jobs.OutcomeReplicated},
+	done := slices.Concat(b.pass().Operations, b.pass().Operations)
+	for _, want := range []passOperation{
+		{Disk: "k", Kind: kindTrash, Path: "Edit?/e?.mkv", Reason: "overwritten", Outcome: "trashed"},
+		{Disk: "k", Kind: kindReplicate, Path: "Edit?/e?.mkv", Source: "v", Outcome: outcomeReplicated},
 	} {
-		if !slices.Contains(out.Operations, want) {
-			t.Errorf("no %+v in %+v", want, out.Operations)
+		if !slices.Contains(done, want) {
+			t.Errorf("no %+v in %+v", want, done)
 		}
 	}
 	dropCaches(t)

@@ -65,6 +65,7 @@ type Report struct {
 	// own, though it went from there, or as a folder above was found renamed and its move is not decided yet: each gets
 	// a row of its own by a look once that is (specs.md §15.12, The next pass, at once).
 	NoRow []string
+	NewAt []string
 	// Seen holds the verdict about each copy that is not as its row says, by file id, and FolderMoves
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
@@ -501,7 +502,7 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		}
 		// A copy at a name the view renamed its file away from, which no pass took in yet, is another file: it waits with
 		// no row, and the next pass, at once, records it once the rename is taken in (flaw 150).
-		r.NoRow = append(r.NoRow, written.NoRow...)
+		r.NoRow, r.NewAt = append(r.NoRow, written.NoRow...), append(r.NewAt, written.Behind...)
 		r.New -= len(written.NoRow)
 		// The file made again at the path of one whose deletion waits is a change of that file, which the pass decides
 		// once due, as it does an atomic save's: what it looks at is a copy replaced by a regular file, at the change
@@ -711,6 +712,7 @@ func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Di
 		case cmpr.behind[f.Path]:
 			found(f)
 			r.PathTaken = append(r.PathTaken, f.Path)
+			r.NoRow, r.NewAt = append(r.NoRow, f.Path), append(r.NewAt, f.Path)
 		case atOrBelow(planned, f.Path), f.straddled:
 			found(f)
 		default:
@@ -942,7 +944,7 @@ func settle(ctx context.Context, db *sql.DB, c *config.Config, now int64, rep *R
 	if err != nil {
 		return err
 	}
-	grace, err := missingGraceOf(c)
+	grace, err := MissingGraceOf(c)
 	if err != nil {
 		return err
 	}
@@ -1050,7 +1052,7 @@ func (q *copyQueue) flush() error {
 	return err
 }
 
-func missingGraceOf(c *config.Config) (time.Duration, error) {
+func MissingGraceOf(c *config.Config) (time.Duration, error) {
 	text, _ := c.Effective()["health.missing_grace"].(string)
 	grace, err := value.ParseDuration(text)
 	if err != nil {
@@ -1543,6 +1545,7 @@ type hashWriter struct {
 	since   int64
 	// found says that a copy was found corrupt, or a file in conflict, by a copy that cannot be read (specs.md §16).
 	found bool
+	wrote bool
 }
 
 // newHashWriter gives a run of reads its writer, with the disks' states the catalog holds.
@@ -1576,6 +1579,7 @@ func (w *hashWriter) add(ctx context.Context, write *catalog.HashWrite, alone bo
 // waits before it: the catalog records when the read that verified a copy began, at most (specs.md §16), and this
 // run's time is past the read of the file's first bytes.
 func (w *hashWriter) addBegun(ctx context.Context, write *catalog.HashWrite, alone bool, began int64) error {
+	w.wrote = true
 	if began == w.stamp {
 		return w.add(ctx, write, alone)
 	}
@@ -1831,7 +1835,38 @@ func ReadReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 	return w.kept(ctx, readReplicas(ctx, db, c, m, w, readable, below))
 }
 
-func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, w *hashWriter, readable func(id string) bool, below func(string) bool) error {
+func ReadUnverified(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, now int64, readable func(id string) bool, ids []int64) (bool, error) {
+	w, err := newHashWriter(ctx, db, m, now)
+	if err != nil {
+		return false, err
+	}
+	err = w.kept(ctx, withReaders(ctx, db, c, m, readable, func(readers map[string]*diskReader, order map[string]int) error {
+		for _, id := range ids {
+			f, err := catalog.FileByID(ctx, db, id)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if f == nil {
+				continue
+			}
+			f.Copies = slices.DeleteFunc(f.Copies, func(c catalog.CopyRow) bool {
+				return c.State != string(solver.CopyOK) && c.State != string(solver.CopySurplus) || c.VerifiedNS.Valid
+			})
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("read: %w", err)
+			}
+			if _, err := hashFile(ctx, w, f, readers, order, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	return w.wrote || w.found, err
+}
+
+func withReaders(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, readable func(id string) bool,
+	read func(readers map[string]*diskReader, order map[string]int) error,
+) error {
 	readers := make(map[string]*diskReader, len(c.Disks))
 	defer func() {
 		for _, r := range readers {
@@ -1853,31 +1888,8 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		reader.root = root
 		readers[d.ID] = reader
 	}
-	files := catalog.NewFileReader(db)
-	for {
-		page, err := files.Next(ctx)
-		if err != nil {
-			return fmt.Errorf("catalog: %w", err)
-		}
-		if len(page) == 0 {
-			break
-		}
-		for i := range page {
-			f := page[i]
-			if !below(f.Path) {
-				continue
-			}
-			f.Copies = slices.DeleteFunc(f.Copies, func(c catalog.CopyRow) bool { return c.CreatedBy != "atoll" })
-			if len(f.Copies) == 0 {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return fmt.Errorf("replicate: %w", err)
-			}
-			if _, err := hashFile(ctx, w, &f, readers, order, nil); err != nil {
-				return err
-			}
-		}
+	if err := read(readers, order); err != nil {
+		return err
 	}
 	for _, r := range readers {
 		if r.failed {
@@ -1887,6 +1899,37 @@ func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mac
 		}
 	}
 	return nil
+}
+
+func readReplicas(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, w *hashWriter, readable func(id string) bool, below func(string) bool) error {
+	return withReaders(ctx, db, c, m, readable, func(readers map[string]*diskReader, order map[string]int) error {
+		files := catalog.NewFileReader(db)
+		for {
+			page, err := files.Next(ctx)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if len(page) == 0 {
+				return nil
+			}
+			for i := range page {
+				f := page[i]
+				if !below(f.Path) {
+					continue
+				}
+				f.Copies = slices.DeleteFunc(f.Copies, func(c catalog.CopyRow) bool { return c.CreatedBy != "atoll" })
+				if len(f.Copies) == 0 {
+					continue
+				}
+				if err := ctx.Err(); err != nil {
+					return fmt.Errorf("replicate: %w", err)
+				}
+				if _, err := hashFile(ctx, w, &f, readers, order, nil); err != nil {
+					return err
+				}
+			}
+		}
+	})
 }
 
 // hashFile reads the copies of a file and records what they say. With end, the end of a slice may leave the read
@@ -1902,10 +1945,7 @@ func hashFile(ctx context.Context, w *hashWriter, f *catalog.FileRow, readers ma
 	}
 	copies := make([]*catalog.CopyRow, 0, len(f.Copies))
 	for i := range f.Copies {
-		// A pending copy has nothing on its disk to read yet (specs.md §14.1), and a corrupt one holds another content
-		// than its file's by what found it so: the scrub and the repair settle it (§16.1). Read as an unverified copy
-		// with another hash, it made its file hold a conflict, which a repair then left it with, its copies all alike.
-		if state := f.Copies[i].State; state != string(solver.CopyPending) && state != string(solver.CopyCorrupt) {
+		if state := solver.CopyState(f.Copies[i].State); state != solver.CopyPending && state != solver.CopyCorrupt && state != solver.CopyStale {
 			copies = append(copies, &f.Copies[i])
 		}
 	}

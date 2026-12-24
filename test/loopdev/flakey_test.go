@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/names"
-	"github.com/peondusud/atoll/internal/trash"
 )
 
 // dropWrites makes the device take every write and keep none, answering each as done, while it reads as before:
@@ -34,11 +31,11 @@ func TestACopyOntoADeviceThatDropsItsWrites(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		fs   names.Filesystem
+		fs   fsKind
 	}{
-		{"ext4", names.Ext4},
-		{"xfs", names.XFS},
-		{"btrfs", names.Btrfs},
+		{"ext4", fsExt4},
+		{"xfs", fsXFS},
+		{"btrfs", fsBtrfs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMapped(t, tc.fs)
@@ -50,13 +47,10 @@ func TestACopyOntoADeviceThatDropsItsWrites(t *testing.T) {
 			writeBytes(t, b.keep, "big", data, when)
 			b.scan(false)
 			must(t, "sync")
-			real := b.machine
 			// Once the part holds every chunk, in the page cache: its syncs and its read back reach a device that
 			// keeps nothing.
-			b.machine = &failingAt{Machine: real, point: "copied", fire: func() { m.dropWrites(t) }}
-			first := b.replicate("big")
-			b.machine = real
-			if len(first) != 1 || first[0].Outcome != trash.OutcomeIOError {
+			first := b.replicateStaged(stage{StopAt: "copied"}, "big", func() { m.dropWrites(t) })
+			if len(first) != 1 || first[0].Outcome != outcomeIOError {
 				t.Errorf("onto a device that keeps no write: %+v", first)
 			}
 			if _, err := os.Lstat(filepath.Join(at, "media", "big")); !os.IsNotExist(err) {

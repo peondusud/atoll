@@ -140,8 +140,7 @@ const viewBatch = 500
 // two a name: 2,000 shows cost 134 ms one at a time. A path the catalog holds nothing at has no key.
 func ViewRowsOf(ctx context.Context, db *sql.DB, paths []string) (map[string]ViewAt, error) {
 	out := map[string]ViewAt{}
-	for from := 0; from < len(paths); from += viewBatch {
-		batch := paths[from:min(from+viewBatch, len(paths))]
+	for batch := range slices.Chunk(paths, viewBatch) {
 		args := make([]any, len(batch))
 		for i, p := range batch {
 			args[i] = []byte(p)

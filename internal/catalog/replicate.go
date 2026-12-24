@@ -89,7 +89,7 @@ func (j *ReplicateJob) payload() (string, error) {
 }
 
 func (j *ReplicateJob) readPayload(text sql.NullString) error {
-	if !text.Valid || text.String == "" {
+	if text.String == "" {
 		return nil
 	}
 	var data jobPayload
@@ -562,10 +562,9 @@ func JobChunks(ctx context.Context, db *sql.DB, jobID int64) ([]byte, error) {
 		if err := rows.Scan(&idx, &hash); err != nil {
 			return nil, fmt.Errorf("job %d: chunks: %w", jobID, err)
 		}
-		if idx != len(out)/32 {
-			break
+		if idx == len(out)/32 {
+			out = append(out, hash...)
 		}
-		out = append(out, hash...)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("job %d: chunks: %w", jobID, err)

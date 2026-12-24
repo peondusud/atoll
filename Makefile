@@ -22,7 +22,7 @@ test-race:
 # Black-box: conformance/scenarios against a conformance build, through its CLI only.
 conformance:
 	$(GO) build -tags conformance -o $(BIN)-conformance ./cmd/atoll
-	$(GO) run ./conformance/runner --bin $(BIN)-conformance --scenarios conformance/scenarios
+	$(GO) run ./conformance/runner --bin $(BIN)-conformance --scenarios conformance/scenarios $(RUNNER)
 
 # The TLA+ model of conformance/models/, each instance against what it expects, by TLC in a container with 2 workers:
 # only Docker, and Java never outside the container (test/tla/run.sh).
@@ -61,7 +61,7 @@ test-integration:
 
 # Needs root: ext4, NTFS, XFS, btrfs on loop devices; USB drops with dm-error / dm-flakey.
 test-loopdev:
-	$(GO) test -count=1 -tags loopdev ./test/...
+	$(GO) test -count=1 -tags loopdev,goonly ./test/...
 
 # What test-qemu boots: the loopdev tests, static, with what they read above their folder; and atoll itself, which
 # deploy/'s units start in the guest's run under systemd. With QEMU_COVER=1, as test-qemu-cover builds them, both are
@@ -70,8 +70,9 @@ QEMU_COVER_FLAGS = $(if $(QEMU_COVER),-cover -coverpkg=./...)
 qemu-build:
 	rm -rf bin/qemu
 	mkdir -p bin/qemu/repo
-	CGO_ENABLED=0 $(GO) test -c -tags loopdev,memory.counters $(QEMU_COVER_FLAGS) -o bin/qemu/loopdev.test ./test/loopdev
+	CGO_ENABLED=0 $(GO) test -c -tags loopdev,goonly $(QEMU_COVER_FLAGS) -o bin/qemu/loopdev.test ./test/loopdev
 	CGO_ENABLED=0 $(GO) build -trimpath $(QEMU_COVER_FLAGS) -o bin/qemu/atoll ./cmd/atoll
+	CGO_ENABLED=0 $(GO) build -trimpath -tags conformance $(QEMU_COVER_FLAGS) -o bin/qemu/atoll-staged ./cmd/atoll
 	cp go.mod bin/qemu/repo/
 	cp -r conformance deploy bin/qemu/repo/
 	$(if $(QEMU_COVER),touch bin/qemu/cover)

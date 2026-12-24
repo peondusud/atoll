@@ -12,6 +12,7 @@ import (
 
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/layout"
+	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestTheMachineReadsTheMarkerOncePerMount: the delivered machine reads a disk's marker as it reads hiberfil.sys,
@@ -100,5 +101,51 @@ func TestWhatAnErrorSaysOfTheMarker(t *testing.T) {
 	}
 	if got := MarkerSeenOf(nil, false, nil); got.File != MarkerAbsent {
 		t.Errorf("none: %+v", got)
+	}
+}
+
+func TestTheMachineKeepsWhatItReadOfAMountStillThere(t *testing.T) {
+	m := machine{hiberfil: &hiberfilCache{}, logFile: &logFileCache{}, marker: &markerCache{}}
+	keep := func(mount string) {
+		m.marker.seen = map[string]keptReading[MarkerSeen]{mount: {}}
+	}
+	if seen := lookAtMount("/proc"); seen.Entry == nil || seen.Entry.MountPoint != "/proc" {
+		t.Skipf("/proc is no mount point here: %+v", seen)
+	}
+	keep("/proc")
+	if m.Mount("/proc"); len(m.marker.seen) != 1 {
+		t.Error("forgotten, though its mount is there")
+	}
+	for _, mount := range []string{t.TempDir(), filepath.Join(t.TempDir(), "absent")} {
+		keep(mount)
+		if m.Mount(mount); len(m.marker.seen) != 0 {
+			t.Errorf("%s: kept, though no mount of its own is there", mount)
+		}
+	}
+}
+
+func TestAnIdentifierIsReadOnlyOnTheDeviceOfTheMount(t *testing.T) {
+	entry := &MountEntry{Major: 8, Minor: 17, Source: "/dev/sdb1"}
+	head := func(major, minor uint32) fsx.BlockHead {
+		return fsx.BlockHead{Major: major, Minor: minor, Data: make([]byte, HeadSize)}
+	}
+	for _, c := range []struct {
+		name string
+		fs   names.Filesystem
+		head fsx.BlockHead
+		err  error
+		want DeviceAnswer
+	}{
+		{"its own device", names.Ext4, head(8, 17), nil, DeviceOK},
+		{"another major number", names.Ext4, head(9, 17), nil, DeviceGoneAway},
+		{"another minor number", names.Ext4, head(8, 18), nil, DeviceGoneAway},
+		{"btrfs, whose mounts hold an anonymous number", names.Btrfs, head(9, 18), nil, DeviceOK},
+		{"no block device", names.Ext4, fsx.BlockHead{}, fsx.ErrNotBlockDevice, DeviceGoneAway},
+		{"a device that left", names.Ext4, fsx.BlockHead{}, unix.ENXIO, DeviceGoneAway},
+		{"a device that cannot be read", names.Ext4, fsx.BlockHead{}, unix.EACCES, DeviceUnreadable},
+	} {
+		if got := seenDevice(c.fs, entry, c.head, c.err); got.Device != c.want || got.Identity != nil {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
 	}
 }

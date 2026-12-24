@@ -10,14 +10,10 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/integrity"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // holeChunk is a chunk of the copy pipeline, as an offset.
-const holeChunk = int64(integrity.ChunkSize)
+const holeChunk = int64(chunkSize)
 
 // writeSparse writes a file of size bytes, the pattern of i mod 251 but for its holes, each an offset and a length,
 // left unwritten, the file given its size by ftruncate, as a program that seeks past them writes it. It gives the
@@ -145,7 +141,7 @@ func TestACopyKeepsItsHolesOnEachDriver(t *testing.T) {
 				t.Fatalf("%+v", items)
 			}
 			for _, item := range items {
-				if item.Outcome != jobs.OutcomeReplicated {
+				if item.Outcome != outcomeReplicated {
 					t.Errorf("%+v", item)
 				}
 			}
@@ -159,7 +155,7 @@ func TestACopyKeepsItsHolesOnEachDriver(t *testing.T) {
 			kept := noDataIn(sourceData, holes)
 			t.Logf("%s: the copy holds %v as data in %d bytes of blocks; its source there %v in %d; the copy of that on ext4 %v in %d",
 				tc.name, dataRanges(t, copied), blocksOf(t, copied), sourceData, blocksOf(t, source), dataRanges(t, back), blocksOf(t, back))
-			if !kept && tc.fs != names.NTFS {
+			if !kept && tc.fs != fsNTFS {
 				t.Fatalf("the source %s holds %v as data: the test writes no holes there", tc.name, sourceData)
 			}
 			if held := dataRanges(t, copied); kept && !noDataIn(held, holes) {
@@ -177,11 +173,11 @@ func TestACopyKeepsItsHolesOnEachDriver(t *testing.T) {
 			}
 			for _, f := range []struct {
 				full  string
-				fs    names.Filesystem
+				fs    fsKind
 				bound int64
-			}{{copied, tc.fs, blocksOf(t, source)}, {back, names.Ext4, data}} {
+			}{{copied, tc.fs, blocksOf(t, source)}, {back, fsExt4, data}} {
 				got := blocksOf(t, f.full)
-				if f.fs == names.XFS {
+				if f.fs == fsXFS {
 					t.Logf("%s takes %d bytes of blocks, %d allowed", f.full, got, f.bound)
 				} else if got > f.bound+(1<<20) {
 					t.Errorf("%s takes %d bytes of blocks, want at most %d", f.full, got, f.bound)

@@ -503,7 +503,7 @@ func TestCheckAll(t *testing.T) {
 func TestSwapCase(t *testing.T) {
 	for in, want := range map[string]string{
 		"media": "MEDIA", "Media": "mEDIA", "MEDIA": "media", "m1-x": "M1-X", "123": "123", "médias": "MéDIAS", "媒体": "媒体",
-		"a\xffb": "A\xffB", "@[`{": "@[`{",
+		"a\xffb": "A\xffB", "@[`{": "@[`{", "azAZ": "AZaz",
 	} {
 		if got := swapCase(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)

@@ -42,27 +42,23 @@ func tellDaemonsOf(configPath string, accounts []uint32) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("/proc: %w", err)
 	}
-	own := unix.Getpid()
 	told := 0
 	var failed []error
 	for _, name := range names {
 		pid, err := strconv.Atoi(name)
-		if err != nil || pid == own {
-			continue
-		}
-		// A process that ended meanwhile, or that this user may not look at, is none of ours.
-		exe, err := fsx.Readlink("/proc/" + name + "/exe")
-		if err != nil || !sameExecutable(exe, self) {
-			continue
-		}
-		cmdline, err := fsx.ReadFile("/proc/" + name + "/cmdline")
-		if err != nil || !runsForGood(cmdline) {
-			continue
-		}
-		status, err := fsx.ReadFile("/proc/" + name + "/status")
 		if err != nil {
 			continue
 		}
+		// A process that ended meanwhile, or that this user may not look at, is none of ours: it reads as empty.
+		exe, _ := fsx.Readlink("/proc/" + name + "/exe")
+		if !sameExecutable(exe, self) {
+			continue
+		}
+		cmdline, _ := fsx.ReadFile("/proc/" + name + "/cmdline")
+		if !runsForGood(cmdline) {
+			continue
+		}
+		status, _ := fsx.ReadFile("/proc/" + name + "/status")
 		if uid, ok := effectiveUID(status); !ok || !slices.Contains(accounts, uid) {
 			continue
 		}
@@ -99,8 +95,8 @@ func runsForGood(cmdline []byte) bool {
 	}
 	args = args[1:]
 	switch {
-	case args[0] == "--config" && len(args) > 2:
-		args = args[2:]
+	case args[0] == "--config":
+		args = args[min(2, len(args)):]
 	case strings.HasPrefix(args[0], "--config="):
 		args = args[1:]
 	}

@@ -108,25 +108,19 @@ func TestAFolderRenameThroughTheViewRepriseOnEachDriver(t *testing.T) {
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
 			b := viewedPool(t, v, at, benchGuards, "Shows/D/e1.mkv", "the episode")
-			armed := true
-			failWith := func(errno syscall.Errno) func(string, string) error {
-				return func(call, name string) error {
-					if armed && (call == "rename" || call == "plainrename") && name == "E" {
-						return errno
-					}
-					return nil
-				}
-			}
-			machine := b.machine
-			b.machine = &faultTop{Machine: machine, fail: map[string]func(string, string) error{b.keep: failWith(syscall.EPERM), at: failWith(syscall.EIO)}}
-			point, s := viewPoint(t, b)
+			moves := []string{"rename", "plainrename"}
+			point := filepath.Join(t.TempDir(), "pool")
+			mustDo(t, os.MkdirAll(point, 0o755))
+			s, err := serveStaged(t, b, point, true, stage{Calls: []stagedCall{
+				{Mount: b.keep, Calls: moves, Name: "E", Error: "EPERM"},
+				{Mount: at, Calls: moves, Name: "E", Error: "EIO"},
+			}}, nil)
+			mustDo(t, err)
 			if err := os.Rename(filepath.Join(point, "Shows", "D"), filepath.Join(point, "Shows", "E")); !errors.Is(err, syscall.EIO) {
 				t.Errorf("the rename through the view: %v, want EIO", err)
 			}
 			s.stop()
 			mustDo(t, s.wait())
-			armed = false
-			b.machine = machine
 			if got := b.text("SELECT disk_id || ' ' || state FROM view_ops WHERE folder = 1"); got != "v planned" {
 				t.Fatalf("the journal of the folder's rename: %q", got)
 			}

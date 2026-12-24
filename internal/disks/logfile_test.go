@@ -151,8 +151,7 @@ func FuzzJournalOf(f *testing.F) {
 		default:
 			t.Fatalf("%q is no journal", got)
 		}
-		rounded := min(size, logMaxSize) &^ (logPageSize - 1)
-		if int64(len(head)) < min(rounded, LogFileHead) && got != JournalInvalid {
+		if len(head) < LogFileHead && got != JournalInvalid {
 			t.Fatalf("%d bytes of a file of %d read %s", len(head), size, got)
 		}
 		if size >= 1<<20 {

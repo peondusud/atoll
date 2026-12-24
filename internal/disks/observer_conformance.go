@@ -28,9 +28,10 @@ type control struct {
 	Now string `json:"now"`
 	// Running makes the clock start at Now when the binary starts, and run as the machine's: for a daemon that runs for
 	// good, which test/integration starts. No scenario sets it, so that their clock stands still.
-	Running bool          `json:"running"`
-	Disks   []controlDisk `json:"disks"`
-	CrashAt string        `json:"crash_at"`
+	Running bool            `json:"running"`
+	Disks   []controlDisk   `json:"disks"`
+	CrashAt string          `json:"crash_at"`
+	Machine *controlMachine `json:"machine"`
 }
 
 type controlDisk struct {
@@ -57,22 +58,12 @@ type controlDisk struct {
 // NewMachine gives what a conformance build sees: the folders listed in the control file as
 // mounted disks, and its clock.
 func NewMachine() (Machine, error) {
-	file := os.Getenv(controlEnv)
-	if file == "" {
-		return nil, errors.New("a conformance build needs " + controlEnv)
-	}
-	data, err := fsx.ReadFile(file)
+	c, err := readControl()
 	if err != nil {
-		return nil, fmt.Errorf("control file: %w", err)
+		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var c control
-	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("control file: %w", err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("control file: trailing data")
+	if c.Machine != nil {
+		return newStaged(c.Machine)
 	}
 	now, err := time.Parse(time.RFC3339, c.Now)
 	if err != nil {
@@ -83,6 +74,27 @@ func NewMachine() (Machine, error) {
 		f.started = time.Now()
 	}
 	return f, nil
+}
+
+func readControl() (*control, error) {
+	file := os.Getenv(controlEnv)
+	if file == "" {
+		return nil, errors.New("a conformance build needs " + controlEnv)
+	}
+	data, err := fsx.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("control file: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	c := &control{}
+	if err := dec.Decode(c); err != nil {
+		return nil, fmt.Errorf("control file: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("control file: trailing data")
+	}
+	return c, nil
 }
 
 type folders struct {

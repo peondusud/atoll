@@ -8,9 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
 )
 
 // TestAFailedMountIsAMissingDisk: a disk whose mount failed leaves the folder of its mount path, where a service may
@@ -31,9 +28,7 @@ func TestAFailedMountIsAMissingDisk(t *testing.T) {
 			writeBytes(t, b.keep, "big", threeChunks(), when)
 			writeBytes(t, b.keep, "Show/S01/e01.mkv", []byte("episode"), when)
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			if got := b.text("SELECT count(*) FROM copies WHERE disk_id = 'v' AND state = 'ok'"); got != "2" {
 				t.Fatalf("%s copies on the driver", got)
@@ -56,16 +51,13 @@ func TestAFailedMountIsAMissingDisk(t *testing.T) {
 			}
 			b.scan(false)
 			// Past the debounce of a deletion, then a day past that: a disk read as empty would be decided by then.
-			base := b.machine
-			b.machine = &later{Machine: base, by: time.Hour}
-			out := b.pass()
-			b.machine = &later{Machine: base, by: 48 * time.Hour}
-			again := b.pass()
-			for _, o := range []*jobs.Outcome{out, again} {
+			out := b.passStaged(stage{Ahead: "1h"})
+			again := b.passStaged(stage{Ahead: "48h"})
+			for _, o := range []*passOutcome{out, again} {
 				if len(o.Decisions)+len(o.Operations) != 0 {
 					t.Errorf("decided %+v, ran %+v", o.Decisions, o.Operations)
 				}
-				if len(o.Disks) != 2 || o.Disks[1].ID != "v" || o.Disks[1].Verdict.State != disks.Missing || o.Disks[1].Verdict.Reason != disks.NotMounted || o.Disks[1].Walked {
+				if len(o.Disks) != 2 || o.Disks[1].ID != "v" || o.Disks[1].State != stateMissing || o.Disks[1].Reason != reasonNotMounted || o.Disks[1].Walked {
 					t.Errorf("the driver's disk: %+v", o.Disks)
 				}
 			}
@@ -89,8 +81,7 @@ func TestAFailedMountIsAMissingDisk(t *testing.T) {
 				t.Fatal(err)
 			}
 			mountVolume(t, v, tc.driver, at, options...)
-			b.machine = &later{Machine: base, by: 49 * time.Hour}
-			out = b.pass()
+			out = b.passStaged(stage{Ahead: "49h"})
 			if len(out.Decisions)+len(out.Operations) != 0 || out.Partial {
 				t.Errorf("back: %+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}

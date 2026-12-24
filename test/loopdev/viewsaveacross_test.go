@@ -9,10 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/jobs"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestViewSaveAcrossDisks: an atomic save through Atoll's own view whose temporary file lands on another disk than the
@@ -29,9 +25,9 @@ func TestViewSaveAcrossDisks(t *testing.T) {
 	needMergerfs(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"ext4", names.Ext4, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}} {
+	}{{"ext4", fsExt4, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -120,8 +116,7 @@ func TestViewSaveAcrossDisks(t *testing.T) {
 			catchUpButSolo(b)
 			b.scan(false)
 			b.settle()
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}
@@ -172,9 +167,7 @@ func catchUpButSolo(b *passBench) {
 	const behind = "state <> 'ok' AND NOT (state = 'unprotected' AND CAST(lpath AS TEXT) LIKE 'Solo/%')"
 	for range 5 {
 		b.settle()
-		if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Now: true}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-			b.t.Fatal(err)
-		}
+		b.replicate("")
 		if b.text("SELECT count(*) FROM files WHERE "+behind)+b.text("SELECT count(*) FROM copies WHERE state <> 'ok'") == "00" {
 			return
 		}

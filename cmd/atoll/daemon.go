@@ -187,6 +187,9 @@ func runForGood(configPath string, c *config.Config, apply bool, stderr io.Write
 		return next, err
 	}
 	opts := daemon.Options{Config: c, Machine: machine, Apply: apply, Log: log, Reload: reload, Load: load, Metrics: rec, Catalog: work}
+	if err := stageDaemon(&opts); err != nil {
+		return failure(stderr, err)
+	}
 	if err := daemon.Run(ctx, opts); err != nil {
 		return failure(stderr, err)
 	}
@@ -363,16 +366,14 @@ func (j *jsonDaemon) Operation(op *jobs.Operation) error {
 }
 
 func (j *jsonDaemon) end(o *jobs.Outcome) error {
-	for _, list := range []string{"decisions", "operations"} {
-		if j.list == "operations" && list == "decisions" {
-			continue
-		}
+	lists := []string{"decisions", "operations", ""}
+	if j.list == "operations" {
+		lists = lists[1:]
+	}
+	for _, list := range lists {
 		if err := j.open(list); err != nil {
 			return err
 		}
-	}
-	if err := j.open(""); err != nil {
-		return err
 	}
 	var text strings.Builder
 	if err := writeJSON(&text, daemonRestOf(o)); err != nil {
@@ -666,14 +667,13 @@ func readGuard(ctx context.Context, db *sql.DB, d *config.Disk, s *guardSettings
 	if err != nil {
 		return nil, sql.NullInt64{}, fmt.Errorf("%w", err)
 	}
-	wishes := int64(len(refused))
-	count := read.Gone + read.Events + wishes
 	rows, err := catalog.CopyCount(ctx, db, d.ID)
 	if err != nil {
 		return nil, sql.NullInt64{}, fmt.Errorf("catalog: %w", err)
 	}
 	// A hold that stands stands until a pass finds it over or someone answers: confirm and reject go by that too.
-	tripped := read.HasGuard || solver.GuardTrips(&solver.GuardInput{Count: count, CountPercent: read.GoneLeft + read.EventsLeft + wishes, Rows: rows + read.Events, Files: s.files, Percent: s.percent})
+	in := s.guardInput(read, int64(len(refused)), rows)
+	tripped := read.HasGuard || solver.GuardTrips(in)
 	paths := []string{}
 	if tripped {
 		if paths, err = catalog.GuardPaths(ctx, db, d.ID, read.UpTo); err != nil {
@@ -685,7 +685,12 @@ func readGuard(ctx context.Context, db *sql.DB, d *config.Disk, s *guardSettings
 		slices.Sort(paths)
 	}
 	stands := sql.NullInt64{Int64: read.GuardNS, Valid: read.HasGuard}
-	return &guardItem{Disk: d.ID, Kind: jobs.GuardDeletions, Tripped: tripped, Count: count, Paths: pathItems(paths)}, stands, nil
+	return &guardItem{Disk: d.ID, Kind: jobs.GuardDeletions, Tripped: tripped, Count: in.Count, Paths: pathItems(paths)}, stands, nil
+}
+
+func (s *guardSettings) guardInput(read *catalog.GuardRead, wishes, rows int64) *solver.GuardInput {
+	return &solver.GuardInput{Count: read.Gone + read.Events + wishes, CountPercent: read.GoneLeft + read.EventsLeft + wishes,
+		Rows: rows + read.Events, Files: s.files, Percent: s.percent}
 }
 
 func guardAct(configPath, what string, args []string, stdout, stderr io.Writer) int {
@@ -796,14 +801,21 @@ func tellOfAnswer(configPath string, c *config.Config, kind, what string, stderr
 	if kind == jobs.GuardModifications && what == "confirm" {
 		window, _ = c.Effective()["modifies.mass_guard.window"].(string)
 	}
+	if line := untoldAnswer(err, window); line != "" {
+		report(stderr, line)
+	}
+}
+
+func untoldAnswer(err error, window string) string {
 	switch {
 	case err != nil && window != "":
-		report(stderr, fmt.Sprintf(T("the daemon was not told, %v: the answer holds for %s, for a pass that starts by then (systemctl reload atoll)"), err, window))
+		return fmt.Sprintf(T("the daemon was not told, %v: the answer holds for %s, for a pass that starts by then (systemctl reload atoll)"), err, window)
 	case err != nil:
-		report(stderr, fmt.Sprintf(T("the daemon was not told, %v: its next pass takes the answer (systemctl reload atoll)"), err))
+		return fmt.Sprintf(T("the daemon was not told, %v: its next pass takes the answer (systemctl reload atoll)"), err)
 	case window != "":
-		report(stderr, fmt.Sprintf(T("no daemon runs: the answer holds for %s, for a pass that starts by then"), window))
+		return fmt.Sprintf(T("no daemon runs: the answer holds for %s, for a pass that starts by then"), window)
 	}
+	return ""
 }
 
 // actOnGuard answers a guard as atoll guard confirm and reject do: on the catalog, under its lock, which it waits for

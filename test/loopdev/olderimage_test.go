@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/jobs"
 )
 
 // TestADiskPutBackFromAnOlderImage: a disk put back from an image taken before a change holds its copies as they were
@@ -28,7 +26,7 @@ func TestADiskPutBackFromAnOlderImage(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			for _, top := range []string{b.keep, at} {
 				write(t, top, "a", "first")
 			}
@@ -43,8 +41,7 @@ func TestADiskPutBackFromAnOlderImage(t *testing.T) {
 
 			// A change made on that disk after the image: a user's, decided as one.
 			write(t, at, "a", "second, longer")
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
-			if out := b.pass(); !slices.Equal(out.Decisions, []jobs.Decision{{Path: "a", Kind: "modified"}}) || out.Partial {
+			if out := b.pass(); !slices.Equal(out.Decisions, []passDecision{{Path: "a", Kind: "modified"}}) || out.Partial {
 				t.Fatalf("the user's change: %+v, %+v", out.Decisions, out.Operations)
 			}
 			if got := readText(t, b.keep, "a"); got != "second, longer" {
@@ -59,7 +56,7 @@ func TestADiskPutBackFromAnOlderImage(t *testing.T) {
 			}
 			dropCaches(t)
 			out := b.pass()
-			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "a", Kind: "conflict"}}) || len(out.Operations) != 0 || out.Partial {
+			if !slices.Equal(out.Decisions, []passDecision{{Path: "a", Kind: "conflict"}}) || len(out.Operations) != 0 || out.Partial {
 				t.Errorf("the disk put back: %+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}
 			if got := b.text("SELECT state FROM files"); got != "conflict" {

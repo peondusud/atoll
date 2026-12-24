@@ -556,7 +556,7 @@ func (p *pass) record(op Operation) {
 	switch op.Outcome {
 	case trash.OutcomePathTaken:
 		p.waits = true
-	case trash.OutcomeTrashed, trash.OutcomeRenamed:
+	case trash.OutcomeTrashed, trash.OutcomeRenamed, OutcomeReplicated:
 		p.moved = true
 	case OutcomeHeld:
 		p.out.Held = true
@@ -778,7 +778,7 @@ func (p *pass) renameRound(ctx context.Context, d *config.Disk, handle *ops.Disk
 			}
 			// What a job still here will carry waits for it, and what would land in its old name would be carried too; so
 			// does a copy a folder's rename of the view that stands keeps where it put it.
-			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(d.ID, row.Place, row.Target) {
+			if belowAJob(waiting, row.Place) || landsBelowAJob(waiting, row.Target) || p.viewKeeps(d.ID, row.Place, row.Target) || p.awayKeeps(d.ID, row.Place, row.Target) {
 				p.waits = true
 				continue
 			}
@@ -1144,16 +1144,19 @@ func (p *pass) sendBefore(ctx context.Context, disk string, r *catalog.RenameRow
 }
 
 // forgetReplaced takes a copy behind out of its disk's catalog when its name holds no regular file and this pass's walk
-// found the copy replaced there, and nowhere else: nothing of it is on its disk. Its file keeps its other copies, no
+// found the copy replaced there, or when another file's copy moved onto it (flaw 165), and nowhere else: nothing of it
+// is on its disk. Its file keeps its other copies, no
 // deletion taken anywhere, and the plan of this pass, which takes the file in, or the next, asked for at once, makes a
 // replica again as its rules want; what stands at the name stays (specs.md §15.12; flaw 146 of conformance/models/README.md, the maintainer's remedy of 2026-12-20,
 // "gone from the disk"). Before, the rename found that name so at each pass and ended changed, for good: the file was
 // held, a change of another copy never taken in, and the copy gone still counted, so no replica was made again.
 func (p *pass) forgetReplaced(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat) error {
-	if !p.apply || source.Kind == fsx.KindFile {
+	s := watch.SeenOf(p.seen[disk], r.FileID)
+	if !p.apply || s == nil {
 		return nil
 	}
-	if s := watch.SeenOf(p.seen[disk], r.FileID); s == nil || s.Verdict != solver.VerdictReplaced || s.Regular {
+	replaced := source.Kind != fsx.KindFile && s.Verdict == solver.VerdictReplaced && !s.Regular
+	if !replaced && (s.Verdict != solver.VerdictGone || !s.Overwritten) {
 		return nil
 	}
 	forgot, err := catalog.ForgetCopyBehind(ctx, p.db, r.FileID, disk, r.Place)
@@ -1352,6 +1355,9 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: OutcomeCanceled})
 		return nil
 	}
+	if p.followedElsewhere(f, c, job.ThroughView) {
+		return nil
+	}
 	// Before the move, and once it found something else at the copy's place.
 	if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
 		return err
@@ -1371,6 +1377,11 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
 	p.gaveToAWait(job.FileID, outcome)
 	return nil
+}
+
+func (p *pass) followedElsewhere(f *catalog.FileRow, c *catalog.CopyRow, throughView bool) bool {
+	s := p.verdictOf(f, c)
+	return s.Verdict == solver.VerdictMoved && s.Target != c.Place(f) && p.onlyFollowed(f, c, s.Target, throughView)
 }
 
 // forgetSentByView ends a trash job whose copy an operation of the view sent to this disk's trash, by its inode: the
@@ -1465,9 +1476,10 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		if !p.apply && p.planOf(o.Disk).dropped[f.ID] {
 			return false
 		}
-		v := p.verdictOf(f, &o).Verdict
+		seen := p.verdictOf(f, &o)
+		v := seen.Verdict
 		// The copy a handover gives up is no user's act on it: it is what the deletion follows.
-		if p.handing[f.ID] && v == solver.VerdictMoved {
+		if v == solver.VerdictMoved && (p.handing[f.ID] || p.onlyFollowed(f, &o, seen.Target, job.ThroughView)) {
 			return false
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
@@ -1847,6 +1859,12 @@ func (p *pass) queuedTrashes(ctx context.Context, d *config.Disk, writable bool)
 			continue
 		}
 		c := copyOn(f, d.ID)
+		if row, ok := p.placed[broughtKey{f.ID, d.ID}]; ok {
+			c.OldPath = &row.FollowTo
+			if row.FollowCtime.Valid {
+				c.CtimeNS = row.FollowCtime
+			}
+		}
 		if again {
 			if op, listed := p.overwriteAgain(ctx, d, plan, job, f, c); listed {
 				list = append(list, op)
@@ -1856,6 +1874,9 @@ func (p *pass) queuedTrashes(ctx context.Context, d *config.Disk, writable bool)
 		outcome := p.trashOutcome(job.Src)
 		if outcome != OutcomeHeld {
 			stands, err := p.jobStands(ctx, d, job, f, c)
+			if stands && p.followedElsewhere(f, c, job.ThroughView) {
+				continue
+			}
 			switch {
 			case err != nil:
 				return nil, err
@@ -1958,7 +1979,7 @@ func (p *pass) listOn(ctx context.Context, d *config.Disk, handle *ops.Disk, pla
 	for i := range plan.renames {
 		r := &plan.renames[i]
 		// What a folder's operation carries to its target needs no operation of its own.
-		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(d.ID, r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
+		if belowAJob(waiting, r.Place) || landsBelowAJob(waiting, r.Target) || p.viewKeeps(d.ID, r.Place, r.Target) || p.awayKeeps(d.ID, r.Place, r.Target) || slices.ContainsFunc(whole, func(j catalog.FolderJob) bool { return carries(&j, r.Place, r.Target) }) {
 			continue
 		}
 		outcome, goOn, err := p.lookBefore(ctx, d, handle, r)

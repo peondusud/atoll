@@ -246,10 +246,7 @@ func StartPast(disks Given, old Given, oldRead bool) Given {
 
 // past gives id moved PastUnread further, never past MaxNamedID.
 func past(id int64) int64 {
-	if id > MaxNamedID-PastUnread {
-		return MaxNamedID
-	}
-	return id + PastUnread
+	return min(id, MaxNamedID-PastUnread) + PastUnread
 }
 
 // StartOpsAfter makes the next operation's id come after id, at the least: a rebuilt catalog's operations must not
@@ -276,9 +273,8 @@ func startAfter(ctx context.Context, db *sql.DB, table string, id int64) error {
 		switch {
 		case isNoRows(err):
 			_, err = tx.ExecContext(ctx, "INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", table, id)
-		case err != nil:
-		case seq.Int64 < id:
-			_, err = tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq = ? WHERE name = ?", id, table)
+		case err == nil:
+			_, err = tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq = ? WHERE name = ?", max(seq.Int64, id), table)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", table, err)
@@ -333,9 +329,7 @@ func KeepLeftover(fresh string, nowNS int64) ([]Moved, error) {
 			moved = append(moved, Moved{From: fresh + suffix, To: kept + suffix})
 		case !fsx.IsAbsent(err):
 			for _, m := range moved {
-				if back := fsx.RenameFileNoReplace(m.To, m.From); back != nil {
-					err = errors.Join(err, back)
-				}
+				err = errors.Join(err, fsx.RenameFileNoReplace(m.To, m.From))
 			}
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
@@ -393,9 +387,7 @@ func SetAside(file, fresh string, nowNS int64) (string, error) {
 	var moved []string
 	putBack := func(err error) error {
 		for _, suffix := range moved {
-			if back := fsx.RenameFileNoReplace(old+suffix, file+suffix); back != nil {
-				err = errors.Join(err, back)
-			}
+			err = errors.Join(err, fsx.RenameFileNoReplace(old+suffix, file+suffix))
 		}
 		return fmt.Errorf("catalog: %w", err)
 	}

@@ -413,7 +413,7 @@ func keyTakenBy(ctx context.Context, db *sql.DB, disk, path, except string, leav
 		return false, nil
 	}
 	isLeaving := func(name string) bool {
-		return slices.ContainsFunc(leaving, func(from string) bool { return name == from || strings.HasPrefix(name, from+"/") })
+		return slices.ContainsFunc(leaving, func(from string) bool { return pathAtOrBelow(name, from) })
 	}
 	check := func(query string) (bool, error) {
 		rows, err := db.QueryContext(ctx, query, disk, key, []byte(path))
@@ -426,7 +426,7 @@ func keyTakenBy(ctx context.Context, db *sql.DB, disk, path, except string, leav
 			if err := rows.Scan(&name); err != nil {
 				return false, fmt.Errorf("names: %w", err)
 			}
-			if s := string(name); s != except && !strings.HasPrefix(s, except+"/") && !isLeaving(s) {
+			if s := string(name); !pathAtOrBelow(s, except) && !isLeaving(s) {
 				return true, nil
 			}
 		}
@@ -564,7 +564,7 @@ func FinishMkdir(ctx context.Context, db *sql.DB, op *Op, e *EntryRow) error {
 			INSERT INTO entries(lpath, lpath_key, disk_id, kind, mode, mtime_ns, created_by, file_key, btime_ns, size, uid, gid)
 			VALUES (?, ?, ?, 'dir', ?, ?, 'atoll', ?, ?, ?, ?, ?)
 			ON CONFLICT(lpath, disk_id) DO UPDATE SET kind = excluded.kind, mode = excluded.mode, mtime_ns = excluded.mtime_ns, created_by = 'atoll',
-				size = excluded.size, uid = excluded.uid, gid = excluded.gid`,
+				file_key = excluded.file_key, btime_ns = excluded.btime_ns, size = excluded.size, uid = excluded.uid, gid = excluded.gid`,
 			[]byte(e.Path), keyOf(e.Path), op.Disk, e.Mode, e.MtimeNS, e.FileKey, e.BtimeNS, e.Size, e.UID, e.GID)
 		if err != nil {
 			return fmt.Errorf("entry %q: %w", e.Path, err)
@@ -994,7 +994,7 @@ func EachTrashEntryBelow(ctx context.Context, db *sql.DB, under string, fn func(
 		}
 		for i := range page {
 			e := &page[i]
-			if e.Path != under && !strings.HasPrefix(e.Path, under+"/") {
+			if !pathAtOrBelow(e.Path, under) {
 				continue
 			}
 			if err := fn(e); err != nil {
@@ -1108,11 +1108,7 @@ func TrashUsed(ctx context.Context, db *sql.DB) (map[string]int64, error) {
 		if err := rows.Scan(&disk, &size); err != nil {
 			return nil, fmt.Errorf("trash: %w", err)
 		}
-		if size > math.MaxInt64-used[disk] {
-			used[disk] = math.MaxInt64
-		} else {
-			used[disk] += size
-		}
+		used[disk] += min(size, math.MaxInt64-used[disk])
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("trash: %w", err)
@@ -1324,4 +1320,16 @@ func TrashFolderListed(ctx context.Context, db *sql.DB, disk, folder string) (bo
 		return false, fmt.Errorf("trash: %w", err)
 	}
 	return listed, nil
+}
+
+func LastSentToTrash(ctx context.Context, db *sql.DB, disk, fileKey string, sinceNS int64) (bool, error) {
+	var kind string
+	err := db.QueryRowContext(ctx, "SELECT kind FROM ops WHERE disk_id = ? AND file_key = ? AND state = 'done' AND started_ns >= ? ORDER BY id DESC LIMIT 1", disk, fileKey, sinceNS).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("operations: %w", err)
+	}
+	return kind == OpTrash, nil
 }

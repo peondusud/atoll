@@ -24,6 +24,9 @@ import (
 // modify decides, once the other decisions are made, what a copy edited or replaced means for its file, by path in
 // byte order, one file to a transaction (specs.md §15.4).
 func (p *pass) modify(ctx context.Context) (err error) {
+	if err := p.readUnread(ctx); err != nil {
+		return err
+	}
 	ids := p.changedFiles()
 	if len(ids) == 0 {
 		return nil
@@ -71,6 +74,31 @@ func (p *pass) modify(ctx context.Context) (err error) {
 		if p.sinkErr != nil {
 			return nil
 		}
+	}
+	return nil
+}
+
+func (p *pass) readUnread(ctx context.Context) error {
+	if !p.apply || p.clockBehind || len(p.unread) == 0 {
+		return nil
+	}
+	if p.later {
+		for _, id := range p.unread {
+			p.out.ToRead = append(p.out.ToRead, PendingRead{FileID: id, Unread: true})
+		}
+		return nil
+	}
+	readable := func(id string) bool {
+		handle, err := p.session.Handle(ctx, id)
+		return err == nil && handle != nil
+	}
+	wrote, err := watch.ReadUnverified(ctx, p.db, p.config, p.machine, p.now, readable, p.unread)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	if wrote {
+		p.session.MarkChanged()
+		p.asksNext()
 	}
 	return nil
 }
@@ -933,6 +961,9 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 		}
 	}
 	if !p.apply {
+		for _, disk := range d.Gone {
+			p.planOf(disk).dropped[f.ID] = true
+		}
 		switch d.Kind {
 		case solver.ModModified:
 			p.jobsDropped[f.ID] = true
@@ -953,7 +984,7 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 	}
 	size := f.Size
 	m := &catalog.Modification{
-		FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Stale: stale, Src: src, Hash: d.Hash, Reference: d.Reference,
+		FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Stale: stale, Gone: d.Gone, Src: src, Hash: d.Hash, Reference: d.Reference,
 		Priority: int64(p.config.Policy(f.Path, &size).Priority), Answered: answered,
 	}
 	if d.Hash != nil {
@@ -1086,6 +1117,13 @@ func ReadChanged(ctx context.Context, db *sql.DB, c *config.Config, m disks.Mach
 		}
 		next := left[0]
 		left = left[1:]
+		if next.Unread {
+			p.unread = []int64{next.FileID}
+			if err := p.readUnread(ctx); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		p.takenUnder = next.AnswerID
 		if err := p.lookAtFile(ctx, finder, next.FileID); err != nil {
 			return nil, nil, err

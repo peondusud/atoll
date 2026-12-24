@@ -10,19 +10,46 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/jobs"
 )
 
-func (b *passBench) replicate(path string) []jobs.ReplicateItem {
+func (b *passBench) replicate(path string) []copyItem {
 	b.t.Helper()
-	var items []jobs.ReplicateItem
-	if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{Path: path, Now: true}, func(i *jobs.ReplicateItem) error {
-		items = append(items, *i)
-		return nil
-	}); err != nil {
-		b.t.Fatal(err)
+	asked := []string{path}
+	if path == "" {
+		asked = b.cataloged()
+	}
+	var items []copyItem
+	for _, p := range asked {
+		out, _ := readJSON[struct {
+			Copies []copyItem `json:"copies"`
+		}](b.t, b.file, []int{exitDone, exitError, exitPartial}, "replicate", "--now", p)
+		items = append(items, out.Copies...)
+	}
+	return items
+}
+
+func (b *passBench) cataloged() []string {
+	b.t.Helper()
+	rows, err := b.db.QueryContext(b.t.Context(), "SELECT lpath FROM files ORDER BY lpath")
+	mustDo(b.t, err)
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var lpath []byte
+		mustDo(b.t, rows.Scan(&lpath))
+		out = append(out, string(lpath))
+	}
+	mustDo(b.t, rows.Err())
+	return out
+}
+
+func (b *passBench) copiesOfAPass() []copyItem {
+	b.t.Helper()
+	var items []copyItem
+	for _, o := range b.pass().Operations {
+		if o.Kind == kindReplicate {
+			items = append(items, copyItem{Path: o.Path, Disk: o.Disk, Source: o.Source, Outcome: o.Outcome})
+		}
 	}
 	return items
 }
@@ -105,7 +132,7 @@ func TestReplicateOnEachDriver(t *testing.T) {
 				t.Fatalf("%+v", items)
 			}
 			for _, item := range items {
-				if item.Outcome != jobs.OutcomeReplicated {
+				if item.Outcome != outcomeReplicated {
 					t.Errorf("%+v", item)
 				}
 			}
@@ -150,11 +177,9 @@ func TestAPassCopiesOnEachDriver(t *testing.T) {
 			when := time.Unix(1500000000, 0)
 			writeBytes(t, b.keep, "big", data, when)
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			out := b.pass()
-			want := []jobs.Operation{{Disk: "v", Kind: jobs.KindReplicate, Path: "big", Source: "k", Outcome: jobs.OutcomeReplicated}}
+			want := []passOperation{{Disk: "v", Kind: kindReplicate, Path: "big", Source: "k", Outcome: outcomeReplicated}}
 			if !slices.Equal(out.Operations, want) || out.Partial {
 				t.Errorf("%+v, partial %v", out.Operations, out.Partial)
 			}
@@ -168,14 +193,6 @@ func TestAPassCopiesOnEachDriver(t *testing.T) {
 	}
 }
 
-// later is a machine whose clock is ahead of the real one, so that a change the kernel just timed is past settle.
-type later struct {
-	disks.Machine
-	by time.Duration
-}
-
-func (l *later) Now() int64 { return l.Machine.Now() + l.by.Nanoseconds() }
-
 // TestAPassRefreshesOnEachDriver: a copy edited elsewhere makes the copy on every driver stale; the pass sends it to
 // that disk's trash, and the copy that takes its place is the new version (specs.md §15.4, §17.1).
 func TestAPassRefreshesOnEachDriver(t *testing.T) {
@@ -186,26 +203,23 @@ func TestAPassRefreshesOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			data := threeChunks()
 			when := time.Unix(1500000000, 0)
 			writeBytes(t, b.keep, "big", data, when)
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			edited := slices.Clone(data)
 			edited[4<<20+7] ^= 0xff
 			newer := time.Unix(1600000000, 0)
 			writeBytes(t, b.keep, "big", edited, newer)
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			out := b.pass()
-			want := []jobs.Operation{
-				{Disk: "v", Kind: jobs.KindTrash, Path: "big", Reason: "overwritten", Outcome: "trashed"},
-				{Disk: "v", Kind: jobs.KindReplicate, Path: "big", Source: "k", Outcome: jobs.OutcomeReplicated},
+			want := []passOperation{
+				{Disk: "v", Kind: kindTrash, Path: "big", Reason: "overwritten", Outcome: "trashed"},
+				{Disk: "v", Kind: kindReplicate, Path: "big", Source: "k", Outcome: outcomeReplicated},
 			}
-			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "big", Kind: "modified"}}) || !slices.Equal(out.Operations, want) || out.Partial {
+			if !slices.Equal(out.Decisions, []passDecision{{Path: "big", Kind: "modified"}}) || !slices.Equal(out.Operations, want) || out.Partial {
 				t.Errorf("%+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}
 			dropCaches(t)
@@ -236,24 +250,21 @@ func TestAPassAppliesATimeOnEachDriver(t *testing.T) {
 			v := newVolume(t, tc.fs)
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
-			b := newPassBench(t, v, at)
+			b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 			data := threeChunks()
 			when := time.Unix(1500000000, 0)
 			writeBytes(t, b.keep, "big", data, when)
 			b.scan(false)
-			if _, err := jobs.Replicate(b.t.Context(), b.db, b.config, b.machine, jobs.ReplicateOptions{}, func(*jobs.ReplicateItem) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			b.queue()
 			b.pass()
 			// A time below what NTFS holds, 100 ns.
 			touched := time.Unix(0, 1_600_000_000_123_456_789)
 			if err := os.Chtimes(filepath.Join(b.keep, "media", "big"), touched, touched); err != nil {
 				t.Fatal(err)
 			}
-			b.machine = &later{Machine: b.machine, by: 11 * time.Minute}
 			out := b.pass()
-			want := []jobs.Operation{{Disk: "v", Kind: jobs.KindUtimens, Path: "big", Outcome: jobs.OutcomeApplied}}
-			if !slices.Equal(out.Decisions, []jobs.Decision{{Path: "big", Kind: "metadata"}}) || !slices.Equal(out.Operations, want) || out.Partial {
+			want := []passOperation{{Disk: "v", Kind: kindUtimens, Path: "big", Outcome: outcomeApplied}}
+			if !slices.Equal(out.Decisions, []passDecision{{Path: "big", Kind: "metadata"}}) || !slices.Equal(out.Operations, want) || out.Partial {
 				t.Errorf("%+v, %+v, partial %v", out.Decisions, out.Operations, out.Partial)
 			}
 			dropCaches(t)
@@ -293,11 +304,8 @@ func TestADeviceThatFailsDuringACopy(t *testing.T) {
 				writeBytes(t, b.keep, "big", data, when)
 				b.scan(false)
 				must(t, "sync")
-				real := b.machine
-				b.machine = &failingAt{Machine: real, point: point, fire: func() { m.fail(t) }}
-				t.Logf("while it was dead: %+v", b.replicate("big"))
+				t.Logf("while it was dead: %+v", b.replicateStaged(stage{StopAt: point}, "big", func() { m.fail(t) }))
 				bringBack(t, m, tc.driver, at, options)
-				b.machine = real
 				after := b.replicate("big")
 				dropCaches(t)
 				target := filepath.Join(at, "media", "big")

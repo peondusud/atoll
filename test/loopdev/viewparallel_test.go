@@ -11,9 +11,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestViewWritesInParallel: a new file in immediate mode written through Atoll's own view, served as atoll mount serves
@@ -25,9 +22,9 @@ func TestViewWritesInParallel(t *testing.T) {
 	needRoot(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"ext4", names.Ext4, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}, {"ntfs3", names.NTFS, "ntfs3"}} {
+	}{{"ext4", fsExt4, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}, {"ntfs3", fsNTFS, "ntfs3"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -76,13 +73,12 @@ func TestViewWritesInParallel(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(top, "Atoll", "tmp", part)); !os.IsNotExist(err) {
 				t.Errorf("the part is still in tmp/: %v", err)
 			}
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				b.settle()
-				if open, err = catalog.OpenViewOps(t.Context(), b.db); err != nil || len(open) != 0 {
+				if open = b.openViewOps(); len(open) != 0 {
 					// What the catalog holds of the file, against what its disks hold, says which look did not take it in.
-					t.Errorf("not taken in: %+v, %v; the file %s; its copies %s; on v %v", open, err,
+					t.Errorf("not taken in: %+v; the file %s; its copies %s; on v %v", open,
 						b.text("SELECT COALESCE((SELECT state || ' size ' || size || ' mtime ' || mtime_ns FROM files WHERE CAST(lpath AS TEXT) = 'New.mkv'), 'none')"),
 						b.text("SELECT COALESCE(group_concat(c.disk_id || ' ' || c.state || ' ' || c.created_by || ' size ' || COALESCE(c.size, -1) || ' mtime ' || COALESCE(c.mtime_ns, -1) || ' ctime ' || COALESCE(c.ctime_ns, -1) || ' key ' || COALESCE(c.file_key, ''), '; '), 'none') FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'New.mkv'"),
 						statOf(filepath.Join(b.at, "media", "New.mkv")))

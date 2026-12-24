@@ -19,6 +19,7 @@ func main() {
 	scenarios := flag.String("scenarios", "conformance/scenarios", "scenario folder")
 	coverDir := flag.String("cover-dir", "", "folder for the coverage counters of a Go binary built with -cover: the GOCOVERDIR of each of its runs")
 	schemas := flag.String("schemas", "api/schemas", "folder of the schemas each output of an atoll step run with --json is held to")
+	noSkip := flag.Bool("no-skip", false, "fail on a scenario this machine cannot run, instead of saying so and going on")
 	flag.Parse()
 
 	set, err := loadSchemas(*schemas)
@@ -28,7 +29,7 @@ func main() {
 		env, err = coverEnv(*coverDir)
 	}
 	if err == nil {
-		err = run(*bin, *scenarios, env)
+		err = run(*bin, *scenarios, env, *noSkip)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "conformance: %v\n", err)
@@ -56,7 +57,7 @@ func coverEnv(dir string) ([]string, error) {
 
 // run judges the binary on every scenario in the folder, and reports each failure. env goes to each run of the
 // binary, besides the runner's own environment.
-func run(bin, scenarios string, env []string) error {
+func run(bin, scenarios string, env []string, noSkip bool) error {
 	absolute, err := filepath.Abs(bin)
 	if err != nil {
 		return fmt.Errorf("binary under test: %w", err)
@@ -76,8 +77,11 @@ func run(bin, scenarios string, env []string) error {
 		count++
 		err := runFile(absolute, filepath.Join(scenarios, name), env)
 		switch {
-		case errors.Is(err, errNeedsRoot):
+		case errors.Is(err, errNeedsRoot) || errors.Is(err, errNeedsFuse):
 			// Said, and never counted as a success.
+			if noSkip {
+				failed = append(failed, name)
+			}
 			skipped++
 			fmt.Fprintf(os.Stderr, "SKIP %s: %v\n", name, err)
 		case err != nil:
@@ -94,7 +98,7 @@ func run(bin, scenarios string, env []string) error {
 		return fmt.Errorf("no scenario in %s", scenarios)
 	}
 	if skipped > 0 {
-		fmt.Printf("conformance: %d scenarios, %d of them skipped as they need root\n", count, skipped)
+		fmt.Printf("conformance: %d scenarios, %d of them skipped as they need root or FUSE\n", count, skipped)
 		return nil
 	}
 	fmt.Printf("conformance: %d scenarios\n", count)

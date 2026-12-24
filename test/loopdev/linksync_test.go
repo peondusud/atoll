@@ -13,8 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // linksOf counts what became of a group of links once their device failed and came back.
@@ -66,19 +64,19 @@ func TestALinkIsDurableOnceItsFolderIsSynced(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
 		mkfs   []string
 		check  []string
 		// journals says that the filesystem writes a name with its folder: what the measure must show.
 		journals bool
 	}{
-		{"ext4", names.Ext4, "", nil, []string{"e2fsck", "-f", "-n"}, true},
-		{"xfs", names.XFS, "", nil, []string{"xfs_repair", "-n"}, true},
-		{"btrfs", names.Btrfs, "", nil, []string{"btrfs", "check", "--readonly"}, true},
-		{"ext4-no-journal", names.Ext4, "", []string{"-O", "^has_journal"}, []string{"e2fsck", "-f", "-n"}, false},
-		{"ntfs3", names.NTFS, "ntfs3", nil, nil, false},
-		{"ntfs-3g", names.NTFS, "ntfs-3g", nil, nil, false},
+		{"ext4", fsExt4, "", nil, []string{"e2fsck", "-f", "-n"}, true},
+		{"xfs", fsXFS, "", nil, []string{"xfs_repair", "-n"}, true},
+		{"btrfs", fsBtrfs, "", nil, []string{"btrfs", "check", "--readonly"}, true},
+		{"ext4-no-journal", fsExt4, "", []string{"-O", "^has_journal"}, []string{"e2fsck", "-f", "-n"}, false},
+		{"ntfs3", fsNTFS, "ntfs3", nil, nil, false},
+		{"ntfs-3g", fsNTFS, "ntfs-3g", nil, nil, false},
 	} {
 		for _, way := range []struct {
 			name     string
@@ -124,7 +122,7 @@ const linkCount = 300
 
 // linksAfterAFailure makes the links, fails the device right after the sync of their folder, brings it back, and
 // counts what is there.
-func linksAfterAFailure(t *testing.T, fs names.Filesystem, driver string, mkfs, check []string, syncFile bool) (old, fresh, unsynced linksOf, checked string) {
+func linksAfterAFailure(t *testing.T, fs fsKind, driver string, mkfs, check []string, syncFile bool) (old, fresh, unsynced linksOf, checked string) {
 	t.Helper()
 	options := driverOptions(t, driver)
 	m := newMapped(t, fs, mkfs...)

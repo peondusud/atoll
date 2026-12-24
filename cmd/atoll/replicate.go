@@ -114,11 +114,15 @@ func runReplicate(configPath string, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return failure(stderr, err)
 	}
-	if summary.Applied && (summary.Failed > 0 || summary.DiskLost) {
+	return exitOfCopies(summary)
+}
+
+func exitOfCopies(s *jobs.ReplicateSummary) int {
+	if s.Applied && (s.Failed > 0 || s.DiskLost) {
 		return exitPartial
 	}
 	// The clock guard held the copies (specs.md §15.6).
-	if summary.ClockHeld {
+	if s.ClockHeld {
 		return exitConfirm
 	}
 	return exitOK

@@ -156,6 +156,6 @@
       }
     },
     "waiting": { "description": "Copies not yet due: gone or moved, changed (specs.md §15.4), and the files whose copy waits for settle (§14.1).", "type": "integer", "minimum": 0 },
-    "next_due": { "description": "When the first of them is due, in UTC with nine digits of fraction, or null.", "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$" }
+    "next_due": { "description": "When the first of them is due, or the grace of a missing disk that holds a copy is over if that comes first (health.missing_grace, specs.md §15.12), in UTC with nine digits of fraction, or null.", "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$" }
   }
 }

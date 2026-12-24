@@ -32,7 +32,7 @@ func Capacity(ctx context.Context, db *sql.DB, c *config.Config, now int64) ([]L
 	if err != nil {
 		return nil, err
 	}
-	grace, err := missingGraceOf(c)
+	grace, err := MissingGraceOf(c)
 	if err != nil {
 		return nil, err
 	}

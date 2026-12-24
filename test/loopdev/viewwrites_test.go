@@ -10,9 +10,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // TestViewWrites: Atoll's own view that writes, served as atoll mount serves it at view.mount (specs.md §21.2), used as
@@ -29,9 +26,9 @@ func TestViewWrites(t *testing.T) {
 	needMergerfs(t)
 	for _, tc := range []struct {
 		name   string
-		fs     names.Filesystem
+		fs     fsKind
 		driver string
-	}{{"ext4", names.Ext4, ""}, {"ntfs-3g", names.NTFS, "ntfs-3g"}} {
+	}{{"ext4", fsExt4, ""}, {"ntfs-3g", fsNTFS, "ntfs-3g"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := driverOptions(t, tc.driver)
 			v := newVolume(t, tc.fs)
@@ -91,7 +88,7 @@ func TestViewWrites(t *testing.T) {
 			if _, err := os.Lstat(filepath.Join(b.at, "media", "Films", "A-link.mkv")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("the hard link reached the other disk at once: %v", err)
 			}
-			if tc.fs == names.NTFS {
+			if tc.fs == fsNTFS {
 				if err := os.Rename(in("Films/A.mkv"), in("Films/A:b.mkv")); !errors.Is(err, syscall.EINVAL) {
 					t.Errorf("a name NTFS refuses: %v, want EINVAL", err)
 				}
@@ -110,8 +107,7 @@ func TestViewWrites(t *testing.T) {
 			catchUp(b)
 			b.scan(false)
 			b.settle()
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}
@@ -177,7 +173,7 @@ func inodeOf(t *testing.T, path string) uint64 {
 // alone took what it wrote for kept.
 func TestTheCloseOfAFileTheViewLetGoOfAnswersEIO(t *testing.T) {
 	needRoot(t)
-	v := newVolume(t, names.Ext4)
+	v := newVolume(t, fsExt4)
 	at := mountPoint(t)
 	mountVolume(t, v, "", at)
 	b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")

@@ -129,7 +129,7 @@ func DeviceNodeOf(path string) (DeviceNode, error) {
 		return DeviceNode{}, fmt.Errorf("stat %q: %w", path, err)
 	}
 	node := DeviceNode{There: true}
-	if st.Mode&unix.S_IFMT != unix.S_IFBLK {
+	if !isBlockDevice(st.Mode) {
 		return node, nil
 	}
 	node.Block, node.Major, node.Minor = true, unix.Major(st.Rdev), unix.Minor(st.Rdev)

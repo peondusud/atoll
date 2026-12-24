@@ -38,6 +38,7 @@ type modVector struct {
 		Read      []string `json:"read"`
 		Changed   []string `json:"changed"`
 		Stale     []string `json:"stale"`
+		Gone      []string `json:"gone"`
 		Reference string   `json:"reference"`
 		Hash      *string  `json:"hash"`
 	} `json:"decision"`
@@ -86,7 +87,7 @@ func TestModificationVectors(t *testing.T) {
 		}
 		want := v.Decision
 		if got.Kind != want.Kind || !slices.Equal(got.Read, want.Read) || !slices.Equal(got.Changed, want.Changed) ||
-			!slices.Equal(got.Stale, want.Stale) || got.Reference != want.Reference || string(got.Hash) != string(hashOf(want.Hash)) ||
+			!slices.Equal(got.Stale, want.Stale) || !slices.Equal(got.Gone, want.Gone) || got.Reference != want.Reference || string(got.Hash) != string(hashOf(want.Hash)) ||
 			(got.Hash == nil) != (want.Hash == nil) {
 			t.Errorf("vector %d (%s):\n got %+v\nwant %+v", i, v.Note, got, *want)
 		}
@@ -144,7 +145,10 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		kept := 0
 		for i := range in.Copies {
 			c := &in.Copies[i]
-			if changed[c.Disk] != nil || !c.Aside || c.Restored || !rowHolds(c.State) {
+			if slices.Contains(d.Gone, c.Disk) != c.Other || c.Other && slices.Contains(d.Stale, c.Disk) {
+				t.Fatalf("a copy replaced by no file goes from its disk, and nothing else does: %+v: %+v", in, d)
+			}
+			if changed[c.Disk] != nil || c.Other || !c.Aside || c.Restored || !rowHolds(c.State) {
 				continue
 			}
 			switch stale := slices.Contains(d.Stale, c.Disk); {
@@ -154,7 +158,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("a copy set aside goes stale unread, or of another content: %+v: %+v", in, d)
 			}
 		}
-		if len(changed) == 0 || len(d.Changed)+len(d.Stale)+kept != len(in.Copies) {
+		if len(changed) == 0 || len(d.Changed)+len(d.Stale)+len(d.Gone)+kept != len(in.Copies) {
 			t.Fatalf("%+v: %+v", in, d)
 		}
 		if !slices.ContainsFunc(d.Changed, func(disk string) bool {

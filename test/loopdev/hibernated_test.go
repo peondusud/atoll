@@ -14,9 +14,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/peondusud/atoll/internal/disks"
-	"github.com/peondusud/atoll/internal/names"
 )
 
 // The contents of a hiberfil.sys that the tests below put at the top of a volume, as docs/research/ntfs-driver.md did:
@@ -32,25 +29,21 @@ var (
 // as one that mounts it read-write may mark it dirty.
 func hibernatedVolume(t *testing.T, content []byte) *volume {
 	t.Helper()
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, "ntfs-3g", at)
 	mustDo(t, os.Mkdir(filepath.Join(at, "media"), 0o755))
 	if content != nil {
-		mustDo(t, os.WriteFile(filepath.Join(at, disks.HiberfilName), content, 0o644))
+		mustDo(t, os.WriteFile(filepath.Join(at, hiberfilName), content, 0o644))
 	}
 	unmountFor(t, "ntfs-3g", at)
 	return v
 }
 
 // mountedAs says how a driver mounted a volume, from the mount table.
-func mountedAs(t *testing.T, m disks.Machine, at string) string {
+func mountedAs(t *testing.T, at string) string {
 	t.Helper()
-	seen := m.Mount(at)
-	if seen.Entry == nil {
-		t.Fatalf("%s is not mounted: %+v", at, seen)
-	}
-	return seen.Entry.FSType + " " + strings.Join(seen.Entry.MountOptions, ",") + " " + strings.Join(seen.Entry.SuperOptions, ",")
+	return must(t, "findmnt", "-n", "-o", "FSTYPE,OPTIONS", "--mountpoint", at)
 }
 
 // TestAHibernatedVolumeOnEachDriver: a volume whose top holds a hiberfil.sys that says Windows is hibernated is
@@ -63,24 +56,24 @@ func TestAHibernatedVolumeOnEachDriver(t *testing.T) {
 		name, driver string
 		options      func(t *testing.T) []string
 		// first is the reason a driver's options give before hibernated, where they give one.
-		first disks.Reason
+		first string
 	}{
 		{"ntfs3", "ntfs3", ntfs3Options, ""},
 		{"ntfs", "ntfs", func(*testing.T) []string { return ntfsOptions }, ""},
-		{"ntfs errors=continue", "ntfs", func(*testing.T) []string { return []string{"iocharset=utf8"} }, disks.ErrorsContinue},
+		{"ntfs errors=continue", "ntfs", func(*testing.T) []string { return []string{"iocharset=utf8"} }, reasonErrorsContinue},
 		{"ntfs-3g", "ntfs-3g", func(*testing.T) []string { return nil }, ""},
 		{"lowntfs-3g", "lowntfs-3g", func(*testing.T) []string { return nil }, ""},
 	} {
 		for _, content := range []struct {
 			name  string
 			bytes []byte
-			state disks.State
-			why   disks.Reason
+			state string
+			why   string
 		}{
-			{"10 bytes", hiberfilShort, disks.Readonly, disks.Hibernated},
-			{"HIBR", hiberfilMagic, disks.Readonly, disks.Hibernated},
-			{"8 KiB of zeros", hiberfilResumed, disks.Online, ""},
-			{"none", nil, disks.Online, ""},
+			{"10 bytes", hiberfilShort, stateReadonly, reasonHibernated},
+			{"HIBR", hiberfilMagic, stateReadonly, reasonHibernated},
+			{"8 KiB of zeros", hiberfilResumed, stateOnline, ""},
+			{"none", nil, stateOnline, ""},
 		} {
 			t.Run(driver.name+" "+content.name, func(t *testing.T) {
 				needDriver(t, driver.driver)
@@ -92,25 +85,23 @@ func TestAHibernatedVolumeOnEachDriver(t *testing.T) {
 				mustDo(t, os.MkdirAll(at, 0o755))
 				if err := remount(t, v, driver.driver, at, driver.options(t)); err != nil {
 					t.Logf("%s refused to mount it: %v", driver.driver, err)
-					if content.state == disks.Online {
+					if content.state == stateOnline {
 						t.Error("a volume Windows did not leave hibernated was refused")
 					}
 					return
 				}
 				letGo(t, at)
-				m, err := disks.NewMachine()
-				mustDo(t, err)
-				t.Logf("mounted as %s", mountedAs(t, m, at))
+				t.Logf("mounted as %s", mountedAs(t, at))
 				state, why := content.state, content.why
 				if driver.first != "" {
-					state, why = disks.Readonly, driver.first
+					state, why = stateReadonly, driver.first
 				}
-				hiberfil := filepath.Join(at, disks.HiberfilName)
+				hiberfil := filepath.Join(at, hiberfilName)
 				var before unix.Stat_t
 				if content.bytes != nil {
 					mustDo(t, unix.Lstat(hiberfil, &before))
 				}
-				want(t, disks.Check(m, diskOf(v, at)), state, why)
+				want(t, check(t, diskOf(v, at)), state, why)
 				if content.bytes == nil {
 					return
 				}
@@ -140,55 +131,46 @@ func TestAHibernatedVolumeOnEachDriver(t *testing.T) {
 func TestAHibernatedVolumeIsReadOncePerMount(t *testing.T) {
 	needRoot(t)
 	driver, options := ntfs3Type(t), ntfs3Options(t)
-	v := newVolume(t, names.NTFS)
+	v := newVolume(t, fsNTFS)
 	at := mountPoint(t)
 	mountVolume(t, v, driver, at, options...)
 	mustDo(t, os.Mkdir(filepath.Join(at, "media"), 0o755))
-	hiberfil := filepath.Join(at, disks.HiberfilName)
+	hiberfil := filepath.Join(at, hiberfilName)
 	mustDo(t, os.WriteFile(hiberfil, hiberfilShort, 0o644))
 	must(t, "umount", at)
 	mustDo(t, remount(t, v, driver, at, options))
+	letGo(t, at)
 	d := diskOf(v, at)
-	daemon, err := disks.NewMachine()
-	mustDo(t, err)
-	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)
+	daemon := newPassBenchWith(t, v, at, "").startWatched(stage{CheckEvery: "200ms"})
+	daemon.waitState("v", stateReadonly)
 
-	// Windows shut down fully, as far as this mount shows: the same mount, so the same answer to the same machine.
 	mustDo(t, os.WriteFile(hiberfil, hiberfilResumed, 0o644))
 	must(t, "sync")
-	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)
-	other, err := disks.NewMachine()
-	mustDo(t, err)
-	want(t, disks.Check(other, d), disks.Online, "")
+	daemon.keepsState("v", stateReadonly)
+	want(t, check(t, d), stateOnline, "")
 
-	// Nothing of it is read again: its pages dropped, the next check of the daemon's machine reads nothing from the
-	// device, where a new machine does.
+	quiet(t, v.device)
 	dropPages(t, hiberfil)
 	reads := readsOf(t, v.device)
-	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)
+	daemon.keepsState("v", stateReadonly)
 	if got := readsOf(t, v.device); got != reads {
-		t.Errorf("a check of the same mount read the device: %d reads, then %d", reads, got)
+		t.Errorf("the checks of the same mount read the device: %d reads, then %d", reads, got)
 	}
-	third, err := disks.NewMachine()
-	mustDo(t, err)
-	want(t, disks.Check(third, d), disks.Online, "")
+	want(t, check(t, d), stateOnline, "")
 	if got := readsOf(t, v.device); got == reads {
-		t.Log("a new machine read hiberfil.sys from the page cache: the measure above may be blind")
+		t.Log("another process read hiberfil.sys from the page cache: the measure above may be blind")
 	}
 
-	// Mounted anew, with no check in between: the unique mount id tells, where the id of the table may be the same.
-	before := daemon.Mount(at).Entry.ID
 	must(t, "umount", at)
 	mustDo(t, remount(t, v, driver, at, options))
-	t.Logf("the id of the mount table: %d, then %d", before, daemon.Mount(at).Entry.ID)
-	want(t, disks.Check(daemon, d), disks.Online, "")
+	daemon.waitState("v", stateOnline)
 
-	// And once a check found nothing mounted there, on a kernel that numbers mounts as it does.
 	mustDo(t, os.WriteFile(hiberfil, hiberfilMagic, 0o644))
-	must(t, "umount", at)
-	want(t, disks.Check(daemon, d), disks.Missing, disks.NotMounted)
+	must(t, "umount", "-l", at)
+	daemon.waitState("v", stateMissing)
 	mustDo(t, remount(t, v, driver, at, options))
-	want(t, disks.Check(daemon, d), disks.Readonly, disks.Hibernated)
+	daemon.waitState("v", stateReadonly)
+	daemon.end()
 }
 
 // TestWhatClearsAHibernation: ntfsfix and ntfs-3g's remove_hiberfile, run on a volume Windows left hibernated, each
@@ -210,16 +192,16 @@ func TestWhatClearsAHibernation(t *testing.T) {
 		mustDo(t, os.MkdirAll(at, 0o755))
 		mustDo(t, remount(t, v, "ntfs-3g", at, []string{"ro"}))
 		letGo(t, at)
-		data, err := os.ReadFile(filepath.Join(at, disks.HiberfilName))
+		data, err := os.ReadFile(filepath.Join(at, hiberfilName))
 		switch {
 		case os.IsNotExist(err):
 			t.Log("ntfsfix removed hiberfil.sys")
-			want(t, check(t, diskOf(v, at)), disks.Readonly, disks.ReadOnlyMount)
+			want(t, check(t, diskOf(v, at)), stateReadonly, reasonReadOnlyMount)
 		case err != nil:
 			t.Fatal(err)
 		case bytes.Equal(data, hiberfilMagic):
 			t.Log("ntfsfix left hiberfil.sys as it was")
-			want(t, check(t, diskOf(v, at)), disks.Readonly, disks.Hibernated)
+			want(t, check(t, diskOf(v, at)), stateReadonly, reasonHibernated)
 		default:
 			t.Logf("ntfsfix changed hiberfil.sys: %d bytes, starting %q", len(data), data[:min(len(data), 4)])
 		}
@@ -232,13 +214,11 @@ func TestWhatClearsAHibernation(t *testing.T) {
 			t.Fatalf("ntfs-3g with remove_hiberfile: %v", err)
 		}
 		letGo(t, at)
-		m, err := disks.NewMachine()
-		mustDo(t, err)
-		t.Logf("mounted as %s", mountedAs(t, m, at))
-		if _, err := os.Lstat(filepath.Join(at, disks.HiberfilName)); !os.IsNotExist(err) {
+		t.Logf("mounted as %s", mountedAs(t, at))
+		if _, err := os.Lstat(filepath.Join(at, hiberfilName)); !os.IsNotExist(err) {
 			t.Errorf("hiberfil.sys is still there: %v", err)
 		}
-		want(t, disks.Check(m, diskOf(v, at)), disks.Online, "")
+		want(t, check(t, diskOf(v, at)), stateOnline, "")
 	})
 }
 

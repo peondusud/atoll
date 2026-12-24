@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/peondusud/atoll/internal/catalog"
 )
 
 // The loop-device tests of the five remedies of 2026-11-22 (DONE.md, the TLA+ models of the view and of renames):
@@ -84,8 +82,7 @@ func TestTheViewsRepriseOfALinkedDeletionOnEachDriver(t *testing.T) {
 			b := viewPool(t, v, at)
 			point := filepath.Join(t.TempDir(), "view")
 			mustDo(t, os.Mkdir(point, 0o755))
-			view := startViewWith(t, b, point, nil, childWritesEnv+"=1", childKillAtEnv+"=linked")
-			view.mounted(t)
+			view := mountedView(t, b, point, true, &stage{CrashAt: "linked"}, nil)
 			if err := os.Remove(filepath.Join(point, "Films", "a.mkv")); err == nil {
 				t.Fatalf("the deletion went through, the view never killed at its link:\n%s", view.said())
 			}
@@ -94,9 +91,8 @@ func TestTheViewsRepriseOfALinkedDeletionOnEachDriver(t *testing.T) {
 			case <-time.After(time.Minute):
 				t.Fatalf("the view is not dead:\n%s", view.said())
 			}
-			var exit *exec.ExitError
-			if !errors.As(view.err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
-				t.Fatalf("the view ended with %v, not killed:\n%s", view.err, view.out.String())
+			if code := view.wait(time.Second); code != crashExit {
+				t.Fatalf("the view ended with %d, not stopped at its link:\n%s", code, view.stderr.String())
 			}
 			if got := b.viewOps(); got != "unlink planned" {
 				t.Fatalf("the view's journal once killed: %s", got)
@@ -137,8 +133,7 @@ func TestTheViewsRepriseOfALinkedDeletionOnEachDriver(t *testing.T) {
 			if got := b.text("SELECT count(*) FROM trash WHERE reason = 'deleted' AND CAST(lpath AS TEXT) = 'Films/a.mkv'"); got != "2" {
 				t.Errorf("copies of the file deleted in the trash: %s, want 2", got)
 			}
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}
@@ -172,18 +167,15 @@ func TestADeletionThroughTheViewEditedAtItsMoveOnEachDriver(t *testing.T) {
 			const edited = "edited in place, at the move"
 			file := filepath.Join(at, "media", "Films", "a.mkv")
 			var fired atomic.Bool
-			real := b.machine
-			b.machine = &faultTop{Machine: real, fail: map[string]func(call, name string) error{at: func(call, name string) error {
-				if (call == "rename" || call == "link") && name == "a.mkv" && fired.CompareAndSwap(false, true) {
+			point := filepath.Join(t.TempDir(), "view")
+			mustDo(t, os.Mkdir(point, 0o755))
+			served, err := serveStaged(t, b, point, true, stage{Calls: []stagedCall{{Mount: at, Calls: []string{"rename", "link"}, Name: "a.mkv", Nth: 1, Stop: true}}}, func() {
+				if fired.CompareAndSwap(false, true) {
 					if err := os.WriteFile(file, []byte(edited), 0o644); err != nil {
 						t.Error(err)
 					}
 				}
-				return nil
-			}}}
-			point := filepath.Join(t.TempDir(), "view")
-			mustDo(t, os.Mkdir(point, 0o755))
-			served, err := serveView(t, b, point, true)
+			})
 			mustDo(t, err)
 			err = os.Remove(filepath.Join(point, "Films", "a.mkv"))
 			if !fired.Load() {
@@ -194,7 +186,6 @@ func TestADeletionThroughTheViewEditedAtItsMoveOnEachDriver(t *testing.T) {
 			}
 			served.stop()
 			mustDo(t, served.wait())
-			b.machine = real
 			dropCaches(t)
 			if got := readOr(file); got != edited {
 				t.Errorf("the user's edit is not at its path on v: %q", got)
@@ -289,11 +280,9 @@ func TestTheViewsRecheckAfterADiskLostOnEachDriver(t *testing.T) {
 			at := mountPoint(t)
 			mountVolume(t, v, tc.driver, at, options...)
 			b := viewPool(t, v, at)
-			real := b.machine
-			b.machine = failingMove(real, at, "a.mkv")
 			point := filepath.Join(t.TempDir(), "view")
 			mustDo(t, os.Mkdir(point, 0o755))
-			served, err := serveViewEvery(t, b, point, true, 3*time.Second)
+			served, err := serveStaged(t, b, point, true, stage{CheckEvery: "3s", Calls: failingMove(at, "a.mkv")}, nil)
 			mustDo(t, err)
 			in := filepath.Join(point, "Films", "a.mkv")
 			if err := os.Remove(in); err == nil {
@@ -320,7 +309,6 @@ func TestTheViewsRecheckAfterADiskLostOnEachDriver(t *testing.T) {
 			waitFor(t, "a deletion through the view", func() bool { return os.Remove(in) == nil })
 			served.stop()
 			mustDo(t, served.wait())
-			b.machine = real
 			b.settle()
 			for _, top := range []string{b.keep, at} {
 				if got := readOr(filepath.Join(top, "media", "Films", "a.mkv")); got != "absent" {
@@ -330,8 +318,7 @@ func TestTheViewsRecheckAfterADiskLostOnEachDriver(t *testing.T) {
 			if got := b.text("SELECT count(*) FROM trash WHERE reason = 'deleted' AND CAST(lpath AS TEXT) = 'Films/a.mkv'"); got != "2" {
 				t.Errorf("copies of the file deleted in the trash: %s, want 2", got)
 			}
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}
@@ -359,11 +346,9 @@ func TestTheViewsRecheckOnADiskStillFailing(t *testing.T) {
 			mountVolume(t, m.volume, tc.driver, at, options...)
 			b := viewPool(t, m.volume, at)
 			must(t, "sync")
-			real := b.machine
-			b.machine = &failingAt{Machine: real, point: "trash-folders", fire: func() { m.fail(t) }}
 			point := filepath.Join(t.TempDir(), "view")
 			mustDo(t, os.Mkdir(point, 0o755))
-			served, err := serveView(t, b, point, true)
+			served, err := serveStaged(t, b, point, true, stage{StopAt: "trash-folders"}, func() { m.fail(t) })
 			mustDo(t, err)
 			if err := os.Remove(filepath.Join(point, "Films", "a.mkv")); err == nil {
 				t.Fatal("the deletion went through a disk that failed")
@@ -376,7 +361,6 @@ func TestTheViewsRecheckOnADiskStillFailing(t *testing.T) {
 				t.Errorf("the view's journal while the disk failed: %s, want the deletion planned", failing)
 			}
 			bringBack(t, m, tc.driver, at, options)
-			b.machine = real
 			served, err = serveView(t, b, point, true)
 			mustDo(t, err)
 			served.stop()
@@ -393,8 +377,7 @@ func TestTheViewsRecheckOnADiskStillFailing(t *testing.T) {
 				t.Errorf("the view's journal says %s, and v holds %q at the copy's name", state, library)
 			}
 			b.settle()
-			open, err := catalog.OpenViewOps(t.Context(), b.db)
-			mustDo(t, err)
+			open := b.openViewOps()
 			if len(open) != 0 {
 				t.Errorf("not taken in: %+v", open)
 			}
@@ -422,24 +405,11 @@ func TestAFolderAUserMadeAtAMkdirsNameOnEachDriver(t *testing.T) {
 				v := newVolume(t, tc.fs)
 				at := mountPoint(t)
 				mountVolume(t, v, tc.driver, at, options...)
-				b := newPassBench(t, v, at)
+				b := newPassBenchWith(t, v, at, "[defaults]\nsettle = \"0s\"\n")
 				write(t, b.keep, "p/a", "content")
 				mustDo(t, os.Chmod(filepath.Join(b.keep, "media", "p"), 0o755))
 				b.scan(false)
-				real := b.machine
-				stop := errors.New("stopped")
-				b.machine = &stoppingAt{Machine: real, at: map[string]func(){
-					point: func() { panic(stop) }, //nolint:forbidigo // what stands for kill -9
-				}}
-				func() {
-					defer func() {
-						if err, ok := recover().(error); !ok || !errors.Is(err, stop) {
-							t.Fatalf("it did not stop at %s: %v", point, err)
-						}
-					}()
-					b.replicate("p/a")
-				}()
-				b.machine = real
+				b.crashing(point, "replicate", "--now", "p/a")
 				if got := b.text("SELECT state FROM ops WHERE kind = 'mkdir'"); got != "planned" {
 					t.Fatalf("the operation mkdir: %q", got)
 				}
@@ -457,10 +427,8 @@ func TestAFolderAUserMadeAtAMkdirsNameOnEachDriver(t *testing.T) {
 				mustDo(t, os.Chmod(mine, 0o700))
 				var made syscall.Stat_t
 				mustDo(t, syscall.Lstat(mine, &made))
-				b.machine = &later{Machine: real, by: 11 * time.Minute}
 				b.pass()
 				b.replicate("p/a")
-				b.machine = real
 				dropCaches(t)
 				var now syscall.Stat_t
 				mustDo(t, syscall.Lstat(mine, &now))
@@ -520,37 +488,32 @@ func TestAFileSavedAtTheOldNameGoesBackOnEachDriver(t *testing.T) {
 				old := filepath.Join(at, "media", "a")
 				const saved = "a new file, saved at the old name"
 				var fired atomic.Bool
-				real := b.machine
-				var machine = &faultTop{Machine: real, fail: map[string]func(call, name string) error{at: func(call, name string) error {
-					if call == "rename" && name == "b" && fired.CompareAndSwap(false, true) {
-						// An atomic save at the copy's old name, right before Atoll's move.
+				s := &stage{Calls: []stagedCall{{Mount: at, Calls: []string{"rename"}, Name: "b", Nth: 1, Stop: true}}}
+				if killed {
+					s.CrashAt = "put-back"
+				}
+				crashed := false
+				for range 2 {
+					p := b.startStaged(s, nil, nil, "daemon", "--until-idle")
+					p.actStopped(func() {
+						if !fired.CompareAndSwap(false, true) {
+							return
+						}
 						if err := os.WriteFile(old+".new", []byte(saved), 0o644); err != nil {
 							t.Error(err)
 						}
 						if err := os.Rename(old+".new", old); err != nil {
 							t.Error(err)
 						}
+					})
+					if crashed = p.wait(time.Second) == crashExit; crashed {
+						break
 					}
-					return nil
-				}}}
-				b.machine = machine
-				if killed {
-					stop := errors.New("stopped")
-					b.machine = &stoppingAt{Machine: machine, at: map[string]func(){
-						"put-back": func() { panic(stop) }, //nolint:forbidigo // what stands for kill -9
-					}}
-					func() {
-						defer func() {
-							if err, ok := recover().(error); !ok || !errors.Is(err, stop) {
-								t.Fatalf("it did not stop at put-back: %v", err)
-							}
-						}()
-						b.settle()
-					}()
-				} else {
-					b.settle()
+					time.Sleep(shortDebounce)
 				}
-				b.machine = real
+				if crashed != killed {
+					t.Fatalf("stopped at put-back: %v, want %v", crashed, killed)
+				}
 				if !fired.Load() {
 					t.Fatal("no rename reached v")
 				}

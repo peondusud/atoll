@@ -1190,7 +1190,7 @@ func TestAQueuedRefusedJobWithOnlyACopyBehind(t *testing.T) {
 	b.rename("t1", "a", "a:b")
 	b.settle()
 	b.gone[b.dirs["t3"]] = false
-	b.write("t3", "a:b", "zz")
+	b.mkdir("t3", "a:b")
 	id := b.count("SELECT id FROM files WHERE CAST(lpath AS TEXT) = 'a:b'")
 	if err := catalog.QueueRenamedJob(t.Context(), b.db, int64(id), "t2"); err != nil {
 		t.Fatal(err)
@@ -1204,6 +1204,34 @@ func TestAQueuedRefusedJobWithOnlyACopyBehind(t *testing.T) {
 	}
 	if !b.exists("t2", "media/a") {
 		t.Fatal("the copy went to the trash")
+	}
+}
+
+func TestARefusedCopyGoesOnceTheCopyAtTheNameIsReadForANewFileThere(t *testing.T) {
+	b := newBench(t, "t1", "t2", "t3")
+	b.config.Disks[1].FS = names.NTFS
+	for _, id := range b.ids() {
+		b.write(id, "a", "x")
+	}
+	b.scan(true)
+	b.gone[b.dirs["t3"]] = true
+	b.rename("t1", "a", "a:b")
+	b.settle()
+	b.gone[b.dirs["t3"]] = false
+	b.write("t3", "a:b", "zz")
+	id := b.count("SELECT id FROM files WHERE CAST(lpath AS TEXT) = 'a:b'")
+	if err := catalog.QueueRenamedJob(t.Context(), b.db, int64(id), "t2"); err != nil {
+		t.Fatal(err)
+	}
+	b.passesLater(4)
+	if got, want := b.holdings("a", "a:b"), "t1:a:b=x, t3:a:b=zz"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	if got := b.text("SELECT group_concat(disk_id || ' ' || CAST(lpath AS TEXT) || ' ' || reason) FROM (SELECT * FROM trash ORDER BY disk_id)"); got != "t2 a renamed,t3 a renamed" {
+		t.Errorf("in the trash: %s, want t2's copy and t3's old one", got)
+	}
+	if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 1 {
+		t.Errorf("%d conflicts: %s", n, b.filesLine())
 	}
 }
 
