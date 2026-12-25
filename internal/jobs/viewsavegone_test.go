@@ -9,10 +9,10 @@ import (
 // from t1, B is renamed onto A's name, replacing A there; one pass; on t2, A is moved directly back to its name; then
 // A's name is saved through the view, landing on t3, before the next pass or while it runs. The save was made for B,
 // which the view presented there, and waited for B to come there; but B is deleted since, its copies gone: the save
-// waits for it no more, and the passes take it in, A's name holding the save on two disks, at rest, and every operation
-// of the view taken in, what they replaced in the trash (specs.md §15.10; the random test of the passes, seed 147677,
-// reduced; a regression of this branch, never released). Before, the save waited with no row for good, Atoll's own view
-// hiding it, A's replica to t3 ended conflict at every pass, and the view's operations were never taken in.
+// waits for it no more, and joins A, whose version its user put back there, in conflict, both kept, the passes at rest
+// (specs.md §15.10; the random test of the passes, seed 147677, reduced; a regression of this branch, never released).
+// Before, the save waited with no row for good, Atoll's own view hiding it, and A's replica to t3 ended conflict at every
+// pass.
 func TestASaveForAFileDeletedSinceWaitsNoMore(t *testing.T) {
 	const sag, sbh = "Shows/A/g.mkv", "Shows/B/h.mkv"
 	for _, during := range []bool{false, true} {
@@ -67,20 +67,16 @@ func TestASaveForAFileDeletedSinceWaitsNoMore(t *testing.T) {
 			if out := b.passesLater(1); len(out.Decisions) != 0 || len(out.Operations) != 0 {
 				t.Errorf("a whole pass after the daemon's still decides %+v and runs %+v", out.Decisions, out.Operations)
 			}
-			if open := b.openViewOps(); len(open) != 0 {
-				t.Errorf("%d operations of the view no pass took in: %+v", len(open), open)
-			}
-			held := 0
-			for _, id := range b.ids() {
-				if b.readMedia(id, sag) == "saved "+sag {
-					held++
+			for id, want := range map[string]string{"t1": "absent", "t2": "film " + sag, "t3": "saved " + sag} {
+				if got := b.readMedia(id, sag); got != want {
+					t.Errorf("%s: %s = %q, want %q", id, sag, got, want)
 				}
 				if got := b.readMedia(id, sbh); got != "absent" {
 					t.Errorf("%s: %s = %q, want it absent", id, sbh, got)
 				}
 			}
-			if held != 2 {
-				t.Errorf("the save is on %d disks, want 2: %s", held, b.filesLine())
+			if got := b.text("SELECT state FROM files WHERE lpath = CAST('" + sag + "' AS BLOB)"); got != "conflict" {
+				t.Errorf("%s is %s, want it in conflict", sag, got)
 			}
 			if n := b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = ?", []byte(sag)); n != 2 {
 				t.Errorf("%s has %d copies in the catalog, want 2", sag, n)

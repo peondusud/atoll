@@ -6,7 +6,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 Found by the random test of the passes, seeds 527600 and 528455, and by the reduction of the second. Fixed as the rules were written (`CONFIRM.md`, lines 353 to 355; `conformance/models/README.md`).
 
-- **A direct change went to the trash with no conflict**: the view renames a film onto another, then saves that name again on a third disk, while the film replaced was changed directly on a second one. The change now stays, in conflict with the save. A regression of this branch: v0.1.1 kept both.
+- **A direct change went to the trash with no conflict**: the view renames a film onto another, then saves that name again on a third disk, while the film replaced was changed directly on a second one. The change now stays, in conflict with the save. A regression of this branch: v0.1.1 kept both. The film of seed 147677, moved away and back directly, is so in conflict with the save too, where it went to the trash.
 - **A save renamed, then its disk unplugged before a pass**: a false conflict at the disk's return, or two versions of the same size taken for one. The save is now the film's new version on every disk. In v0.1.1 too.
 - **A version replaced from another disk, then moved directly onto a third film's name**: its film waited for that name for good. It now joins that film, in conflict, both kept. In v0.1.1 too.
 
