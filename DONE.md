@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A film deleted below a folder a disk still had to rename, 2026-12-25
+
+Seed 565718 of the random test of the passes, a gap of flaw 164's remedy, "the deletion stands", in v0.1.1 too (`conformance/models/README.md`, flaw 164). The rename of a folder through the view fails on one disk, a film of it is then deleted through the view, and that disk is unplugged for one pass. Back, it takes the folder's rename, and in the same pass its copy of the film was looked for at the old name, not found, then read as moved: the film came back on every disk. That copy now goes to the trash from the folder's new name (`catalog.folderRows`; `internal/jobs/deletedbelow_test.go`, `TestAFoldersRenameTakesTheFilesDeletedBelowItWithIt`). Made directly on the disks, the same acts already ended so.
+
+A probe of `ViewNames.tla` showed a second form: the disk lost once it renamed the folder, before the view's journal said so, and back while that operation was still under way. The trash of a deleted film now waits for the view at those names, as a walk does (`jobs.pass.viewUnderWayAt`).
+
+`TestAReplacementThroughTheViewWithAFaultOnTheOtherDisk` failed once in some thousands of runs: it held that the view acts on the first disk, whose copy is the older, and the clock of Docker's machine under WSL steps back by up to 5 ms, several times a minute. It reads the disk from the view's journal now.
+
 ## Flaws 174 and 175, 2026-12-25
 
 Both in v0.1.1, both fixed as the maintainer chose (`conformance/models/README.md`).

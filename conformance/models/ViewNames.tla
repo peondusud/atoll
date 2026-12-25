@@ -1848,6 +1848,14 @@ PassViewBack ==
                   /\ UNCHANGED <<ce, fseen, vseen>>
     /\ UNCHANGED <<disk, view, cnt, nver, ghost>>
 
+RowBelow(f, d, F, G) ==
+    LET r == cc[f][d]
+        next == <<G, Place(f, d)[2]>>
+    IN IF \/ r.st = "ok" /\ r.old # None /\ r.old[1] = F
+          \/ r.st = "del" /\ Place(f, d)[1] = F /\ ~ClockRuns(f, d)
+       THEN [r EXCEPT !.old = IF cf[f].path = next THEN None ELSE next]
+       ELSE r
+
 Work(f, d) == \/ cc[f][d].st = "ok" /\ cc[f][d].old # None
               \/ cc[f][d].st \in {"del", "pending", "stale"}
 
@@ -1942,11 +1950,7 @@ FolderJob(d) ==
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   \* in the job's transaction, the copies behind below F get their place below G, and the entry
                   \* follows (catalog.FinishFolderRename: folderRows, rewriteEntries)
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] =
-                              IF cc[f][d].st = "ok" /\ cc[f][d].old # None /\ cc[f][d].old[1] = F
-                              THEN [cc[f][d] EXCEPT !.old = IF cf[f].path = <<G, cc[f][d].old[2]>> THEN None
-                                                            ELSE <<G, cc[f][d].old[2]>>]
-                              ELSE cc[f][d]]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0]
                           ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
                   /\ ghost' = ClearUr(Flag(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])),
@@ -2013,13 +2017,15 @@ FollowFile(f, d) ==
                    /\ UNCHANGED <<trash, cf>>
               ELSE UNCHANGED <<objs, root, trash, cf, cc>>
          [] r.st = "del" ->
-              /\ IF At(d, Place(f, d)) = r.obj /\ ~Waited(d, Place(f, d))
-                 THEN /\ objs' = [objs EXCEPT ![root[d][Place(f, d)[1]]].kids[Place(f, d)[2]] = 0]
-                      /\ trash' = [trash EXCEPT ![d] = @ \cup {r.obj}]
-                 ELSE UNCHANGED <<objs, trash>>
-              /\ cc' = [cc EXCEPT ![f][d] = NoCopy]
-              /\ cf' = [cf EXCEPT ![f].on = \E e \in Disks \ {d} : cc[f][e].st # "none"]
-              /\ UNCHANGED root
+              IF Waited(d, Place(f, d))
+              THEN UNCHANGED <<objs, root, trash, cf, cc>>
+              ELSE /\ IF At(d, Place(f, d)) = r.obj
+                      THEN /\ objs' = [objs EXCEPT ![root[d][Place(f, d)[1]]].kids[Place(f, d)[2]] = 0]
+                           /\ trash' = [trash EXCEPT ![d] = @ \cup {r.obj}]
+                      ELSE UNCHANGED <<objs, trash>>
+                   /\ cc' = [cc EXCEPT ![f][d] = NoCopy]
+                   /\ cf' = [cf EXCEPT ![f].on = \E e \in Disks \ {d} : cc[f][e].st # "none"]
+                   /\ UNCHANGED root
          [] OTHER ->     \* pending or stale
               \* a stale copy is refreshed by sending it to the trash first, which is undone when it is no longer at
               \* its name: one that moved is not made again there, its move followed by a later walk (jobs: the trash
@@ -2083,11 +2089,7 @@ BackRename(d) ==
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   /\ ghost' = ClearUr(Flag(ghost, "back-undid-user", ghost.ur[d] = <<root[d][F], G, F>>), d,
                                       root[d][F])
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] =
-                              IF cc[f][d].st = "ok" /\ cc[f][d].old # None /\ cc[f][d].old[1] = F
-                              THEN [cc[f][d] EXCEPT !.old = IF cf[f].path = <<G, cc[f][d].old[2]>> THEN None
-                                                            ELSE <<G, cc[f][d].old[2]>>]
-                              ELSE cc[f][d]]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0]
                           ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
              ELSE IF left
@@ -2122,11 +2124,7 @@ PastRename(d) ==
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   /\ ghost' = ClearUr(ghost, d, root[d][F])
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] =
-                              IF cc[f][d].st = "ok" /\ cc[f][d].old # None /\ cc[f][d].old[1] = F
-                              THEN [cc[f][d] EXCEPT !.old = IF cf[f].path = <<G, cc[f][d].old[2]>> THEN None
-                                                            ELSE <<G, cc[f][d].old[2]>>]
-                              ELSE cc[f][d]]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0] ELSE ce
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fj, fseen, vseen, view, cnt, nver>>

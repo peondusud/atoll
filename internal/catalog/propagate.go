@@ -871,7 +871,11 @@ const (
 		UNION ALL
 		SELECT c.file_id, f.lpath, f.lpath FROM files f CROSS JOIN copies c ON c.file_id = f.id
 		WHERE ?4 AND c.disk_id = ?1 AND (c.gone_ns IS NULL OR c.gone_kind = 'moved') AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3
-			AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.disk_id <> c.disk_id AND o.old_lpath IS NULL)`
+			AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.disk_id <> c.disk_id AND o.old_lpath IS NULL)
+		UNION
+		SELECT c.file_id, f.lpath, f.lpath FROM jobs j JOIN files f ON f.id = j.file_id JOIN copies c ON c.file_id = j.file_id AND c.disk_id = j.dst_disk
+		WHERE j.kind = 'trash' AND j.dst_disk = ?1 AND j.reason = 'deleted' AND (c.gone_ns IS NULL OR (?4 AND c.gone_kind = 'moved'))
+			AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3`
 )
 
 // rewriteEntries gives the entries of a disk at or below a folder the new folder's path, as what a
@@ -1587,7 +1591,8 @@ func dropJobOfFolder(ctx context.Context, tx *sql.Tx, disk, from string) error {
 
 // folderRows moves the copies of a disk that are behind, below a folder, to below its target. A row whose
 // clock runs was not where it says at the last look, and stays as it says, as does a row at its own file's
-// path, which nothing told to follow: the next look says what became of each (specs.md §15.12). In a reprise
+// path, which nothing told to follow, unless it waits to go to the trash with its deleted file, which looks for it
+// where the folder now is: the next look says what became of each (specs.md §15.12). In a reprise
 // a row can also be at its file's path as a rename back cleared it, with another copy there to say so: that
 // copy moved, and must not read as a user's rename. Nor must a row whose clock says moved, as a scan between
 // the crash and the reprise reads this very move.

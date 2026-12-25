@@ -55,3 +55,7 @@ The lines go on from 352: entries of `DONE.md` name the lines that were here bef
 - **356.** [data] A detail of flaw 175's remedy, "a conflict too", chosen on 2026-12-25 as invariant 10 is written: stale copies alone deleted, as on a disk unplugged since before the film changed, take no copy of the version since to the trash, one made by Atoll included, and leave its hash. Before, in v0.1.1 too, a copy made by Atoll went with them whatever they held; no sequence of acts is known to have reached it. `DONE.md`, "Flaws 174 and 175".
 
 - **357.** A detail of flaw 174's remedy, "undo the loop": it holds for any number of films that wait for one another in a chain, not three alone, and for a film that gives way to those that moved to its name as for one that was changed. A film with a free name among those it moved to goes there first, as before.
+
+- **358.** [data] A gap of flaw 164's remedy, "the deletion stands", closed on 2026-12-25 as the rule was written: a film deleted through the view, whose folder a disk still had to rename, goes to that disk's trash from the folder's new name. Before, in v0.1.1 too, that disk's copy was missed there and brought the film back on every disk. `DONE.md`, "A film deleted below a folder a disk still had to rename".
+
+- **359.** [data] The same gap's second form, found by TLC on 2026-12-25: the trash of a deleted film waits, with nothing to say, while an operation of the view is still under way at its name on that disk, as a walk already did. Before, it was missed there and the film came back.

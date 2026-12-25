@@ -109,8 +109,11 @@ func TestAReplacementThroughTheViewWithAFaultOnTheOtherDisk(t *testing.T) {
 		for _, err := range []error{syscall.EIO, syscall.ENOSPC} {
 			t.Run(direct+"/"+err.Error(), func(t *testing.T) {
 				b := replacedPool(t, direct)
-				failed := false
-				b.fail[b.dirs["t2"]] = func(call, _ string) error {
+				other, failed := "t2", false
+				if b.openViewOps()[0].Disk == "t2" {
+					other = "t1"
+				}
+				b.fail[b.dirs[other]] = func(call, _ string) error {
 					if call == "rename" && !failed {
 						failed = true
 						return err
@@ -118,9 +121,9 @@ func TestAReplacementThroughTheViewWithAFaultOnTheOtherDisk(t *testing.T) {
 					return nil
 				}
 				b.passes(3)
-				b.fail[b.dirs["t2"]] = nil
+				b.fail[b.dirs[other]] = nil
 				if !failed {
-					t.Fatal("nothing was moved on t2")
+					t.Fatalf("nothing was moved on %s", other)
 				}
 				b.passes(6)
 				b.replacedEverywhere()
