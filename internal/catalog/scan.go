@@ -617,6 +617,8 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 		JOIN files f ON f.id = c.file_id
 		WHERE v.state = 'done' AND v.taken_ns IS NULL AND NOT v.folder AND COALESCE(v.op_id, 0) <> 0 AND c.state <> 'pending'
 			AND (v.kind = 'unlink' AND v.lpath = ?1 OR v.kind = 'replace' AND v.lpath2 = ?1 AND o.kind = 'trash')
+			AND EXISTS (SELECT 1 FROM copies l JOIN disks d ON d.id = l.disk_id WHERE l.file_id = c.file_id
+				AND l.state <> 'pending' AND d.state NOT IN ('failed', 'retired'))
 			AND EXISTS (SELECT 1 FROM view_ops w WHERE w.id < v.id AND w.state = 'done' AND w.taken_ns IS NULL
 				AND w.kind IN ('rename', 'replace')
 				AND (NOT w.folder AND w.lpath = COALESCE(c.old_lpath, f.lpath) OR w.folder
@@ -661,6 +663,8 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 	err := tx.QueryRowContext(ctx, `SELECT CASE WHEN ?2 = 0 THEN EXISTS (SELECT 1 FROM view_ops s JOIN files p ON p.id = s.presented_id
 		WHERE s.kind = 'replace' AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder AND s.lpath2 = ?1
 			AND s.file_key = ?3
+			AND EXISTS (SELECT 1 FROM copies c JOIN disks d ON d.id = c.disk_id WHERE c.file_id = s.presented_id
+				AND c.state <> 'pending' AND d.state NOT IN ('failed', 'retired'))
 			AND EXISTS (SELECT 1 FROM view_ops r WHERE r.id < s.id AND r.kind IN ('replace', 'rename') AND r.state = 'done'
 				AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1 AND COALESCE(r.file_key, '') <> ?3
 				AND EXISTS (SELECT 1 FROM copies k WHERE k.file_id = s.presented_id AND k.disk_id = r.disk_id

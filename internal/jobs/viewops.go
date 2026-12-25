@@ -2363,8 +2363,18 @@ func (p *pass) movesDecided(ctx context.Context, v *catalog.ViewOp) (bool, error
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
-		if moved {
-			return false, nil
+		for _, id := range moved {
+			target, seen := p.lastSeenAt[broughtKey{id, disk}]
+			if !seen {
+				return false, nil
+			}
+			f, err := catalog.FileByID(ctx, p.db, id)
+			if err != nil {
+				return false, fmt.Errorf("catalog: %w", err)
+			}
+			if at := copyAt(f, disk); at >= 0 && p.viewMoved(f, &f.Copies[at], target) {
+				return false, nil
+			}
 		}
 	}
 	return true, nil

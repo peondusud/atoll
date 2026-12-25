@@ -28,6 +28,7 @@ func (p *pass) copies(ctx context.Context) error {
 	// found replaced by what is no regular file, the source of a copy that ends changed may be, and which they found
 	// changed, no other source for it (forgetReplacedSource).
 	p.notFiles, p.notAsRow = notFilesOf(p.seen), notAsRowOf(p.seen)
+	p.keepMoved()
 	p.seen, p.moves = nil, nil
 	if err := p.planOnly(ctx); err != nil {
 		return err

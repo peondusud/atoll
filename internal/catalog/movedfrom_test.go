@@ -1,6 +1,9 @@
 package catalog
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestMovedFromReadsTheCopiesMovedFromBelowAFolder(t *testing.T) {
 	const behind = `;UPDATE copies SET old_lpath = CAST('D/x' AS BLOB)`
@@ -30,8 +33,8 @@ func TestMovedFromReadsTheCopiesMovedFromBelowAFolder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if moved != tc.moved {
-				t.Errorf("moved from below D on t1: %v, want %v", moved, tc.moved)
+			if got := slices.Equal(moved, []int64{1}); got != tc.moved || !got && len(moved) > 0 {
+				t.Errorf("moved from below D on t1: %v, want the file: %v", moved, tc.moved)
 			}
 		})
 	}

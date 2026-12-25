@@ -1347,6 +1347,26 @@ Two seeds of the random test, 483074 and 483236, both with a pass between a fold
 
 `ViewNames.tla` has no debounce between a pass that finds a move and the one that decides it, nor a file set aside: neither can be said in it.
 
+### Flaw 176, 2026-12-25: an older copy keeps the name another film takes, and the two end in conflict
+
+Found by a test written beside the gap of flaw 56's remedy that `ViewNewFileKept` showed that day (line 361 of `CONFIRM.md`), of 672 orders with a disk unplugged; in v0.1.1 too.
+
+1. A folder holds the films h and y on two disks. Through the view, it is renamed, then y is renamed over h, which goes to the trash on t1. t2 is unplugged before a pass renames y there: its copies are at the folder's new name, h's still at the name y is to take.
+2. A new film is written directly on t1 at h's old name, in a folder made again. It is a version of h's file since, whose copy on t2 is `stale`.
+3. Once t2 is back, the refresh of that copy looks for it at the old name, where it is not, and y finds its name taken: the two end in conflict there.
+
+Nothing is lost. The remedy, (a), "from where it is", chosen by the maintainer on 2026-12-25: a file whose copies the view's renames took to a name are `stale` alone, one in sync being at its own path, is no rival there. It keeps its name, the row of each such copy follows it to where it is, and the refresh sends it to the trash from there (`leavesAnOldVersion`, `internal/solver/propagate.go`, beside flaw 98's `keepNames`). A copy moved there directly is a user's, and a file the view deleted at that name is deleted, as before. The other candidate was a limit.
+
+The tests are the three vectors of `propagation.json` that name it and `TestAnOlderCopyAtTheNameAFilmTakesGoesToTheTrashFromThere`; the 672 orders all end as the user left them. No module holds a file changed at its old name while a disk that made the view's rename is away with a second file on its way there: `ViewNames.tla`'s user writes a new file, no version of the one that had the name, and the models are confirmed unchanged.
+
+### A gap of flaw 160's remedy, 2026-12-25: the models confirmed unchanged
+
+Seed 590664 of the random test. A film is renamed through the view, on its one disk t1, onto a name the view had saved a file at on t3; that name is saved again on t3; t1 is then taken out of the pool. The save waited for the film the view had brought there, "in order", which no disk of the pool holds: it had no row for good, on t3 alone, presented by the view, and the net of flaw 143 never let go, a pass that leaves a name with no row being no pass at rest. A file with every copy on a disk `failed` or taken out is waited for no more (`catalog.deletedThere`, `catalog.savedForAnother`). Never released. The tests are `TestAFileSavedOverOneThatWentWithItsDiskHasItsCopies` and two cases of `deletedthere_test.go`. `ViewNames.tla` has no save onto a file renamed there whose one disk is lost.
+
+### Flaw 177, 2026-12-25, open: a film renamed through the view during a pass, over one replaced just before, ends in conflict
+
+Seed 590276 of the random test, with everything done through the view. A film F is saved on t2, a film S on t1; S is renamed over a third film G on t1, then, while a pass reads t2, F is renamed over G on t2. The pass gives S's deletion and G's two clocks: S goes first, then F and G are decided without it, and G is kept, its older copy on t3 beside the version saved, in conflict. Nothing is lost, and the view presents F's version, the right one; the user has a conflict to resolve though one person did everything through the view. Outside a pass, the same acts end with F's version on every disk. The candidates: (a) "the last replaces", as flaw 117 has it, whatever pass finds each part; (b) a limit.
+
 ### Flaw 175, 2026-12-25: a film moved over an older version sends the version since to the trash
 
 Found while flaw 174's tests were written; in v0.1.1 too.

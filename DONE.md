@@ -4,10 +4,19 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The maintainer's answers of 2026-12-25
 
+- **About 21:38 UTC**, flaw 176, "from where it is", built before `v0.1.2`, and the register's lines 360 and 361 confirmed in a block (`git show 606913d0:CONFIRM.md`), the question telling each.
 - **About 18:14 UTC**, observation 37, "busy": while the disk of the copy the view presents has yet to make a folder's rename, or lost that copy to a direct deletion since the last pass, `rm` and `mv` through the view answer `EBUSY`, no longer that the film does not exist, which `rm -f` took for a success (`conformance/models/README.md`; line 360 of `CONFIRM.md`).
 - **About 18:13 UTC**, the register's lines 352 to 359 confirmed in a block (`git show ba78a84f:CONFIRM.md`), the question telling each: gaps of the remedies of flaws 107, 117, 149 and 164, a regression never released, and details of the remedies of flaws 174 and 175.
 - **About 14:21 UTC**, flaw 175, "a conflict too", and what is left of observation 25 after flaw 174 kept a limit.
 - **About 13:49 UTC**, flaw 174, "undo the loop", and a soak of 8 h before `v0.1.2`, on its final code.
+
+## Flaw 176, and a save that waited for a film lost with its disk, 2026-12-25
+
+`conformance/models/README.md`, flaw 176 and the section after it.
+
+- **Flaw 176**, "from where it is", the maintainer's remedy: an older copy left where the view's renames put it goes to the trash from there, and the film that takes its name takes it. Before, the two ended in conflict. Three vectors of `propagation.json`, and `internal/jobs/viewundonewaits_test.go`.
+- **A save with no replica for good** (line 363 of `CONFIRM.md`), found by the random test, seed 590664, never released: a film's one disk is taken out of the pool after the view renamed the film onto a name, and that name is saved again. The save waited for a film no disk holds any more. It has its row and its replicas now. `internal/jobs/viewlostsave_test.go`, and the scenario `view-save-over-lost-film.json`.
+- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, open: a conflict, nothing lost.
 
 ## A film renamed over another below a folder made again, 2026-12-25
 
@@ -15,7 +24,7 @@ Found by TLC, `ViewNewFileKept`, on the form of `ViewNames.tla` to come, then pl
 
 - **What happened**: through the view, a folder is renamed, then a film in it renamed over another; before a pass takes that in, a file is written directly at the old name of either, in a folder made again there. The passes took the folder's rename in as undone by that folder, while the film still waited for the name the other held. Its two copies then read as moved to two names by a user: the film ended at both on every disk, 40 of the 384 orders played. Nothing was lost.
 - **With a disk unplugged meanwhile**, 424 of 672 orders ended wrong: the same, and the film back at the name the view had renamed it from, on every disk, where the pass took its new name in while that disk was away, then the folder's rename before the move of its copy there.
-- **Now**: such a rename waits, as `specs.md` says, while a copy found moved from below its old name, on a disk that held the folder, is not decided (`movesDecided`, `internal/jobs/viewops.go`; `catalog.MovedFrom`), but on a disk failed or taken out of the pool. None of the 384 orders leaves the film at two names, and 6 of the 672 still end in a conflict, nothing lost: `TODO.md`.
+- **Now**: such a rename waits, as `specs.md` says, while a copy found moved from below its old name, on a disk that held the folder, is not decided (`movesDecided`, `internal/jobs/viewops.go`; `catalog.MovedFrom`), but on a disk failed or taken out of the pool. A copy a user moved directly holds nothing back (line 362 of `CONFIRM.md`; the first form, `606913d0`, waited for it too, and left such a rename open). None of the 384 orders leaves the film at two names, and the 6 of the 672 that still ended in a conflict were flaw 176, below.
 - **Tests**: `internal/jobs/viewundonewaits_test.go`, 24 orders, a disk lost or unplugged meanwhile, `internal/catalog/movedfrom_test.go`, and the scenario `view-folder-made-again-replaced-film.json`; each fails on the code before.
 
 ## A film deleted below a folder a disk still had to rename, 2026-12-25

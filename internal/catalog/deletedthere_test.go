@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -31,6 +32,8 @@ func TestACopyAtANameTheViewEmptiedWaitsForTheFileTheViewBroughtThereAlone(t *te
 		{"itself renamed, then deleted", []op{file, unlink}, "online", true},
 		{"itself renamed, then replaced", []op{file, replace}, "online", true},
 		{"its folder renamed, then deleted, its disk failed", []op{folder, unlink}, "failed", true},
+		{"its folder renamed, then deleted, its one disk failed", []op{folder, unlink}, "failed", false},
+		{"its folder renamed, then replaced, its one disk taken out", []op{folder, replace}, "retired", false},
 		{"moved there directly, then deleted", []op{unlink}, "online", false},
 		{"moved there directly, then replaced", []op{replace}, "online", false},
 		{"moved there directly, then replaced, its disk taken out", []op{replace}, "retired", false},
@@ -43,11 +46,16 @@ func TestACopyAtANameTheViewEmptiedWaitsForTheFileTheViewBroughtThereAlone(t *te
 		t.Run(c.name, func(t *testing.T) {
 			db, _ := newPool(t)
 			ctx := t.Context()
-			if err := SyncDisks(ctx, db, []Disk{oneDisk("t1", "u1", 0), oneDisk("t2", "u2", 1)}); err != nil {
+			if err := SyncDisks(ctx, db, []Disk{oneDisk("t1", "u1", 0), oneDisk("t2", "u2", 1), oneDisk("t3", "u3", 2)}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := WriteWalk(ctx, db, "t2", 1, &Walk{Copies: []NewCopy{{Path: "A/g.mkv", Size: 4, FileKey: "1", Nlink: 1, Mode: 0o644}}}); err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(c.name, "one disk") {
+				if _, err := WriteWalk(ctx, db, "t3", 1, &Walk{Copies: []NewCopy{{Path: "A/g.mkv", Size: 4, FileKey: "3", Nlink: 1, Mode: 0o644}}}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			exec(t, db, "UPDATE disks SET state = ? WHERE id = 't2'", c.disk)
 			for i, o := range c.ops {

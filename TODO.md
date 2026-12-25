@@ -2,20 +2,20 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-25, about 20:30 UTC)
+## Where things stand (2026-12-25, about 22:20 UTC)
 
 - **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 24 December, 13:32 UTC: `origin/main` is `6b6387dd`. `origin/beta` is `0caf4a14`, flaws 174 and 175, its CI green; pull request #46 is open, a draft. `beta` is past it, not pushed: `ba78a84f`, a film deleted through the view that came back (DONE.md), its local check green, and the view's deletion in the TLA+ model.
 - **The 24 h soak** on `466ce2be` passed on 25 December (DONE.md), its memory flat. It showed a first pass ten times slower since pull request #44, a regression never released, fixed on `beta`: `v0.1.2` is to be made of a commit that holds the fix, not of `main` as it is.
 - **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
 - **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. So is `cmd/atoll`, on `b140944c`, its gate at 99/95.
-- **Flaws 109 to 175 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174, 175): reasons for a `v0.1.2`.
+- **Flaws 109 to 176 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176): reasons for a `v0.1.2`.
 - **Observation 25**: a limit, narrower since flaw 174 and kept by the maintainer on 25 December (specs.md §15.12).
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 565718, is fixed or was the test's own fault; 12,800 seeds, from 575200, were played on `ba78a84f`'s fix, none failing. The next start at 588000. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 590664, is fixed or was the test's own fault, but 590276, flaw 177. The next start at 613600. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
 - **Next**: the push of `beta`, then a soak of 8 h (the maintainer, 2026-12-25) on the final code, with the program as shipped, once its CI is green.
-- **Flaw 176, open, its remedy the maintainer's to choose** (in `v0.1.1` too, nothing lost): a folder is renamed through the view, then a film in it, y, over another, h; a disk is unplugged before a pass renames y there. Meanwhile, passes send h to the trash elsewhere, and a new file is written directly at h's old name, in a folder made again there: it is taken as a new version of h, whose copy on the disk away is stale. Once that disk is back, h's old copy sits at the name y takes, where the view's rename of the folder left it, and its job looks for it at its old name: y cannot go there, and the two end in a conflict at that name, on 6 of the 672 orders played.
-- **Waiting for the maintainer**: flaw 176, lines 360 and 361 of `CONFIRM.md`, and the tag `v0.1.2`, his to say.
+- **Flaw 177, open, its remedy the maintainer's to choose** (nothing lost, seed 590276): everything through the view, a film saved, another saved film renamed over a third, then, during a pass, the first renamed over that third too: it ends in a conflict, one person having done everything (`conformance/models/README.md`, flaw 177).
+- **Waiting for the maintainer**: flaw 177, lines 362 to 364 of `CONFIRM.md`, and the tag `v0.1.2`, his to say.
 
 ## Models (TLA+)
 

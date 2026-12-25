@@ -312,9 +312,9 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	return out, nil
 }
 
-// keepNames has a file keep its name when the view took it to another on disks never read again alone, and another file
-// is at that one: moved there, its debounce over, or holding it on a disk still read. The view's rename went with its
-// disk, as a user's direct one there does, which no walk ever says. Its copies there read as unknown for what the others
+// keepNames has a file keep its name when the view took it to another on disks never read again alone, or took there its
+// stale copies alone (leavesAnOldVersion), and another file is at that one: moved there, its debounce over, or holding it
+// on a disk still read. The view's rename went with its disk, as a user's direct one there does, which no walk ever says. Its copies there read as unknown for what the others
 // decide, and their rows follow them there, behind a file that stays; it gives the files it did so of, as they came, by
 // path (specs.md §15.12, Rivals; conformance/models/README.md, flaw 98). Before, both were rivals, or the first joined
 // the other, in conflict: what was left of the first went to the trash, "its bytes at the name on the other disk", a
@@ -323,7 +323,7 @@ func keepNames(files []PropFile) map[string]*PropFile {
 	kept := map[string]*PropFile{}
 	for i := range files {
 		f := &files[i]
-		if !isRenameCandidate(f) || !wentWithDisks(f) ||
+		if !isRenameCandidate(f) || !wentWithDisks(f) && !leavesAnOldVersion(f) ||
 			!slices.ContainsFunc(files, func(o PropFile) bool { return o.Path != f.Path && isAt(&o, f.ViewPath) }) {
 			continue
 		}
@@ -335,7 +335,7 @@ func keepNames(files []PropFile) map[string]*PropFile {
 		f := &files[slices.IndexFunc(files, func(f PropFile) bool { return f.Path == path })]
 		f.ViewPath = ""
 		for j := range f.Copies {
-			if c := &f.Copies[j]; c.Verdict == VerdictMoved && c.DiskLost {
+			if c := &f.Copies[j]; c.Verdict == VerdictMoved && (c.DiskLost || c.Stale) {
 				c.Verdict, c.Target, c.ViewMoved = VerdictUnknown, "", false
 			}
 		}
@@ -350,6 +350,12 @@ func wentWithDisks(f *PropFile) bool {
 		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool {
 			return c.Verdict == VerdictMoved && !c.DiskLost && (c.ViewMoved || c.Target == f.ViewPath)
 		})
+}
+
+func leavesAnOldVersion(f *PropFile) bool {
+	return f.ViewPath != "" && f.ViewPath != f.Path && !deletedAt(f, f.ViewPath) &&
+		slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictThere && c.OldPath == nil && !c.Stale }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved && (!c.Stale || !c.ViewMoved) })
 }
 
 // isAt says that a file is at a name: a copy of it moved there, its file about to take a new name, or it holds that name
