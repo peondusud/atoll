@@ -2,9 +2,9 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-24, about 14:50 UTC)
+## Where things stand (2026-12-25, about 01:30 UTC)
 
-- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 13:32 UTC: `origin/main` is `6b6387dd`, the tree of `origin/beta`, `466ce2be`, whose CI passed whole twice; the CI of the merge itself runs, and must pass before a release tag. `beta` holds tests, gates and documents past it, not pushed: they take a full local check, once the soak is over, then the next pull request, a draft.
+- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 13:32 UTC: `origin/main` is `6b6387dd`, the tree of `origin/beta`, `466ce2be`, whose CI passed whole twice; the CI of the merge itself passed too, on 24 December at 15:12. `beta` holds tests, gates and documents past it, not pushed: they take a full local check, once the soak is over, then the next pull request, a draft.
 - **The 24 h soak** runs on `466ce2be` since 06:46 UTC (container `soak-24h`, `bin/soak6/`), to end on 25 December at about 06:50: nothing heavy runs beside it. `v0.1.2` needs it.
 - **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
 - **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. `cmd/atoll` comes next, after the soak.
