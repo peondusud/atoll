@@ -18,7 +18,7 @@ The soak below took 45 min 17 s for its first pass, where the one of 2026-12-18 
 
 - **No fault**: 1,365 passes after the first, none held nor partial, no error, and three warnings, expected: `smartctl` reads nothing of a loop device in the guest, twice, and the local API was off.
 - **Memory**: the least resident of each tenth between 42.0 and 43.2 MiB, with no growth, 13 to 16 open files and 17 threads; a peak of 170.0 to 171.0 MiB in each tenth, and 184.3 MiB in the first pass, the most the process held, 6.4 MiB under the 200 MB. The catalog grew from 83.4 to 165.5 MiB, about 3.4 MiB an hour, its events and its journal.
-- **The passes**: 26.6 s at the median, 359 s at most, 11.7 hours of passes in the 24. From 01:14 to 04:12 UTC on 2026-12-25 they took 60 to 360 s, with the same work by the hour: Windows ran its nightly maintenance and its updates then, the likely cause.
+- **The passes**: 26.6 s at the median, 359 s at most, 11.7 hours of passes in the 24. From 01:14 to 04:12 UTC on 2026-12-25 they took up to 359 s, each with more operations as more changes waited, 16 passes an hour for about 60. The daemon did nothing there it did not do at other hours; Windows began its nightly maintenance at 01:30, a likely cause, not proven.
 - **It ran the program's test build**, `atoll-staged`, not the one shipped, since the loop-device tests judge the binary (`0c0af759`): the same code, its disk calls wrapped to fail on demand. `TestDaemonSoak` starts the shipped one now.
 
 ## The maintainer's answers of 2026-12-24
