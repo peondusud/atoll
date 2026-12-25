@@ -14,8 +14,8 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 590664, is fixed or was the test's own fault, but 590276, flaw 177. The next start at 613600. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
 - **Next**: the push of `beta`, then a soak of 8 h (the maintainer, 2026-12-25) on the final code, with the program as shipped, once its CI is green.
-- **Flaw 177, open, its remedy the maintainer's to choose** (nothing lost, seed 590276): everything through the view, a film saved, another saved film renamed over a third, then, during a pass, the first renamed over that third too: it ends in a conflict, one person having done everything (`conformance/models/README.md`, flaw 177).
-- **Waiting for the maintainer**: flaw 177, lines 362 to 364 of `CONFIRM.md`, and the tag `v0.1.2`, his to say.
+- **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seed 590276): everything through the view, a film saved, another saved film renamed over a third, then, during a pass, the first renamed over that third too: it ends in a conflict, one person having done everything (`conformance/models/README.md`, flaw 177). `specs.md` §21.2 has it as a limit until then.
+- **Waiting for the maintainer**: lines 362 to 364 of `CONFIRM.md`, and the tag `v0.1.2`, his to say.
 
 ## Models (TLA+)
 

@@ -1367,6 +1367,8 @@ Seed 590664 of the random test. A film is renamed through the view, on its one d
 
 Seed 590276 of the random test, with everything done through the view. A film F is saved on t2, a film S on t1; S is renamed over a third film G on t1, then, while a pass reads t2, F is renamed over G on t2. The pass gives S's deletion and G's two clocks: S goes first, then F and G are decided without it, and G is kept, its older copy on t3 beside the version saved, in conflict. Nothing is lost, and the view presents F's version, the right one; the user has a conflict to resolve though one person did everything through the view. Outside a pass, the same acts end with F's version on every disk. The candidates: (a) "the last replaces", as flaw 117 has it, whatever pass finds each part; (b) a limit.
 
+The remedy, (a), chosen by the maintainer on 2026-12-25, to build after `v0.1.2`; until then specs.md §21.2 has it as a limit.
+
 ### Flaw 175, 2026-12-25: a film moved over an older version sends the version since to the trash
 
 Found while flaw 174's tests were written; in v0.1.1 too.
