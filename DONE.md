@@ -18,7 +18,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 - **Flaw 176**, "from where it is", the maintainer's remedy: an older copy left where the view's renames put it goes to the trash from there, and the film that takes its name takes it. Before, the two ended in conflict. Three vectors of `propagation.json`, and `internal/jobs/viewundonewaits_test.go`.
 - **A save with no replica for good** (line 363 of `CONFIRM.md`), found by the random test, seed 590664, never released: a film's one disk is taken out of the pool after the view renamed the film onto a name, and that name is saved again. The save waited for a film no disk holds any more. It has its row and its replicas now. `internal/jobs/viewlostsave_test.go`, and the scenario `view-save-over-lost-film.json`.
-- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, to build after `v0.1.2`: a conflict, nothing lost. 12,800 more, 600800 to 613599: 613388 alone, the same flaw.
+- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, to build after `v0.1.2`: a conflict, nothing lost. 12,800 more, 600800 to 613599: 613388 alone, the same flaw; and 12,800 on the final code, 613600 to 626399: 617644 alone, the same flaw again.
 
 ## A film renamed over another below a folder made again, 2026-12-25
 
