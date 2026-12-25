@@ -2,12 +2,12 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-25, about 08:15 UTC)
+## Where things stand (2026-12-25, about 10:45 UTC)
 
-- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 13:32 UTC: `origin/main` is `6b6387dd`, the tree of `origin/beta`, `466ce2be`, whose CI passed whole twice; the CI of the merge itself passed too, on 24 December at 15:12. `beta` holds tests, gates and documents past it, not pushed: they take a full local check, once the soak is over, then the next pull request, a draft.
+- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 24 December, 13:32 UTC: `origin/main` is `6b6387dd`. `origin/beta` is `b140944c`, pushed on 25 December at 10:31 after lint, conformance, race and integration passed on it locally; its CI runs, and pull request #46 is open, a draft. `beta` holds tests, a gate and documents past it, not pushed.
 - **The 24 h soak** on `466ce2be` passed on 25 December (DONE.md), its memory flat. It showed a first pass ten times slower since pull request #44, a regression never released, fixed on `beta`: `v0.1.2` is to be made of a commit that holds the fix, not of `main` as it is.
 - **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
-- **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. `cmd/atoll` comes next.
+- **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. So is `cmd/atoll`, on `b140944c`, its gate at 99/95.
 - **Flaws 109 to 173 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172): reasons for a `v0.1.2`.
 - **Observation 25**: a limit (specs.md §15.12); what it still covers is there.
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
@@ -31,7 +31,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 ## Mutation
 
 - **The weekly run** (`mutation-weekly.yml`): the one of 2026-12-20 failed for `watch`, dealt with, and for an equivalent named twice, fixed (DONE.md). To see pass on the next Sunday's run (2026-12-27), on `beta`.
-- **A floor still at its first measure**: `cmd/atoll` (85/92), whose living mutants of 2026-12-20 are killed or named since (DONE.md, 2026-12-23): to measure on the head, then to raise. `catalog` and `view` are done.
 - `view`, gated on 2026-12-18 at 98/94 (DONE.md): its first weekly run (2026-12-20).
 - The floors of `ops`, `trash`, `watch` and `jobs` are judged on Sundays only, and a release waits for `ci.yml` alone.
 

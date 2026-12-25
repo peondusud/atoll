@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The mutants of `cmd/atoll`, 2026-12-25
+
+Measured on `b140944c`, 6 workers, 2 h 15: 99.41 % and 94.44 %, 1,687 killed, 10 unnamed lived, 100 not covered. None showed a fault in Atoll (`d896710b`).
+
+- **Nine are killed**: a rebuild goes on past a disk that is away or failed, for the ids, the markers and the trash of the others; `balance` says where a copy goes; `repair` exits 3 with something to repair and 4 with something left. One is named: only the removal of a failed disk drops what is planned on it, whichever way its condition is written.
+- **The two looks at a daemon's process**, its arguments and its account, are one: no test could tell them apart without a process of another account, which a container may not look into.
+- **31 of the not covered are reached** by tests of the texts and of the arguments refused. The floor goes from 85/92 to 99/95 (`test/ci/gates.txt`).
+
 ## A first pass ten times slower, found by the soak, 2026-12-25
 
 The soak below took 45 min 17 s for its first pass, where the one of 2026-12-18 had taken 7 min 6 s. A regression of the remedies of flaws 145, 149, 150 and 160, never released: `main` has it since pull request #44, `v0.1.1` does not.
