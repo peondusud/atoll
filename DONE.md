@@ -14,8 +14,9 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 Found by TLC, `ViewNewFileKept`, on the form of `ViewNames.tla` to come, then played on the code: a gap of `specs.md` §21.2, line 361 of `CONFIRM.md`.
 
 - **What happened**: through the view, a folder is renamed, then a film in it renamed over another; before a pass takes that in, a file is written directly at the old name of either, in a folder made again there. The passes took the folder's rename in as undone by that folder, while the film still waited for the name the other held. Its two copies then read as moved to two names by a user: the film ended at both on every disk, 40 of the 384 orders played. Nothing was lost.
-- **Now**: such a rename waits, as `specs.md` says, while a copy of a file below its old name was found moved and not decided (`movesDecided`, `internal/jobs/viewops.go`), but on a disk failed or taken out of the pool. Of the 384 orders, none leaves the film at two names.
-- **Tests**: `internal/jobs/viewundonewaits_test.go`, 24 orders and a disk lost meanwhile, and the scenario `view-folder-made-again-replaced-film.json`; each fails on the code before.
+- **With a disk unplugged meanwhile**, 424 of 672 orders ended wrong: the same, and the film back at the name the view had renamed it from, on every disk, where the pass took its new name in while that disk was away, then the folder's rename before the move of its copy there.
+- **Now**: such a rename waits, as `specs.md` says, while a copy found moved from below its old name, on a disk that held the folder, is not decided (`movesDecided`, `internal/jobs/viewops.go`; `catalog.MovedFrom`), but on a disk failed or taken out of the pool. None of the 384 orders leaves the film at two names, and 6 of the 672 still end in a conflict, nothing lost: `TODO.md`.
+- **Tests**: `internal/jobs/viewundonewaits_test.go`, 24 orders, a disk lost or unplugged meanwhile, `internal/catalog/movedfrom_test.go`, and the scenario `view-folder-made-again-replaced-film.json`; each fails on the code before.
 
 ## A film deleted below a folder a disk still had to rename, 2026-12-25
 

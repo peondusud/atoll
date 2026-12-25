@@ -79,3 +79,35 @@ func TestAFilmReplacedBelowARenamedFolderWaitsForNoLostDisk(t *testing.T) {
 		})
 	}
 }
+
+func TestAFilmReplacedBelowARenamedFolderIsOneFilmOnADiskAwayMeanwhile(t *testing.T) {
+	const ah, ch, ay, cy = "Shows/A/h.mkv", "Shows/C/h.mkv", "Shows/A/y.mkv", "Shows/C/y.mkv"
+	for _, during := range []int{2, 3} {
+		b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2")
+		besideTheRest(b)
+		for _, id := range b.ids() {
+			b.write(id, ah, "film h")
+			b.write(id, ay, "film y")
+			pastTick()
+		}
+		b.scan(true)
+		b.passesLater(3)
+		pastTick()
+		b.realClock()
+		actThroughView(t, b, viewAct{"Shows/A", "Shows/C"}, viewAct{cy, ch})
+		pastTick()
+		b.gone = map[string]bool{b.dirs["t2"]: true}
+		b.passesLater(during)
+		b.gone = map[string]bool{}
+		b.write("t1", ah, "a new film")
+		pastTick()
+		restsAsTheDaemon(t, b)
+		for _, id := range b.ids() {
+			for p, text := range map[string]string{ah: "a new film", ay: "absent", cy: "absent", ch: "film y"} {
+				if got := b.readMedia(id, p); got != text {
+					t.Errorf("%d passes: %s holds %q at %s, want %q: %s", during, id, got, p, text, b.filesLine())
+				}
+			}
+		}
+	}
+}

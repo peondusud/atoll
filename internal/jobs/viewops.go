@@ -448,6 +448,14 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (held, 
 		if below {
 			held[v.ID] = true
 			byFiles[v.ID] = true
+			continue
+		}
+		decided, err := p.movesDecided(ctx, v)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !decided {
+			held[v.ID] = true
 		}
 	}
 	return held, byFiles, nil
@@ -2346,23 +2354,20 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 }
 
 func (p *pass) movesDecided(ctx context.Context, v *catalog.ViewOp) (bool, error) {
-	reader := catalog.NewFileReader(p.db)
-	for {
-		page, err := catalog.FilesBelow(ctx, reader, v.Path)
+	for i := range p.config.Disks {
+		disk := p.config.Disks[i].ID
+		if !v.HeldOn(disk) || p.failed(disk) {
+			continue
+		}
+		moved, err := catalog.MovedFrom(ctx, p.db, disk, v.Path)
 		if err != nil {
 			return false, fmt.Errorf("catalog: %w", err)
 		}
-		if len(page) == 0 {
-			return true, nil
-		}
-		for i := range page {
-			if slices.ContainsFunc(page[i].Copies, func(c catalog.CopyRow) bool {
-				return v.HeldOn(c.Disk) && c.GoneKind.String == string(solver.VerdictMoved) && p.configured(c.Disk) && !p.failed(c.Disk)
-			}) {
-				return false, nil
-			}
+		if moved {
+			return false, nil
 		}
 	}
+	return true, nil
 }
 
 // keyedDecided says that no holder of a folder's rename of the view but disk holds the catalog's entry at the old
