@@ -55,11 +55,8 @@ func tellDaemonsOf(configPath string, accounts []uint32) (int, error) {
 			continue
 		}
 		cmdline, _ := fsx.ReadFile("/proc/" + name + "/cmdline")
-		if !runsForGood(cmdline) {
-			continue
-		}
 		status, _ := fsx.ReadFile("/proc/" + name + "/status")
-		if uid, ok := effectiveUID(status); !ok || !slices.Contains(accounts, uid) {
+		if uid, ok := effectiveUID(status); !ok || !runsForGood(cmdline) || !slices.Contains(accounts, uid) {
 			continue
 		}
 		// A configuration that cannot be looked at, as one of a process this user may not look into, is none known to

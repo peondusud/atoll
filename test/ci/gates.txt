@@ -113,13 +113,17 @@ mutation ./internal/jobs 98 93
 # coverage: 99 and 97. catalog measured on the code of the same commit, 6 workers, 6 h 35 beside other runs, 99.05 % and
 # 94.79 % (2,700 killed, 26 unnamed lived, 2 named, 150 not covered, 4 timed out), margins 1 and 22; 24 of its unnamed
 # lived are killed since and two named, each played by hand, which leaves none and a margin of 27.
+# cmd/atoll measured again on b140944c (2026-12-25), 6 workers, 2 h 15 beside other runs, 99.41 % and 94.44 % (1,687
+# killed, 10 unnamed lived, 100 not covered, 1 timed out); 9 of its unnamed lived are killed since and one named, each
+# played by hand, and 31 of its not covered reached, by the profile of its tests, which gives 96.2 % of coverage: 99 and
+# 95.
 mutation ./internal/fsx 98 89
 mutation ./internal/disks 99 96
 mutation ./internal/catalog 99 94
 mutation ./internal/daemon 99 93
 mutation ./internal/view 99 97
 mutation ./internal/view/writer 99 91
-mutation ./cmd/atoll 85 92
+mutation ./cmd/atoll 99 95
 #
 # cover <part> <share>: test/ci/cover.sh, the CI's cover job (make cover): the share of the module's statements that
 # the unit tests run (unit), and that the unit tests or the scenarios run (merged), in all, rounded to a tenth as the

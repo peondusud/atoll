@@ -6,6 +6,7 @@
 # the line of code it changes, as it reads now, its indentation left out; why it is equivalent. Four fields separated
 # by tabs. The gate checks that each is in the run's log and that its line still reads so: a line moved or changed
 # fails the gate until its entry is brought up to date, the mutant argued again.
+cmd/atoll/diskstate.go:198:29	INVERT_LOGICAL	if change == changeRemove && d.State == config.DiskFailed && out.PlannedOperations > 0 {	(change == changeRemove || d.State == config.DiskFailed) && out.PlannedOperations > 0: changedText refused before the removal of a disk that is not failed while operations are planned on it, refuses to drain a failed disk, and gives no text to fail one again, so with operations planned only the removal of a failed disk gets here.
 internal/alerts/after.go:64:70	CONDITIONALS_BOUNDARY	if at := s.SentNS + Remind.Nanoseconds(); due.RemindNS == 0 || at < due.RemindNS {	at <= due.RemindNS: at equality the reminder is set to the time it already holds.
 internal/alerts/after.go:116:92	ARITHMETIC_BASE	both := &Due{RemindNS: later.RemindNS, rows: make(map[string]catalog.AlertRow, len(d.rows)+len(later.rows))}	len(d.rows)-len(later.rows): a map's size hint only, the runtime taking a negative one as none (older_test.go's With of a due with no rows reaches it).
 internal/alerts/after.go:133:32	CONDITIONALS_BOUNDARY	for i := 1; i < tries && wait < time.Hour; i++ {	wait <= time.Hour: the wait is 5 minutes times a power of two, never an hour to the nanosecond, and min caps it at an hour.

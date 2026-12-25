@@ -142,6 +142,26 @@ func TestARebuildSaysWhyAnEntryIsRenumbered(t *testing.T) {
 	}
 }
 
+func TestARebuildGoesOnPastADiskItCannotRead(t *testing.T) {
+	b := newCopiedPool(t, "", "")
+	b.ok(exitOK, "disk", "mark", "t1", "--yes")
+	b.ok(exitOK, "disk", "mark", "t2", "--yes")
+	b.inTrash(2, "2026-01-01", catalog.MaxNamedID+1, "past.mkv")
+	b.inTrash(2, "2026-01-02", 900, "Films/z.mkv")
+	rebuilt := func(how string) {
+		code, stdout, stderr := b.atoll("catalog", "rebuild", "--yes", "--json")
+		seen := b.rawCatalog("SELECT count(*) FROM disks WHERE id = 't2' AND marker_seen_ns IS NOT NULL")
+		if !strings.Contains(stdout, `"ops_after": 900,`) || !strings.Contains(stdout, `"trash_listed": 2,`) || seen != "1" {
+			t.Errorf("t1 %s: exit %d, marker of t2 seen: %s, %s\n%s", how, code, seen, stderr, stdout)
+		}
+	}
+	b.machine.setAway(b.mounts[0], true)
+	rebuilt("away")
+	b.machine.setAway(b.mounts[0], false)
+	b.reconfigured("id = \"t1\"\n", "id = \"t1\"\nstate = \"failed\"\n")
+	rebuilt("failed")
+}
+
 func TestInitStartsPastWhatTheDisksName(t *testing.T) {
 	b := newPoolBench(t, 3, "")
 	b.reconfigured("id = \"t1\"\n", "id = \"t1\"\nstate = \"failed\"\n")
@@ -190,6 +210,29 @@ func TestBalanceSaysWhyItMovesNothing(t *testing.T) {
 	if out := b.ok(exitOK, "balance"); strings.Contains(out, "user copies") {
 		t.Errorf("%s", out)
 	}
+}
+
+func TestBalanceSaysWhereACopyGoes(t *testing.T) {
+	b := newPoolBench(t, 3, "tags = [\"usb\"]\n")
+	b.write(1, "Films/a.mkv", "a film")
+	b.ok(exitOK, "init")
+	b.ok(exitOK, "scan", "--full")
+	b.ok(exitOK, "replicate", "Films", "--now")
+	b.reconfigured("[view]\n", "[[rule]]\nlabel = \"usb\"\npath = \"**\"\ntags = [\"usb\"]\ntags_mode = \"strict\"\n[view]\n")
+	if out := b.ok(exitOK, "balance", "--dry-run"); !strings.Contains(out, "Films/a.mkv (t2 -> t3): ") {
+		t.Errorf("%s", out)
+	}
+}
+
+func TestARepairSaysWhatIsLeft(t *testing.T) {
+	b := newCopiedPool(t, "", "")
+	b.verifiedAfter(2, "Films/a.mkv", time.Hour)
+	b.unreadable()
+	b.atoll("scrub")
+	b.ok(exitConfirm, "repair", "Films")
+	b.ok(exitOK, "repair", "Films", "--dry-run")
+	b.machine.setAway(b.mounts[0], true)
+	b.ok(exitPartial, "repair", "Films", "--yes")
 }
 
 func TestDuplicatesAreCounted(t *testing.T) {

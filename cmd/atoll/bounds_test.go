@@ -198,6 +198,13 @@ func TestTheArgumentsRefusedBeforeAnythingIsRead(t *testing.T) {
 		{"guard confirm --disk t1 --kind", exitUsage, `unknown argument "--kind"`}, {"guard confirm --disk t1 --kind deletions --kind deletions", exitUsage, `unknown argument "--kind"`},
 		{"guard confirm --disk t1 --kind=deletions --kind=deletions", exitUsage, `unknown argument "--kind=deletions"`},
 		{"conflicts resolve --zz", exitUsage, `unknown argument "--zz"`}, {"conflicts resolve a b", exitUsage, `unknown argument "b"`},
+		{"conflicts resolve --yes --yes", exitUsage, "--yes comes twice"}, {"conflicts resolve --keep", exitUsage, "--keep needs a value"},
+		{"conflicts resolve --keep t1 --keep t2", exitUsage, "--keep comes twice"}, {"conflicts resolve --keep=/a", exitUsage, `--keep: "/a" is no disk id`},
+		{"conflicts resolve /a", exitUsage, "conflicts resolve: "}, {"conflicts resolve --keep t1", exitUsage, "a path is needed"},
+		{"conflicts resolve a", exitUsage, "--keep is needed"}, {"conflicts resolve a --keep t1 --yes --dry-run", exitUsage, "do not go together"},
+		{"conflicts resolve a --keep t1", exitError, ""}, {"conflicts list --json --json", exitUsage, "--json comes twice"},
+		{"daemon --until-idle --until-idle", exitUsage, "--until-idle comes twice"}, {"guard list --json --json", exitUsage, "--json comes twice"},
+		{"guard confirm --json --json", exitUsage, "--json comes twice"}, {"guard confirm --dry-run --dry-run", exitUsage, "--dry-run comes twice"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(append([]string{"--config", none}, strings.Fields(c.args)...), &stdout, &stderr); code != c.code || !strings.Contains(stderr.String(), c.want) {
@@ -220,6 +227,64 @@ func TestTheArgumentsRefusedBeforeAnythingIsRead(t *testing.T) {
 	}
 	if subs := (&commandHelp{synopsis: []string{"atoll x", "atoll x list", "atoll x [--a]", "atoll x <id>", "atoll x --b", "atoll x show <id>"}}).subcommands(); strings.Join(subs, " ") != "list show" {
 		t.Errorf("%q", subs)
+	}
+}
+
+func TestWhatTheGuardsHoldIsSaid(t *testing.T) {
+	var b bytes.Buffer
+	if err := (&textDaemon{w: &b}).end(&jobs.Outcome{Guards: []jobs.GuardLine{
+		{Disk: "t1", Kind: jobs.GuardModifications, Window: jobs.WindowDay, Count: 3},
+		{Disk: "t2", Kind: jobs.GuardModifications, Count: 4},
+		{Disk: "t3", Kind: jobs.GuardDeletions, Count: 5},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	want := []string{"t1: the mass-modification guard holds what changed after 3 files modified within a day: ",
+		"t2: the mass-modification guard holds what changed after 4 files modified: ", "t3: the mass-deletion guard holds 5 copies: "}
+	if len(lines) < len(want) {
+		t.Fatalf("%q", lines)
+	}
+	for i := range want {
+		if !strings.HasPrefix(lines[i], want[i]) {
+			t.Errorf("%q, want %q", lines[i], want[i])
+		}
+	}
+}
+
+func TestWhatAScrubFoundIsSaid(t *testing.T) {
+	out := &scrubOutput{Disks: []scrubDiskOutput{{ID: "t1"}, {ID: "t2", Scrubbed: true, CopiesRead: 2, BytesRead: 9,
+		Corrupt: pathItems([]string{"a"}), Repaired: pathItems([]string{"b"}), Quarantined: pathItems([]string{"c"})}}}
+	for yes, want := range map[bool]string{
+		false: "  to repair with --yes: b\n  to move to the trash with --yes: c\n",
+		true:  "  repaired: b\n  moved to the trash: c\n",
+	} {
+		if got := scrubText(out, yes); got != "disk t1: not scrubbed\ndisk t2: 2 copies read, 9 bytes\n  corrupt: a\n"+want {
+			t.Errorf("yes %v:\n%s", yes, got)
+		}
+	}
+}
+
+func TestWhatAResolutionDidIsSaid(t *testing.T) {
+	out := func(applied, resolved bool) *conflictsResolveOutput {
+		return &conflictsResolveOutput{pathItem: pathItems([]string{"a"})[0], Keep: "t1", Applied: applied, Resolved: resolved,
+			Copies: []conflictCopyOutput{{Disk: "t2", Outcome: "trashed"}}}
+	}
+	for _, c := range []struct {
+		out  *conflictsResolveOutput
+		toDo int
+		want string
+	}{
+		{out(true, true), 0, "resolved: the next pass makes its copies from t1\n"},
+		{out(false, false), 1, "1 to the trash, 7 bytes: nothing was written\n"},
+		{out(false, false), 0, "still in conflict: "},
+		{out(true, false), 1, "still in conflict: "},
+	} {
+		var summary trash.ResolveSummary
+		summary.ToDo, summary.Bytes = c.toDo, 7
+		if got := resolveText(c.out, &summary); !strings.HasPrefix(got, "a (t2): trashed\n"+c.want) {
+			t.Errorf("%q, want %q", got, c.want)
+		}
 	}
 }
 
