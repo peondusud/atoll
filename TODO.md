@@ -2,9 +2,9 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-25, about 22:20 UTC)
+## Where things stand (2026-12-25, about 23:55 UTC)
 
-- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 24 December, 13:32 UTC: `origin/main` is `6b6387dd`. `origin/beta` is `0caf4a14`, flaws 174 and 175, its CI green; pull request #46 is open, a draft. `beta` is past it, not pushed: `ba78a84f`, a film deleted through the view that came back (DONE.md), its local check green, and the view's deletion in the TLA+ model.
+- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 24 December, 13:32 UTC: `origin/main` is `6b6387dd`. `origin/beta` is `5426a204`, flaws 174 to 176, observation 37 and the gaps found beside them (DONE.md); its local check is green, lint, conformance, race and integration, and its CI runs. Pull request #46 is open, a draft until that CI is green. `beta` is past it by notes alone; the view's deletion in the TLA+ model comes next, once its 166 instances have run.
 - **The 24 h soak** on `466ce2be` passed on 25 December (DONE.md), its memory flat. It showed a first pass ten times slower since pull request #44, a regression never released, fixed on `beta`: `v0.1.2` is to be made of a commit that holds the fix, not of `main` as it is.
 - **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
 - **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. So is `cmd/atoll`, on `b140944c`, its gate at 99/95.
@@ -13,7 +13,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 590664, is fixed or was the test's own fault, but 590276, 613388 and 617644, flaw 177. The next start at 626400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Next**: the push of `beta`, then a soak of 8 h (the maintainer, 2026-12-25) on the final code, with the program as shipped, once its CI is green.
+- **Next**: a soak of 8 h (the maintainer, 2026-12-25) on `5426a204`, with the program as shipped, once its CI is green and the model's runs are over.
 - **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seeds 590276, 613388 and 617644): everything through the view, a film saved and renamed over another, then, during a pass, a third renamed over that one too, or that name saved again: it ends in a conflict, and the view may present the oldest of the three (`conformance/models/README.md`, flaw 177, which says what a first try broke). `specs.md` §21.2 has it as a limit until then.
 - **Waiting for the maintainer**: the tag `v0.1.2`, his to say.
 
