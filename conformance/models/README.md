@@ -1652,6 +1652,14 @@ The candidates: (a) **"next pass at once"**, recommended: a modification that wa
 
 No model needs a change: no model has a pass at rest, nor a modification decided by size alone.
 
+### Observation 37, 2026-12-25: a film the view lists and answers does not exist
+
+Found writing the forms of the view's deletion, and in v0.1.1 too. The rename of a folder through the view fails on the disk of the copy the view presents; the other disk made it, so the view lists the film at its new name, presented still from the copy at the old one. Until a pass makes the rename there, a deletion or a rename of that film through the view found nothing at that name on that disk and answered `ENOENT`. `rm -f` takes `ENOENT` for a file already gone: it said nothing, and the film stayed. The same held for a copy removed directly on its disk since the last pass. A save over the name works, and nothing is lost.
+
+The candidates: (a) **"busy"**, recommended: `EBUSY`, for the program to try again, as for a name an operation of the view holds; (b) the operation goes to the next copy in sync at that name, a rule more to build and to test; (c) a limit, written. The remedy, (a), chosen by the maintainer on 2026-12-25 (about 18:14 UTC), in specs.md §21.2 (Listed, not there) and in the code: `writer.ErrNotThere`, of `Unlink` and `Rename`. `TestAFileListedThatIsNotAtItsNameYetIsBusy`, `TestAFilmBelowAFolderItsDiskMissedIsBusyUntilAPassMovesIt` and the scenario `view-copy-not-there.json` fail without it.
+
+No model needs a change: in `ViewNames.tla` a deletion or a rename starts only where the copy presented is at its name, and nothing else happened before the remedy either.
+
 ### Observation 36, 2026-12-21: a copy replaced by a link, the last source, holds its replica for good
 
 Found by the random test of the passes (seed 61305), and in v0.1.1 too. A file on t1 and t3, at one replica: on t3, a user replaces the copy directly by a symbolic link, which §15.4's limit only reports, the copy still counting; then t1 fails, or leaves the pool. The plan wants a replica on t2, from t3, the only source left; the copy finds a link there, no other copy to read from (flaw 129's "another source"), and ends `changed` at each pass, for good. The file's content went with t1, which keeps it.

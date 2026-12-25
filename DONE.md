@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The maintainer's answers of 2026-12-25
+
+- **About 18:14 UTC**, observation 37, "busy": while the disk of the copy the view presents has yet to make a folder's rename, or lost that copy to a direct deletion since the last pass, `rm` and `mv` through the view answer `EBUSY`, no longer that the film does not exist, which `rm -f` took for a success (`conformance/models/README.md`; line 360 of `CONFIRM.md`).
+- **About 18:13 UTC**, the register's lines 352 to 359 confirmed in a block (`git show ba78a84f:CONFIRM.md`), the question telling each: gaps of the remedies of flaws 107, 117, 149 and 164, a regression never released, and details of the remedies of flaws 174 and 175.
+- **About 14:21 UTC**, flaw 175, "a conflict too", and what is left of observation 25 after flaw 174 kept a limit.
+- **About 13:49 UTC**, flaw 174, "undo the loop", and a soak of 8 h before `v0.1.2`, on its final code.
+
 ## A film deleted below a folder a disk still had to rename, 2026-12-25
 
 Seed 565718 of the random test of the passes, a gap of flaw 164's remedy, "the deletion stands", in v0.1.1 too (`conformance/models/README.md`, flaw 164). The rename of a folder through the view fails on one disk, a film of it is then deleted through the view, and that disk is unplugged for one pass. Back, it takes the folder's rename, and in the same pass its copy of the film was looked for at the old name, not found, then read as moved: the film came back on every disk. That copy now goes to the trash from the folder's new name (`catalog.folderRows`; `internal/jobs/deletedbelow_test.go`, `TestAFoldersRenameTakesTheFilesDeletedBelowItWithIt`). Made directly on the disks, the same acts already ended so.

@@ -35,6 +35,7 @@ var (
 	// (specs.md §21.2, flaw 10): EBUSY, for the program to try again.
 	ErrBusy      = errors.New("a move of Atoll's own of that copy is under way")
 	ErrNotFound  = errors.New("no such name")
+	ErrNotThere  = errors.New("the copy the view presents is not at that name on its disk yet")
 	ErrNotFolder = errors.New("not a folder")
 	ErrIsFolder  = errors.New("a folder")
 	ErrNotEmpty  = errors.New("the folder holds something")
@@ -1326,6 +1327,9 @@ func (w *Writer) Unlink(ctx context.Context, path string, who Caller) error {
 		return ErrRefused
 	}
 	if n.Kind == view.NodeSymlink {
+		if err := w.there(n.Disk, path); err != nil {
+			return err
+		}
 		v := &catalog.ViewOp{Kind: catalog.ViewUnlink, Disk: n.Disk, Path: path}
 		if err := w.journal(ctx, v, who); err != nil {
 			return err
@@ -1335,6 +1339,18 @@ func (w *Writer) Unlink(ctx context.Context, path string, who Caller) error {
 	}
 	v := &catalog.ViewOp{Kind: catalog.ViewUnlink, Disk: n.Disk, Path: path, Asker: who.asker()}
 	return w.toTrash(ctx, v, path, "deleted", a.checked(n.Disk))
+}
+
+func (w *Writer) there(disk, path string) error {
+	return w.handles.Use(disk, func(d *ops.Disk) error {
+		switch _, found, err := d.StatRoot(path); {
+		case err != nil:
+			return err //nolint:wrapcheck // ops says what failed
+		case !found:
+			return ErrNotThere
+		}
+		return nil
+	})
 }
 
 // folderHolds says that the folder of a path on a disk is the one c found there, when c looked at it: a name removed
@@ -1365,7 +1381,7 @@ func (w *Writer) toTrash(ctx context.Context, v *catalog.ViewOp, path, reason st
 		case err != nil:
 			return err //nolint:wrapcheck // ops says what failed
 		case !found:
-			return ErrNotFound
+			return ErrNotThere
 		case st.Kind != fsx.KindFile:
 			return ErrIsFolder
 		case !c.Holds(path, &st):
@@ -1811,7 +1827,7 @@ func (w *Writer) renameFile(ctx context.Context, disk, trash, from, to string, r
 		case err != nil:
 			return err //nolint:wrapcheck // ops says what failed
 		case !found:
-			return ErrNotFound
+			return ErrNotThere
 		case !c.Holds(from, &st):
 			return fmt.Errorf("%w: %s holds inode %d", ops.ErrChanged, from, st.Ino)
 		}
@@ -1869,7 +1885,7 @@ func (w *Writer) replace(ctx context.Context, d, t *ops.Disk, from, to, key stri
 	case err != nil:
 		return err //nolint:wrapcheck // ops says what failed
 	case !found:
-		return ErrNotFound
+		return ErrNotThere
 	case st.Kind == fsx.KindDir:
 		return ErrIsFolder
 	case !ct.Holds(to, &st):
