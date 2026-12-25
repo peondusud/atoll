@@ -4,6 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The maintainer's answers of 2026-12-25
 
+- **About 22:48 UTC**, the register's lines 362 to 364 confirmed in a block (`git show b250a12b:CONFIRM.md`), the question telling each.
 - **About 22:18 UTC**, flaw 177, "the last replaces", to build after `v0.1.2`, a limit until then; confirmed at about 22:46 UTC, once told that the view may present the older film and that any moment of a pass can give it.
 - **About 21:38 UTC**, flaw 176, "from where it is", built before `v0.1.2`, and the register's lines 360 and 361 confirmed in a block (`git show 606913d0:CONFIRM.md`), the question telling each.
 - **About 18:14 UTC**, observation 37, "busy": while the disk of the copy the view presents has yet to make a folder's rename, or lost that copy to a direct deletion since the last pass, `rm` and `mv` through the view answer `EBUSY`, no longer that the film does not exist, which `rm -f` took for a success (`conformance/models/README.md`; line 360 of `CONFIRM.md`).

@@ -15,7 +15,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
 - **Next**: the push of `beta`, then a soak of 8 h (the maintainer, 2026-12-25) on the final code, with the program as shipped, once its CI is green.
 - **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seeds 590276 and 613388): everything through the view, a film saved and renamed over another, then, during a pass, a third renamed over that one too: it ends in a conflict, and the view may present the oldest of the three (`conformance/models/README.md`, flaw 177, which says what a first try broke). `specs.md` §21.2 has it as a limit until then.
-- **Waiting for the maintainer**: lines 362 to 364 of `CONFIRM.md`, and the tag `v0.1.2`, his to say.
+- **Waiting for the maintainer**: the tag `v0.1.2`, his to say.
 
 ## Models (TLA+)
 
