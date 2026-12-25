@@ -145,7 +145,7 @@ func TestALowBatteryWritesOutRealDisks(t *testing.T) {
 	mountVolume(t, v, "", at)
 	b := newPassBenchKept(t, kept, v, at, benchGuards, fmt.Sprintf("[ups]\nenabled = true\nnut = \"ups@127.0.0.1:%d\"\n", u.port)+
 		"[[rule]]\nlabel = \"solo\"\npath = \"solo/**\"\nreplicas = 0\n")
-	passes := b.startDaemon(stage{CheckEvery: "300ms", UPSEvery: "100ms", UPSDead: "1s"}).passes
+	passes := b.startDaemon(&stage{CheckEvery: "300ms", UPSEvery: "100ms", UPSDead: "1s"}).passes
 	waitPass(t, passes, becauseStart)
 
 	// 8 MiB on each disk, through the page cache, never synced. Each device is counted before its film is written, so

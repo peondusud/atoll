@@ -39,7 +39,7 @@ func sizedVolume(t *testing.T, files int) *volume {
 // firstPassWithin is how long the first pass of a run with files a disk may take: it walks every file of both disks,
 // which in qemu without KVM is slow.
 func firstPassWithin(files int) time.Duration {
-	return 15*time.Minute + time.Duration(files)*10*time.Millisecond
+	return 5*time.Minute + time.Duration(files)*5*time.Millisecond
 }
 
 // soakGuards keeps the guards out of the writer's way, a minute's window and counts it never reaches: a soak in which
@@ -217,7 +217,7 @@ func TestDaemonSoak(t *testing.T) {
 			write(t, top, fmt.Sprintf("set/%03d/%d.mkv", i%100, i), fmt.Sprintf("film %d", i))
 		}
 	}
-	daemon := b.startDaemon(stage{})
+	daemon := b.startDaemon(nil)
 	start := time.Now()
 	for started := false; !started; {
 		select {
