@@ -2,18 +2,18 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-25, about 01:30 UTC)
+## Where things stand (2026-12-25, about 08:15 UTC)
 
 - **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 13:32 UTC: `origin/main` is `6b6387dd`, the tree of `origin/beta`, `466ce2be`, whose CI passed whole twice; the CI of the merge itself passed too, on 24 December at 15:12. `beta` holds tests, gates and documents past it, not pushed: they take a full local check, once the soak is over, then the next pull request, a draft.
-- **The 24 h soak** runs on `466ce2be` since 06:46 UTC (container `soak-24h`, `bin/soak6/`), to end on 25 December at about 06:50: nothing heavy runs beside it. `v0.1.2` needs it.
+- **The 24 h soak** on `466ce2be` passed on 25 December (DONE.md), its memory flat. It showed a first pass ten times slower since pull request #44, a regression never released, fixed on `beta`: `v0.1.2` is to be made of a commit that holds the fix, not of `main` as it is.
 - **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
-- **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. `cmd/atoll` comes next, after the soak.
+- **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. `cmd/atoll` comes next.
 - **Flaws 109 to 173 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172): reasons for a `v0.1.2`.
 - **Observation 25**: a limit (specs.md §15.12); what it still covers is there.
 - **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 483236, is fixed or was the test's own fault; the last 12,800, from 485600 to 498399, found nothing. The next starts at 498400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
 - **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Waiting for the maintainer**: the tag `v0.1.2`, his to say, after a 24 h soak.
+- **Waiting for the maintainer**: whether `v0.1.2` needs another soak, on the code with the fix and on the program as shipped, and the tag itself, his to say.
 
 ## Models (TLA+)
 
@@ -31,7 +31,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 ## Mutation
 
 - **The weekly run** (`mutation-weekly.yml`): the one of 2026-12-20 failed for `watch`, dealt with, and for an equivalent named twice, fixed (DONE.md). To see pass on the next Sunday's run (2026-12-27), on `beta`.
-- **A floor still at its first measure**: `cmd/atoll` (85/92), whose living mutants of 2026-12-20 are killed or named since (DONE.md, 2026-12-23): to measure on the head, after the soak, then to raise. `catalog` and `view` are done.
+- **A floor still at its first measure**: `cmd/atoll` (85/92), whose living mutants of 2026-12-20 are killed or named since (DONE.md, 2026-12-23): to measure on the head, then to raise. `catalog` and `view` are done.
 - `view`, gated on 2026-12-18 at 98/94 (DONE.md): its first weekly run (2026-12-20).
 - The floors of `ops`, `trash`, `watch` and `jobs` are judged on Sundays only, and a release waits for `ci.yml` alone.
 
@@ -39,7 +39,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 Each needs the maintainer, his machine or his go-ahead.
 
-- **A soak of 24 hours** before the next release (the maintainer, 2026-12-18, about 22:00 UTC), on its code: the one launched on `cd844f5e` on 2026-12-18 ended at 21 h 46, Docker's virtual machine stopped from outside, with no error (DONE.md). The last whole one ran on 2026-11-21.
+- **A soak** before the next release (the maintainer, 2026-12-18, about 22:00 UTC: 24 hours, on its code): the one of 2026-12-24 passed on `466ce2be`, before the fix of the first pass and on the test build (DONE.md). Another, of what length, is his to say.
 - **Plex**: a claimed Plex, and `make test-mediaservers`' `allowed-network` case, with his claim token; the notifications once its libraries read the merged view; the read-only view (`atoll mount`) at `view.readonly_mount` under it.
 - **openmediavault**: the form of `atoll mergerfs-config --omv` in the plugin itself, in a browser, on real disks, and on openmediavault 7, whose plugin differs (`docs/research/omv-mergerfs.md`).
 - **Which disk spins behind each of his USB bridges**: the standby readings of 2026-12-11 are a first look (DONE.md).

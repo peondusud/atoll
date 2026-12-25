@@ -2,6 +2,25 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A first pass ten times slower, found by the soak, 2026-12-25
+
+The soak below took 45 min 17 s for its first pass, where the one of 2026-12-18 had taken 7 min 6 s. A regression of the remedies of flaws 145, 149, 150 and 160, never released: `main` has it since pull request #44, `v0.1.1` does not.
+
+- **The cause**: for each copy new to its disk, a walk asked the journal of Atoll's own view up to four questions, whether the view had saved, deleted or renamed a file there, each prepared again by SQLite. A pool that has never used that view paid for it too: its journal is empty.
+- **The fix** (`internal/catalog/journalled.go`): a walk reads once the names and the inodes that journal holds, of the operations no pass took in, and asks its questions only about a copy at one of them. Each question needs such an operation to answer yes, so no answer changes. Two more statements, prepared for each copy already known on another disk, are prepared once.
+- **Measured**: 6,000 files on two disks, in folders, 5.2 s before, 0.46 s after, 0.51 s on the code of 2026-12-18. In qemu, 20,000 files on two disks, 331 s before, 44 to 50 s after, 40 to 41 s on the code of 2026-12-18.
+- **The tests**: `TestAWalkPreparesNoStatementForEachCopy` counts how often each statement is prepared, and failed before; `TestWhatAWalkReadsOfTheViewsJournal` holds which names it keeps. `TestDaemonSoak` gave the first pass 48 minutes on 200,000 files a disk, which let this one through: it gives 21 now.
+- **The passes after the first** did not slow down, though the soak's took longer than those of 2026-12-18: the program of that day and today's, under the same test at the same time on 20,000 files, took 9.3 to 10.5 s and 8.7 to 9.8 s a pass. The same program took 3 s a pass ten minutes earlier: the time of the machine's writes makes most of it.
+
+## The soak of 24 hours, 2026-12-24 to 2026-12-25 (specs.md §26)
+
+`TestDaemonSoak` on `466ce2be`, the last commit of pull request #45, in qemu without KVM on Debian 13's Linux 6.12.122, `SOAK=24h SOAK_FILES=200000`, from 2026-12-24 at 06:46 to 2026-12-25 at 07:33 UTC. It passed. Its log is `bin/soak6/soak.log`.
+
+- **No fault**: 1,365 passes after the first, none held nor partial, no error, and three warnings, expected: `smartctl` reads nothing of a loop device in the guest, twice, and the local API was off.
+- **Memory**: the least resident of each tenth between 42.0 and 43.2 MiB, with no growth, 13 to 16 open files and 17 threads; a peak of 170.0 to 171.0 MiB in each tenth, and 184.3 MiB in the first pass, the most the process held, 6.4 MiB under the 200 MB. The catalog grew from 83.4 to 165.5 MiB, about 3.4 MiB an hour, its events and its journal.
+- **The passes**: 26.6 s at the median, 359 s at most, 11.7 hours of passes in the 24. From 01:14 to 04:12 UTC on 2026-12-25 they took 60 to 360 s, with the same work by the hour: Windows ran its nightly maintenance and its updates then, the likely cause.
+- **It ran the program's test build**, `atoll-staged`, not the one shipped, since the loop-device tests judge the binary (`0c0af759`): the same code, its disk calls wrapped to fail on demand. `TestDaemonSoak` starts the shipped one now.
+
 ## The maintainer's answers of 2026-12-24
 
 - **About 14:46 UTC**, the register's lines 349 to 351 confirmed in a block (`git show c888463f:CONFIRM.md`): the pass's own reading for a file moved to several names, a deletion through the view that stands while the disk it was made on is away, and a file saved, then renamed onto another through the view, which keeps that name.
