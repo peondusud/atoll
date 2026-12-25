@@ -4,7 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The maintainer's answers of 2026-12-25
 
-- **About 22:18 UTC**, flaw 177, "the last replaces", to build after `v0.1.2`, a limit until then.
+- **About 22:18 UTC**, flaw 177, "the last replaces", to build after `v0.1.2`, a limit until then; confirmed at about 22:46 UTC, once told that the view may present the older film and that any moment of a pass can give it.
 - **About 21:38 UTC**, flaw 176, "from where it is", built before `v0.1.2`, and the register's lines 360 and 361 confirmed in a block (`git show 606913d0:CONFIRM.md`), the question telling each.
 - **About 18:14 UTC**, observation 37, "busy": while the disk of the copy the view presents has yet to make a folder's rename, or lost that copy to a direct deletion since the last pass, `rm` and `mv` through the view answer `EBUSY`, no longer that the film does not exist, which `rm -f` took for a success (`conformance/models/README.md`; line 360 of `CONFIRM.md`).
 - **About 18:13 UTC**, the register's lines 352 to 359 confirmed in a block (`git show ba78a84f:CONFIRM.md`), the question telling each: gaps of the remedies of flaws 107, 117, 149 and 164, a regression never released, and details of the remedies of flaws 174 and 175.
@@ -17,7 +17,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 - **Flaw 176**, "from where it is", the maintainer's remedy: an older copy left where the view's renames put it goes to the trash from there, and the film that takes its name takes it. Before, the two ended in conflict. Three vectors of `propagation.json`, and `internal/jobs/viewundonewaits_test.go`.
 - **A save with no replica for good** (line 363 of `CONFIRM.md`), found by the random test, seed 590664, never released: a film's one disk is taken out of the pool after the view renamed the film onto a name, and that name is saved again. The save waited for a film no disk holds any more. It has its row and its replicas now. `internal/jobs/viewlostsave_test.go`, and the scenario `view-save-over-lost-film.json`.
-- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, open: a conflict, nothing lost.
+- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, to build after `v0.1.2`: a conflict, nothing lost. 12,800 more, 600800 to 613599: 613388 alone, the same flaw.
 
 ## A film renamed over another below a folder made again, 2026-12-25
 

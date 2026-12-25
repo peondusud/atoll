@@ -1363,11 +1363,18 @@ The tests are the three vectors of `propagation.json` that name it and `TestAnOl
 
 Seed 590664 of the random test. A film is renamed through the view, on its one disk t1, onto a name the view had saved a file at on t3; that name is saved again on t3; t1 is then taken out of the pool. The save waited for the film the view had brought there, "in order", which no disk of the pool holds: it had no row for good, on t3 alone, presented by the view, and the net of flaw 143 never let go, a pass that leaves a name with no row being no pass at rest. A file with every copy on a disk `failed` or taken out is waited for no more (`catalog.deletedThere`, `catalog.savedForAnother`). Never released. The tests are `TestAFileSavedOverOneThatWentWithItsDiskHasItsCopies` and two cases of `deletedthere_test.go`. `ViewNames.tla` has no save onto a file renamed there whose one disk is lost.
 
-### Flaw 177, 2026-12-25, open: a film renamed through the view during a pass, over one replaced just before, ends in conflict
+### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
-Seed 590276 of the random test, with everything done through the view. A film F is saved on t2, a film S on t1; S is renamed over a third film G on t1, then, while a pass reads t2, F is renamed over G on t2. The pass gives S's deletion and G's two clocks: S goes first, then F and G are decided without it, and G is kept, its older copy on t3 beside the version saved, in conflict. Nothing is lost, and the view presents F's version, the right one; the user has a conflict to resolve though one person did everything through the view. Outside a pass, the same acts end with F's version on every disk. The candidates: (a) "the last replaces", as flaw 117 has it, whatever pass finds each part; (b) a limit.
+Seeds 590276 and 613388 of the random test, with everything done through the view: a film S is saved, S is renamed over a film G, then, while a pass reads the disks, another film F is renamed over G on another disk. G ends in conflict between F's version and an older film. Nothing is lost, but one person did everything through the view, and has a conflict to resolve. Two forms:
 
-The remedy, (a), chosen by the maintainer on 2026-12-25, to build after `v0.1.2`; until then specs.md §21.2 has it as a limit.
+1. **F saved too** (590276). The first pass decides S's deletion. F's copy, whose replacement names S, which has no row any more, is then taken for a version G never held: the rule of line 353 of `CONFIRM.md`, a direct change kept beside a save made for another film, since `dc30ae61`. The view presents F's version on some disks, G's older copy on others.
+2. **S alone saved** (613388). A pass takes S at G's name for a change of G, then finds it replaced: G has no copy in sync left and takes back its older version (flaw 153), beside F's copy, or S's version stays beside it. The view may present the older one.
+
+Played at every read of the disk F lands on, at 4 to 12 moments of the pass, on three disks: every moment gives it there, none on the disk read before it. The first pull requests of the branch had form 2 already; `v0.1.1` fails most of the same acts otherwise, with no pass running too, its operations left open and a film at `path-taken` for good, but not form 1 where the disks hold different films, which ended well until `dc30ae61`.
+
+Taking the second replacement at a name for one of the file the first replaced there, in the walk, mends form 1, but sends to the trash, with no conflict, a version of G changed directly meanwhile (line 353): the walk of one disk cannot know that of another. The remedy has to be where the pass decides.
+
+The candidates: (a) "the last replaces", as flaw 117 has it, whatever pass finds each part; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-25, to build after `v0.1.2`; until then specs.md §21.2 has it as a limit.
 
 ### Flaw 175, 2026-12-25: a film moved over an older version sends the version since to the trash
 
