@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 174 and 175, 2026-12-25
+
+Both in v0.1.1, both fixed as the maintainer chose (`conformance/models/README.md`).
+
+- **Flaw 174, "undo the loop"**: films moved directly onto one another's names on different disks, one of them changed, each waited for a name another held, for good, the changed version in one copy alone while Atoll counted three. The film that waits for that name alone joins it first, in conflict, which frees its own for the other. Of the 8,952 ways to move three films so on three disks, 24 waited for good, 6 do: what is left of observation 25's limit, which the maintainer kept, specs.md §15.12 now saying that a changed version stays in one copy meanwhile.
+- **Flaw 175, "a conflict too"**: a film moved directly, on a disk unplugged, over the older version of another changed since on the other disks. At the disk's return, the new version went to the trash everywhere, with no conflict. It stays now, in conflict with the film that moved. Of 432 forms played, 148 sent a changed version to the trash so, none does.
+- **An older version deleted takes no newer one with it** (line 356 of `CONFIRM.md`), Atoll's own copies included. With it, a film saved anew while a disk was away, and deleted on that disk, no longer stays `degraded` with three good copies: the hash of the version since stays.
+- **Checked** with every test of `internal/jobs`, every scenario, and new random scenarios from seed 562400.
+
 ## Three gaps around a save through the view, 2026-12-25
 
 Found by the random test of the passes, seeds 527600 and 528455, and by the reduction of the second. Fixed as the rules were written (`CONFIRM.md`, lines 353 to 355; `conformance/models/README.md`).

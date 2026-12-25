@@ -768,7 +768,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		}
 		return d
 	}
-	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: laterThanWhatWent(gone, left) || noneVerified(left)}
+	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: heldCurrent(gone) && laterThanWhatWent(gone, left) || noneVerified(left)}
 	// With restore, what a deletion would have sent to the trash stays, and what went is made again in its place, from
 	// the first copy found there by position (specs.md §15.5).
 	if direct == "restore" && len(taken) > 0 && isDeletion(f, taken, left) {
@@ -795,18 +795,20 @@ func decideRest(f *PropFile, direct string) PropDecision {
 }
 
 // handovers decides what an overwriting move does to a file it did not replace (replacedByMove), the file whose copy a
-// copy of another file moved onto: one with a copy that changed since it was last in sync, or one in conflict or corrupt,
-// which holds no current version (specs.md §15.12; flaw 76 of conformance/models/README.md, the maintainer's remedies of
-// 2026-12-12). It is not deleted, and a replacement is a modification, never a deletion (invariant 10): the copy that moved onto its name becomes its copy there, a copy replaced, which its modification
-// decides, a conflict when both changed. The file that moved leaves its own path first: while a copy of it sits there,
-// as it was when last in sync, that copy goes to the trash, as for a deletion whatever deletes.direct says, the copy that
-// moved staying, and the holder waits; with none, or with one changed, which keeps it a file of its own there, it gives
-// the copy that moved up and the holder takes it. A mover that moved elsewhere too waits for that, and so does the holder: one
-// whose every name is so held joins each (splits), and one the view moved onto the holder's name on one disk, its folder's
-// rename through the view having taken its other copies to a name short of it, takes that name first, as nothing else
-// would: those copies then go as any left at its own path (specs.md §15.12; conformance/models/README.md, flaw 76).
-// It gives the decision of each file it settles, by path, and takes the copies a mover gives up as gone in files, so that
-// no target counts its path as left.
+// copy of another file moved onto: one with a copy that changed since it was last in sync, or one in conflict or
+// corrupt, which holds no current version (specs.md §15.12; flaw 76 of conformance/models/README.md, the maintainer's
+// remedies of 2026-12-12). It is not deleted, and a replacement is a modification, never a deletion (invariant 10): the
+// copy that moved onto its name becomes its copy there, a copy replaced, which its modification decides, a conflict
+// when both changed. The file that moved leaves its own path first: while a copy of it sits there, as it was when last
+// in sync, that copy goes to the trash, as for a deletion whatever deletes.direct says, the copy that moved staying,
+// and the holder waits; with none, or with one changed, which keeps it a file of its own there, it gives the copy that
+// moved up and the holder takes it. A mover that moved elsewhere too waits for that, and so does the holder, unless the
+// other name only frees once the holder takes in the file that has it (waitsInALoop; flaw 174 of
+// conformance/models/README.md): one whose every name is so held joins each (splits), and one the view moved onto the
+// holder's name on one disk, its folder's rename through the view having taken its other copies to a name short of it,
+// takes that name first, as nothing else would: those copies then go as any left at its own path (specs.md §15.12;
+// conformance/models/README.md, flaw 76). It gives the decision of each file it settles, by path, and takes the copies
+// a mover gives up as gone in files, so that no target counts its path as left.
 func handovers(files []PropFile, taken []string, direct string) map[string]PropDecision {
 	out := map[string]PropDecision{}
 	given := splits(files, direct, out)
@@ -840,6 +842,7 @@ func handovers(files []PropFile, taken []string, direct string) map[string]PropD
 			primed PropFile
 		}
 		var movedUp []handed
+		var later []string
 		for _, j := range movers {
 			mover := &files[j]
 			if _, done := out[mover.Path]; done {
@@ -866,6 +869,13 @@ func handovers(files []PropFile, taken []string, direct string) map[string]PropD
 				}
 			}
 			switch {
+			case waitsInALoop(files, j, holder.Path):
+				out[mover.Path] = PropDecision{Path: mover.Path, Kind: PropWait, Copies: everyCopy(mover, ActStay)}
+				for _, c := range mover.Copies {
+					if c.Verdict == VerdictMoved && c.Target == holder.Path {
+						later = append(later, c.Disk)
+					}
+				}
 			case slices.ContainsFunc(left, func(c *PropCopy) bool { return c.Verdict == VerdictMoved }):
 				ready = false
 				files[j].short = shortOf(files, j, holder.Path, left, taken)
@@ -911,19 +921,42 @@ func handovers(files []PropFile, taken []string, direct string) map[string]PropD
 		replaced := *holder
 		replaced.Copies = slices.Clone(holder.Copies)
 		for k := range replaced.Copies {
-			if isOverwrittenGone(replaced.Copies[k]) {
+			if isOverwrittenGone(replaced.Copies[k]) && !slices.Contains(later, replaced.Copies[k].Disk) {
 				replaced.Copies[k].Verdict, replaced.Copies[k].Overwritten = VerdictReplaced, false
 			}
 		}
 		d := decideRest(&replaced, direct)
 		for k := range d.Copies {
-			if isOverwrittenGone(holder.Copies[k]) {
+			if isOverwrittenGone(holder.Copies[k]) && !slices.Contains(later, holder.Copies[k].Disk) {
 				d.Copies[k].Action = ActAdopt
 			}
 		}
 		out[holder.Path] = d
 	}
 	return out
+}
+
+func waitsInALoop(files []PropFile, j int, held string) bool {
+	return isSplit(&files[j]) &&
+		!slices.ContainsFunc(movedTargets(&files[j]), func(name string) bool { return !leadsTo(files, name, held) })
+}
+
+func leadsTo(files []PropFile, name, held string) bool {
+	for range files {
+		if name == held {
+			return true
+		}
+		at := slices.IndexFunc(files, func(o PropFile) bool { return o.Path == name })
+		if at < 0 || !isRenameCandidate(&files[at]) {
+			return false
+		}
+		to := movedTargets(&files[at])
+		if len(to) != 1 {
+			return false
+		}
+		name = to[0]
+	}
+	return false
 }
 
 func isOverwrittenGone(c PropCopy) bool { return c.Verdict == VerdictGone && c.Overwritten }
@@ -1121,8 +1154,8 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 	}
 	out := map[string]PropDecision{}
 	for _, t := range slices.Sorted(maps.Keys(by)) {
-		list := by[t]
 		holder, held := holds[t]
+		list := slices.DeleteFunc(slices.Clone(by[t]), func(i int) bool { return held && waitsInALoop(files, i, t) })
 		need := 2
 		if held {
 			need = 1
@@ -1147,6 +1180,11 @@ func rivals(files []PropFile, taken []string, handed map[string]PropDecision) ma
 		unread := held && !givesWay(&files[holder], disks)
 		if unread && !givesWayOnceRead(&files[holder], disks) {
 			continue
+		}
+		for _, i := range by[t] {
+			if !slices.Contains(list, i) {
+				out[files[i].Path] = PropDecision{Path: files[i].Path, Kind: PropWait, Copies: everyCopy(&files[i], ActStay)}
+			}
 		}
 		if slices.ContainsFunc(list, func(i int) bool { return !isRenameCandidate(&files[i]) }) {
 			for _, i := range list {
@@ -1401,8 +1439,11 @@ func decideRival(f *PropFile, target string) PropDecision {
 // followed there (specs.md §15.12; flaw 76 of conformance/models/README.md, the maintainer's remedy of 2026-12-12,
 // "followed by the pass": the rename landed on a stale copy, the copy presented on another disk). A copy that changed
 // since its row holds a version no move saw: the file is not replaced, and its handover makes it a conflict (handovers).
+// So it does where a move its user made directly landed on a stale copy alone (flaw 175, the maintainer's remedy of
+// 2026-12-25, "a conflict too").
 func replacedByMove(f *PropFile, gone, left []*PropCopy) bool {
-	if f.State == StateConflict || f.State == StateCorrupt || !slices.ContainsFunc(gone, isOverwritten) {
+	if f.State == StateConflict || f.State == StateCorrupt ||
+		!slices.ContainsFunc(gone, func(c *PropCopy) bool { return c.Overwritten && (!c.Stale || c.ThroughView) }) {
 		return false
 	}
 	for _, c := range gone {
@@ -1414,6 +1455,10 @@ func replacedByMove(f *PropFile, gone, left []*PropCopy) bool {
 }
 
 func isThroughView(c *PropCopy) bool { return c.ThroughView }
+
+func heldCurrent(gone []*PropCopy) bool {
+	return slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Stale })
+}
 
 func isOverwritten(c *PropCopy) bool { return c.Overwritten }
 
@@ -1452,7 +1497,9 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 	// What went held the current version when a copy gone was not stale: a stale copy left, there as its row says, or
 	// on a disk away, whose job moves only what its row records, goes with the file, as it would have gone to the trash
 	// to be made again from what went (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes).
-	current := slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Stale })
+	if !heldCurrent(gone) {
+		return false
+	}
 	deleted := int64(math.MinInt64)
 	for _, c := range gone {
 		if c.ThroughView && !c.Stale {
@@ -1463,7 +1510,7 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		if c.Verdict != VerdictThere && c.Verdict != VerdictUnknown {
 			return false
 		}
-		peer := c.CreatedBy == CreatedByAtoll || (c.Verified && allVerified && c.FirstSeenNS <= earliest) || (c.Stale && current)
+		peer := c.CreatedBy == CreatedByAtoll || (c.Verified && allVerified && c.FirstSeenNS <= earliest) || c.Stale
 		if !peer && (c.Aside || c.FirstSeenNS > deleted) {
 			return false
 		}

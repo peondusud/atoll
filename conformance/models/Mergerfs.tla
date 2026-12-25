@@ -13,8 +13,8 @@
    the look that first finds it so and due after deletes.debounce (gone_ns); a changed copy due once its change is
    settle old (§15.4); time passes in Tick and Settle. The decision: a deletion once every copy gone is due, while no
    change is read (solver.mustWaitMod), every copy left a peer, there or on a disk away, as each is in sync in this
-   world or stale (solver.isDeletion), and given a trash job; a copy left changed keeps the file, the rows that went
-   dropped (solver.decideRest). A modification once every changed copy is due: the copies not changed made stale, with
+   world or stale (solver.isDeletion), and given a trash job; a copy left changed, or stale copies alone gone, keeps the
+   file, the rows that went dropped (solver.decideRest). A modification once every changed copy is due: the copies not changed made stale, with
    a trash job; a stale copy changed, or two versions, a conflict, every version kept. Then its jobs on the disks that
    answer (step 5): a trash job checks that the copy holds what its row says, and is dropped otherwise, a stale copy's
    only while the file has a copy ok, which it is made again from (§15.4, jobs.jobStands); a pending copy is made from
@@ -237,8 +237,10 @@ Pass ==
         \* the decision (§15.12, §15.4): none while the file is in conflict
         delDue == ~conflict /\ gone # {} /\ \A d \in gone : gc[d] = "due"
         left == {d \in Disks \ gone : known(d)}
-        delete == delDue /\ left \cap chg = {}
-        kept == delDue /\ left \cap chg # {}
+        \* stale copies alone gone, an older version, take no version since with them (flaw 175, "a conflict too")
+        heldCurrent == left = {} \/ \E d \in gone : row[d].st # "stale"
+        delete == delDue /\ left \cap chg = {} /\ heldCurrent
+        kept == delDue /\ ~delete
         modDue == ~conflict /\ gone = {} /\ chg # {} /\ \A d \in chg : ~fresh[d]
         vers == {objs[at[d]] : d \in chg}
         conf == modDue /\ (Cardinality(vers) > 1 \/ \E d \in chg : row[d].st = "stale")
