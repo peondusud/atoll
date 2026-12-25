@@ -186,13 +186,13 @@ type Walk struct {
 // whose deletion is decided and waits for a trash job deleted, queued or running: the file made again, a change of that
 // file, as an atomic save is, which the modification decides once due, never a conflict by its size (made-again-replaces,
 // the maintainer's remedy of 2026-12-08 for flaw 68 of conformance/models/README.md; specs.md §15.10). So is one whose
-// file Atoll's own view deleted and then made again on that disk, the view's journal saying so, before a pass decided
-// the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md §21.2), or replaced
-// there by a file renamed onto its name on that disk, a save whose temporary file was made where no copy of it was (his
-// remedy of 2026-12-19 for flaw 133, "as on one disk"). Its row holds what the walk found but its file key and its
-// change time, NULL: every look finds it replaced, and no read takes it for the file's (watch.matchesRow), until the
-// modification gives it what its look found. CtimeNS and Nlink are what the walk found, the look of a copy replaced that
-// the pass decides on.
+// file Atoll's own view deleted, or replaced by another, then made again on that disk, the view's journal saying so,
+// before a pass decided the deletion (the maintainer's remedy of 2026-12-18 for flaw 107, "the view's journal"; specs.md
+// §21.2), or replaced there by a file renamed onto its name on that disk, a save whose temporary file was made where no
+// copy of it was (his remedy of 2026-12-19 for flaw 133, "as on one disk"). Its row holds what the walk found but its
+// file key and its change time, NULL: every look finds it replaced, and no read takes it for the file's
+// (watch.matchesRow), until the modification gives it what its look found. CtimeNS and Nlink are what the walk found, the
+// look of a copy replaced that the pass decides on.
 type MadeAgain struct {
 	FileID  int64
 	CtimeNS int64
@@ -466,6 +466,11 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 					continue
 				}
 			}
+			if !made && out != nil && settled && journal.replaced[c.Path] {
+				if made, err = replacedThenMade(ctx, tx, disk, id, c.Path, c.FileKey); err != nil {
+					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+			}
 			lost := false
 			if !made && out != nil {
 				if err := lostFile.QueryRowContext(ctx, id).Scan(&lost); err != nil {
@@ -674,6 +679,19 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	return waits, nil
+}
+
+func replacedThenMade(ctx context.Context, tx *sql.Tx, disk string, fileID int64, path, key string) (bool, error) {
+	var made bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
+			AND (c.kind IN ('create', 'move') AND c.lpath = ?1 OR c.kind IN ('rename', 'link') AND c.lpath2 = ?1)
+		WHERE u.lpath2 = ?1 AND u.presented_id = ?2 AND u.state = 'done' AND u.taken_ns IS NULL
+			AND c.disk_id = ?3 AND COALESCE(c.file_key, ?4) = ?4 AND c.state IN ('done', 'open') AND c.taken_ns IS NULL AND NOT c.folder)`,
+		[]byte(path), fileID, disk, key).Scan(&made)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return made, nil
 }
 
 // carriedSave says that a copy a walk found at a file's path, new to its disk, is a save of that file the view made

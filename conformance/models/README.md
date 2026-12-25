@@ -1343,6 +1343,18 @@ Two seeds of the random test, 483074 and 483236, both with a pass between a fold
 
 `ViewNames.tla` has no debounce between a pass that finds a move and the one that decides it, nor a file set aside: neither can be said in it.
 
+### A gap in flaw 107's remedy, 2026-12-25: the models confirmed unchanged
+
+Found by the random test of the passes (seed 498443). The code of `466ce2be`, before what was changed that day, does the same; v0.1.1 was not tried.
+
+1. Films g and h are on t2 and t3. Through the view, g is renamed onto h: h's copy on t2 goes to the trash. Then it is renamed back to g.
+2. Still through the view, a new file is saved at h. It lands on t1, which holds no copy of h. No pass ran since, or one ran between the two, for which h is still to be deleted.
+3. The walk of t1 joins the new file to h, whose copy on t3 is still there: a false conflict, or, with a new file of the same size, two versions `ok` side by side until a read. None of the view's operations is taken in until the user resolves it. Nothing is lost.
+
+Flaw 107's remedy, "the view's journal", reads a film deleted through the view, then made again, as that film changed. It asked the journal for a removal, and not for a replacement, which sends the film to the trash as well. While the film that replaced it is still at that name, the new file is a save of that one (flaw 144); once it is gone from there, nothing answered. The replacement, `done`, not taken in, whose `presented_id` is the file, followed by a creation, a move, a rename or a link of the view at that name on the disk walked, now answers as the removal does (`catalog.replacedThenMade`; specs.md §15.10 and §21.2; `CONFIRM.md`, line 352). A replacement journaled before migration `0039` names no file, and reads as before.
+
+`Replication.tla`, which holds flaw 107 (`ViewMadeAgain`), renames no file, and the view of `ViewNames.tla` makes none (`ViewActs`): neither can say it. The tests are `TestAFileSavedAgainWhereAnotherOnlyPassedIsThatFileMadeAgain` (`internal/jobs/viewmadeagain_test.go`), four forms, two with t2 unplugged, sixteen rows of `TestWhatAWalkMakesOfACopyNewToItsDisk` (`internal/catalog/newcopies_test.go`), and the scenario `view-save-where-another-passed.json`.
+
 ### The trial port's gaps, 2026-12-24: the models confirmed unchanged
 
 The trial port of the daemon (phase 2c, item 4) named what specs.md left out of its §9, §14.1, §15.6, §15.10 and §15.12, which say it now. No rule changed: each sentence says what the code did already. What a model holds of them agrees: in `Guards.tla`, an event counts while it is less than its window old (`DelCount`), and a reject lets go of what the disk it answers for asked. The others, what a report lists and counts, which row a file made anew takes its first time from, are below what the models tell apart.

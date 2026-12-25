@@ -2,6 +2,13 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## A film saved again where another only passed, 2026-12-25
+
+Found by the random test of the passes, seed 498443: a gap in flaw 107's remedy, fixed as the rule was written (`CONFIRM.md`, line 352; `conformance/models/README.md`). It loses nothing.
+
+- **Before**: through the view, a film renamed onto another, then renamed back, then the other's name saved again on a disk that held no copy of it. The film replaced and the new file were in conflict, and the view's operations stayed open until the user resolved it.
+- **Now**: the new file is that film made again, as one deleted through the view then made again already was. The film replaced goes to the trash on the other disks, at once or when a disk unplugged comes back.
+
 ## The mutants of `cmd/atoll`, 2026-12-25
 
 Measured on `b140944c`, 6 workers, 2 h 15: 99.41 % and 94.44 %, 1,687 killed, 10 unnamed lived, 100 not covered. None showed a fault in Atoll (`d896710b`).

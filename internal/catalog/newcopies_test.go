@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -81,6 +82,86 @@ func TestWhatAWalkMakesOfACopyNewToItsDisk(t *testing.T) {
 			"the file's copy on the disk still at its old name",
 			[]string{"INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, created_by, first_seen_ns, state, old_lpath, old_lpath_key) VALUES (1, 'u2', '21', 1, 10, 5, 6, 'atoll', 1, 'ok', CAST('o' AS BLOB), 'O')"},
 			10, "1:a=ok/10" + others, "1@u1#11 1@u2#21" + rows, "[] [a] [a]",
+		},
+		{
+			"the file replaced through the view by one it took back since, then saved again",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL")},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"the file replaced so, then made again",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), strings.Replace(strings.Replace(made, "(1,", "(3,", 1), "'n'", "'a'", 1)},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"another file replaced so, then a save",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "3"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"a file replaced so of which the journal says nothing",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "NULL"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so, then a save of the view on another disk",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u1", "tmp", "a", "k", 0, "NULL")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so, then a save of another inode",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "other", 0, "NULL")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so after the save",
+			[]string{landing(1, "u1"), moved(1, "rename", "u2", "tmp", "a", "k", 0, "NULL"), moved(2, "replace", "u1", "b", "a", "12", 0, "1"), moved(3, "rename", "u1", "a", "b", "12", 0, "NULL")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so, the save still open",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET kind = 'create', lpath = lpath2, lpath2 = NULL, state = 'open' WHERE id = 3"},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"the file replaced so, the save undone",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET state = 'undone' WHERE id = 3"},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so, the save taken in",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET taken_ns = 9 WHERE id = 3"},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced so, a folder of no known inode renamed there since",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET folder = 1, file_key = NULL WHERE id = 3"},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the replacement undone, then a save",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET state = 'undone' WHERE id = 1", landing(2, "u1"), moved(4, "replace", "u1", "y", "a", "77", 0, "3")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the replacement taken in, then a save",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET taken_ns = 9 WHERE id = 1", landing(2, "u1"), moved(4, "replace", "u1", "y", "a", "77", 0, "3")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"the file replaced at another name, then a save",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE view_ops SET lpath2 = CAST('z' AS BLOB) WHERE id = 1", landing(2, "u1"), moved(4, "replace", "u1", "y", "a", "77", 0, "3")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"a file in conflict replaced so, then a save",
+			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), moved(3, "rename", "u2", "tmp", "a", "k", 0, "NULL"), "UPDATE files SET state = 'conflict' WHERE id = 1"},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
+			"another file replaced there, its own deletion decided",
+			[]string{leaving, landing(1, "u1"), moved(1, "replace", "u1", "y", "a", "77", 0, "3")},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
 		},
 		{
 			"a save of another file the view renamed there before",
