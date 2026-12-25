@@ -1345,7 +1345,7 @@ Two seeds of the random test, 483074 and 483236, both with a pass between a fold
 
 ### A gap in flaw 107's remedy, 2026-12-25: the models confirmed unchanged
 
-Found by the random test of the passes (seed 498443). The code of `466ce2be`, before what was changed that day, does the same; v0.1.1 was not tried.
+Found by the random test of the passes (seed 498443). In v0.1.1 too, whose program fails the scenario below at the same step.
 
 1. Films g and h are on t2 and t3. Through the view, g is renamed onto h: h's copy on t2 goes to the trash. Then it is renamed back to g.
 2. Still through the view, a new file is saved at h. It lands on t1, which holds no copy of h. No pass ran since, or one ran between the two, for which h is still to be deleted.
