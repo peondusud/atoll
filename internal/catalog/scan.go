@@ -407,6 +407,21 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		return fmt.Errorf("prepare: %w", err)
 	}
 	defer func() { _ = held.Close() }()
+	journal := &journalled{}
+	var lostFile, isBehind *sql.Stmt
+	if out != nil {
+		if journal, err = readJournalled(ctx, tx); err != nil {
+			return err
+		}
+		if lostFile, err = tx.PrepareContext(ctx, lostFileSQL); err != nil {
+			return fmt.Errorf("prepare: %w", err)
+		}
+		defer func() { _ = lostFile.Close() }()
+		if isBehind, err = tx.PrepareContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)"); err != nil {
+			return fmt.Errorf("prepare: %w", err)
+		}
+		defer func() { _ = isBehind.Close() }()
+	}
 	for i := range copies {
 		c := &copies[i]
 		var id, size int64
@@ -423,7 +438,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			}
 			// What the view saved there for another file than the one there waits for that file (flaw 160, "in order"),
 			// even once the deletion of the one there is decided.
-			if out != nil {
+			if out != nil && journal.replaced[c.Path] {
 				another, err := savedForAnother(ctx, tx, c.Path, id, c.FileKey)
 				if err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
@@ -436,12 +451,12 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			// A copy at the path of a file whose deletion is decided is the file made again, never a conflict with the
 			// version the user deleted (made-again-replaces).
 			made = out != nil && leaving
-			if !made && out != nil && settled {
+			if !made && out != nil && settled && journal.keys[c.FileKey] {
 				if made, err = carriedSave(ctx, tx, disk, id, c.Path, c.FileKey); err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
 				}
 			}
-			if !made && out != nil {
+			if !made && out != nil && journal.movedAway(c.Path) {
 				away, err := renamedAway(ctx, tx, c.Path, id)
 				if err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
@@ -453,7 +468,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			}
 			lost := false
 			if !made && out != nil {
-				if err := tx.QueryRowContext(ctx, lostFileSQL, id).Scan(&lost); err != nil {
+				if err := lostFile.QueryRowContext(ctx, id).Scan(&lost); err != nil {
 					return fmt.Errorf("%q: copies: %w", c.Path, err)
 				}
 			}
@@ -464,7 +479,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 				// passes, seeds 82942 and 124039). Before, a second row for the file on the disk failed the walk, and
 				// every pass with it.
 				var behind bool
-				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM copies WHERE file_id = ? AND disk_id = ? AND old_lpath IS NOT NULL)", id, disk).Scan(&behind); err != nil {
+				if err := isBehind.QueryRowContext(ctx, id, disk).Scan(&behind); err != nil {
 					return fmt.Errorf("%q: copy: %w", c.Path, err)
 				}
 				if behind {
@@ -493,7 +508,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 				}
 			}
 		case isNoRows(err):
-			if out != nil {
+			if out != nil && (journal.unlinked[c.Path] || journal.replaced[c.Path]) {
 				waits, err := deletedThere(ctx, tx, c.Path)
 				if err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
