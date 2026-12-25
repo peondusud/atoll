@@ -9,6 +9,14 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 - **About 14:21 UTC**, flaw 175, "a conflict too", and what is left of observation 25 after flaw 174 kept a limit.
 - **About 13:49 UTC**, flaw 174, "undo the loop", and a soak of 8 h before `v0.1.2`, on its final code.
 
+## A film renamed over another below a folder made again, 2026-12-25
+
+Found by TLC, `ViewNewFileKept`, on the form of `ViewNames.tla` to come, then played on the code: a gap of `specs.md` §21.2, line 361 of `CONFIRM.md`.
+
+- **What happened**: through the view, a folder is renamed, then a film in it renamed over another; before a pass takes that in, a file is written directly at the old name of either, in a folder made again there. The passes took the folder's rename in as undone by that folder, while the film still waited for the name the other held. Its two copies then read as moved to two names by a user: the film ended at both on every disk, 40 of the 384 orders played. Nothing was lost.
+- **Now**: such a rename waits, as `specs.md` says, while a copy of a file below its old name was found moved and not decided (`movesDecided`, `internal/jobs/viewops.go`), but on a disk failed or taken out of the pool. Of the 384 orders, none leaves the film at two names.
+- **Tests**: `internal/jobs/viewundonewaits_test.go`, 24 orders and a disk lost meanwhile, and the scenario `view-folder-made-again-replaced-film.json`; each fails on the code before.
+
 ## A film deleted below a folder a disk still had to rename, 2026-12-25
 
 Seed 565718 of the random test of the passes, a gap of flaw 164's remedy, "the deletion stands", in v0.1.1 too (`conformance/models/README.md`, flaw 164). The rename of a folder through the view fails on one disk, a film of it is then deleted through the view, and that disk is unplugged for one pass. Back, it takes the folder's rename, and in the same pass its copy of the film was looked for at the old name, not found, then read as moved: the film came back on every disk. That copy now goes to the trash from the folder's new name (`catalog.folderRows`; `internal/jobs/deletedbelow_test.go`, `TestAFoldersRenameTakesTheFilesDeletedBelowItWithIt`). Made directly on the disks, the same acts already ended so.

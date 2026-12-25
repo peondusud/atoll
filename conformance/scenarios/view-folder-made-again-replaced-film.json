@@ -1,0 +1,223 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Through the view, a folder is renamed, then a film in it renamed over another; then a new film is written directly on a disk at the old name of the first, in a folder made again there. The view's rename of the folder waits until the film's moves are decided: the film is one film, at the name the view gave it, and the new one stays where it was written.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Shows/A/h.mkv",
+          "text": "film h"
+        },
+        {
+          "path": "media/Shows/A/y.mkv",
+          "text": "film y"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Shows/A/h.mkv",
+          "text": "film h"
+        },
+        {
+          "path": "media/Shows/A/y.mkv",
+          "text": "film y"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Shows/A",
+      "to": "Shows/C"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Shows/C/y.mkv",
+      "to": "Shows/C/h.mkv"
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/Shows/A/y.mkv",
+      "text": "a new film"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "Shows/A/y.mkv",
+          "text": "a new film"
+        },
+        {
+          "path": "Shows/C/h.mkv",
+          "text": "film y"
+        }
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), group_concat(c.disk_id || ' ' || c.state, ', ') FROM files f JOIN (SELECT * FROM copies ORDER BY disk_id) c ON c.file_id = f.id GROUP BY f.id ORDER BY 1",
+      "rows": [
+        [
+          "Films/a.mkv",
+          "t1 ok, t2 ok"
+        ],
+        [
+          "Shows/A/y.mkv",
+          "t1 ok, t2 ok"
+        ],
+        [
+          "Shows/C/h.mkv",
+          "t1 ok, t2 ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), reason FROM trash ORDER BY 1, 2",
+      "rows": [
+        [
+          "t1",
+          "Shows/C/h.mkv",
+          "overwritten"
+        ],
+        [
+          "t2",
+          "Shows/C/h.mkv",
+          "deleted"
+        ]
+      ]
+    }
+  ]
+}

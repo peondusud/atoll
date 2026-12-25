@@ -2333,11 +2333,36 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 				return false, err
 			}
 			if decided {
+				if decided, err = p.movesDecided(ctx, v); err != nil {
+					return false, err
+				}
+			}
+			if decided {
 				return true, nil
 			}
 		}
 	}
 	return false, nil
+}
+
+func (p *pass) movesDecided(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	reader := catalog.NewFileReader(p.db)
+	for {
+		page, err := catalog.FilesBelow(ctx, reader, v.Path)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if len(page) == 0 {
+			return true, nil
+		}
+		for i := range page {
+			if slices.ContainsFunc(page[i].Copies, func(c catalog.CopyRow) bool {
+				return v.HeldOn(c.Disk) && c.GoneKind.String == string(solver.VerdictMoved) && p.configured(c.Disk) && !p.failed(c.Disk)
+			}) {
+				return false, nil
+			}
+		}
+	}
 }
 
 // keyedDecided says that no holder of a folder's rename of the view but disk holds the catalog's entry at the old
