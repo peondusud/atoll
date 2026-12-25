@@ -60,6 +60,26 @@ func TestWhatAWalkMakesOfACopyNewToItsDisk(t *testing.T) {
 		{"another size", nil, 7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []"},
 		{"another size, the file's deletion decided", []string{leaving}, 7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []"},
 		{
+			"a save there of the file there",
+			[]string{landing(1, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "1")},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"a save there that names no file",
+			[]string{landing(1, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "NULL")},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"a save there of what the catalog did not hold",
+			[]string{landing(1, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "0")},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
+			"a save there of another file",
+			[]string{landing(1, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "2")},
+			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",
+		},
+		{
 			"a save of the file the view brought back there",
 			[]string{made, landing(1, "u2"), moved(2, "replace", "u2", "tmp", "z", "k", 0, "1"), moved(3, "rename", "u2", "z", "a", "k", 0, "NULL")},
 			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",

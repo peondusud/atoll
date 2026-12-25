@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Three gaps around a save through the view, 2026-12-25
+
+Found by the random test of the passes, seeds 527600 and 528455, and by the reduction of the second. Fixed as the rules were written (`CONFIRM.md`, lines 353 to 355; `conformance/models/README.md`).
+
+- **A direct change went to the trash with no conflict**: the view renames a film onto another, then saves that name again on a third disk, while the film replaced was changed directly on a second one. The change now stays, in conflict with the save. A regression of this branch: v0.1.1 kept both.
+- **A save renamed, then its disk unplugged before a pass**: a false conflict at the disk's return, or two versions of the same size taken for one. The save is now the film's new version on every disk. In v0.1.1 too.
+- **A version replaced from another disk, then moved directly onto a third film's name**: its film waited for that name for good. It now joins that film, in conflict, both kept. In v0.1.1 too.
+
 ## A film saved again where another only passed, 2026-12-25
 
 Found by the random test of the passes, seed 498443: a gap in flaw 107's remedy, fixed as the rule was written (`9f30c3de`; `CONFIRM.md`, line 352; `conformance/models/README.md`). In v0.1.1 too. It loses nothing.

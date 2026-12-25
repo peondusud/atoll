@@ -1722,7 +1722,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) {
+		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -2503,4 +2503,12 @@ type viewNames struct {
 	folder bool
 	path   string
 	path2  string
+}
+
+func (p *pass) carriedUnread(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewReplace {
+		return false
+	}
+	trail := trailIn(p.viewNow, v.Path2, v.Disk, v.ID, false)
+	return len(trail) > 1 && slices.Contains(p.noRow[v.Disk], trail[len(trail)-1])
 }

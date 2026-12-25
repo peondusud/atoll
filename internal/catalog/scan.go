@@ -339,13 +339,15 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	// deleted the file at that path, which no pass took in yet, then made something there on this disk, which no pass
 	// took in either: the order of its operations says it is the file made again, before a pass decided the deletion
 	// (the view's journal, flaw 107), whatever put it there, a file made, moved there for room, renamed or linked; or
-	// whether it replaced the file at that path by one renamed there on this disk, a save ("as on one disk", flaw 133); or
+	// whether it replaced the file at that path, by its journal, by one renamed there on this disk, a save ("as on one
+	// disk", flaw 133); or
 	// one that replaced it elsewhere on this disk and the view brought back there since (carriedSave, flaw 149). Of none
 	// of these, the view's journal may say it renamed that file away, and no pass took that in yet: this copy is another
 	// file, which waits with no row (Written, flaw 150). Only a walk's copies, out given, are read so.
 	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
-		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL)
+		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL
+			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)))
 		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
 			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
