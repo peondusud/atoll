@@ -4,7 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The .md files gone over, 2026-12-26
 
-Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1.
+Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1. `CLAUDE.md` is mended in five places on the maintainer's word (about 00:05 UTC): no comment in new code, the files of both releases never written again, the 22 models, the four weekly workflows, and the loop-device tests driven through the binary alone.
 
 ## The maintainer's answers of 2026-12-25
 
