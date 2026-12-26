@@ -4,7 +4,7 @@
 
 Atoll adds file-level redundancy to heterogeneous disks (SATA, USB DAS) that hold a media library (Plex, Emby, Jellyfin), without moving existing files.
 
-**Under development and not ready for real data.** The safe core, the complete Linux MVP and Atoll's own view (phases 1a, 1b and 2a) are done and released, each release after a soak; the tries on real disks are still to come. [ROADMAP.md](ROADMAP.md) says where the work stands.
+**Under development and not ready for real data.** The safe core, the complete Linux MVP, Atoll's own view and the disk-sleep features (phases 1a to 2b) are built and released, each release after a soak; what goes beyond the core is experimental, and the tries on real disks are still to come. [ROADMAP.md](ROADMAP.md) says what lies ahead, and [TODO.md](TODO.md) where the work stands.
 
 ## How it works
 
@@ -38,8 +38,9 @@ A release promises the core, used through mergerfs, made very reliable and very 
 | File | What it holds |
 |---|---|
 | [specs.md](specs.md) | The specification, and the source of truth |
-| [ROADMAP.md](ROADMAP.md) | The milestones, where the work stands, and what remains before each |
-| [TODO.md](TODO.md), [DONE.md](DONE.md) | Open work, and finished work with how it was verified |
+| [ROADMAP.md](ROADMAP.md) | What lies ahead: the milestones, and what remains before each |
+| [TODO.md](TODO.md), [DONE.md](DONE.md) | Where the work stands and the open tasks, and finished work with how it was verified |
+| [CONFIRM.md](CONFIRM.md) | The register of what waits for the maintainer's word |
 | [LESSONS.md](LESSONS.md) | What the work taught |
 | [docs/research/](docs/research/) | The measurements behind open design decisions |
 | [docs/threat-model.md](docs/threat-model.md) | The threats to each entry point, what holds them, and the gaps left |
@@ -106,7 +107,7 @@ make release-snapshot   # a release as a tag makes one, into dist/, with only Do
 GitHub Actions runs:
 
 - **on each push to `main`, and on each pull request once it is ready for review**, never a draft: the checks of `test/ci/run.sh`, the unit tests on arm64 too (`.github/workflows/ci.yml`);
-- **each night**, on `beta`: the fuzz targets and the solver's properties with new seeds (`fuzz.yml`), and the mutation tests of the pure core (`mutation.yml`);
+- **each night**, on `beta`: the fuzz targets, the solver's properties and the random test of the passes, with new seeds (`fuzz.yml`), and the mutation tests of the pure core (`mutation.yml`);
 - **each week**, on `beta`: the mutation tests of the packages that act on the disks, each against its gate (`mutation-weekly.yml`); the TLA+ instances the CI leaves out (`models-weekly.yml`); the media servers (`mediaservers.yml`); and the OpenTelemetry collectors (`collectors.yml`).
 
 ## Releasing

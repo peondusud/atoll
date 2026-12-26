@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The .md files gone over, 2026-12-26
+
+Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1.
+
 ## The maintainer's answers of 2026-12-25
 
 - **About 22:48 UTC**, the register's lines 362 to 364 confirmed in a block (`git show b250a12b:CONFIRM.md`), the question telling each.
@@ -61,6 +65,10 @@ Found by the random test of the passes, seed 498443: a gap in flaw 107's remedy,
 - **Before**: through the view, a film renamed onto another, then renamed back, then the other's name saved again on a disk that held no copy of it. The film replaced and the new file were in conflict, and the view's operations stayed open until the user resolved it.
 - **Now**: the new file is that film made again, as one deleted through the view then made again already was. The film replaced goes to the trash on the other disks, at once or when a disk unplugged comes back.
 - **Checked** with 12,800 random scenarios, from seed 498400 to 511199, none failing.
+
+## The mutants of `catalog` and `view`, 2026-12-24
+
+Measured whole again on the code of pull request #45. Every one that lived is killed or argued equivalent, and none showed a fault in Atoll (`077b661c`, `ce389aac`): what a walk makes of a copy new to its disk, the file a name presents, what carries a folder's rename back, where a part's file is, and the end of a move. The floors go up to 99/97 for `view` and 99/94 for `catalog` (`test/ci/gates.txt`).
 
 ## The mutants of `cmd/atoll`, 2026-12-25
 

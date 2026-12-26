@@ -2,20 +2,17 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-25, about 23:55 UTC)
+## Where things stand (2026-12-26, about 00:10 UTC)
 
-- **Branches.** Pull request #45, phase 2c and flaws 164 to 173, is merged since 24 December, 13:32 UTC: `origin/main` is `6b6387dd`. `origin/beta` is `5426a204`, flaws 174 to 176, observation 37 and the gaps found beside them (DONE.md); its local check is green, lint, conformance, race and integration, and its CI runs. Pull request #46 is open, a draft until that CI is green. `beta` is past it by notes alone; the view's deletion in the TLA+ model comes next, once its 166 instances have run.
-- **The 24 h soak** on `466ce2be` passed on 25 December (DONE.md), its memory flat. It showed a first pass ten times slower since pull request #44, a regression never released, fixed on `beta`: `v0.1.2` is to be made of a commit that holds the fix, not of `main` as it is.
-- **The trial port** (phase 2c, item 4) is done: its 30 gaps are closed in the documents, the ones checked first turned up flaws 169 to 172, and the scenarios written for what none showed turned up flaw 173, all fixed since (DONE.md, 2026-12-24).
-- **The mutants of `catalog`** and `view` are measured again on the pushed code, their gates raised (`test/ci/gates.txt`), and none lives there unnamed. So is `cmd/atoll`, on `b140944c`, its gate at 99/95.
-- **Flaws 109 to 176 and observation 36** (`conformance/models/README.md`): every one fixed as the maintainer chose (DONE.md). Many are in v0.1.1, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176): reasons for a `v0.1.2`.
-- **Observation 25**: a limit, narrower since flaw 174 and kept by the maintainer on 25 December (specs.md §15.12).
-- **A rename still to make on a disk `failed`** is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): every seed that failed, up to 590664, is fixed or was the test's own fault, but 590276, 613388 and 617644, flaw 177. The next start at 626400. Its first nightly runs (`fuzz.yml`, `test/ci/passes.sh`) passed.
-- **To watch.** `TestAPassEndsTheSameWhereverItFails` failed again on 2026-12-16, once, in the map of tests of a mutation run on a loaded machine, after 6,840 s (1,071 s the run before); its output was lost with Docker's connection. Run alone since, beside the race run, it passed in 1,183 s: the machine's memory, full then, is the likely cause.
-- **Next**: a soak of 8 h (the maintainer, 2026-12-25) on `5426a204`, with the program as shipped, once its CI is green and the model's runs are over.
+- **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `origin/beta` is `5426a204`: flaws 174 to 176, observation 37 and the gaps found beside them (DONE.md), and the fix of a first pass ten times slower that `main` still has. Its local check is green, lint, conformance, race and integration, and its CI runs. Pull request #46 is open, a draft until that CI is green. `beta` is past it by notes alone.
+- **Next, for `v0.1.2`**: a soak of 8 h (the maintainer, 2026-12-25) on `5426a204`, with the program as shipped, once its CI is green and the model's runs are over. Then the view's deletion in the TLA+ model, its 166 instances run again.
+- **What `v0.1.2` mends**: of flaws 109 to 176, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176).
+- **Waiting for the maintainer**: the merge of pull request #46, the tag `v0.1.2`, and question 1 of `CONFIRM.md`, Part 1.
+
+## Flaws to fix
+
 - **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seeds 590276, 613388 and 617644): everything through the view, a film saved and renamed over another, then, during a pass, a third renamed over that one too, or that name saved again: it ends in a conflict, and the view may present the oldest of the three (`conformance/models/README.md`, flaw 177, which says what a first try broke). `specs.md` §21.2 has it as a limit until then.
-- **Waiting for the maintainer**: the tag `v0.1.2`, his to say.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`) finds no other: 25,600 scenarios in a row, seeds 600800 to 626399, failed for flaw 177 alone. The next start at 626400.
 
 ## Models (TLA+)
 
@@ -29,19 +26,19 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Tests
 
-- **To watch** (2026-12-05): one run of `go test -race ./internal/jobs/` failed once in `TestAPassEndsTheSameWhereverItFails/an_attribute_set_through_the_view`, never again since; if it fails again, keep the whole output of the run.
+- **To watch**: `TestAPassEndsTheSameWhereverItFails` failed twice, its output lost both times: on 2026-12-05 in `an_attribute_set_through_the_view`, under `-race`, and on 2026-12-16 in a mutation run on a loaded machine, after 6,840 s (1,071 s the run before). Run alone since, beside the race run, it passes, and the machine's memory, full then, is the likely cause of the second. If it fails again, keep the whole output of the run.
+- **A folder renamed onto the old name another disk's folder leaves** (flaw 52) is told by a unit test and the TLA+ models alone: it takes a user who acts in the middle of a pass, which no step of a scenario does.
 
 ## Mutation
 
 - **The weekly run** (`mutation-weekly.yml`): the one of 2026-12-20 failed for `watch`, dealt with, and for an equivalent named twice, fixed (DONE.md). To see pass on the next Sunday's run (2026-12-27), on `beta`.
-- `view`, gated on 2026-12-18 at 98/94 (DONE.md): its first weekly run (2026-12-20).
-- The floors of `ops`, `trash`, `watch` and `jobs` are judged on Sundays only, and a release waits for `ci.yml` alone.
+- The floors of the packages that act on the disks, `ops`, `trash`, `watch`, `jobs`, `fsx`, `disks`, `catalog`, `daemon`, `view`, its writer and `cmd/atoll`, are judged on Sundays only, and a release waits for `ci.yml` alone.
 
 ## Soaks and the maintainer's hardware
 
 Each needs the maintainer, his machine or his go-ahead.
 
-- **A soak** before the next release (the maintainer, 2026-12-18, about 22:00 UTC: 24 hours, on its code): the one of 2026-12-24 passed on `466ce2be`, before the fix of the first pass and on the test build (DONE.md). Another, of what length, is his to say.
+- **A soak** before each release, on its code (the maintainer, 2026-12-18: 24 hours). For `v0.1.2`, 8 hours (2026-12-25), as the one of 24 passed on 25 December, before the fix of the first pass and on the test build (DONE.md).
 - **Plex**: a claimed Plex, and `make test-mediaservers`' `allowed-network` case, with his claim token; the notifications once its libraries read the merged view; the read-only view (`atoll mount`) at `view.readonly_mount` under it.
 - **openmediavault**: the form of `atoll mergerfs-config --omv` in the plugin itself, in a browser, on real disks, and on openmediavault 7, whose plugin differs (`docs/research/omv-mergerfs.md`).
 - **Which disk spins behind each of his USB bridges**: the standby readings of 2026-12-11 are a first look (DONE.md).
@@ -53,10 +50,4 @@ Each needs the maintainer, his machine or his go-ahead.
 
 ## Documents
 
-- `specs.md` as a text: §15.12 and §21.2 hold each rule and its history in the same sentences, in paragraphs of up to 16,224 characters; §26 and §27 are logs of measures.
-
-## Phase 2c: before the Rust rewrite
-
-What the maintainer named phase 2c on 2026-12-23, in the pull request after #44. Its four items are done (`DONE.md`, 2026-12-23 and 2026-12-24); left beside them:
-
-- **A folder renamed onto the old name another disk's folder leaves** (flaw 52) is told by a unit test and the TLA+ models alone: it takes a user who acts in the middle of a pass, which no step of a scenario does.
+- `specs.md` as a text: §15.12 and §21.2 hold each rule and its history in the same sentences, in paragraphs of up to 31,885 characters; §26 and §27 are logs of measures.
