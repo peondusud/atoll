@@ -10,6 +10,8 @@ A film sent to the trash of every disk, though nobody had deleted it: in `main`,
 - **Found by** playing every sequence of three acts through the view on two films, two layouts, then losing each disk in turn: 9,000 sequences, comparing what the films hold. With the fix, no film that was in the library of a disk still there is missing from it at the end. 21 sequences leave a film in a trash alone, where it was before the disk was lost, and 12 leave operations of the view open for a day, the files right: both to put to the maintainer. A test of the scratchpad, not in the repository.
 - **Tests**: `internal/jobs/viewcarriedonce_test.go` and the scenario `view-name-taken-then-disk-lost.json`, which fail on the code before.
 
+- **`main`'s CI after pull request #46** failed in one job, `arm64`, by a test and not by the code: `TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved` wrote its films in the order of a Go map, and where a clock tick fell between two disks, the view presented the film from another disk than the test expects. It writes them in one order now, as does `TestACopyMadeGivesAFileThatWaitsItsNameAtOnce`.
+
 ## Flaws 189 to 192, 2026-12-26
 
 The maintainer wanted the four before `v0.1.2`. `conformance/models/README.md` tells each; lines 374 to 377 of `CONFIRM.md` the details chosen alone.

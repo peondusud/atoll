@@ -67,9 +67,12 @@ func TestACopyMadeGivesAFileThatWaitsItsNameAtOnce(t *testing.T) {
 	const f, h, g = "Films/g.mkv", "Shows/A/h.mkv", "Shows/B/g.mkv"
 	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
 	besideTheRest(b)
-	for id, names := range map[string][]string{"t1": {f, h, g}, "t2": {f, h}, "t3": {h, g}} {
-		for _, name := range names {
-			b.write(id, name, "film "+name)
+	for _, at := range []struct {
+		id    string
+		names []string
+	}{{"t1", []string{f, h, g}}, {"t2", []string{f, h}}, {"t3", []string{h, g}}} {
+		for _, name := range at.names {
+			b.write(at.id, name, "film "+name)
 		}
 	}
 	b.mkdir("t2", "Shows/B")

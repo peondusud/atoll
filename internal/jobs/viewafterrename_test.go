@@ -343,9 +343,12 @@ func TestAFilmSavedThenRenamedIsNoVersionOfWhatIsSavedAtItsOldName(t *testing.T)
 func TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved(t *testing.T) {
 	const film, other = "A/h.mkv", "F/h.mkv"
 	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
-	for id, names := range map[string][]string{"t1": {other}, "t2": {other, film}, "t3": {film}} {
-		for _, name := range append(names, "A/rest.txt", "F/rest.txt") {
-			b.write(id, name, "first "+name)
+	for _, at := range []struct {
+		id    string
+		names []string
+	}{{"t1", []string{other}}, {"t2", []string{other, film}}, {"t3", []string{film}}} {
+		for _, name := range append(at.names, "A/rest.txt", "F/rest.txt") {
+			b.write(at.id, name, "first "+name)
 		}
 	}
 	b.scan(true)
