@@ -29,7 +29,8 @@
 # and from 2026-12-19 to 2026-12-20 for ConflictsStale and ConflictsStaleLive, of flaws 125 and 126, for the two
 # FlawViewMadeAgainElsewhere of flaw 106, FlawViewReplaceTakenLive of flaw 108, GateViewPutSinceOther, and the three
 # ViewFailed* of flaws 134 and 135, likewise, and on 2026-12-22 for ViewFailedReplaceOnwardLive, of seed 202158,
-# and on 2026-12-23 for ViewNewFileKept, ViewReplacedGone and ViewReplacedGoneRestore, likewise.
+# and on 2026-12-23 for ViewNewFileKept, ViewReplacedGone and ViewReplacedGoneRestore, likewise, and on 2026-12-25 for
+# the eleven ViewUnlink* of the deletion through the view, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -458,3 +459,14 @@
 27 ViewReplaceDirect
 265 ViewReplacedGone
 119 ViewReplacedGoneRestore
+66 ViewUnlinkRenamed
+64 ViewUnlinkRenamedRestore
+50 ViewUnlinkAlone
+31 ViewUnlinkThree
+340 ViewUnlinkMoved
+302 ViewUnlinkHeld
+177 ViewUnlinkReplaced
+57 ViewUnlinkReplacedStop
+258 ViewUnlinkStop
+160 ViewUnlinkFailed
+92 ViewUnlinkCreate

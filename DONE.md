@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The view's deletion in the TLA+ model, 2026-12-25
+
+`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects.
+
 ## The .md files gone over, 2026-12-26
 
 Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1. `CLAUDE.md` is mended in five places on the maintainer's word (about 00:05 UTC): no comment in new code, the files of both releases never written again, the 22 models, the four weekly workflows, and the loop-device tests driven through the binary alone.
