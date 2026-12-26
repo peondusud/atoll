@@ -1,0 +1,264 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Through the view, a film is renamed, then two others are renamed to its old name, one after the other, the second on a disk that still holds the first film there; the disk of the first two renames is unplugged before a pass, then comes back. The film renamed first keeps its new name: what replaced its copy at the old one was no version of it.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/k.txt",
+          "text": "kept in Films"
+        },
+        {
+          "path": "media/Shows/k.txt",
+          "text": "kept in Shows"
+        },
+        {
+          "path": "media/Shows/g.mkv",
+          "text": "the film g of Shows"
+        },
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film g of Films"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/k.txt",
+          "text": "kept in Films"
+        },
+        {
+          "path": "media/Shows/k.txt",
+          "text": "kept in Shows"
+        },
+        {
+          "path": "media/Shows/g.mkv",
+          "text": "the film g of Shows"
+        },
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h of Films"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Shows/g.mkv",
+      "to": "Shows/h.mkv"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/g.mkv",
+      "to": "Shows/g.mkv"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "to": "Shows/g.mkv"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, disk_id, CAST(lpath AS TEXT), CAST(lpath2 AS TEXT) FROM view_ops ORDER BY id",
+      "rows": [
+        [
+          "rename",
+          "t1",
+          "Shows/g.mkv",
+          "Shows/h.mkv"
+        ],
+        [
+          "rename",
+          "t1",
+          "Films/g.mkv",
+          "Shows/g.mkv"
+        ],
+        [
+          "replace",
+          "t2",
+          "Films/h.mkv",
+          "Shows/g.mkv"
+        ]
+      ]
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, f.size, group_concat(c.disk_id) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE '%.mkv' GROUP BY f.id ORDER BY 1",
+      "rows": [
+        [
+          "Shows/g.mkv",
+          "unprotected",
+          19,
+          "t2"
+        ],
+        [
+          "Shows/h.mkv",
+          "unprotected",
+          19,
+          "t1"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE state = 'done' AND taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

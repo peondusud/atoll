@@ -128,7 +128,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "a4d081099b6db41b82e78f66368a2ec2a1dcfcec385b54ca09912fb26a8399ab"
+      "sha256": "fd933e9976427d8c9c43451ac7cf207c85b4b3f0722ee0b2f1712e8c390a0ba6"
     },
     {
       "section": "15.12",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "6f0d453e40a12e09be11bb511c52e5bc0ec57c54a832165c2295db67a93bd20d"
+      "sha256": "7f5ab1e778a9e6b859ca8b4491c7e0a3e5ca042c8f42e01f78b5c6bb7b136e9f"
     },
     {
       "section": "22",

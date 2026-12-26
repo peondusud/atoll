@@ -47,6 +47,16 @@ func TestWhatAWalkMakesOfACopyNewToItsDisk(t *testing.T) {
 	landing := func(id int, disk string) string {
 		return fmt.Sprintf("INSERT INTO ops(id, disk_id, kind, path, started_ns, state) VALUES (%d, '%s', 'rename', CAST('x' AS BLOB), 1, 'done')", id, disk)
 	}
+	trashed := func(id int, disk, key string) string {
+		return fmt.Sprintf("INSERT INTO ops(id, disk_id, kind, path, file_key, started_ns, state) VALUES (%d, '%s', 'trash', CAST('a' AS BLOB), '%s', 1, 'done')", id, disk, key)
+	}
+	over := func(more ...string) []string {
+		return append(more[:len(more):len(more)], moved(1, "replace", "u1", "b", "a", "12", 0, "1"), landing(2, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "2"),
+			"DELETE FROM copies WHERE file_id = 2", "DELETE FROM files WHERE id = 2")
+	}
+	const onU3 = `INSERT INTO disks(id, fs_uuid, fs_type, mount_path, root, workdir, role, position, tags, state) VALUES
+		('u3', 'c', 'ext4', '/c', 'media', 'Atoll', 'data', 2, '[]', 'online')`
+	const alone, joined = "1@u1#11 3@u1#13", "1@u1#11 1@u2#k 3@u1#13"
 	made := "INSERT INTO view_ops(id, kind, disk_id, lpath, folder, state, at_ns) VALUES (1, 'create', 'u2', CAST('n' AS BLOB), 0, 'done', 9)"
 	for _, tc := range []struct {
 		name  string
@@ -123,6 +133,21 @@ func TestWhatAWalkMakesOfACopyNewToItsDisk(t *testing.T) {
 			"the file replaced so, then made again",
 			[]string{landing(1, "u1"), moved(1, "replace", "u1", "b", "a", "12", 0, "1"), moved(2, "rename", "u1", "a", "b", "12", 0, "NULL"), strings.Replace(strings.Replace(made, "(1,", "(3,", 1), "'n'", "'a'", 1)},
 			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{"the file replaced so, still to go, then a save over the one that replaced it, gone since", over(trashed(1, "u1", "11")), 7, "1:a=ok/10 3:c=conflict/10", alone, "[] [a] []"},
+		{"the same, another copy of the file at its place since", over(trashed(1, "u1", "99")), 7, "1:a=conflict/10 3:c=conflict/10", joined, "[] [] []"},
+		{"the same, the copy sent to the trash another file's", over(trashed(1, "u1", "13")), 7, "1:a=conflict/10 3:c=conflict/10", joined, "[] [] []"},
+		{"the same, the copy sent to the trash on another disk", over(trashed(1, "u2", "11")), 7, "1:a=conflict/10 3:c=conflict/10", joined, "[] [] []"},
+		{"the same, the disk of the copy sent to the trash failed", over(trashed(1, "u1", "11"), lost), 7, "3:c=conflict/10 4:a=pending/7", "3@u1#13 4@u2#k", "[] [] []"},
+		{
+			"the same, that disk failed, the file on another",
+			over(trashed(1, "u1", "11"), lost, onU3, "INSERT INTO copies(file_id, disk_id, file_key, nlink, size, mtime_ns, ctime_ns, created_by, first_seen_ns, state) VALUES (1, 'u3', '31', 1, 10, 5, 6, 'atoll', 1, 'ok')"),
+			7, "1:a=ok/10 3:c=conflict/10", "1@u1#11 1@u3#31 3@u1#13", "[] [a] []",
+		},
+		{
+			"the same, a copy of the file only to come on another",
+			over(trashed(1, "u1", "11"), lost, onU3, "INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, state) VALUES (1, 'u3', 'atoll', 1, 'pending')"),
+			7, "3:c=conflict/10 4:a=pending/7", "3@u1#13 4@u2#k", "[] [] []",
 		},
 		{
 			"another file replaced so, then a save",

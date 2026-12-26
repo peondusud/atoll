@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -194,6 +195,103 @@ func TestASaveOverAFilmRenamedToTheNameOfOneTheViewDeletedEndsInNoConflict(t *te
 			})
 		}
 	}
+}
+
+func TestSavesAtBothNamesOfAFilmRenamedOntoAnotherAreTwoFiles(t *testing.T) {
+	const from, to = "A/h.mkv", "B/h.mkv"
+	for _, first := range []string{from, to} {
+		for _, disk := range []string{"t1", "t2", "t3"} {
+			t.Run(first+" "+disk, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+				b.write("t3", from, "the film renamed")
+				b.write("t3", to, "the film replaced")
+				for _, id := range b.ids() {
+					b.write(id, "A/rest.txt", "the rest")
+					b.write(id, "B/rest.txt", "the rest")
+				}
+				b.scan(true)
+				b.passesLater(3)
+				b.realClock()
+				pastTick()
+				if err := b.gatedView().Rename(t.Context(), from, to, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				second := map[string]string{from: to, to: from}[first]
+				on := map[string]string{to: disk, from: "t3"}
+				for _, name := range []string{first, second} {
+					pastTick()
+					saveThroughView(t, b, on[name], name, "saved at "+name)
+				}
+				b.passesLater(6)
+				b.holdsEverywhere(from, "saved at "+from, 2)
+				b.holdsEverywhere(to, "saved at "+to, 2)
+				b.allTakenIn()
+			})
+		}
+	}
+}
+
+func TestAFilmRenamedAwayStaysWhateverTheViewRenamesToItsOldName(t *testing.T) {
+	const old, renamed, first, second = "B/g.mkv", "B/h.mkv", "F/g.mkv", "F/h.mkv"
+	for _, on := range [][]string{{"t1", "t2"}, {"t1", "t2", "t3"}} {
+		for _, away := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%v, unplugged %v", on, away), func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n", "t1", "t2", "t3")
+				for _, id := range on {
+					b.write(id, old, "the film renamed")
+				}
+				b.write("t1", first, "the first film")
+				b.write("t2", second, "the second film")
+				for _, id := range b.ids() {
+					b.write(id, "B/rest.txt", "the rest")
+					b.write(id, "F/rest.txt", "the rest")
+				}
+				b.scan(true)
+				b.passesLater(3)
+				b.realClock()
+				for _, r := range [][2]string{{old, renamed}, {first, old}, {second, old}} {
+					pastTick()
+					if err := b.gatedView().Rename(t.Context(), r[0], r[1], false, viewer); err != nil {
+						t.Fatal(err)
+					}
+				}
+				b.gone = map[string]bool{b.dirs["t1"]: away}
+				b.passesLater(4)
+				b.gone = map[string]bool{}
+				b.passesLater(5)
+				b.oneFileAt(renamed, "the film renamed")
+				b.oneFileAt(old, "the second film")
+				b.allTakenIn()
+			})
+		}
+	}
+}
+
+func TestSavesAtBothNamesOfAFilmRenamedWhoseDiskIsTakenOutEndInNoConflict(t *testing.T) {
+	const from, to = "A/h.mkv", "B/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+	b.write("t3", from, "the film renamed")
+	b.write("t3", to, "the film replaced")
+	for _, id := range b.ids() {
+		b.write(id, "A/rest.txt", "the rest")
+		b.write(id, "B/rest.txt", "the rest")
+	}
+	b.scan(true)
+	b.passesLater(3)
+	other := b.text("SELECT disk_id FROM copies JOIN files ON files.id = file_id WHERE lpath = ? AND disk_id <> 't3'", []byte(from))
+	b.realClock()
+	pastTick()
+	if err := b.gatedView().Rename(t.Context(), from, to, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	pastTick()
+	saveThroughView(t, b, other, to, "saved over it")
+	pastTick()
+	saveThroughView(t, b, "t3", from, "saved where it was")
+	b.passesLater(1)
+	b.withoutDisk("t3")
+	b.passesLater(6)
+	b.holdsEverywhere(to, "saved over it", 2)
 }
 
 func (b *bench) madeThroughView(disk, name, text string) {

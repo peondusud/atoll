@@ -673,7 +673,7 @@ func deletedThere(ctx context.Context, tx *sql.Tx, path string) (bool, error) {
 // renames may carry there: a save of that file before, or a rename of a copy the catalog no longer holds, brought no other file there (the
 // random test of the passes, seeds 118715, 119160, 120424 and 122119), and a file that left both names since, by a
 // user's rename on a disk, or that the catalog no longer holds, deleted since, never comes there (seeds 144835 and
-// 147677). Before, such a save waited with no row for good, Atoll's own view hiding it, and the view's operations were
+// 147677), unless the file fileID is still to go, the catalog holding yet the copy the view sent to the trash. Before, such a save waited with no row for good, Atoll's own view hiding it, and the view's operations were
 // never taken in. The copy is no version of the file now there, nor a file of its own: it waits with no row until the
 // file the view presented there has come there, and what the view replaced or deleted there before it has gone, as the
 // view's journal had it (specs.md §15.10; flaw 160 of conformance/models/README.md, the maintainer's remedy of
@@ -702,7 +702,10 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 			AND r.presented_id = ?2
 			AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder
 			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2
-				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id)))
+				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id)
+					OR EXISTS (SELECT 1 FROM ops o JOIN copies k ON k.disk_id = o.disk_id AND k.file_key = o.file_key
+						WHERE o.id = r.op_id AND k.file_id = ?2 AND EXISTS (SELECT 1 FROM copies l JOIN disks d ON d.id = l.disk_id
+							WHERE l.file_id = ?2 AND l.state <> 'pending' AND d.state NOT IN ('failed', 'retired')))))
 			AND EXISTS (SELECT 1 FROM view_ops m WHERE m.id >= s.id AND m.kind IN ('replace', 'rename') AND m.state = 'done'
 				AND m.taken_ns IS NULL AND NOT m.folder AND m.lpath2 = ?1 AND m.file_key = ?3)) END`,
 		[]byte(path), fileID, fileKey).Scan(&waits)

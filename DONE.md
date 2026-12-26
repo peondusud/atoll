@@ -2,15 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
-## Flaws 178 to 181, 2026-12-26
+## Flaws 178 to 183, 2026-12-26
 
-Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. `conformance/models/README.md`, flaws 178 to 181; lines 365 to 367 of `CONFIRM.md`, confirmed that day.
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Three more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 370, to confirm.
 
 - **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
 - **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
 - **Flaw 180, one copy for a day**: a save through the view over a version made on a disk then taken out of the pool. It is replicated at the next pass now.
 - **Flaw 181, a needless conflict**, found by the 12,800 scenarios after those (seed 649550), a regression of `dc30ae61`, never in `main`: a film deleted through the view, another renamed to its name, then that name saved. The save is the file made again now.
-- **Tests**: `internal/jobs/viewafterrename_test.go`, and two scenarios, `view-new-film-saved-twice-at-old-name.json` and `view-film-takes-name-another-left.json`. Each failed on the code before.
+- **Flaw 182, another needless conflict**, found by playing every sequence of three acts through the view (a test of the scratchpad), a regression of `dc30ae61` too, never in `main`: a film renamed over another through the view, then both names saved. The save at the name of the film replaced waits until that one went, as the rule was written.
+- **Flaw 183, a film sent to the trash**, found by the next 12,800 scenarios (seed 664234), in `main` too: a film renamed through the view, two others renamed to its old name in turn, the disk of the first rename unplugged before a pass. The film keeps its new name now.
+- **Every sequence of three acts through the view** (delete, save on each disk, rename) on two films, four layouts, 6,000 sequences: all end as the view's user left them; so do 4,500 with a disk unplugged after, and 4,432 on three films, a disk unplugged or not. A test of the scratchpad, not in the repository.
+- **Tests**: `internal/jobs/viewafterrename_test.go`, and five scenarios, `view-new-film-saved-twice-at-old-name.json`, `view-film-takes-name-another-left.json`, `view-save-over-film-at-deleted-name.json`, `view-saves-at-both-names-of-renamed-film.json` and `view-film-renamed-others-at-old-name.json`. Each failed on the code before.
 
 ## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
 

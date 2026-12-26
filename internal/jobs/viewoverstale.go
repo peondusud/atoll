@@ -350,7 +350,7 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 // readsGone has a copy a look read otherwise read as gone, what is at its place, if anything, being a file of its own,
 // which no row holds. Its file is decided in this pass, though no look found another copy of it moved or gone.
 func (p *pass) readsGone(ctx context.Context, disk string, s *watch.CopySeen, place string, taken bool) error {
-	s.Verdict = solver.VerdictGone
+	s.Verdict, s.Overwritten = solver.VerdictGone, false
 	if taken {
 		p.noRow[disk] = append(p.noRow[disk], place)
 	}
