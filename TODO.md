@@ -2,19 +2,21 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-26, about 13:30 UTC)
+## Where things stand (2026-12-26, about 14:05 UTC)
 
 - **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `beta` holds flaws 174 to 176 and 178 to 183, 185 and 186, observation 37 and the gaps found beside them, the fix of a first pass ten times slower that `main` still has, and the view's deletion in the TLA+ model (DONE.md). Pull request #46 is out of draft. Its CI passed whole on `b4410107`, which lacks flaws 178 to 183, 185 and 186: it has to pass again on the commit that holds them.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md), before the fixes of flaws 178 to 183, 185 and 186, which act only after something done through Atoll's own view: the maintainer wants no other.
-- **Next**: the full check of those fixes, the push, pull request #46's CI, its merge once green (the maintainer's yes of 2026-12-26), `main`'s own CI, then the tag.
+- **Next**: flaws 187 and 188 (below), the full check of all these fixes, the push, pull request #46's CI, its merge once green (the maintainer's yes of 2026-12-26), `main`'s own CI, then the tag.
 - **What `v0.1.2` mends**: of flaws 109 to 186, all fixed but 177 and 184 (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176).
 - **Waiting for the maintainer**: lines 368 to 371 of `CONFIRM.md`, and the tag `v0.1.2`, once `main`'s CI is green.
 
 ## Flaws to fix
 
+- **Flaw 187, before `v0.1.2`**, found by playing every sequence of four acts through the view: a film is renamed, its old name saved, the last save over a copy of the film another disk still held there, then the film renamed back to that name, and that disk unplugged before a pass follows. Once it is back, the film reads as deleted, and its last copy goes to the trash. `main` does so too; `v0.1.1` keeps the film.
+- **Flaw 188, before `v0.1.2`**, found the same way: a film is saved through the view, a pass comes, the film is renamed over another and deleted there, and the disk of the save is unplugged before a pass follows. The film comes back at its old name, in its version before the save. `main` and `v0.1.1` do so too.
 - **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seeds 590276, 613388 and 617644): everything through the view, a film saved and renamed over another, then, during a pass, a third renamed over that one too, or that name saved again: it ends in a conflict, and the view may present the oldest of the three (`conformance/models/README.md`, flaw 177, which says what a first try broke). `specs.md` §21.2 has it as a limit until then.
 - **Flaw 184, its remedy chosen on 26 December, to build after `v0.1.2`** ("the last replaces", with flaw 177; seed 654068; nothing lost): through the view, a symbolic link renamed over a file saved just before, no pass between: the file comes back beside the link (`conformance/models/README.md`, flaw 184). `specs.md` §21.2 has it as a limit until then.
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`) found flaws 178 to 184 in seeds 626400 to 664799, fixed but 184 (DONE.md). 12,800 more from 664800, on the fixed code, all passed; 12,800 more from 677600 run; the next start is 690400.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`) found flaws 178 to 184 in seeds 626400 to 664799, fixed but 184 (DONE.md). 12,800 more from 664800, on the fixed code, all passed; 12,800 more from 677600, before flaw 186's fix, all passed too; the next start is 690400.
 - **A rename still to make on a disk `failed`** leaves the report of a pass (the maintainer, 2026-12-26), after `v0.1.2`: each pass reports it `disk-unavailable`, made through the view or not, where nothing is read nor written any more. `specs.md` §15.12 to say it, with a scenario.
 
 ## Models (TLA+)
