@@ -233,8 +233,10 @@ func (p *pass) savedSince(ctx context.Context, disk string, names []watch.Named)
 		if f == nil || !p.replacedFile(v, f.ID, f.Path) {
 			continue
 		}
-		// Saved again there: what took its place is no copy of a file the catalog knows by its inode.
-		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey && p.keyFiles[disk+"\x00"+w.FileKey] == 0 {
+		// Saved again there: what took its place is no copy of a file the catalog knows by its inode. Or another file was
+		// renamed there, as the journal of the save that replaced that one says (flaw 186).
+		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey &&
+			(p.keyFiles[disk+"\x00"+w.FileKey] == 0 || w.Presented.Int64 != 0 && w.Presented.Int64 != f.ID) {
 			continue
 		}
 		decided, err := catalog.GoneSince(ctx, p.db, disk, f.ID, v.AtNS)

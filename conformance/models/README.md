@@ -1405,6 +1405,12 @@ Found by playing sequences of four acts through the view, three of 5,305, no dis
 
 The version the replacement put at the name was carried away from it since, by its inode on its disk (`carriedAwaySince`, `internal/jobs/viewoverstale.go`): the copy the replacement sent to the trash is gone, and what is at the name is another file (flaw 145, "two files"). The tests are `TestAFilmSavedThenRenamedIsNoVersionOfWhatIsSavedAtItsOldName`, `TestCarriedAwaySince` and the scenario `view-film-saved-renamed-then-another.json`. `ViewNames.tla` has no file saved through the view.
 
+### Flaw 186, 2026-12-26: a film renamed over a save is taken for a version of the film saved, never released, the models confirmed unchanged
+
+Found by playing sequences of four acts through the view, one of 23,157, with the daemon's own passes, the later ones limited to names: a film saved, another renamed over it, that name saved again, then renamed back to the second film's name. The first pass took the second film as deleted and its name as a file made again; a later one no longer knew the copy that rename had moved, and took the rename for a save of the first film, which it gave a copy that was on no disk. The daemon came to rest with that copy counted, a replica tried from it once, and five operations of the view open, until the next pass that looked there. The files were right on every disk, and nothing was lost. `main` (`6b6387dd`) does so too; passes over every disk whole do not.
+
+The journal of the save that replaced the renamed film names that film, not the first one, as what it replaced (`savedSince`, `internal/jobs/viewoverstale.go`): the rename put no version of the first film there. The test is `TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved`; no scenario can say it, as `daemon --until-idle` looks at every disk whole. No sentence of specs.md changes.
+
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
 Seeds 590276, 613388 and 617644 of the random test, with everything done through the view: a film S is saved, S is renamed over a film G, then, while a pass reads the disks, another film F is renamed over G on another disk. G ends in conflict between F's version and an older film. Nothing is lost, but one person did everything through the view, and has a conflict to resolve. Three forms:

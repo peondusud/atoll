@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 )
@@ -336,6 +337,44 @@ func TestAFilmSavedThenRenamedIsNoVersionOfWhatIsSavedAtItsOldName(t *testing.T)
 				})
 			}
 		}
+	}
+}
+
+func TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved(t *testing.T) {
+	const film, other = "A/h.mkv", "F/h.mkv"
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+	for id, names := range map[string][]string{"t1": {other}, "t2": {other, film}, "t3": {film}} {
+		for _, name := range append(names, "A/rest.txt", "F/rest.txt") {
+			b.write(id, name, "first "+name)
+		}
+	}
+	b.scan(true)
+	b.passesLater(3)
+	b.realClock()
+	pastTick()
+	saveThroughView(t, b, "t1", film, "saved")
+	pastTick()
+	if err := b.gatedView().Rename(t.Context(), other, film, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	pastTick()
+	saveThroughView(t, b, "t1", film, "saved again")
+	pastTick()
+	if err := b.gatedView().Rename(t.Context(), film, other, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	b.now = time.Now().Add(time.Hour).UnixNano()
+	for _, out := range b.asTheDaemon(t) {
+		for _, o := range out.Operations {
+			if o.Outcome == "changed" {
+				t.Errorf("%+v", o)
+			}
+		}
+	}
+	b.holdsEverywhere(other, "saved again", 2)
+	b.allTakenIn()
+	if n := b.count("SELECT count(*) FROM files WHERE lpath = ?", []byte(film)); n != 0 {
+		t.Errorf("%s is still in the catalog: %s", film, b.filesLine())
 	}
 }
 
