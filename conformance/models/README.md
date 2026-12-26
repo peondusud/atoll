@@ -1429,7 +1429,26 @@ Found by the scenario of flaw 187, through a real mount; in `v0.1.1` too, with A
 - renamed back over what took its name within the second the kernel trusts a lookup for, the two names are one node to the kernel, whose `rename` answers success and does nothing, as for two names of one file: both files stay, each where it was;
 - a program that still has the old file open, replaced, deleted or renamed away, shares the kernel's cached pages with the file that took its name: it may read pages of the new one, and what it writes to the old one shows in what others read of the new one, from the cache alone. On the disks, each file holds what was written to it.
 
-Writes and changes of mode made at either name went to the right file in every form tried. mergerfs, whose nodes leave their name at a rename or a deletion, does neither. Its remedy waits for the maintainer.
+Writes and changes of mode made at either name went to the right file in every form tried. A symbolic link does as a file does.
+
+A remedy tried on a copy, the inode numbers unchanged: a file's node is known by the copy it presents too, its disk and its file key, and a folder's or a symbolic link's by how many times the view renamed or removed what was at that name or above it. Neither effect is left in the forms above. It is not to be built without the remedy of flaw 190, which it would make worse where a file is replaced. When to build it waits for the maintainer.
+
+### Flaw 190, 2026-12-26, open: a file open through the mounted view reads no more a second after it is deleted or replaced
+
+Found while trying the remedy of flaw 189, on a real mount; in `v0.1.1` too, with Atoll's own view alone. The kernel asks the size of an open file again once a second is over, and the view answers what the file's path presents, not what the descriptor has open:
+- the file deleted through the view: `read` and `fstat` answer `ENOENT` from then on, and `ftruncate` and `fchmod` too, where any filesystem goes on serving the open file;
+- the file replaced, as by an atomic save: `fstat` gives the size of the new file, and a read past it answers the end of the file, though the descriptor holds the old one;
+- the file renamed: all goes on.
+
+So a film being played stops when another program deletes it or puts a shorter version in its place, and a program that opens a temporary file, then deletes its name, as many do, loses it. A write through the descriptor is still made. Nothing is lost on the disks. Its remedy: `Getattr`, and a truncation or a change of mode, asked of an open file whose path presents another copy or nothing, answer from the descriptor. When to build it waits for the maintainer.
+
+### Flaw 191, 2026-12-26, open: a file saved through the view, whose temporary name a film takes directly, waits a day on one disk
+
+Seed 693367, of 12,800; in `main`, not in `v0.1.1`, which ends in `conflict` at once. A film is renamed through the view over another, failing on t2; the name is saved through the view, on t2, by a temporary file; the other film's copy on t3 is edited directly; and, directly on t2, a film is renamed to the very name the temporary file had. The passes take the edit in and come to rest with the save's operations open: the view presents the version saved, which no pass takes in and no replica holds, until the net lets the operations go, a day later (flaw 143). Then it is found on its disk as any file is. Five simpler neighbours end well. When to build a remedy waits for the maintainer.
+
+### Flaw 192, 2026-12-26, open: a replica waits for the next whole pass where a symbolic link holds a name on the disk chosen for it
+
+Seed 695491, of the same series; `main` and `v0.1.1` do so too. Two films change names directly, differently on each of three disks, and on t1 a symbolic link is moved onto the name one of them takes. The copy of t1 cannot follow, `path-taken` at each pass, as the link is its user's, so its old name there stays held: the replica of the other film, planned on t1, ends in `conflict`, and the daemon's passes come to rest. The next whole pass, at the latest the rescan, plans it on t2, where it is made. Until then that film has one copy less than its level. When to build a remedy waits for the maintainer.
 
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
