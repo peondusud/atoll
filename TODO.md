@@ -2,10 +2,10 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-26, about 00:40 UTC)
+## Where things stand (2026-12-26, about 01:05 UTC)
 
-- **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `origin/beta` is `5426a204`: flaws 174 to 176, observation 37 and the gaps found beside them (DONE.md), and the fix of a first pass ten times slower that `main` still has. Its local check is green, lint, conformance, race and integration, and its CI runs. Pull request #46 is open, a draft until that CI is green. `beta` is past it by notes and by the TLA+ model alone.
-- **Next, for `v0.1.2`**: a soak of 8 h (the maintainer, 2026-12-25) on `5426a204`, with the program as shipped, once its CI is green.
+- **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `origin/beta` is `3887d7c5`: flaws 174 to 176, observation 37 and the gaps found beside them, the fix of a first pass ten times slower that `main` still has, and the view's deletion in the TLA+ model (DONE.md). Pull request #46 is out of draft since 01:00 UTC, and its CI runs again on that commit; it passed whole on `5426a204`, past which only documents and the model change.
+- **Running**: the soak of 8 h before `v0.1.2` (the maintainer, 2026-12-25), on `5426a204` with the program as shipped, since 01:01 UTC, the container `soak-8h`, its folder `bin/soak7`; it ends about 09:20 UTC. Nothing heavy beside it, and neither Docker nor the computer restarted.
 - **What `v0.1.2` mends**: of flaws 109 to 176, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176).
 - **Waiting for the maintainer**: the merge of pull request #46, and the tag `v0.1.2`.
 
