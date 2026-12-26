@@ -4,7 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## The view's deletion in the TLA+ model, 2026-12-25
 
-`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects.
+`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects. The orders of a deletion through the view were played again on the code of `5426a204`: none leaves the film on a disk.
 
 ## The .md files gone over, 2026-12-26
 
