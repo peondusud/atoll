@@ -2,9 +2,18 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
+
+`TestDaemonSoak` on `5426a204`, whose code is that of pull request #46's head, with the program as shipped, in qemu without KVM on Debian 13's Linux 6.12.122, `SOAK=8h SOAK_FILES=200000`, from 01:01 to 09:11 UTC. It passed. Its log is `bin/soak7/soak.log`.
+
+- **The first pass** took 7 min 0 s, where the soak before had taken 45 min 17 s and the one of 2026-12-18 7 min 6 s: the regression below is gone.
+- **No fault**: 413 passes after the first, none held nor partial, no error, and the same three warnings, expected.
+- **Memory**: the least resident of each tenth between 41.3 and 42.6 MiB, with no growth, 13 to 16 open files and 17 threads; a peak of 168.8 to 170.7 MiB in each tenth, and 178.2 MiB in the first pass, the most the process held, 12.5 MiB under the 200 MB. The catalog grew from 83.0 to 109.9 MiB, about 3.4 MiB an hour, as before.
+- **The passes**: 25.8 s at the median, 216 s at most. They were slow until 04:08 UTC, then steady, 27 s at most for the five hours left. The soak before had slowed from 01:14 to 04:12 UTC: the same hours of the night, 18 hours into that run and at the start of this one, so that the machine it runs on is the likely cause, not how long the daemon has run.
+
 ## The view's deletion in the TLA+ model, 2026-12-25
 
-`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects. The orders of a deletion through the view were played again on the code of `5426a204`: none leaves the film on a disk.
+`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects. The orders of a deletion through the view were played again on the code of `5426a204`: none leaves the film on a disk. The CI refused the eleven instances at first, as they had the gate and did not check its invariant, `BehindTheGate`: they check it now, and it holds in each.
 
 ## The .md files gone over, 2026-12-26
 

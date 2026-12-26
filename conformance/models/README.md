@@ -3142,7 +3142,7 @@ Three more on 2026-12-23, safety, of a file a user makes beside what the view do
 
 `ViewNames.tla` had a user's deletion, on a disk alone, and none through the view, so that no instance joined one and a folder's rename: both forms of flaw 164's gap (above) were found by the random test and by a probe. It has `"unlink"` in `ViewActs` now, `writer.Unlink` and its `toTrash`: the copy the view presents goes to the trash of its disk, journaled first (`VUnlink`, `VUnlinkTrash`), done or undone by the reprise (`Resolve`); the passes send the other copies. What read a replacement for the copy it sends to the trash reads a deletion too (`Sends`, `SentFrom`), as the code does. New there, each a rule of the code: a copy gone so while the others moved with their folder takes the file to the new name first (flaw 112, `DeletedBeside`, `solver.deletedAt`); a copy to delete found where the view's renames took it follows (`DeletedElsewhere`, `jobs.followedElsewhere`); its trash waits at a name of an operation of the view under way when the pass began (`WaitedThen`, line 359 of `CONFIRM.md`); and an operation waits for the very copy it sent, its row at the name before (`TrashWaits`).
 
-Eleven instances, each with the gate, a disk lost once, each checking `ReplacedGone`, which says of a deletion too that no disk holds, at any name, the version deleted:
+Eleven instances, each with the gate and its invariant `BehindTheGate`, a disk lost once, each checking `ReplacedGone`, which says of a deletion too that no disk holds, at any name, the version deleted:
 
 | Instance | What it plays | States | Time here |
 |---|---|---|---|
