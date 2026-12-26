@@ -371,9 +371,10 @@ type pass struct {
 	joined map[int64]bool
 	// brought gives the name another file holds where a folder's rename brought a copy of a file, which counts as moved
 	// there (decideBrought; flaw 124).
-	brought map[broughtKey]string
-	placed  map[broughtKey]catalog.RowChange
-	leaving map[int64]bool
+	brought    map[broughtKey]string
+	lastSeenAt map[broughtKey]string
+	placed     map[broughtKey]catalog.RowChange
+	leaving    map[int64]bool
 	// landed holds, in a dry run, the names it gave files on its earlier pages, renamed or joined there: they are taken,
 	// as a real pass's rows say once it wrote them (flaw 100: a dry run reads files due by their clock, which may want
 	// a name a file of an earlier page took)
@@ -1159,6 +1160,20 @@ func (p *pass) verdictOf(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen
 	return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictThere}
 }
 
+func (p *pass) keepMoved() {
+	if len(p.viewOps) == 0 || p.seen == nil {
+		return
+	}
+	p.lastSeenAt = map[broughtKey]string{}
+	for disk, list := range p.seen {
+		for i := range list {
+			if s := &list[i]; s.Verdict == solver.VerdictMoved {
+				p.lastSeenAt[broughtKey{s.FileID, disk}] = s.Target
+			}
+		}
+	}
+}
+
 // broughtKey names the copy of a file on a disk.
 type broughtKey struct {
 	file int64
@@ -1220,7 +1235,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		viewGone, throughView := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := c.FileKey.Valid && p.leftFor[c.Disk+"\x00"+c.FileKey.String]
-		throughView = throughView && !left
+		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, c.FileKey.String, s.Target))
 		if left || p.takenSince[c.Disk+"\x00"+c.FileKey.String] {
 			// The journal says where it went: no move of it is to be waited for.
 			due = true
@@ -1764,7 +1779,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
-			file.Leaving = leaving[f.ID]
+			file.Leaving = leaving[f.ID] || p.takenAwayByTheView(f)
 		}
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f
@@ -2804,6 +2819,7 @@ func (p *pass) finish(ctx context.Context) error {
 		return nil
 	}
 	// What the walks found has served, and working out each file again reads them all.
+	p.keepMoved()
 	p.seen, p.moves = nil, nil
 	if err := p.session.RemoveEmptied(ctx); err != nil {
 		return fmt.Errorf("%w", err)

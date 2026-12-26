@@ -1,0 +1,672 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.10, §21.2",
+  "description": "A film renamed through the view onto another, whose copy on a second disk is changed directly on that disk, then saved again through the view from a third disk: the version changed directly is no version the save replaced, and both are kept, in conflict.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/g.mkv",
+          "text": "film g"
+        },
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Rest/16.mkv",
+          "text": "rest 16"
+        },
+        {
+          "path": "media/Rest/17.mkv",
+          "text": "rest 17"
+        },
+        {
+          "path": "media/Rest/18.mkv",
+          "text": "rest 18"
+        },
+        {
+          "path": "media/Rest/19.mkv",
+          "text": "rest 19"
+        },
+        {
+          "path": "media/Rest/20.mkv",
+          "text": "rest 20"
+        },
+        {
+          "path": "media/Rest/21.mkv",
+          "text": "rest 21"
+        },
+        {
+          "path": "media/Rest/22.mkv",
+          "text": "rest 22"
+        },
+        {
+          "path": "media/Rest/23.mkv",
+          "text": "rest 23"
+        },
+        {
+          "path": "media/Rest/24.mkv",
+          "text": "rest 24"
+        },
+        {
+          "path": "media/Rest/25.mkv",
+          "text": "rest 25"
+        },
+        {
+          "path": "media/Rest/26.mkv",
+          "text": "rest 26"
+        },
+        {
+          "path": "media/Rest/27.mkv",
+          "text": "rest 27"
+        },
+        {
+          "path": "media/Rest/28.mkv",
+          "text": "rest 28"
+        },
+        {
+          "path": "media/Rest/29.mkv",
+          "text": "rest 29"
+        },
+        {
+          "path": "media/Rest/30.mkv",
+          "text": "rest 30"
+        },
+        {
+          "path": "media/Rest/31.mkv",
+          "text": "rest 31"
+        },
+        {
+          "path": "media/Rest/32.mkv",
+          "text": "rest 32"
+        },
+        {
+          "path": "media/Rest/33.mkv",
+          "text": "rest 33"
+        },
+        {
+          "path": "media/Rest/34.mkv",
+          "text": "rest 34"
+        },
+        {
+          "path": "media/Rest/35.mkv",
+          "text": "rest 35"
+        },
+        {
+          "path": "media/Rest/36.mkv",
+          "text": "rest 36"
+        },
+        {
+          "path": "media/Rest/37.mkv",
+          "text": "rest 37"
+        },
+        {
+          "path": "media/Rest/38.mkv",
+          "text": "rest 38"
+        },
+        {
+          "path": "media/Rest/39.mkv",
+          "text": "rest 39"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/g.mkv",
+          "text": "film g"
+        },
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Rest/16.mkv",
+          "text": "rest 16"
+        },
+        {
+          "path": "media/Rest/17.mkv",
+          "text": "rest 17"
+        },
+        {
+          "path": "media/Rest/18.mkv",
+          "text": "rest 18"
+        },
+        {
+          "path": "media/Rest/19.mkv",
+          "text": "rest 19"
+        },
+        {
+          "path": "media/Rest/20.mkv",
+          "text": "rest 20"
+        },
+        {
+          "path": "media/Rest/21.mkv",
+          "text": "rest 21"
+        },
+        {
+          "path": "media/Rest/22.mkv",
+          "text": "rest 22"
+        },
+        {
+          "path": "media/Rest/23.mkv",
+          "text": "rest 23"
+        },
+        {
+          "path": "media/Rest/24.mkv",
+          "text": "rest 24"
+        },
+        {
+          "path": "media/Rest/25.mkv",
+          "text": "rest 25"
+        },
+        {
+          "path": "media/Rest/26.mkv",
+          "text": "rest 26"
+        },
+        {
+          "path": "media/Rest/27.mkv",
+          "text": "rest 27"
+        },
+        {
+          "path": "media/Rest/28.mkv",
+          "text": "rest 28"
+        },
+        {
+          "path": "media/Rest/29.mkv",
+          "text": "rest 29"
+        },
+        {
+          "path": "media/Rest/30.mkv",
+          "text": "rest 30"
+        },
+        {
+          "path": "media/Rest/31.mkv",
+          "text": "rest 31"
+        },
+        {
+          "path": "media/Rest/32.mkv",
+          "text": "rest 32"
+        },
+        {
+          "path": "media/Rest/33.mkv",
+          "text": "rest 33"
+        },
+        {
+          "path": "media/Rest/34.mkv",
+          "text": "rest 34"
+        },
+        {
+          "path": "media/Rest/35.mkv",
+          "text": "rest 35"
+        },
+        {
+          "path": "media/Rest/36.mkv",
+          "text": "rest 36"
+        },
+        {
+          "path": "media/Rest/37.mkv",
+          "text": "rest 37"
+        },
+        {
+          "path": "media/Rest/38.mkv",
+          "text": "rest 38"
+        },
+        {
+          "path": "media/Rest/39.mkv",
+          "text": "rest 39"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
+      "fs": "ext4",
+      "capacity": 900000000,
+      "tree": [
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Rest/16.mkv",
+          "text": "rest 16"
+        },
+        {
+          "path": "media/Rest/17.mkv",
+          "text": "rest 17"
+        },
+        {
+          "path": "media/Rest/18.mkv",
+          "text": "rest 18"
+        },
+        {
+          "path": "media/Rest/19.mkv",
+          "text": "rest 19"
+        },
+        {
+          "path": "media/Rest/20.mkv",
+          "text": "rest 20"
+        },
+        {
+          "path": "media/Rest/21.mkv",
+          "text": "rest 21"
+        },
+        {
+          "path": "media/Rest/22.mkv",
+          "text": "rest 22"
+        },
+        {
+          "path": "media/Rest/23.mkv",
+          "text": "rest 23"
+        },
+        {
+          "path": "media/Rest/24.mkv",
+          "text": "rest 24"
+        },
+        {
+          "path": "media/Rest/25.mkv",
+          "text": "rest 25"
+        },
+        {
+          "path": "media/Rest/26.mkv",
+          "text": "rest 26"
+        },
+        {
+          "path": "media/Rest/27.mkv",
+          "text": "rest 27"
+        },
+        {
+          "path": "media/Rest/28.mkv",
+          "text": "rest 28"
+        },
+        {
+          "path": "media/Rest/29.mkv",
+          "text": "rest 29"
+        },
+        {
+          "path": "media/Rest/30.mkv",
+          "text": "rest 30"
+        },
+        {
+          "path": "media/Rest/31.mkv",
+          "text": "rest 31"
+        },
+        {
+          "path": "media/Rest/32.mkv",
+          "text": "rest 32"
+        },
+        {
+          "path": "media/Rest/33.mkv",
+          "text": "rest 33"
+        },
+        {
+          "path": "media/Rest/34.mkv",
+          "text": "rest 34"
+        },
+        {
+          "path": "media/Rest/35.mkv",
+          "text": "rest 35"
+        },
+        {
+          "path": "media/Rest/36.mkv",
+          "text": "rest 36"
+        },
+        {
+          "path": "media/Rest/37.mkv",
+          "text": "rest 37"
+        },
+        {
+          "path": "media/Rest/38.mkv",
+          "text": "rest 38"
+        },
+        {
+          "path": "media/Rest/39.mkv",
+          "text": "rest 39"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/g.mkv",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/Films/h.mkv",
+      "text": "the film h, changed directly on its disk"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Films/h.mkv.tmp",
+      "text": "the new film g"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/h.mkv.tmp",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, disk_id FROM view_ops ORDER BY id",
+      "rows": [
+        [
+          "replace",
+          "t1"
+        ],
+        [
+          "create",
+          "t3"
+        ],
+        [
+          "replace",
+          "t3"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.state, c.size FROM files f JOIN copies c ON c.file_id = f.id WHERE f.lpath < CAST('Rest' AS BLOB) ORDER BY 1, 3",
+      "rows": [
+        [
+          "Films/h.mkv",
+          "conflict",
+          "t2",
+          "ok",
+          40
+        ],
+        [
+          "Films/h.mkv",
+          "conflict",
+          "t3",
+          "ok",
+          14
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), size FROM trash ORDER BY 1, 2, 3",
+      "rows": [
+        [
+          "t1",
+          "Films/h.mkv",
+          6
+        ],
+        [
+          "t1",
+          "Films/h.mkv",
+          10
+        ],
+        [
+          "t2",
+          "Films/g.mkv",
+          6
+        ]
+      ]
+    }
+  ]
+}

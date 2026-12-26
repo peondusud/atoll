@@ -141,3 +141,86 @@ func TestACopyAtANameFacesTheFileThatCameThereOnceTheOneRenamedAwayFollowed(t *t
 		})
 	}
 }
+
+func TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile(t *testing.T) {
+	type op struct {
+		kind, disk, from, to, key, state string
+		folder, taken                    bool
+		presented                        any
+	}
+	away := op{kind: "rename", disk: "t2", from: "A/h.mkv", to: "A/g", key: "1"}
+	again := op{kind: "replace", disk: "t1", from: "A/h.mkv.save", to: "A/h.mkv", key: "9", presented: 0}
+	unlink := op{kind: "unlink", disk: "t1", from: "A/h.mkv", key: "8"}
+	put := op{kind: "rename", disk: "t1", from: "A/h.mkv.save", to: "A/h.mkv", key: "9"}
+	folder := op{kind: "rename", disk: "t2", from: "A", to: "C", folder: true}
+	for name, c := range map[string]struct {
+		ops     []op
+		deleted bool
+		wait    bool
+	}{
+		"saved twice":                              {[]op{away, again}, false, true},
+		"saved, deleted, saved":                    {[]op{away, unlink, put}, false, true},
+		"its folder renamed away":                  {[]op{folder, again}, false, true},
+		"saved twice, no rename of the view":       {[]op{again}, false, false},
+		"saved over it, then renamed away":         {[]op{again, away}, false, true},
+		"brought back, then saved over":            {[]op{away, {kind: "rename", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1"}, again}, false, false},
+		"brought back by a replacement":            {[]op{away, {kind: "replace", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1", presented: 0}, again}, false, false},
+		"presented there since":                    {[]op{away, {kind: "replace", disk: "t3", from: "A/x", to: "A/h.mkv", key: "5", presented: 1}, again}, false, false},
+		"another one brought there":                {[]op{away, {kind: "rename", disk: "t2", from: "A/x", to: "A/h.mkv", key: "7"}, again}, false, true},
+		"its inode on another disk brought there":  {[]op{away, {kind: "rename", disk: "t3", from: "A/x", to: "A/h.mkv", key: "1"}, again}, false, true},
+		"brought elsewhere":                        {[]op{away, {kind: "rename", disk: "t2", from: "A/g", to: "A/i", key: "1"}, again}, false, true},
+		"brought back before it was renamed away":  {[]op{{kind: "rename", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1"}, away, again}, false, true},
+		"to bring back, only planned":              {[]op{away, {kind: "rename", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1", state: "planned"}, again}, false, true},
+		"brought back, taken in":                   {[]op{away, {kind: "rename", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1", taken: true}, again}, false, true},
+		"linked back":                              {[]op{away, {kind: "link", disk: "t2", from: "A/g", to: "A/h.mkv", key: "1"}, again}, false, true},
+		"its folder brought back":                  {[]op{folder, {kind: "rename", disk: "t2", from: "C", to: "A", folder: true}, again}, false, false},
+		"a folder whose name begins its own":       {[]op{folder, {kind: "rename", disk: "t2", from: "C", to: "A/h", folder: true}, again}, false, true},
+		"its rename taken in":                      {[]op{{kind: "rename", disk: "t2", from: "A/h.mkv", to: "A/g", key: "1", taken: true}, again}, false, false},
+		"its deletion decided, the view elsewhere": {[]op{away}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _ := newPool(t)
+			ctx := t.Context()
+			if err := SyncDisks(ctx, db, []Disk{oneDisk("t1", "u1", 0), oneDisk("t2", "u2", 1), oneDisk("t3", "u3", 2)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := WriteWalk(ctx, db, "t2", 1, &Walk{Copies: []NewCopy{
+				{Path: "A/h.mkv", Size: 4, FileKey: "1", Nlink: 1, Mode: 0o644}, {Path: "A/x", Size: 5, FileKey: "7", Nlink: 1, Mode: 0o644}}}); err != nil {
+				t.Fatal(err)
+			}
+			if c.deleted {
+				exec(t, db, "INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state, reason) VALUES ('trash', 1, 't2', 't2', 'queued', 'deleted')")
+			}
+			for i, o := range c.ops {
+				var key, opID, taken, to any
+				if !o.folder {
+					key = o.key
+				}
+				if o.to != "" {
+					to = []byte(o.to)
+				}
+				if o.kind == "replace" || o.kind == "unlink" {
+					opID = int64(i + 100)
+					exec(t, db, `INSERT INTO ops(id, disk_id, kind, path, file_key, started_ns, state) VALUES (?, ?, 'trash', ?, '3', 5, 'done')`, opID, o.disk, []byte("A/h.mkv"))
+				}
+				if o.taken {
+					taken = int64(9)
+				}
+				state := o.state
+				if state == "" {
+					state = "done"
+				}
+				exec(t, db, `INSERT INTO view_ops(kind, disk_id, lpath, lpath2, folder, file_key, op_id, state, at_ns, taken_ns, presented_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					o.kind, o.disk, []byte(o.from), to, o.folder, key, opID, state, int64(i+2), taken, o.presented)
+			}
+			written, err := WriteWalk(ctx, db, "t1", 10, &Walk{Copies: []NewCopy{{Path: "A/h.mkv", Size: 7, FileKey: "9", Nlink: 1, Mode: 0o644}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := countOf(t, db, "SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST('A/h.mkv' AS BLOB) AND c.disk_id = 't1'")
+			if c.wait != slices.Equal(written.NoRow, []string{"A/h.mkv"}) || c.wait != (held == 0) {
+				t.Errorf("no row %q, %d copies on t1: want it to wait %v", written.NoRow, held, c.wait)
+			}
+		})
+	}
+}

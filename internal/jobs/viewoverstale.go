@@ -126,6 +126,11 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 			if err != nil {
 				return nil, err
 			}
+			if !left && v.Presented.Valid && v.Presented.Int64 != k.FileID {
+				if left, err = catalog.ViewTookAway(ctx, p.db, v.ID, v.Path2, k.FileID); err != nil {
+					return nil, fmt.Errorf("catalog: %w", err)
+				}
+			}
 			if !left {
 				if out == nil {
 					out = map[int64]int64{}
@@ -233,8 +238,10 @@ func (p *pass) savedSince(ctx context.Context, disk string, names []watch.Named)
 		if f == nil || !p.replacedFile(v, f.ID, f.Path) {
 			continue
 		}
-		// Saved again there: what took its place is no copy of a file the catalog knows by its inode.
-		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey && p.keyFiles[disk+"\x00"+w.FileKey] == 0 {
+		// Saved again there: what took its place is no copy of a file the catalog knows by its inode. Or another file was
+		// renamed there, as the journal of the save that replaced that one says (flaw 186).
+		if w := &open[i+1+at]; w.Kind == catalog.ViewReplace && sentToTrash(w) == v.FileKey &&
+			(p.keyFiles[disk+"\x00"+w.FileKey] == 0 || w.Presented.Int64 != 0 && w.Presented.Int64 != f.ID) {
 			continue
 		}
 		decided, err := catalog.GoneSince(ctx, p.db, disk, f.ID, v.AtNS)
@@ -318,7 +325,8 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 // renamed, no pass having taken that in; or it is behind, its file having followed a rename from another disk. Before, it
 // read as the copy replaced: a film put at the old name of one deleted through the view took the name the folder's
 // rename had given that one, on every disk. What is put at the very name a file was deleted from is that file made
-// again, its next version.
+// again, its next version; but not where the view replaced its version there, then renamed the one it put away from that
+// name: the copy the replacement sent to the trash is gone, and what is at the name since is another file (flaw 185).
 func (p *pass) goneThenTaken(ctx context.Context) error {
 	open := standingOps(p.viewOps, p.replacements)
 	for i := range open {
@@ -332,7 +340,14 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 		}
 		for _, k := range known {
 			s := watch.SeenOf(p.seen[disk], k.FileID)
-			if k.Path == open[i].Path2OrPath() || s == nil || s.Verdict != solver.VerdictReplaced || !p.goneFromItsPath(k.FileID, k.FilePath, disk, key) {
+			if s == nil || s.Verdict != solver.VerdictReplaced {
+				continue
+			}
+			if k.Path == open[i].Path2OrPath() {
+				if !carriedAwaySince(open, i) {
+					continue
+				}
+			} else if !p.goneFromItsPath(k.FileID, k.FilePath, disk, key) {
 				continue
 			}
 			if p.takenSince == nil {
@@ -347,10 +362,24 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 	return nil
 }
 
+func carriedAwaySince(open []catalog.ViewOp, i int) bool {
+	v, at := &open[i], open[i].Path2
+	if v.Kind != catalog.ViewReplace || v.Folder || v.FileKey == "" {
+		return false
+	}
+	for j := i + 1; j < len(open); j++ {
+		u := &open[j]
+		if to, ok := carriedBy(u, at, v.Disk); ok && u.State == catalog.OpDone && (u.Folder || u.FileKey == v.FileKey) {
+			at = to
+		}
+	}
+	return at != v.Path2
+}
+
 // readsGone has a copy a look read otherwise read as gone, what is at its place, if anything, being a file of its own,
 // which no row holds. Its file is decided in this pass, though no look found another copy of it moved or gone.
 func (p *pass) readsGone(ctx context.Context, disk string, s *watch.CopySeen, place string, taken bool) error {
-	s.Verdict = solver.VerdictGone
+	s.Verdict, s.Overwritten = solver.VerdictGone, false
 	if taken {
 		p.noRow[disk] = append(p.noRow[disk], place)
 	}

@@ -19,9 +19,10 @@
    (solver.VerdictOf, ops.Disk.OwnFiles). Another starts a clock (gone_ns), due after deletes.debounce; while a clock is
    not due, nothing is decided (solver.mustWait). Then, with every copy left there and a peer, made by Atoll, or
    verified, as every copy that went was, and first seen no later than what went, or stale, when a copy that went was
-   not (flaw 61 of README.md, fixed with the maintainer's remedy of 2026-12-08, stale-goes), the file is deleted
+   not (flaw 61 of README.md, fixed with the maintainer's remedy of 2026-12-08, stale-goes), the file is deleted, unless
+   every copy that went was stale, an older version (flaw 175, the maintainer's remedy of 2026-12-25)
    (solver.isDeletion): the rows that went dropped, every other copy given a trash job; with a copy left changed, or
-   not a peer, the file is kept, the rows that went dropped, and, when every copy left came after what went or none is
+   not a peer, the file is kept, the rows that went dropped, and, when every copy left came after what went, one of them not stale, or none is
    verified, the file's hash with them, every copy unverified (solver.decideRest, catalog.applyFile). A file with no
    hash is read whole in maintenance.window (watch.hashFile). A trash job checks, right before it moves a copy, that
    the name holds the object the copy's row records, with what the row records of it, and that its file is in no
@@ -247,14 +248,15 @@ PassStart(rescan) ==
            due == gone # {} /\ \A d \in gone : seen[d].clk = "due"
            early == IF gone = {} THEN 0 ELSE Min({seen[g].fs : g \in gone})
            allVf == \A g \in gone : seen[g].vf
-           \* what went held the current version: a stale copy left goes with it (stale-goes)
+           \* what went held the current version: a stale copy left goes with it (stale-goes), and with stale copies alone
+           \* gone no copy left does, nor the hash (flaw 175, "a conflict too")
            cur == \E g \in gone : ~seen[g].old
-           peer(d) == seen[d].by = "atoll" \/ (seen[d].vf /\ allVf /\ seen[d].fs <= early) \/ (seen[d].old /\ cur)
-           del == due /\ left # {} /\ ~conf /\ \A d \in left : seen[d].st = "ok" /\ peer(d)
+           peer(d) == seen[d].by = "atoll" \/ (seen[d].vf /\ allVf /\ seen[d].fs <= early) \/ seen[d].old
+           del == due /\ cur /\ left # {} /\ ~conf /\ \A d \in left : seen[d].st = "ok" /\ peer(d)
            \* kept, the rows that went dropped: the hash goes with them when every copy left came after them, or none
            \* is verified, and every copy left loses verified_ns
            drop == /\ due /\ left # {} /\ ~del
-                   /\ (\A d \in left : seen[d].fs > early) \/ (\A d \in left : ~seen[d].vf)
+                   /\ (cur /\ \A d \in left : seen[d].fs > early) \/ (\A d \in left : ~seen[d].vf)
        IN /\ cc' = [d \in Disks |-> IF due /\ d \in gone THEN NoRow
                                     ELSE IF drop THEN [seen[d] EXCEPT !.vf = FALSE] ELSE seen[d]]
           /\ nohash' = (nohash \/ drop)

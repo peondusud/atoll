@@ -448,6 +448,14 @@ func (p *pass) missedViewOps(ctx context.Context, open []catalog.ViewOp) (held, 
 		if below {
 			held[v.ID] = true
 			byFiles[v.ID] = true
+			continue
+		}
+		decided, err := p.movesDecided(ctx, v)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !decided {
+			held[v.ID] = true
 		}
 	}
 	return held, byFiles, nil
@@ -880,6 +888,9 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 		}
 		if v.Kind == catalog.ViewReplace && v.OpDisk != "" && v.OpDisk != v.Disk && p.takenOut(v.OpDisk) {
 			places = append(places, at{v.OpDisk, v.Path2})
+		}
+		for _, disk := range slices.Sorted(maps.Keys(p.replacedLost[v.ID])) {
+			places = append(places, at{disk, v.Path2})
 		}
 		for _, pl := range places {
 			// And where the catalog still holds it below a folder the view renamed on that disk before (flaw 160).
@@ -1498,6 +1509,16 @@ func (p *pass) viewPathOf(f *catalog.FileRow) string {
 	return path
 }
 
+func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {
+	return p.viewPathOf(f) != f.Path && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		if c.OldPath != nil || p.takenOut(c.Disk) || p.verdictOf(f, &c).Verdict != solver.VerdictUnknown {
+			return false
+		}
+		trail := p.viewTrail(f.Path, c.Disk, 0)
+		return trail[len(trail)-1] != f.Path
+	})
+}
+
 func (p *pass) cameBy(f *catalog.FileRow) int {
 	for i := len(p.viewOps) - 1; i >= 0; i-- {
 		v := &p.viewOps[i]
@@ -1722,7 +1743,7 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) {
+		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -2333,11 +2354,43 @@ func (p *pass) folderUndone(ctx context.Context, v *catalog.ViewOp) (bool, error
 				return false, err
 			}
 			if decided {
+				if decided, err = p.movesDecided(ctx, v); err != nil {
+					return false, err
+				}
+			}
+			if decided {
 				return true, nil
 			}
 		}
 	}
 	return false, nil
+}
+
+func (p *pass) movesDecided(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	for i := range p.config.Disks {
+		disk := p.config.Disks[i].ID
+		if !v.HeldOn(disk) || p.failed(disk) {
+			continue
+		}
+		moved, err := catalog.MovedFrom(ctx, p.db, disk, v.Path)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		for _, id := range moved {
+			target, seen := p.lastSeenAt[broughtKey{id, disk}]
+			if !seen {
+				return false, nil
+			}
+			f, err := catalog.FileByID(ctx, p.db, id)
+			if err != nil {
+				return false, fmt.Errorf("catalog: %w", err)
+			}
+			if at := copyAt(f, disk); at >= 0 && p.viewMoved(f, &f.Copies[at], target) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 // keyedDecided says that no holder of a folder's rename of the view but disk holds the catalog's entry at the old
@@ -2503,4 +2556,12 @@ type viewNames struct {
 	folder bool
 	path   string
 	path2  string
+}
+
+func (p *pass) carriedUnread(v *catalog.ViewOp) bool {
+	if v.Kind != catalog.ViewReplace {
+		return false
+	}
+	trail := trailIn(p.viewNow, v.Path2, v.Disk, v.ID, false)
+	return len(trail) > 1 && slices.Contains(p.noRow[v.Disk], trail[len(trail)-1])
 }

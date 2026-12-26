@@ -894,6 +894,24 @@ func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) (
 	return readViewOps(ctx, db, viewOpsOnSinceSQL, disk, since)
 }
 
+const viewTookAwaySQL = `
+	SELECT v.lpath FROM view_ops v
+	WHERE v.id < ?1 AND v.state = 'done' AND v.folder = 0 AND v.kind IN ('rename', 'replace') AND (v.lpath = ?2 OR v.lpath2 = ?2)
+		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
+	ORDER BY v.id DESC LIMIT 1`
+
+func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {
+	var from []byte
+	err := db.QueryRowContext(ctx, viewTookAwaySQL, before, []byte(name), fileID).Scan(&from)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return string(from) == name, nil
+}
+
 func readViewOps(ctx context.Context, db *sql.DB, query string, args ...any) ([]ViewOp, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {

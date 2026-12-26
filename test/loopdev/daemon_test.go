@@ -31,7 +31,7 @@ func runDaemonEvery(t *testing.T, b *passBench, fstab string, every time.Duratio
 	if _, err := os.Stat(fstab); err == nil {
 		overFstab(t, fstab)
 	}
-	d := b.startDaemon(stage{CheckEvery: every.String()})
+	d := b.startDaemon(&stage{CheckEvery: every.String()})
 	return d.passes, d.end
 }
 

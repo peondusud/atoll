@@ -202,3 +202,56 @@ func TestAFileMadeAgainThroughTheViewOnADiskWithNoCopyIsThatFileMadeAgain(t *tes
 		})
 	}
 }
+
+func TestAFileSavedAgainWhereAnotherOnlyPassedIsThatFileMadeAgain(t *testing.T) {
+	const g, h = "Films/g.mkv", "Films/h.mkv"
+	for _, tc := range []struct {
+		name          string
+		decided, away bool
+	}{{"at once", false, false}, {"after a pass", true, false}, {"its disk unplugged", false, true}, {"its disk unplugged after a pass", true, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n", "t1", "t2", "t3")
+			for i := range 20 {
+				b.write("t1", fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
+			}
+			for _, id := range []string{"t2", "t3"} {
+				b.write(id, g, "film g")
+				b.write(id, h, "film h")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			b.realClock()
+			actThroughView(t, b, viewAct{g, h}, viewAct{h, g})
+			pastTick()
+			b.realClock()
+			if tc.decided {
+				b.pass()
+			}
+			if tc.away {
+				b.gone = map[string]bool{b.dirs["t2"]: true}
+			}
+			saveThroughView(t, b, "t1", h, "the new film h")
+			b.passesLater(3)
+			if got := b.readMedia("t3", h); got != "absent" {
+				t.Errorf("t3 holds %q at %s", got, h)
+			}
+			b.gone = nil
+			b.passesLater(4)
+			if got := b.text("SELECT group_concat(CAST(lpath AS TEXT) || ':' || state, ' ') FROM (SELECT lpath, state FROM files WHERE lpath < x'52' ORDER BY lpath)"); got != g+":unprotected "+h+":unprotected" {
+				t.Errorf("files %s", got)
+			}
+			if open := b.openViewOps(); len(open) != 0 {
+				t.Errorf("not taken in: %+v", open)
+			}
+			for _, id := range []string{"t1", "t2", "t3"} {
+				wantG, wantH := "film g", "absent"
+				if id == "t1" {
+					wantG, wantH = "absent", "the new film h"
+				}
+				if gotG, gotH := b.readMedia(id, g), b.readMedia(id, h); gotG != wantG || gotH != wantH {
+					t.Errorf("%s holds %q and %q, want %q and %q", id, gotG, gotH, wantG, wantH)
+				}
+			}
+		})
+	}
+}

@@ -28,7 +28,7 @@ const (
 var errNeedsFuse = errors.New("it needs FUSE")
 
 var errnos = map[string]syscall.Errno{
-	"EACCES": syscall.EACCES, "ECONNABORTED": syscall.ECONNABORTED, "EEXIST": syscall.EEXIST, "EINVAL": syscall.EINVAL, "EIO": syscall.EIO, "EISDIR": syscall.EISDIR,
+	"EACCES": syscall.EACCES, "EBUSY": syscall.EBUSY, "ECONNABORTED": syscall.ECONNABORTED, "EEXIST": syscall.EEXIST, "EINVAL": syscall.EINVAL, "EIO": syscall.EIO, "EISDIR": syscall.EISDIR,
 	"ENOENT": syscall.ENOENT, "ENOSPC": syscall.ENOSPC, "ENOTDIR": syscall.ENOTDIR, "ENOTEMPTY": syscall.ENOTEMPTY,
 	"EPERM": syscall.EPERM, "EROFS": syscall.EROFS, "EXDEV": syscall.EXDEV,
 }

@@ -789,13 +789,16 @@ WalkDone ==
 -----------------------------------------------------------------------------
 (* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone; a stale
    one when one of them was not, as a stale copy goes when its file is deleted (§15.4; flaw 61 of README.md, fixed with
-   the maintainer's remedy of 2026-12-08, stale-goes). *)
+   the maintainer's remedy of 2026-12-08, stale-goes), and none when every one of them was, an older version, as no
+   version since went with them (flaw 175, the maintainer's remedy of 2026-12-25, "a conflict too"). *)
 
+HeldCurrent(f, G) == \E g \in G : crow[f][g].st # "stale"
 Peer(f, e, G) ==
-    \/ crow[f][e].by = "atoll"
-    \/ /\ crow[f][e].verified
-       /\ \A g \in G : crow[f][g].verified /\ crow[f][e].seen <= crow[f][g].seen
-    \/ crow[f][e].st = "stale" /\ \E g \in G : crow[f][g].st # "stale"
+    /\ HeldCurrent(f, G)
+    /\ \/ crow[f][e].by = "atoll"
+       \/ /\ crow[f][e].verified
+          /\ \A g \in G : crow[f][g].verified /\ crow[f][e].seen <= crow[f][g].seen
+       \/ crow[f][e].st = "stale"
 (* A copy of f on g went through the view: a deletion of f the view journaled there, done, that no pass took in, sent it
    to the trash, and it held the current version, as no modification made it stale since. Of a file so deleted, a copy
    left needs no peer, when the catalog knew it as the view journaled that deletion, and it is not set aside: the journal
@@ -824,7 +827,7 @@ DecideFile ==
                        /\ \A e \in L : look[f][e] = NoLook
                                          /\ (Peer(f, e, G) \/ DeletedWith(f, e, G))
            minSeen == Min({crow[f][g].seen : g \in G \cup O})
-           dropHash == (\A e \in L : crow[f][e].seen > minSeen) \/ (\A e \in L : ~crow[f][e].verified)
+           dropHash == (HeldCurrent(f, G \cup O) /\ \A e \in L : crow[f][e].seen > minSeen) \/ (\A e \in L : ~crow[f][e].verified)
        IN /\ cfile[f].on /\ G \cup O # {}
           \* §14.1, §15.12: a file waits while a job of it is running, as §15.4 has its modifications wait (flaw 2 of
           \* README.md, fixed).

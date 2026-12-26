@@ -1,0 +1,567 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12",
+  "description": "A film moved directly onto the copy of another on a disk away, while that one is changed on another disk and copied to a third: it replaced the older version alone. Once the disk is back, the version changed since stays, in conflict with the film that moved.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Films/h",
+          "text": "film h"
+        },
+        {
+          "path": "media/Films/x",
+          "text": "film x"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Films/h",
+          "text": "film h"
+        },
+        {
+          "path": "media/Films/x",
+          "text": "film x"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Films/h",
+          "text": "film h"
+        },
+        {
+          "path": "media/Films/x",
+          "text": "film x"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[defaults]\nsettle = \"0s\"\nreplicas = 2\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "tick"
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/Films/x",
+      "text": "the film x, changed"
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/Films/h",
+      "to": "media/Films/x"
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "missing",
+            "reason": "not-mounted",
+            "message": "nothing is mounted at that path",
+            "walked": false
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "Films/x",
+            "decision": "modified"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t1",
+            "kind": "trash",
+            "path": "Films/x",
+            "reason": "overwritten",
+            "outcome": "disk-unavailable"
+          },
+          {
+            "disk": "t3",
+            "kind": "trash",
+            "path": "Films/x",
+            "reason": "overwritten",
+            "outcome": "trashed"
+          },
+          {
+            "disk": "t3",
+            "kind": "replicate",
+            "path": "Films/x",
+            "source": "t2",
+            "outcome": "replicated"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": "2030-01-02T00:00:00.000000001Z"
+      },
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "30s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "missing",
+            "reason": "not-mounted",
+            "message": "nothing is mounted at that path",
+            "walked": false
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [
+          {
+            "disk": "t1",
+            "kind": "trash",
+            "path": "Films/x",
+            "reason": "overwritten",
+            "outcome": "disk-unavailable"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": "2030-01-02T00:00:00.000000001Z"
+      },
+      "exit": 4
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [
+          {
+            "disk": "t1",
+            "kind": "trash",
+            "path": "Films/x",
+            "reason": "overwritten",
+            "outcome": "changed"
+          }
+        ],
+        "guards": [],
+        "waiting": 2,
+        "next_due": "2030-01-01T00:03:00.000000000Z"
+      }
+    },
+    {
+      "do": "advance",
+      "by": "30s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "Films/h",
+            "decision": "deleted"
+          }
+        ],
+        "operations": [
+          {
+            "disk": "t2",
+            "kind": "trash",
+            "path": "Films/h",
+            "reason": "deleted",
+            "outcome": "trashed"
+          },
+          {
+            "disk": "t3",
+            "kind": "trash",
+            "path": "Films/h",
+            "reason": "deleted",
+            "outcome": "trashed"
+          }
+        ],
+        "guards": [],
+        "waiting": 0,
+        "next_due": "2030-01-01T00:03:00.000000000Z"
+      }
+    },
+    {
+      "do": "advance",
+      "by": "30s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [
+          {
+            "path": "Films/h",
+            "decision": "gone"
+          },
+          {
+            "path": "Films/x",
+            "decision": "conflict"
+          }
+        ],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "advance",
+      "by": "30s"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle",
+        "--json"
+      ],
+      "stdout_json": {
+        "dry_run": false,
+        "disks": [
+          {
+            "id": "t1",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t2",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          },
+          {
+            "id": "t3",
+            "state": "online",
+            "reason": null,
+            "message": null,
+            "walked": true
+          }
+        ],
+        "decisions": [],
+        "operations": [],
+        "guards": [],
+        "waiting": 0,
+        "next_due": null
+      }
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.state, CAST(c.old_lpath AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id ORDER BY f.lpath, c.disk_id",
+      "rows": [
+        [
+          "Films/x",
+          "conflict",
+          "t1",
+          "ok",
+          null
+        ],
+        [
+          "Films/x",
+          "conflict",
+          "t2",
+          "ok",
+          null
+        ],
+        [
+          "Films/x",
+          "conflict",
+          "t3",
+          "ok",
+          null
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), size, reason FROM trash ORDER BY disk_id, lpath, size",
+      "rows": [
+        [
+          "t2",
+          "Films/h",
+          6,
+          "deleted"
+        ],
+        [
+          "t3",
+          "Films/h",
+          6,
+          "deleted"
+        ],
+        [
+          "t3",
+          "Films/x",
+          6,
+          "overwritten"
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t1",
+      "tree": [
+        {
+          "path": "media/Films/x",
+          "text": "film h"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/Films/x",
+          "text": "the film x, changed"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/*/Films/h",
+          "text": "film h"
+        }
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t3",
+      "tree": [
+        {
+          "path": "media/Films/x",
+          "text": "the film x, changed"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/*/Films/h",
+          "text": "film h"
+        },
+        {
+          "path": "Atoll/trash/2030-01-01/*/Films/x",
+          "text": "film x"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    }
+  ]
+}

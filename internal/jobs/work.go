@@ -1358,6 +1358,10 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 	if p.followedElsewhere(f, c, job.ThroughView) {
 		return nil
 	}
+	if job.Reason == reasonDeleted && p.viewUnderWayAt(d.ID, c.Place(f)) {
+		p.waits = true
+		return nil
+	}
 	// Before the move, and once it found something else at the copy's place.
 	if forgot, err := p.forgetSentByView(ctx, d, job, f, c); err != nil || forgot {
 		return err
@@ -1377,6 +1381,10 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
 	p.gaveToAWait(job.FileID, outcome)
 	return nil
+}
+
+func (p *pass) viewUnderWayAt(disk, place string) bool {
+	return slices.ContainsFunc(p.viewPlannedOn(disk), func(name string) bool { return isAtOrBelow(place, name) })
 }
 
 func (p *pass) followedElsewhere(f *catalog.FileRow, c *catalog.CopyRow, throughView bool) bool {
@@ -1700,6 +1708,9 @@ func (p *pass) planDecided(ctx context.Context, d *solver.PropDecision, f *catal
 				src = a.Disk
 			}
 			outcome := p.trashOutcome(src)
+			if outcome != OutcomeHeld && change.Reason == reasonDeleted && p.viewUnderWayAt(a.Disk, c.Place(f)) {
+				continue
+			}
 			if outcome == OutcomeToTrash && !isAsItsRow(p.verdictOf(f, c)) {
 				outcome = trash.OutcomeChanged
 			}
@@ -1874,7 +1885,7 @@ func (p *pass) queuedTrashes(ctx context.Context, d *config.Disk, writable bool)
 		outcome := p.trashOutcome(job.Src)
 		if outcome != OutcomeHeld {
 			stands, err := p.jobStands(ctx, d, job, f, c)
-			if stands && p.followedElsewhere(f, c, job.ThroughView) {
+			if stands && (p.followedElsewhere(f, c, job.ThroughView) || job.Reason == reasonDeleted && p.viewUnderWayAt(d.ID, c.Place(f))) {
 				continue
 			}
 			switch {

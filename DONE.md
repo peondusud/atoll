@@ -2,14 +2,151 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 178 to 183 and 185 to 188, 2026-12-26
+
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Seven more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183 and 185 to 188; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 373, to confirm.
+
+- **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
+- **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
+- **Flaw 180, one copy for a day**: a save through the view over a version made on a disk then taken out of the pool. It is replicated at the next pass now.
+- **Flaw 181, a needless conflict**, found by the 12,800 scenarios after those (seed 649550), a regression of `dc30ae61`, never in `main`: a film deleted through the view, another renamed to its name, then that name saved. The save is the file made again now.
+- **Flaw 182, another needless conflict**, found by playing every sequence of three acts through the view (a test of the scratchpad), a regression of `dc30ae61` too, never in `main`: a film renamed over another through the view, then both names saved. The save at the name of the film replaced waits until that one went, as the rule was written.
+- **Flaw 183, a film sent to the trash**, found by the next 12,800 scenarios (seed 664234), in `main` too: a film renamed through the view, two others renamed to its old name in turn, the disk of the first rename unplugged before a pass. The film keeps its new name now.
+- **Flaw 185, a needless conflict**, found by playing sequences of four acts, in `main` too: a film saved through the view, a pass, the film renamed, then another saved at its old name. The new film was carried under the film's new name. They are two films now.
+- **Flaw 186, a copy counted that is nowhere**, until the next pass, in `main` too: a film saved, another renamed over it, that name saved again and renamed. The files were right.
+- **Flaw 187, a film in the trash**, in `main` too: a film renamed through the view, its old name saved twice, then the film renamed back, with the disk of the last save unplugged. It stays, and gets its replica again.
+- **Flaw 188, a film deleted that came back**, in `v0.1.1` too: a film saved, a pass, then renamed and deleted, with the disk of the save unplugged. It stays deleted.
+- **Every sequence of three acts through the view** (delete, save on each disk, rename) on two films, four layouts, 6,000 sequences: all end as the view's user left them; so do 4,500 with a disk unplugged after, and 4,432 on three films, a disk unplugged or not. Of four acts, 9,362 sequences taken evenly end right too, with flaw 185 fixed. A test of the scratchpad, not in the repository.
+- **Tests**: `internal/jobs/viewafterrename_test.go`, and eight scenarios, `view-film-renamed-back-over-saves.json`, `view-film-saved-renamed-deleted-disk-away.json`, `view-film-saved-renamed-then-another.json`, `view-new-film-saved-twice-at-old-name.json`, `view-film-takes-name-another-left.json`, `view-save-over-film-at-deleted-name.json`, `view-saves-at-both-names-of-renamed-film.json` and `view-film-renamed-others-at-old-name.json`. Each failed on the code before.
+
+## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
+
+`TestDaemonSoak` on `5426a204`, whose code is that of pull request #46's head, with the program as shipped, in qemu without KVM on Debian 13's Linux 6.12.122, `SOAK=8h SOAK_FILES=200000`, from 01:01 to 09:11 UTC. It passed. Its log is `bin/soak7/soak.log`.
+
+- **The first pass** took 7 min 0 s, where the soak before had taken 45 min 17 s and the one of 2026-12-18 7 min 6 s: the regression below is gone.
+- **No fault**: 413 passes after the first, none held nor partial, no error, and the same three warnings, expected.
+- **Memory**: the least resident of each tenth between 41.3 and 42.6 MiB, with no growth, 13 to 16 open files and 17 threads; a peak of 168.8 to 170.7 MiB in each tenth, and 178.2 MiB in the first pass, the most the process held, 12.5 MiB under the 200 MB. The catalog grew from 83.0 to 109.9 MiB, about 3.4 MiB an hour, as before.
+- **The passes**: 25.8 s at the median, 216 s at most. They were slow until 04:08 UTC, then steady, 27 s at most for the five hours left. The soak before had slowed from 01:14 to 04:12 UTC: the same hours of the night, 18 hours into that run and at the start of this one, so that the machine it runs on is the likely cause, not how long the daemon has run.
+
+## The view's deletion in the TLA+ model, 2026-12-25
+
+`ViewNames.tla` deletes a film through the view now, as `writer.Unlink` does, beside the folders' and the films' renames, the replacements and the disks lost: eleven instances, `ViewUnlink*`, each checking that a film deleted is on no disk (`conformance/models/README.md`, The view's deletion). Every trace TLC found on the way was played on the code, which followed none: the model was corrected where it differed, and the 166 instances of the module, those run by hand and those with the gate included, were run on its final form: each gives what it expects. The orders of a deletion through the view were played again on the code of `5426a204`: none leaves the film on a disk. The CI refused the eleven instances at first, as they had the gate and did not check its invariant, `BehindTheGate`: they check it now, and it holds in each.
+
+## The .md files gone over, 2026-12-26
+
+Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1. `CLAUDE.md` is mended in five places on the maintainer's word (about 00:05 UTC): no comment in new code, the files of both releases never written again, the 22 models, the four weekly workflows, and the loop-device tests driven through the binary alone.
+
+## The maintainer's answers of 2026-12-26
+
+- **About 12:44 UTC**, flaw 184, a symbolic link renamed over a file just saved: "the last replaces", with flaw 177, after `v0.1.2`; a limit of `specs.md` §21.2 until then.
+- **About 11:35 UTC**, no other soak before `v0.1.2`: that of the night stands, the fixes since acting only after something done through Atoll's own view, which the soak never uses; pull request #46 to merge once its CI is green on its last commit; and the register's lines 365 to 367 confirmed in a block (`git show 04209aad:CONFIRM.md`), the question telling each.
+- **About 00:07 UTC**, a rename still to make on a disk `failed` leaves the report of a pass, to build after `v0.1.2` (TODO.md).
+- **About 00:05 UTC**, `CLAUDE.md` mended in the five places above.
+
+## The maintainer's answers of 2026-12-25
+
+- **About 22:48 UTC**, the register's lines 362 to 364 confirmed in a block (`git show b250a12b:CONFIRM.md`), the question telling each.
+- **About 22:18 UTC**, flaw 177, "the last replaces", to build after `v0.1.2`, a limit until then; confirmed at about 22:46 UTC, once told that the view may present the older film and that any moment of a pass can give it.
+- **About 21:38 UTC**, flaw 176, "from where it is", built before `v0.1.2`, and the register's lines 360 and 361 confirmed in a block (`git show 606913d0:CONFIRM.md`), the question telling each.
+- **About 18:14 UTC**, observation 37, "busy": while the disk of the copy the view presents has yet to make a folder's rename, or lost that copy to a direct deletion since the last pass, `rm` and `mv` through the view answer `EBUSY`, no longer that the film does not exist, which `rm -f` took for a success (`conformance/models/README.md`; line 360 of `CONFIRM.md`).
+- **About 18:13 UTC**, the register's lines 352 to 359 confirmed in a block (`git show ba78a84f:CONFIRM.md`), the question telling each: gaps of the remedies of flaws 107, 117, 149 and 164, a regression never released, and details of the remedies of flaws 174 and 175.
+- **About 14:21 UTC**, flaw 175, "a conflict too", and what is left of observation 25 after flaw 174 kept a limit.
+- **About 13:49 UTC**, flaw 174, "undo the loop", and a soak of 8 h before `v0.1.2`, on its final code.
+
+## Flaw 176, and a save that waited for a film lost with its disk, 2026-12-25
+
+`conformance/models/README.md`, flaw 176 and the section after it.
+
+- **Flaw 176**, "from where it is", the maintainer's remedy: an older copy left where the view's renames put it goes to the trash from there, and the film that takes its name takes it. Before, the two ended in conflict. Three vectors of `propagation.json`, and `internal/jobs/viewundonewaits_test.go`.
+- **A save with no replica for good** (line 363 of `CONFIRM.md`), found by the random test, seed 590664, never released: a film's one disk is taken out of the pool after the view renamed the film onto a name, and that name is saved again. The save waited for a film no disk holds any more. It has its row and its replicas now. `internal/jobs/viewlostsave_test.go`, and the scenario `view-save-over-lost-film.json`.
+- **12,800 more scenarios**, seeds 588000 to 600799: those two failures, seeds 590276 and 590664. The first is flaw 177, to build after `v0.1.2`: a conflict, nothing lost. 12,800 more, 600800 to 613599: 613388 alone, the same flaw; and 12,800 on the final code, 613600 to 626399: 617644 alone, the same flaw again.
+
+## A film renamed over another below a folder made again, 2026-12-25
+
+Found by TLC, `ViewNewFileKept`, on the form of `ViewNames.tla` to come, then played on the code: a gap of `specs.md` §21.2, line 361 of `CONFIRM.md`.
+
+- **What happened**: through the view, a folder is renamed, then a film in it renamed over another; before a pass takes that in, a file is written directly at the old name of either, in a folder made again there. The passes took the folder's rename in as undone by that folder, while the film still waited for the name the other held. Its two copies then read as moved to two names by a user: the film ended at both on every disk, 40 of the 384 orders played. Nothing was lost.
+- **With a disk unplugged meanwhile**, 424 of 672 orders ended wrong: the same, and the film back at the name the view had renamed it from, on every disk, where the pass took its new name in while that disk was away, then the folder's rename before the move of its copy there.
+- **Now**: such a rename waits, as `specs.md` says, while a copy found moved from below its old name, on a disk that held the folder, is not decided (`movesDecided`, `internal/jobs/viewops.go`; `catalog.MovedFrom`), but on a disk failed or taken out of the pool. A copy a user moved directly holds nothing back (line 362 of `CONFIRM.md`; the first form, `606913d0`, waited for it too, and left such a rename open). None of the 384 orders leaves the film at two names, and the 6 of the 672 that still ended in a conflict were flaw 176, below.
+- **Tests**: `internal/jobs/viewundonewaits_test.go`, 24 orders, a disk lost or unplugged meanwhile, `internal/catalog/movedfrom_test.go`, and the scenario `view-folder-made-again-replaced-film.json`; each fails on the code before.
+
+## A film deleted below a folder a disk still had to rename, 2026-12-25
+
+Seed 565718 of the random test of the passes, a gap of flaw 164's remedy, "the deletion stands", in v0.1.1 too (`conformance/models/README.md`, flaw 164). The rename of a folder through the view fails on one disk, a film of it is then deleted through the view, and that disk is unplugged for one pass. Back, it takes the folder's rename, and in the same pass its copy of the film was looked for at the old name, not found, then read as moved: the film came back on every disk. That copy now goes to the trash from the folder's new name (`catalog.folderRows`; `internal/jobs/deletedbelow_test.go`, `TestAFoldersRenameTakesTheFilesDeletedBelowItWithIt`). Made directly on the disks, the same acts already ended so.
+
+A probe of `ViewNames.tla` showed a second form: the disk lost once it renamed the folder, before the view's journal said so, and back while that operation was still under way. The trash of a deleted film now waits for the view at those names, as a walk does (`jobs.pass.viewUnderWayAt`).
+
+`TestAReplacementThroughTheViewWithAFaultOnTheOtherDisk` failed once in some thousands of runs: it held that the view acts on the first disk, whose copy is the older, and the clock of Docker's machine under WSL steps back by up to 5 ms, several times a minute. It reads the disk from the view's journal now.
+
+## Flaws 174 and 175, 2026-12-25
+
+Both in v0.1.1, both fixed as the maintainer chose (`conformance/models/README.md`).
+
+- **Flaw 174, "undo the loop"**: films moved directly onto one another's names on different disks, one of them changed, each waited for a name another held, for good, the changed version in one copy alone while Atoll counted three. The film that waits for that name alone joins it first, in conflict, which frees its own for the other. Of the 8,952 ways to move three films so on three disks, 24 waited for good, 6 do: what is left of observation 25's limit, which the maintainer kept, specs.md §15.12 now saying that a changed version stays in one copy meanwhile.
+- **Flaw 175, "a conflict too"**: a film moved directly, on a disk unplugged, over the older version of another changed since on the other disks. At the disk's return, the new version went to the trash everywhere, with no conflict. It stays now, in conflict with the film that moved. Of 432 forms played, 148 sent a changed version to the trash so, none does.
+- **An older version deleted takes no newer one with it** (line 356 of `CONFIRM.md`), Atoll's own copies included. With it, a film saved anew while a disk was away, and deleted on that disk, no longer stays `degraded` with three good copies: the hash of the version since stays.
+- **Checked** with every test of `internal/jobs`, every scenario, and new random scenarios from seed 562400.
+
+## Three gaps around a save through the view, 2026-12-25
+
+Found by the random test of the passes, seeds 527600 and 528455, and by the reduction of the second. Fixed as the rules were written (`CONFIRM.md`, lines 353 to 355; `conformance/models/README.md`).
+
+- **A direct change went to the trash with no conflict**: the view renames a film onto another, then saves that name again on a third disk, while the film replaced was changed directly on a second one. The change now stays, in conflict with the save. A regression of this branch: v0.1.1 kept both. The film of seed 147677, moved away and back directly, is so in conflict with the save too, where it went to the trash.
+- **A save renamed, then its disk unplugged before a pass**: a false conflict at the disk's return, or two versions of the same size taken for one. The save is now the film's new version on every disk. In v0.1.1 too.
+- **A version replaced from another disk, then moved directly onto a third film's name**: its film waited for that name for good. It now joins that film, in conflict, both kept. In v0.1.1 too.
+
+## A film saved again where another only passed, 2026-12-25
+
+Found by the random test of the passes, seed 498443: a gap in flaw 107's remedy, fixed as the rule was written (`9f30c3de`; `CONFIRM.md`, line 352; `conformance/models/README.md`). In v0.1.1 too. It loses nothing.
+
+- **Before**: through the view, a film renamed onto another, then renamed back, then the other's name saved again on a disk that held no copy of it. The film replaced and the new file were in conflict, and the view's operations stayed open until the user resolved it.
+- **Now**: the new file is that film made again, as one deleted through the view then made again already was. The film replaced goes to the trash on the other disks, at once or when a disk unplugged comes back.
+- **Checked** with 12,800 random scenarios, from seed 498400 to 511199, none failing.
+
+## The mutants of `catalog` and `view`, 2026-12-24
+
+Measured whole again on the code of pull request #45. Every one that lived is killed or argued equivalent, and none showed a fault in Atoll (`077b661c`, `ce389aac`): what a walk makes of a copy new to its disk, the file a name presents, what carries a folder's rename back, where a part's file is, and the end of a move. The floors go up to 99/97 for `view` and 99/94 for `catalog` (`test/ci/gates.txt`).
+
+## The mutants of `cmd/atoll`, 2026-12-25
+
+Measured on `b140944c`, 6 workers, 2 h 15: 99.41 % and 94.44 %, 1,687 killed, 10 unnamed lived, 100 not covered. None showed a fault in Atoll (`d896710b`).
+
+- **Nine are killed**: a rebuild goes on past a disk that is away or failed, for the ids, the markers and the trash of the others; `balance` says where a copy goes; `repair` exits 3 with something to repair and 4 with something left. One is named: only the removal of a failed disk drops what is planned on it, whichever way its condition is written.
+- **The two looks at a daemon's process**, its arguments and its account, are one: no test could tell them apart without a process of another account, which a container may not look into.
+- **31 of the not covered are reached** by tests of the texts and of the arguments refused. The floor goes from 85/92 to 99/95 (`test/ci/gates.txt`).
+
+## A first pass ten times slower, found by the soak, 2026-12-25
+
+The soak below took 45 min 17 s for its first pass, where the one of 2026-12-18 had taken 7 min 6 s. A regression of the remedies of flaws 145, 149, 150 and 160, never released: `main` has it since pull request #44, `v0.1.1` does not.
+
+- **The cause**: for each copy new to its disk, a walk asked the journal of Atoll's own view up to four questions, whether the view had saved, deleted or renamed a file there, each prepared again by SQLite. A pool that has never used that view paid for it too: its journal is empty.
+- **The fix** (`internal/catalog/journalled.go`): a walk reads once the names and the inodes that journal holds, of the operations no pass took in, and asks its questions only about a copy at one of them. Each question needs such an operation to answer yes, so no answer changes. Two more statements, prepared for each copy already known on another disk, are prepared once.
+- **Measured**: 6,000 files on two disks, in folders, 5.2 s before, 0.46 s after, 0.51 s on the code of 2026-12-18. In qemu, 20,000 files on two disks, 331 s before, 44 to 50 s after, 40 to 41 s on the code of 2026-12-18.
+- **The tests**: `TestAWalkPreparesNoStatementForEachCopy` counts how often each statement is prepared, and failed before; `TestWhatAWalkReadsOfTheViewsJournal` holds which names it keeps. `TestDaemonSoak` gave the first pass 48 minutes on 200,000 files a disk, which let this one through: it gives 21 now.
+- **The passes after the first** did not slow down, though the soak's took longer than those of 2026-12-18: the program of that day and today's, under the same test at the same time on 20,000 files, took 9.3 to 10.5 s and 8.7 to 9.8 s a pass. The same program took 3 s a pass ten minutes earlier: the time of the machine's writes makes most of it.
+
+## The soak of 24 hours, 2026-12-24 to 2026-12-25 (specs.md §26)
+
+`TestDaemonSoak` on `466ce2be`, the last commit of pull request #45, in qemu without KVM on Debian 13's Linux 6.12.122, `SOAK=24h SOAK_FILES=200000`, from 2026-12-24 at 06:46 to 2026-12-25 at 07:33 UTC. It passed. Its log is `bin/soak6/soak.log`.
+
+- **No fault**: 1,365 passes after the first, none held nor partial, no error, and three warnings, expected: `smartctl` reads nothing of a loop device in the guest, twice, and the local API was off.
+- **Memory**: the least resident of each tenth between 42.0 and 43.2 MiB, with no growth, 13 to 16 open files and 17 threads; a peak of 170.0 to 171.0 MiB in each tenth, and 184.3 MiB in the first pass, the most the process held, 6.4 MiB under the 200 MB. The catalog grew from 83.4 to 165.5 MiB, about 3.4 MiB an hour, its events and its journal.
+- **The passes**: 26.6 s at the median, 359 s at most, 11.7 hours of passes in the 24. From 01:14 to 04:12 UTC on 2026-12-25 they took up to 359 s, each with more operations as more changes waited, 16 passes an hour for about 60. The daemon did nothing there it did not do at other hours; Windows began its nightly maintenance at 01:30, a likely cause, not proven.
+- **It ran the program's test build**, `atoll-staged`, not the one shipped, since the loop-device tests judge the binary (`0c0af759`): the same code, its disk calls wrapped to fail on demand. `TestDaemonSoak` starts the shipped one now.
+
 ## The maintainer's answers of 2026-12-24
 
+- **About 14:46 UTC**, the register's lines 349 to 351 confirmed in a block (`git show c888463f:CONFIRM.md`): the pass's own reading for a file moved to several names, a deletion through the view that stands while the disk it was made on is away, and a file saved, then renamed onto another through the view, which keeps that name.
+- **About 13:32 UTC**, pull request #45 is merged by Claude, its CI green on its last commit: `6b6387dd`.
 - **About 00:50 UTC**, flaw 173, "read first": a film moved on one disk onto the name another film's rename is still to take there waited, `path-taken`, hidden by Atoll's own view and with no replica, until a scrub or a full scan read the other's copy at that name. The pass reads it itself now, as for a new file made there (flaw 167), and the two are in conflict at the name two passes later, both kept (`conformance/models/README.md`).
 - **About 00:50 UTC**, the register's lines 345 to 348 confirmed in a block (`git show 19c74318:CONFIRM.md`): what wakes the daemon at the end of a missing disk's grace, whose a folder is once a backup of a disk is restored, the read of a film only renamed on the SSD cache, and a dry run outside `[replication].window`.
 - **About 00:23 UTC**, flaw 172, "read first", a loss: with the SSD cache on, a file edited on the cache with its size and times kept, then renamed before a pass, was purged from the cache at the end of its residency with nothing having read the edit, and the data disks held the version before. A copy leaves the cache only once it was read since it last changed: the pass reads it first, and another version makes a conflict, both kept. The rule of v0.1.1 is the same (`conformance/models/README.md`). Its details are line 347 of `CONFIRM.md`.
 - **About 00:11 UTC**, flaw 170, "theirs": a folder a user removed and made again at the name of one Atoll had made for a replica was still recorded as Atoll's, and went once Atoll had sent its last copy to the trash. It turns to its user's as soon as its inode or its creation time is no longer the one recorded. Found by the trial port of the daemon; the code of v0.1.1 is the same, no file lost (`conformance/models/README.md`). Its details are line 346 of `CONFIRM.md`.
 - **About 00:11 UTC**, flaw 171, "no hash": a copy edited in place, renamed, then deleted through the view before anything read it again went to the trash with the hash of the version before, and `atoll trash restore --to` refused the edit, `io-error`, as if it was damaged. Such a copy goes with no hash now. Found by the trial port too; the code of v0.1.1 is the same, nothing lost.
 - **2026-12-24, about 00:45 UTC**, phase 2c, item 4, done: the trial port of the daemon, written in Python from the documents alone, passes the 269 scenarios it is judged on, and reads 35 of the 91 vector files. It left 30 gaps, two contradictions and 19 sentences it had read past; it is thrown away, as meant. Four of the gaps were flaws of Atoll, 169 to 171, and 172 beside them, corrected above; one, a dry run that listed as `to-replicate` a copy the plan would queue for a file in `scheduled` mode outside `[replication].window`, and no longer once it was queued, is corrected here, line 348 of `CONFIRM.md`. For the others the code does what it should and specs.md did not say it, in its §9, §14.1, §15.6, §15.10 and §15.12, or a README of the conformance suite: each has its sentence now, read against the code first, which three times did not do what the port had guessed (an event exactly as old as the guard's window no longer counts; a `guard reject` drops the queued deletions whose `src_disk` is the disk answered for, and no other; a file's copy that goes to a name of its own keeps the file's `first_seen_ns`). Three scenarios say what none said: `daemon-scheduled-dry-run`, `daemon-guard-window-edge` and `daemon-rename-to-ignored-name`.
+- **2026-12-24, about 06:45 UTC**, the mutants of `view` and `catalog` measured on the pushed code: 98.88 % and 95.13 % for `view`, 99.05 % and 94.79 % for `catalog`. The 12 of `view` that lived unnamed are killed, and 38 that nothing reached, by `internal/view/fileat_test.go`; 24 of `catalog` are killed, by `internal/catalog/newcopies_test.go`, on what a walk makes of a copy new to its disk, and `boundsview_test.go`, on the journal of the view, and its two others are named. None showed a fault of Atoll. The gates go up, `view` from 98 and 94 to 99 and 97, `catalog` from 91 and 88 to 99 and 94. A mutant that loops for good took 13.5 GB and cut Docker's connection twice; the containers of a measure are capped here too, as the CI's are.
+- **2026-12-24, about 04:10 UTC**, two scenarios that passed at some hours of the day alone, no fault of Atoll: those of flaw 172 ran by the machine's clock while a transfer waits for `replication.window`, and passed between midnight and 4 in the morning UTC. They take a fixed clock and a window of their own; the 15 others that run by the machine's clock pass under 13 time zones, and `conformance/scenarios/README.md` says the rule.
+- **2026-12-24, about 02:50 UTC**, two tests of `internal/jobs` that held flaw 173's limit for the rule: the pass reads the holder at a name itself now, so the film moved there joins it in conflict where they had it wait. `TestACopyMovedOntoAnotherWaitsForAReadAlone` and `TestACopyBehindThatAnotherFileOverwroteLeavesItsDisk` say so; `internal/jobs/readholder_test.go` tells a holder that cannot be read, whose copy behind stays.
 - **2026-12-24, about 01:15 UTC**, two gaps of flaw 141's remedy, found by seeds 483074 and 483236 of the random test: a film the view deleted under a folder it had renamed came back in conflict when its disk went away before the pass that decides, and a film saved through the view, then renamed onto another, ended in conflict with the version it replaced and with the other film. Neither lost anything. The deletion stands now, and the save goes to the name (lines 350 and 351 of `CONFIRM.md`).
 - **2026-12-24, about 00:55 UTC**, phase 2c: seven scenarios of what a pass does that only vectors told, as the trial port showed: `daemon-delete-restore`, a copy that `deletes.direct = "restore"` makes again; `daemon-rivals`, `daemon-rivals-same`, `daemon-rival-joins-holder` and `daemon-new-file-joins-holder`, files that come to one name (flaws 98, 99, 167 and 173); `daemon-moved-to-two-names-taken` (flaw 127); and `daemon-replicate-no-room`, a copy with no room put back with a time of its own.
 - **2026-12-24, about 00:35 UTC**, a hang of the conformance runner, not of Atoll's own work: a scenario killed `atoll mount` as soon as its mount showed, while go-fuse, which opens a file of its own mount before it says it is ready, was still in that open, and while the runner renamed a file there: each waited for the other in the kernel, and only the FUSE connection's abort ended it. The runner's `serve` waits for `READY=1` now, as systemd does, and specs.md §21.2 says when `atoll mount` tells it, which it left out. The fifteen scenarios of the view pass six times in a row, at once.

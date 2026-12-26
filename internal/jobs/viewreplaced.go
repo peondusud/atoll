@@ -421,3 +421,9 @@ func (p *pass) replacedWaits(v *catalog.ViewOp) bool {
 		return l.waits && (l.name == v.Path || l.name == v.Path2)
 	})
 }
+
+func (p *pass) takenElsewhere(disk, fileKey, target string) bool {
+	return fileKey != "" && slices.ContainsFunc(p.replaced, func(l *viewVersion) bool {
+		return l.disk == disk && l.key == fileKey && l.name != target
+	})
+}

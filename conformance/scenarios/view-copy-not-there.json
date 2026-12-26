@@ -1,0 +1,207 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "A film the view lists, whose copy it presents was removed directly on its disk since the last pass: the view answers EBUSY to its deletion and to its rename, not that it does not exist, and journals neither. Once a pass has made that copy again, the deletion goes through.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \"restore\"\n[deletes.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "delete",
+      "disk": "t1",
+      "path": "media/Films/a.mkv"
+    },
+    {
+      "at": "pool",
+      "path": "Films/a.mkv",
+      "errno": "EBUSY",
+      "do": "delete"
+    },
+    {
+      "at": "pool",
+      "path": "Films/a.mkv",
+      "errno": "EBUSY",
+      "do": "rename",
+      "to": "Films/z.mkv"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "disk": "t2",
+      "tree": [
+        {
+          "path": "media/Films/a.mkv",
+          "text": "film a"
+        },
+        {
+          "path": "media/Films/b.mkv",
+          "text": "film b"
+        },
+        {
+          "path": "Atoll/tmp",
+          "kind": "dir"
+        }
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), group_concat(c.disk_id || ' ' || c.state, ', ') FROM files f JOIN (SELECT * FROM copies ORDER BY disk_id) c ON c.file_id = f.id GROUP BY f.id ORDER BY 1",
+      "rows": [
+        [
+          "Films/a.mkv",
+          "t1 ok, t2 ok"
+        ],
+        [
+          "Films/b.mkv",
+          "t1 ok, t2 ok"
+        ]
+      ]
+    },
+    {
+      "do": "delete",
+      "at": "pool",
+      "path": "Films/a.mkv"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/b.mkv",
+          "text": "film b"
+        }
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT) FROM files",
+      "rows": [
+        [
+          "Films/b.mkv"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT disk_id, CAST(lpath AS TEXT), reason FROM trash ORDER BY 1, 2",
+      "rows": [
+        [
+          "t1",
+          "Films/a.mkv",
+          "deleted"
+        ],
+        [
+          "t2",
+          "Films/a.mkv",
+          "deleted"
+        ]
+      ]
+    }
+  ]
+}

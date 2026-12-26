@@ -120,6 +120,43 @@ func TestAFoldersRenameMovesWhatIsBelowItAlone(t *testing.T) {
 	}
 }
 
+func TestAFoldersRenameTakesTheFilesDeletedBelowItWithIt(t *testing.T) {
+	for _, withJob := range []bool{true, false} {
+		b := newPropagationDB(t)
+		for i, name := range []string{"C/deleted", "C/new", "C/renamed", "C/gone", "C/moved", "C0", "B/low", "C/elsewhere"} {
+			b.file(i+2, name)
+			b.copyAt(i+2, "u1", "")
+		}
+		b.file(10, "C/two")
+		b.copyAt(10, "u1", "C/one")
+		b.copyAt(9, "u2", "")
+		b.exec("UPDATE copies SET gone_ns = 5, gone_kind = 'gone' WHERE file_id = 5")
+		b.exec("UPDATE copies SET gone_ns = 5, gone_kind = 'moved' WHERE file_id = 6")
+		for _, job := range []struct {
+			file         int
+			disk, reason string
+		}{{2, "u1", "deleted"}, {4, "u1", "renamed"}, {5, "u1", "deleted"}, {6, "u1", "deleted"}, {7, "u1", "deleted"}, {8, "u1", "deleted"}, {9, "u2", "deleted"}, {10, "u1", "deleted"}} {
+			b.exec("INSERT INTO jobs(kind, file_id, src_disk, dst_disk, state, reason) VALUES ('trash', ?, 'u2', ?, 'queued', ?)", job.file, job.disk, job.reason)
+		}
+		b.queueFolders("u1", "C>D")
+		op := b.op(50, OpRename, "C", "D")
+		job := int64(0)
+		if withJob {
+			job = int64(b.count("SELECT id FROM jobs WHERE kind = 'rename'"))
+		}
+		if err := FinishFolderRename(t.Context(), b.sql(), op, job); err != nil {
+			t.Fatal(err)
+		}
+		want := "2:D/deleted 10:D/one"
+		if !withJob {
+			want = "2:D/deleted 6:D/moved 9:D/elsewhere 10:D/one"
+		}
+		if got := b.text("SELECT group_concat(file_id || ':' || CAST(old_lpath AS TEXT), ' ') FROM (SELECT * FROM copies WHERE disk_id = 'u1' AND old_lpath IS NOT NULL ORDER BY file_id)"); got != want {
+			t.Errorf("job %v: %s, want %s", withJob, got, want)
+		}
+	}
+}
+
 func TestTheFilesBelowAFolderComeAPageAtATime(t *testing.T) {
 	b := newPropagationDB(t)
 	for i, name := range []string{"C", "C-/x", "C/a", "C/b/c", "C0"} {

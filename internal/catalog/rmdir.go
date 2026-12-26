@@ -99,6 +99,33 @@ const placedBelowSQL = `
 		OR EXISTS(SELECT 1 FROM entries WHERE disk_id = ?1 AND lpath >= ?2 AND lpath < ?3)
 		OR EXISTS(SELECT 1 FROM copies WHERE disk_id = ?1 AND gone_ns IS NOT NULL AND gone_kind IN ('moved', 'uncertain'))`
 
+func MovedFrom(ctx context.Context, db *sql.DB, disk, folder string) ([]int64, error) {
+	lo, hi := folderRange(folder)
+	rows, err := db.QueryContext(ctx, movedFromSQL, disk, lo, hi)
+	if err != nil {
+		return nil, fmt.Errorf("%q: %w", folder, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("%q: %w", folder, err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%q: %w", folder, err)
+	}
+	return ids, nil
+}
+
+const movedFromSQL = `
+	SELECT c.file_id FROM files f CROSS JOIN copies c ON c.file_id = f.id
+		WHERE c.disk_id = ?1 AND c.gone_kind = 'moved' AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3
+	UNION SELECT file_id FROM copies WHERE disk_id = ?1 AND gone_kind = 'moved' AND old_lpath >= ?2 AND old_lpath < ?3
+	ORDER BY 1`
+
 // BeginRmdir journals the removal of a folder Atoll made, with its event, before it runs.
 func BeginRmdir(ctx context.Context, db *sql.DB, disk, folder, fileKey string, nowNS int64) (*Op, error) {
 	op := &Op{Disk: disk, Kind: OpRmdir, Path: folder, FileKey: fileKey}

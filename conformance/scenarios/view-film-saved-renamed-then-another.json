@@ -1,0 +1,259 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Through the view, a film is saved on a disk that held no copy of it; a pass begins to follow; the film is then renamed, and a new film saved at its old name, on a disk that held the version replaced. They are two films, each with its replica, and in no conflict.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt1.txt",
+          "text": "kept in Films on t1"
+        },
+        {
+          "path": "media/Shows/kt1.txt",
+          "text": "kept in Shows on t1"
+        },
+        {
+          "path": "media/On1/k.txt",
+          "text": "kept in On1"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt2.txt",
+          "text": "kept in Films on t2"
+        },
+        {
+          "path": "media/Shows/kt2.txt",
+          "text": "kept in Shows on t2"
+        },
+        {
+          "path": "media/On2/k.txt",
+          "text": "kept in On2"
+        },
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+      "fs": "ext4",
+      "capacity": 300000000,
+      "tree": [
+        {
+          "path": "media/Films/kt3.txt",
+          "text": "kept in Films on t3"
+        },
+        {
+          "path": "media/Shows/kt3.txt",
+          "text": "kept in Shows on t3"
+        },
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[placement]\ncolocate = \"folder\"\n[[rule]]\nlabel = \"single\"\npath = \"On*/**\"\nreplicas = 0\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "On1/new.save",
+      "text": "the film h, saved again"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "On1/new.save",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "to": "Shows/h.mkv"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "On2/new.save",
+      "text": "a new film"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "On2/new.save",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT kind, disk_id, CAST(lpath AS TEXT), CAST(lpath2 AS TEXT) FROM view_ops ORDER BY id",
+      "rows": [
+        [
+          "create",
+          "t1",
+          "On1/new.save",
+          null
+        ],
+        [
+          "replace",
+          "t1",
+          "On1/new.save",
+          "Films/h.mkv"
+        ],
+        [
+          "rename",
+          "t1",
+          "Films/h.mkv",
+          "Shows/h.mkv"
+        ],
+        [
+          "create",
+          "t2",
+          "On2/new.save",
+          null
+        ],
+        [
+          "rename",
+          "t2",
+          "On2/new.save",
+          "Films/h.mkv"
+        ]
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, f.size, count(*) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE '%/h.mkv' AND c.state = 'ok' GROUP BY f.id ORDER BY 1",
+      "rows": [
+        [
+          "Films/h.mkv",
+          "ok",
+          10,
+          2
+        ],
+        [
+          "Shows/h.mkv",
+          "ok",
+          23,
+          2
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE state = 'done' AND taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

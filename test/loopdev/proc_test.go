@@ -254,11 +254,11 @@ type daemonProcess struct {
 	passes chan passSeen
 }
 
-func (b *passBench) startDaemon(s stage) *daemonProcess {
+func (b *passBench) startDaemon(s *stage) *daemonProcess {
 	b.t.Helper()
 	passes := make(chan passSeen, 1024)
 	var begun passSeen
-	p := b.startStaged(&s, func(line []byte) {
+	p := b.startStaged(s, func(line []byte) {
 		var l logLine
 		if json.Unmarshal(line, &l) != nil {
 			return
@@ -435,7 +435,7 @@ func (b *passBench) startWatched(s stage) *watchedDaemon {
 	at := l.Addr().String()
 	mustDo(b.t, l.Close())
 	b.configure(b.configText + fmt.Sprintf("[metrics]\nlisten = %q\n", at))
-	return &watchedDaemon{daemonProcess: b.startDaemon(s), url: "http://" + at + "/metrics"}
+	return &watchedDaemon{daemonProcess: b.startDaemon(&s), url: "http://" + at + "/metrics"}
 }
 
 func (d *watchedDaemon) metrics() string {

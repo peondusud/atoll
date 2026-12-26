@@ -26,6 +26,7 @@ type faults struct {
 	mu    sync.Mutex
 	left  int // steps before the one that fails; -1 for none
 	fired bool
+	asked map[string]int
 }
 
 func (f *faults) step() error {
@@ -47,6 +48,14 @@ func (f *faults) failAt(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.left, f.fired = n, false
+}
+
+func (f *faults) ask(query string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.asked != nil {
+		f.asked[query]++
+	}
 }
 
 func (f *faults) hasFired() bool {
@@ -99,6 +108,7 @@ func (c *faultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.
 }
 
 func (c *faultConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	c.f.ask(query)
 	if err := c.f.step(); err != nil {
 		return nil, err
 	}
@@ -110,6 +120,7 @@ func (c *faultConn) PrepareContext(ctx context.Context, query string) (driver.St
 }
 
 func (c *faultConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	c.f.ask(query)
 	if err := c.f.step(); err != nil {
 		return nil, err
 	}
@@ -117,6 +128,7 @@ func (c *faultConn) ExecContext(ctx context.Context, query string, args []driver
 }
 
 func (c *faultConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.f.ask(query)
 	if err := c.f.step(); err != nil {
 		return nil, err
 	}
