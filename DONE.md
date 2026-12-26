@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 178, 179 and 180, 2026-12-26
+
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. `conformance/models/README.md`, flaws 178, 179 and 180; lines 365 to 367 of `CONFIRM.md`, to confirm.
+
+- **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
+- **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
+- **Flaw 180, one copy for a day**: a save through the view over a version made on a disk then taken out of the pool. It is replicated at the next pass now.
+- **Tests**: `internal/jobs/viewafterrename_test.go`, and two scenarios, `view-new-film-saved-twice-at-old-name.json` and `view-film-takes-name-another-left.json`. Each failed on the code before.
+
 ## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
 
 `TestDaemonSoak` on `5426a204`, whose code is that of pull request #46's head, with the program as shipped, in qemu without KVM on Debian 13's Linux 6.12.122, `SOAK=8h SOAK_FILES=200000`, from 01:01 to 09:11 UTC. It passed. Its log is `bin/soak7/soak.log`.

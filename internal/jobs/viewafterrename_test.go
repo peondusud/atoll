@@ -1,0 +1,209 @@
+package jobs
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestAFilmTheViewRenamedKeepsItsNameWhateverIsSavedAtItsOldOne(t *testing.T) {
+	const film, to = "A/g.mkv", "F/g.mkv"
+	for _, form := range []string{"save save", "save pass save", "save delete save", "over save save", "save", "over save", "folder save save"} {
+		t.Run(form, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n\n[deletes]\ndirect = \"restore\"\n", "t1", "t2", "t3")
+			b.write("t2", film, "the film")
+			for _, id := range b.ids() {
+				b.write(id, "A/rest.txt", "the rest")
+				b.write(id, "F/rest.txt", "the rest")
+			}
+			over, folder := strings.HasPrefix(form, "over"), strings.HasPrefix(form, "folder")
+			if over {
+				b.write("t2", to, "the film before")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			b.realClock()
+			pastTick()
+			view, name, old := b.gatedView(), to, film
+			if folder {
+				name, old = "G/g.mkv", film
+				if err := view.Rename(t.Context(), "A", "G", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := b.gatedView().Mkdir(t.Context(), "A", 0o755, viewer); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := view.Rename(t.Context(), film, to, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			for _, step := range strings.Fields(form) {
+				switch step {
+				case "save":
+					saveThroughView(t, b, "t1", old, "a new file")
+				case "delete":
+					if err := b.gatedView().Unlink(t.Context(), old, viewer); err != nil {
+						t.Fatal(err)
+					}
+				case "pass":
+					b.gone[b.dirs["t2"]] = true
+					b.realClock()
+					b.pass()
+					delete(b.gone, b.dirs["t2"])
+				}
+				pastTick()
+			}
+			b.gone[b.dirs["t2"]] = true
+			b.realClock()
+			b.pass()
+			delete(b.gone, b.dirs["t2"])
+			b.passesLater(6)
+			b.oneFileAt(name, "the film")
+			b.oneFileAt(old, "a new file")
+			b.allTakenIn()
+		})
+	}
+}
+
+func TestAFilmRenamedToTheNameTheViewTookAnotherFromWaitsForItsDisk(t *testing.T) {
+	const first, to, second = "A/g.mkv", "B/m.mkv", "F/h.mkv"
+	for _, form := range []string{"away", "away then retired", "retired", "away, second on two disks"} {
+		t.Run(form, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 0\n", "t1", "t2", "t3")
+			b.write("t1", first, "the first film")
+			b.write("t3", first, "the first film")
+			b.write("t2", second, "the second film")
+			if form == "away, second on two disks" {
+				b.write("t3", second, "the second film")
+			}
+			for _, id := range b.ids() {
+				b.write(id, "A/rest.txt", "the rest")
+				b.write(id, "B/rest.txt", "the rest")
+				b.write(id, "F/rest.txt", "the rest")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			b.realClock()
+			pastTick()
+			for _, act := range [][2]string{{first, to}, {second, first}} {
+				if err := b.gatedView().Rename(t.Context(), act[0], act[1], false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+			}
+			if form != "retired" {
+				b.gone[b.dirs["t1"]] = true
+				b.passesLater(2)
+			}
+			delete(b.gone, b.dirs["t1"])
+			if strings.Contains(form, "retired") {
+				b.withoutDisk("t1")
+			}
+			b.passesLater(6)
+			b.oneFileAt(to, "the first film")
+			b.oneFileAt(first, "the second film")
+			for _, id := range b.ids() {
+				if got := b.readMedia(id, second); got != "absent" {
+					t.Errorf("%s still holds %q at %s", id, got, second)
+				}
+			}
+			b.allTakenIn()
+		})
+	}
+}
+
+func TestASaveOverAVersionTheViewMadeOnADiskThenRetiredIsReplicated(t *testing.T) {
+	const film, to, name = "A/g.mkv", "B/g.mkv", "A/g.mkv.save"
+	for _, form := range []string{"retired", "retired, deleted since", "there"} {
+		t.Run(form, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+			b.write("t1", film, "the film")
+			b.write("t2", film, "the film")
+			for _, id := range b.ids() {
+				b.write(id, "A/rest.txt", "the rest")
+				b.write(id, "B/rest.txt", "the rest")
+			}
+			b.scan(true)
+			b.passesLater(2)
+			b.realClock()
+			pastTick()
+			saveThroughView(t, b, "t3", film, "the film saved")
+			if err := b.gatedView().Rename(t.Context(), film, to, false, viewer); err != nil {
+				t.Fatal(err)
+			}
+			pastTick()
+			b.madeThroughView("t2", name, "a file saved")
+			b.realClock()
+			b.pass()
+			pastTick()
+			saveThroughView(t, b, "t1", name, "the file saved again")
+			if form == "retired, deleted since" {
+				if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+			}
+			if form != "there" {
+				b.withoutDisk("t2")
+			}
+			b.passesLater(8)
+			if form == "retired, deleted since" {
+				if got := b.readMedia("t1", name); got != "absent" {
+					t.Errorf("t1 holds %q at %s, deleted through the view", got, name)
+				}
+			} else if b.readMedia("t1", name) != "the file saved again" || b.readMedia("t3", name) != "the file saved again" && b.readMedia("t2", name) != "the file saved again" {
+				t.Errorf("the file saved again is not on two disks: %s", b.filesLine())
+			}
+			b.allTakenIn()
+		})
+	}
+}
+
+func (b *bench) madeThroughView(disk, name, text string) {
+	b.t.Helper()
+	for _, id := range b.ids() {
+		b.spaces[b.dirs[id]] = [2]int64{1 << 41, 1 << 39}
+	}
+	b.spaces[b.dirs[disk]] = [2]int64{1 << 41, 1 << 40}
+	b.realClock()
+	f, _, err := b.gatedView().Create(b.t.Context(), name, 0o644, viewer)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte(text), 0); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		b.t.Fatal(err)
+	}
+	pastTick()
+}
+
+func (b *bench) oneFileAt(name, text string) {
+	b.t.Helper()
+	held := 0
+	for _, id := range b.ids() {
+		switch got := b.readMedia(id, name); got {
+		case "absent":
+		case text:
+			held++
+		default:
+			b.t.Errorf("%s holds %q at %s, where the view's user left %q", id, got, name, text)
+		}
+	}
+	if held == 0 {
+		b.t.Errorf("no disk holds %q at %s: %s", text, name, b.filesLine())
+	}
+	if st := b.text("SELECT COALESCE(max(state), 'none') FROM files WHERE lpath = ?", []byte(name)); st == "none" || st == "conflict" {
+		b.t.Errorf("%s is %s: %s", name, st, b.filesLine())
+	}
+}
+
+func (b *bench) allTakenIn() {
+	b.t.Helper()
+	if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL AND state = ?", "done"); n != 0 {
+		b.t.Errorf("%d operations of the view not taken in", n)
+	}
+	if out := b.passesLater(1); len(out.Decisions)+len(out.Operations) != 0 {
+		b.t.Errorf("the passes do not come to rest: %v %v", out.Decisions, out.Operations)
+	}
+}

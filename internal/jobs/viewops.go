@@ -889,6 +889,9 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 		if v.Kind == catalog.ViewReplace && v.OpDisk != "" && v.OpDisk != v.Disk && p.takenOut(v.OpDisk) {
 			places = append(places, at{v.OpDisk, v.Path2})
 		}
+		for _, disk := range slices.Sorted(maps.Keys(p.replacedLost[v.ID])) {
+			places = append(places, at{disk, v.Path2})
+		}
 		for _, pl := range places {
 			// And where the catalog still holds it below a folder the view renamed on that disk before (flaw 160).
 			for _, path := range slices.Compact([]string{pl.path, p.beforeFolders(i, pl.disk, pl.path)}) {
@@ -1504,6 +1507,16 @@ func (p *pass) viewPathOf(f *catalog.FileRow) string {
 		}
 	}
 	return path
+}
+
+func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {
+	return p.viewPathOf(f) != f.Path && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		if c.OldPath != nil || p.takenOut(c.Disk) || p.verdictOf(f, &c).Verdict != solver.VerdictUnknown {
+			return false
+		}
+		trail := p.viewTrail(f.Path, c.Disk, 0)
+		return trail[len(trail)-1] != f.Path
+	})
 }
 
 func (p *pass) cameBy(f *catalog.FileRow) int {

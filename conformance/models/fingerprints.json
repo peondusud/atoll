@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "885f03077e082bee22ef562414dfaccab35b4ab29ade6d7531fecdbafa5d8947"
+      "sha256": "0f6673c25d04a2835984eaff6d2fef5002c6b5c760e8909ce41e91235025b2c3"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "cfd20d0edff401ac3b3a3db05b50635946db77672f4354b6c6c251949674bb4d"
+      "sha256": "36b7e2047012c13b9f20344e686c778e6f36769c944a85b1903bf04f464144a1"
     },
     {
       "section": "15.13",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "e4f605fbb15457d3f5bd5fb15ab3131eea5211f4460e358b0f0c73cc640ab4af"
+      "sha256": "6f0d453e40a12e09be11bb511c52e5bc0ec57c54a832165c2295db67a93bd20d"
     },
     {
       "section": "22",

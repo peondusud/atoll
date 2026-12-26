@@ -1779,7 +1779,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
 			}
-			file.Leaving = leaving[f.ID]
+			file.Leaving = leaving[f.ID] || p.takenAwayByTheView(f)
 		}
 		in.Files = append(in.Files, file)
 		rows[f.Path] = f
