@@ -1411,6 +1411,26 @@ Found by playing sequences of four acts through the view, one of 23,157, with th
 
 The journal of the save that replaced the renamed film names that film, not the first one, as what it replaced (`savedSince`, `internal/jobs/viewoverstale.go`): the rename put no version of the first film there. The test is `TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved`; no scenario can say it, as `daemon --until-idle` looks at every disk whole. No sentence of specs.md changes.
 
+### Flaw 187, 2026-12-26: a film renamed, then brought back over saves of its old name, goes to the trash with a disk away, never released, the models confirmed unchanged
+
+Found by playing sequences of four acts through the view, one of 13,795. A film on t2 and t3 is renamed through the view, on t2; its old name is saved on t1, then on t3, whose copy of the film, still at that name, that save sends to the trash; the film is renamed back to that name, on t2; and t3 is unplugged before a pass. The pass took the first rename in, the film being back at its name. Once t3 was back, nothing in the journal still open said that the film had left that name before the save: its copy there read as deleted by its user, and the film went to the trash on t2, its last copy. A pass between any two of these acts did not help. `main` (`6b6387dd`) does so too; `v0.1.1` keeps the film.
+
+The journal of the save names no file of the catalog as what it replaced, and a rename of the view, taken in or not, had taken the film from that name before (`catalog.ViewTookAway`, which reads the operations taken in too): the copy is left for another file (flaw 145, "two files"), gone, and no deletion of the film, which gets its replica again. The tests are `TestAFilmRenamedBackOverSavesIsNoDeletionOfTheCopyTheySwept`, `TestViewTookAway` and the scenario `view-film-renamed-back-over-saves.json`. `ViewNames.tla` has no file saved through the view.
+
+### Flaw 188, 2026-12-26: a film saved, then deleted, through the view comes back in its version before, with the disk of the save away, the models confirmed unchanged
+
+Found the same way, the other of the two. A film on t1 and t2 is saved through the view on t3, which replaces the copy of t1; a pass comes; the film is renamed, then deleted, on t3; and t3 is unplugged before another pass. The pass took t1's copy as gone and the film as kept, and made that copy again from t2, the version before the save. Once t3 was back, its copy gone from its row's name said nothing of the deletion, and the film stayed on t1 and t2, at its old name, in that version. With no rename between, the version before was made again as well, then went to the trash once t3 was back. `main` and `v0.1.1` do so too.
+
+"The version before stays" (flaw 132) made a file wait for the disk of a save away, but not where the view had deleted the file since: it waits so too now, while that disk may come back (`awaitsItsLast`, `internal/jobs/viewlost.go`), and is deleted once it is back or taken out. The tests are `TestAFilmSavedThenDeletedThroughTheViewStaysDeletedWhateverBecomesOfItsDisk` and the scenario `view-film-saved-renamed-deleted-disk-away.json`. `ViewNames.tla` has no file saved through the view.
+
+### Flaw 189, 2026-12-26, open: the mounted view gives a new file the node of the one that had its name
+
+Found by the scenario of flaw 187, through a real mount; in `v0.1.1` too, with Atoll's own view alone. go-fuse knows a node by its inode number, which is its path's (specs.md §21.2, "Inode numbers"), and keeps the number a node had when it was first looked up. A file renamed away keeps the number of its old name; a file then put at that name by a rename, as an atomic save does, is given the renamed file's node at its next lookup. So:
+- renamed back over what took its name within the second the kernel trusts a lookup for, the two names are one node to the kernel, whose `rename` answers success and does nothing, as for two names of one file: both files stay, each where it was;
+- a program that still has the old file open, replaced, deleted or renamed away, shares the kernel's cached pages with the file that took its name: it may read pages of the new one, and what it writes to the old one shows in what others read of the new one, from the cache alone. On the disks, each file holds what was written to it.
+
+Writes and changes of mode made at either name went to the right file in every form tried. mergerfs, whose nodes leave their name at a rename or a deletion, does neither. Its remedy waits for the maintainer.
+
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
 Seeds 590276, 613388 and 617644 of the random test, with everything done through the view: a film S is saved, S is renamed over a film G, then, while a pass reads the disks, another film F is renamed over G on another disk. G ends in conflict between F's version and an older film. Nothing is lost, but one person did everything through the view, and has a conflict to resolve. Three forms:

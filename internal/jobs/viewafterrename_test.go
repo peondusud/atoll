@@ -378,6 +378,103 @@ func TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved(t *testing.T) {
 	}
 }
 
+func TestAFilmRenamedBackOverSavesIsNoDeletionOfTheCopyTheySwept(t *testing.T) {
+	const film, aside = "A/h.mkv", "A/z.mkv"
+	for passed := range 4 {
+		t.Run(fmt.Sprintf("a pass after act %d", passed), func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+			b.write("t2", film, "the film")
+			b.write("t3", film, "the film")
+			for _, id := range b.ids() {
+				b.write(id, "A/rest.txt", "the rest")
+			}
+			b.scan(true)
+			b.passesLater(3)
+			b.realClock()
+			rename := func(from, to string) {
+				if err := b.gatedView().Rename(t.Context(), from, to, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, act := range []func(){
+				func() { rename(film, aside) },
+				func() { saveThroughView(t, b, "t1", film, "saved") },
+				func() { saveThroughView(t, b, "t3", film, "saved again") },
+				func() { rename(aside, film) },
+			} {
+				pastTick()
+				act()
+				if i+1 == passed {
+					b.passesLater(1)
+					b.realClock()
+				}
+			}
+			b.gone = map[string]bool{b.dirs["t3"]: true}
+			b.passesLater(3)
+			b.gone = map[string]bool{}
+			b.passesLater(4)
+			b.holdsEverywhere(film, "the film", 2)
+			b.allTakenIn()
+		})
+	}
+}
+
+func TestAFilmSavedThenDeletedThroughTheViewStaysDeletedWhateverBecomesOfItsDisk(t *testing.T) {
+	const film, renamed = "F/h.mkv", "A/h.mkv"
+	for _, end := range []string{"back", "retired"} {
+		for _, away := range []string{"", renamed} {
+			t.Run(end+" "+away, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+				b.write("t1", film, "the film")
+				b.write("t2", film, "the film")
+				for _, id := range b.ids() {
+					b.write(id, "A/rest.txt", "the rest")
+					b.write(id, "F/rest.txt", "the rest")
+				}
+				b.scan(true)
+				b.passesLater(3)
+				b.realClock()
+				pastTick()
+				saveThroughView(t, b, "t3", film, "the film, saved")
+				b.passesLater(1)
+				b.realClock()
+				pastTick()
+				last := film
+				if away != "" {
+					if err := b.gatedView().Rename(t.Context(), film, away, false, viewer); err != nil {
+						t.Fatal(err)
+					}
+					last = away
+					pastTick()
+				}
+				if err := b.gatedView().Unlink(t.Context(), last, viewer); err != nil {
+					t.Fatal(err)
+				}
+				b.gone = map[string]bool{b.dirs["t3"]: true}
+				b.passesLater(3)
+				if n := b.count("SELECT count(*) FROM jobs"); n != 0 {
+					t.Errorf("%d jobs with the disk of the save away: %s", n, b.filesLine())
+				}
+				if end == "retired" {
+					b.neverReadAgain("retired", "t3")
+					b.withoutDisk("t3")
+				} else {
+					b.gone = map[string]bool{}
+				}
+				b.passesLater(4)
+				for _, id := range []string{"t1", "t2"} {
+					for _, name := range []string{film, renamed} {
+						if got := b.readMedia(id, name); got != "absent" {
+							t.Errorf("%s holds %q at %s, which the view deleted", id, got, name)
+						}
+					}
+				}
+				b.allTakenIn()
+			})
+		}
+	}
+}
+
 func TestCarriedAwaySince(t *testing.T) {
 	op := func(id int64, kind, disk, from, to, key string) catalog.ViewOp {
 		return catalog.ViewOp{ID: id, Kind: kind, Disk: disk, Path: from, Path2: to, State: catalog.OpDone, FileKey: key}

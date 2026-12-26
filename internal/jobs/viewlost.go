@@ -17,7 +17,8 @@ type replacement struct {
 	// lost says that the version it put there went with its disk: no copy on another disk holds the file that took the
 	// name, and the view did not delete it since. It replaced nothing (specs.md §21.2; flaw 132 of
 	// conformance/models/README.md, the maintainer's remedy of 2026-12-19, "the version before stays").
-	lost bool
+	lost    bool
+	deleted bool
 	// holds says that a file the catalog holds took the name there, on the disk whose copy went to the trash, and is there
 	// still: what a walk of that disk would read as an overwriting move.
 	holds bool
@@ -44,8 +45,9 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 			out = map[int64]replacement{}
 		}
 		out[v.ID] = replacement{
-			lost:  v.FileKey != "" && !held && !deleted,
-			holds: file != nil && stays && v.Disk == v.TrashDisk(),
+			lost:    v.FileKey != "" && !held && !deleted,
+			deleted: v.FileKey != "" && !held && deleted,
+			holds:   file != nil && stays && v.Disk == v.TrashDisk(),
 		}
 	}
 	for i := len(open) - 1; i >= 0 && len(out) > 0; i-- {
@@ -172,7 +174,7 @@ func (p *pass) readAway(ctx context.Context) error {
 
 func (p *pass) awaitsItsLast(f *catalog.FileRow) bool {
 	by := p.deletedByView(f.Path)
-	awaited := by != nil && p.away[by.ID].lost
+	awaited := by != nil && (p.away[by.ID].lost || p.away[by.ID].deleted && !p.takenOut(by.Disk))
 	return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 		if c.State == string(solver.CopyPending) || !isGoneLike(p.verdictOf(f, &c).Verdict) || p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)) {
 			return false

@@ -55,3 +55,7 @@ The lines go on from 368: entries of `DONE.md` name the lines that were here bef
 - **370.** **[data]** Flaw 183, a gap in "two files" (flaw 145), corrected the same way: a film renamed through the view keeps its new name whatever the view renames to its old one, even with the disk of the first rename unplugged; the film renamed there waits, `path-taken`, until that disk is back, mergerfs showing it there meanwhile. The alternative: the last film there is a new version of the first, which went to the trash.
 
 - **371.** Flaw 185, another gap in "two files" (flaw 145), corrected the same way: what is saved at the old name of a film saved, then renamed, through the view is another film, whatever passes came between. The alternative: the new film is a version of the renamed one, in conflict with it at its new name.
+
+- **372.** **[data]** Flaw 187, another gap in "two files" (flaw 145), corrected the same way: a film renamed through the view, then brought back over what was saved at its name meanwhile, stays, and gets its replica again, whatever disk was unplugged. The alternative: the film deleted, as before.
+
+- **373.** Flaw 188, a gap in "the version before stays" (flaw 132), corrected with the same wait: a film saved, then deleted, through the view has its older copies wait while the disk of the save is unplugged, where mergerfs may show them; they go to the trash once it is back or taken out. The alternative: the version before comes back.

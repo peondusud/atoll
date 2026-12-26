@@ -126,6 +126,11 @@ func (p *pass) trashedOwnerOf(ctx context.Context) (map[int64]int64, error) {
 			if err != nil {
 				return nil, err
 			}
+			if !left && v.Presented.Valid && v.Presented.Int64 != k.FileID {
+				if left, err = catalog.ViewTookAway(ctx, p.db, v.ID, v.Path2, k.FileID); err != nil {
+					return nil, fmt.Errorf("catalog: %w", err)
+				}
+			}
 			if !left {
 				if out == nil {
 					out = map[int64]int64{}

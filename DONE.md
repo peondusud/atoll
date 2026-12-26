@@ -2,9 +2,9 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
-## Flaws 178 to 183, 185 and 186, 2026-12-26
+## Flaws 178 to 183 and 185 to 188, 2026-12-26
 
-Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Five more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183, 185 and 186; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 371, to confirm.
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Seven more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183 and 185 to 188; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 373, to confirm.
 
 - **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
 - **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
@@ -14,8 +14,10 @@ Three failures in 12,800 new scenarios of the random test, seeds 626400 to 63919
 - **Flaw 183, a film sent to the trash**, found by the next 12,800 scenarios (seed 664234), in `main` too: a film renamed through the view, two others renamed to its old name in turn, the disk of the first rename unplugged before a pass. The film keeps its new name now.
 - **Flaw 185, a needless conflict**, found by playing sequences of four acts, in `main` too: a film saved through the view, a pass, the film renamed, then another saved at its old name. The new film was carried under the film's new name. They are two films now.
 - **Flaw 186, a copy counted that is nowhere**, until the next pass, in `main` too: a film saved, another renamed over it, that name saved again and renamed. The files were right.
+- **Flaw 187, a film in the trash**, in `main` too: a film renamed through the view, its old name saved twice, then the film renamed back, with the disk of the last save unplugged. It stays, and gets its replica again.
+- **Flaw 188, a film deleted that came back**, in `v0.1.1` too: a film saved, a pass, then renamed and deleted, with the disk of the save unplugged. It stays deleted.
 - **Every sequence of three acts through the view** (delete, save on each disk, rename) on two films, four layouts, 6,000 sequences: all end as the view's user left them; so do 4,500 with a disk unplugged after, and 4,432 on three films, a disk unplugged or not. Of four acts, 9,362 sequences taken evenly end right too, with flaw 185 fixed. A test of the scratchpad, not in the repository.
-- **Tests**: `internal/jobs/viewafterrename_test.go`, and six scenarios, `view-film-saved-renamed-then-another.json`, `view-new-film-saved-twice-at-old-name.json`, `view-film-takes-name-another-left.json`, `view-save-over-film-at-deleted-name.json`, `view-saves-at-both-names-of-renamed-film.json` and `view-film-renamed-others-at-old-name.json`. Each failed on the code before.
+- **Tests**: `internal/jobs/viewafterrename_test.go`, and eight scenarios, `view-film-renamed-back-over-saves.json`, `view-film-saved-renamed-deleted-disk-away.json`, `view-film-saved-renamed-then-another.json`, `view-new-film-saved-twice-at-old-name.json`, `view-film-takes-name-another-left.json`, `view-save-over-film-at-deleted-name.json`, `view-saves-at-both-names-of-renamed-film.json` and `view-film-renamed-others-at-old-name.json`. Each failed on the code before.
 
 ## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
 
