@@ -75,6 +75,17 @@ func TestWhatAWalkMakesOfACopyNewToItsDisk(t *testing.T) {
 			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
 		},
 		{
+			"a save there of another file, renamed onto it since the view deleted the file there",
+			[]string{
+				"INSERT INTO ops(id, disk_id, kind, path, started_ns, state) VALUES (1, 'u1', 'trash', CAST('a' AS BLOB), 1, 'done')",
+				"INSERT INTO view_ops(id, kind, disk_id, lpath, folder, file_key, op_id, state, at_ns) VALUES (1, 'unlink', 'u1', CAST('a' AS BLOB), 0, '11', 1, 'done', 9)",
+				landing(2, "u2"),
+				moved(2, "rename", "u1", "b", "a", "12", 0, "NULL"),
+				moved(3, "replace", "u2", "tmp", "a", "k", 0, "2"),
+			},
+			7, "1:a=ok/10" + others, "1@u1#11 1@u2" + rows, "[{1 6 1}] [] []",
+		},
+		{
 			"a save there of another file",
 			[]string{landing(1, "u2"), moved(2, "replace", "u2", "tmp", "a", "k", 0, "2")},
 			7, "1:a=conflict/10" + others, "1@u1#11 1@u2#k" + rows, "[] [] []",

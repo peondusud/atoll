@@ -2,13 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
-## Flaws 178, 179 and 180, 2026-12-26
+## Flaws 178 to 181, 2026-12-26
 
-Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. `conformance/models/README.md`, flaws 178, 179 and 180; lines 365 to 367 of `CONFIRM.md`, to confirm.
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. `conformance/models/README.md`, flaws 178 to 181; lines 365 to 367 of `CONFIRM.md`, confirmed that day.
 
 - **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
 - **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
 - **Flaw 180, one copy for a day**: a save through the view over a version made on a disk then taken out of the pool. It is replicated at the next pass now.
+- **Flaw 181, a needless conflict**, found by the 12,800 scenarios after those (seed 649550), a regression of `dc30ae61`, never in `main`: a film deleted through the view, another renamed to its name, then that name saved. The save is the file made again now.
 - **Tests**: `internal/jobs/viewafterrename_test.go`, and two scenarios, `view-new-film-saved-twice-at-old-name.json` and `view-film-takes-name-another-left.json`. Each failed on the code before.
 
 ## The soak of 8 hours before `v0.1.2`, 2026-12-26 (specs.md §26)
@@ -30,6 +31,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-26
 
+- **About 11:35 UTC**, no other soak before `v0.1.2`: that of the night stands, the fixes since acting only after something done through Atoll's own view, which the soak never uses; pull request #46 to merge once its CI is green on its last commit; and the register's lines 365 to 367 confirmed in a block (`git show 04209aad:CONFIRM.md`), the question telling each.
 - **About 00:07 UTC**, a rename still to make on a disk `failed` leaves the report of a pass, to build after `v0.1.2` (TODO.md).
 - **About 00:05 UTC**, `CLAUDE.md` mended in the five places above.
 

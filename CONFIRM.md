@@ -38,6 +38,7 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 - on 2026-12-25, at about 18:13 UTC, every line this register then held: lines 352 to 359, gaps of the remedies of flaws 107, 117, 149 and 164 fixed as the rules were written, a regression never released, and details of the remedies of flaws 174 and 175, in a block, the question telling each. `git show ba78a84f:CONFIRM.md` gives them. `DONE.md`, "The maintainer's answers of 2026-12-25".
 - on 2026-12-25, at about 21:38 UTC, every line this register then held: line 360, the details of observation 37's remedy, and line 361, a gap of flaw 56's remedy that TLC found, in a block, the question telling each. `git show 606913d0:CONFIRM.md` gives them. `DONE.md`, "The maintainer's answers of 2026-12-25".
 - on 2026-12-25, at about 22:48 UTC, every line this register then held: lines 362 to 364, line 363 marked [data]: what the wait of line 361 is for, a gap of flaw 160's remedy, and details of flaw 176's, in a block, the question telling each. `git show b250a12b:CONFIRM.md` gives them. `DONE.md`, "The maintainer's answers of 2026-12-25".
+- on 2026-12-26, at about 11:35 UTC, every line this register then held: lines 365 to 367, line 365 marked [data], gaps of the remedies of flaws 99, 131, 145 and 150 corrected as flaws 178 to 180, in a block, the question telling each. `git show 04209aad:CONFIRM.md` gives them. `DONE.md`, "The maintainer's answers of 2026-12-26".
 
 ## Part 1: questions and limits that are his
 
@@ -47,8 +48,4 @@ Nothing waits here.
 
 The lines go on from 368: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`; and 236, 238 and 239, confirmed that day too, which `git show 84406b9c:CONFIRM.md` gives; 262 to 265 and 267 to 323, which `git show dc89c2cc:CONFIRM.md` gives; 324 to 344, which `git show aec023d3:CONFIRM.md` gives; 345 to 348, which `git show 19c74318:CONFIRM.md` gives; and 349 to 351, which `git show c888463f:CONFIRM.md` gives.
 
-- **365.** **[data]** Flaw 178, a gap in "two files" (flaws 145 and 150), corrected without a question, as it came with this branch: what is saved, replaced or deleted through the view at the old name of a film the view renamed is another file, however many times it is saved. The alternative: a second save there makes a new version of the film, as the code had it, which sent the film to the trash.
-
-- **366.** Flaw 179, a gap in flaw 99's remedy, corrected the same way: a film renamed through the view to a name another film left through the view waits, `path-taken`, while the disk that holds the copy the view moved first is away. mergerfs may show that other film there meanwhile, from a disk still behind. The alternative: the two in conflict at that name.
-
-- **367.** Flaw 180, a gap in flaw 131's remedy, corrected the same way: a file whose version on a disk taken out was replaced through the view is decided at once, its save since replicated in the next pass, instead of a day later.
+Nothing waits here.

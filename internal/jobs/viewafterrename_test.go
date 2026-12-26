@@ -158,6 +158,44 @@ func TestASaveOverAVersionTheViewMadeOnADiskThenRetiredIsReplicated(t *testing.T
 	}
 }
 
+func TestASaveOverAFilmRenamedToTheNameOfOneTheViewDeletedEndsInNoConflict(t *testing.T) {
+	const name, other = "A/h.mkv", "B/h.mkv"
+	for _, disk := range []string{"t1", "t2", "t3"} {
+		for _, direct := range []string{"propagate", "restore"} {
+			t.Run(disk+" "+direct, func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
+				b.write("t3", name, "the film deleted")
+				b.write("t3", other, "the other film")
+				for _, id := range b.ids() {
+					b.write(id, "A/rest.txt", "the rest")
+					b.write(id, "B/rest.txt", "the rest")
+				}
+				b.scan(true)
+				b.passesLater(3)
+				b.realClock()
+				pastTick()
+				if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				if err := b.gatedView().Rename(t.Context(), other, name, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				saveThroughView(t, b, disk, name, "saved")
+				b.passesLater(6)
+				b.holdsEverywhere(name, "saved", 2)
+				for _, id := range b.ids() {
+					if got := b.readMedia(id, other); got != "absent" {
+						t.Errorf("%s still holds %q at %s", id, got, other)
+					}
+				}
+				b.allTakenIn()
+			})
+		}
+	}
+}
+
 func (b *bench) madeThroughView(disk, name, text string) {
 	b.t.Helper()
 	for _, id := range b.ids() {

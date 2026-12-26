@@ -350,7 +350,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL
 			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)))
 		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
-			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'link') AND c.lpath2 = u.lpath)
+			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'replace', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
 			AND c.disk_id = ?1 AND c.state IN ('done', 'open') AND c.taken_ns IS NULL))
 		FROM files f WHERE f.lpath = ?2`)

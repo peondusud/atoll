@@ -1373,6 +1373,12 @@ Seeds 635816, 629998 and 631446 of the random test, three failures of 12,800, on
 
 Nothing is lost in the last two. They are gaps of the rules the maintainer had chosen, corrected without a question: lines 365 to 367 of `CONFIRM.md`. The tests are the three of `internal/jobs/viewafterrename_test.go`, and the scenarios `view-new-film-saved-twice-at-old-name.json` and `view-film-takes-name-another-left.json`. `ViewNames.tla` has two disks, where flaw 179 takes a third, and no file made or saved through the view, which the two others take: none can be said in it.
 
+### Flaw 181, 2026-12-26: a save over a film renamed to the name of one deleted ends in conflict, never released, the models confirmed unchanged
+
+Seed 649550 of the random test, one failure of 12,800 on the code with flaws 178 to 180 fixed. Everything through the view, no disk away: a film F is deleted, another, S, is renamed to its name, and that name is saved, the save landing on a disk with no copy of F. F's other copies are still at the name. The save's journal names S, the file the view presented there; since line 353 of `CONFIRM.md` (`dc30ae61`), such a save is F's own only where it names F, and the rule beside it, "the file made again" after a deletion (flaw 107), listed renames and hard links but no replacement. The save was a copy of F of another size: a conflict to resolve by hand, nothing lost. `main` ends right, by the rule line 353 corrected.
+
+A replacement counts there as a rename does now (`internal/catalog/scan.go`): the view deleted F before it, so what it put at that name is F made again. A version of F changed directly on another disk still ends in conflict with it. The tests are a case of `TestWhatAWalkMakesOfACopyNewToItsDisk` and `TestASaveOverAFilmRenamedToTheNameOfOneTheViewDeletedEndsInNoConflict`. `ViewNames.tla` has no file saved through the view.
+
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
 Seeds 590276, 613388 and 617644 of the random test, with everything done through the view: a film S is saved, S is renamed over a film G, then, while a pass reads the disks, another film F is renamed over G on another disk. G ends in conflict between F's version and an older film. Nothing is lost, but one person did everything through the view, and has a conflict to resolve. Three forms:

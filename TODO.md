@@ -2,18 +2,18 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-26, about 10:10 UTC)
+## Where things stand (2026-12-26, about 11:45 UTC)
 
-- **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `beta` holds flaws 174 to 176 and 178 to 180, observation 37 and the gaps found beside them, the fix of a first pass ten times slower that `main` still has, and the view's deletion in the TLA+ model (DONE.md). Pull request #46 is out of draft. Its CI runs on `b4410107`, which lacks flaws 178 to 180: it has to pass again on the commit that holds them.
-- **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md), before the fixes of flaws 178 to 180.
-- **Next**: the full check of those fixes, the push, pull request #46's CI, the merge, `main`'s own CI, then the tag.
-- **What `v0.1.2` mends**: of flaws 109 to 180, all fixed but 177 (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176).
-- **Waiting for the maintainer**: the merge of pull request #46, whether another soak is wanted on the code with flaws 178 to 180 fixed, the tag `v0.1.2`, and lines 365 to 367 of `CONFIRM.md`.
+- **Branches.** `origin/main` is `6b6387dd`, pull request #45, phase 2c and flaws 164 to 173. `beta` holds flaws 174 to 176 and 178 to 181, observation 37 and the gaps found beside them, the fix of a first pass ten times slower that `main` still has, and the view's deletion in the TLA+ model (DONE.md). Pull request #46 is out of draft. Its CI passed whole on `b4410107`, which lacks flaws 178 to 181: it has to pass again on the commit that holds them.
+- **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md), before the fixes of flaws 178 to 181, which act only after something done through Atoll's own view: the maintainer wants no other.
+- **Next**: the full check of those fixes, the push, pull request #46's CI, its merge once green (the maintainer's yes of 2026-12-26), `main`'s own CI, then the tag.
+- **What `v0.1.2` mends**: of flaws 109 to 181, all fixed but 177 (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts or bring back a film deleted (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176).
+- **Waiting for the maintainer**: the tag `v0.1.2`, once `main`'s CI is green.
 
 ## Flaws to fix
 
 - **Flaw 177, its remedy chosen on 25 December, to build after `v0.1.2`** ("the last replaces", as flaw 117 has it; nothing lost, seeds 590276, 613388 and 617644): everything through the view, a film saved and renamed over another, then, during a pass, a third renamed over that one too, or that name saved again: it ends in a conflict, and the view may present the oldest of the three (`conformance/models/README.md`, flaw 177, which says what a first try broke). `specs.md` §21.2 has it as a limit until then.
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`) found flaws 178 to 180 in seeds 626400 to 639199, fixed (DONE.md); 12,800 more, from 639200, run on the fixed code. The next start at 652000.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`) found flaws 178 to 181 in seeds 626400 to 651999, fixed (DONE.md). The next start at 652000, on the fixed code.
 - **A rename still to make on a disk `failed`** leaves the report of a pass (the maintainer, 2026-12-26), after `v0.1.2`: each pass reports it `disk-unavailable`, made through the view or not, where nothing is read nor written any more. `specs.md` §15.12 to say it, with a scenario.
 
 ## Models (TLA+)
