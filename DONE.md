@@ -34,6 +34,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-26
 
+- **About 12:44 UTC**, flaw 184, a symbolic link renamed over a file just saved: "the last replaces", with flaw 177, after `v0.1.2`; a limit of `specs.md` §21.2 until then.
 - **About 11:35 UTC**, no other soak before `v0.1.2`: that of the night stands, the fixes since acting only after something done through Atoll's own view, which the soak never uses; pull request #46 to merge once its CI is green on its last commit; and the register's lines 365 to 367 confirmed in a block (`git show 04209aad:CONFIRM.md`), the question telling each.
 - **About 00:07 UTC**, a rename still to make on a disk `failed` leaves the report of a pass, to build after `v0.1.2` (TODO.md).
 - **About 00:05 UTC**, `CLAUDE.md` mended in the five places above.

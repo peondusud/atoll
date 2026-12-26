@@ -1393,9 +1393,11 @@ A copy left so is gone and overwritten by nothing (`readsGone`, `internal/jobs/v
 
 The two others: seed 658550 is flaw 182, and seed 654068 flaw 184, below.
 
-### Flaw 184, 2026-12-26, open: a symbolic link renamed over a file just saved, the file comes back
+### Flaw 184, 2026-12-26, its remedy to build: a symbolic link renamed over a file just saved, the file comes back
 
 Seed 654068 of the random test. Everything through the view, no disk away: a file is saved, the save landing on t3, then a symbolic link made since is renamed to its name, on t2, all before a pass. The view presents the link there. The passes take t2's copy for replaced and t3's save for a change of the file made since, which stands: they make its replica again, the link and the file at one name on different disks, and the view's operations are not taken in before the net of 24 h lets go of them. A film in the link's place ends right, as "the last counts" (flaw 144) has it; without the save, the link stands and the file goes to the trash. Nothing is lost. `main` does so too; `v0.1.1` refuses to rename such a link.
+
+The maintainer's remedy (2026-12-26), after `v0.1.2`, with flaw 177's: "the last replaces", a link as a file. `specs.md` §21.2 has it as a limit until then.
 
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
