@@ -1399,6 +1399,12 @@ Seed 654068 of the random test. Everything through the view, no disk away: a fil
 
 The maintainer's remedy (2026-12-26), after `v0.1.2`, with flaw 177's: "the last replaces", a link as a file. `specs.md` §21.2 has it as a limit until then.
 
+### Flaw 185, 2026-12-26: a film saved, renamed, then another saved at its old name end in one conflict, never released, the models confirmed unchanged
+
+Found by playing sequences of four acts through the view, three of 5,305, no disk away: a film on t2 and t3 is saved through the view on t1, which replaces the copy the view presented, on t2; one pass comes, which starts to follow; the film is renamed, on t1, and a new film saved at its old name, on t2. The catalog still placed the film's copy of t2 at that name, and what was there read as its next version, "the file made again": the pass carried it to the film's new name, in conflict with the film, and left nothing at the old one. With no pass between, or two, the film's row on t2 was gone or elsewhere, and all ended right. Nothing lost. `main` (`6b6387dd`) does so too; `v0.1.1` leaves both files at their names, the film's older version beside it on t3, and retries a rename for good.
+
+The version the replacement put at the name was carried away from it since, by its inode on its disk (`carriedAwaySince`, `internal/jobs/viewoverstale.go`): the copy the replacement sent to the trash is gone, and what is at the name is another file (flaw 145, "two files"). The tests are `TestAFilmSavedThenRenamedIsNoVersionOfWhatIsSavedAtItsOldName`, `TestCarriedAwaySince` and the scenario `view-film-saved-renamed-then-another.json`. `ViewNames.tla` has no file saved through the view.
+
 ### Flaw 177, 2026-12-25, its remedy to build: a film renamed through the view during a pass, over one replaced just before, ends in conflict
 
 Seeds 590276, 613388 and 617644 of the random test, with everything done through the view: a film S is saved, S is renamed over a film G, then, while a pass reads the disks, another film F is renamed over G on another disk. G ends in conflict between F's version and an older film. Nothing is lost, but one person did everything through the view, and has a conflict to resolve. Three forms:

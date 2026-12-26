@@ -318,7 +318,8 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 // renamed, no pass having taken that in; or it is behind, its file having followed a rename from another disk. Before, it
 // read as the copy replaced: a film put at the old name of one deleted through the view took the name the folder's
 // rename had given that one, on every disk. What is put at the very name a file was deleted from is that file made
-// again, its next version.
+// again, its next version; but not where the view replaced its version there, then renamed the one it put away from that
+// name: the copy the replacement sent to the trash is gone, and what is at the name since is another file (flaw 185).
 func (p *pass) goneThenTaken(ctx context.Context) error {
 	open := standingOps(p.viewOps, p.replacements)
 	for i := range open {
@@ -332,7 +333,14 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 		}
 		for _, k := range known {
 			s := watch.SeenOf(p.seen[disk], k.FileID)
-			if k.Path == open[i].Path2OrPath() || s == nil || s.Verdict != solver.VerdictReplaced || !p.goneFromItsPath(k.FileID, k.FilePath, disk, key) {
+			if s == nil || s.Verdict != solver.VerdictReplaced {
+				continue
+			}
+			if k.Path == open[i].Path2OrPath() {
+				if !carriedAwaySince(open, i) {
+					continue
+				}
+			} else if !p.goneFromItsPath(k.FileID, k.FilePath, disk, key) {
 				continue
 			}
 			if p.takenSince == nil {
@@ -345,6 +353,20 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func carriedAwaySince(open []catalog.ViewOp, i int) bool {
+	v, at := &open[i], open[i].Path2
+	if v.Kind != catalog.ViewReplace || v.Folder || v.FileKey == "" {
+		return false
+	}
+	for j := i + 1; j < len(open); j++ {
+		u := &open[j]
+		if to, ok := carriedBy(u, at, v.Disk); ok && u.State == catalog.OpDone && (u.Folder || u.FileKey == v.FileKey) {
+			at = to
+		}
+	}
+	return at != v.Path2
 }
 
 // readsGone has a copy a look read otherwise read as gone, what is at its place, if anything, being a file of its own,

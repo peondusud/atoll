@@ -2,8 +2,11 @@ package jobs
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/peondusud/atoll/internal/catalog"
 )
 
 func TestAFilmTheViewRenamedKeepsItsNameWhateverIsSavedAtItsOldOne(t *testing.T) {
@@ -292,6 +295,78 @@ func TestSavesAtBothNamesOfAFilmRenamedWhoseDiskIsTakenOutEndInNoConflict(t *tes
 	b.withoutDisk("t3")
 	b.passesLater(6)
 	b.holdsEverywhere(to, "saved over it", 2)
+}
+
+func TestAFilmSavedThenRenamedIsNoVersionOfWhatIsSavedAtItsOldName(t *testing.T) {
+	const old, renamed = "A/h.mkv", "F/h.mkv"
+	for _, on := range [][2]string{{"t2", "t3"}, {"t1", "t2"}, {"t1", "t3"}} {
+		for passes := range 3 {
+			for _, away := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%v, %d passes, unplugged %v", on, passes, away), func(t *testing.T) {
+					b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+					b.write(on[0], old, "the film")
+					b.write(on[1], old, "the film")
+					for _, id := range b.ids() {
+						b.write(id, "A/rest.txt", "the rest")
+						b.write(id, "F/rest.txt", "the rest")
+					}
+					b.scan(true)
+					b.passesLater(3)
+					first := slices.DeleteFunc(b.ids(), func(id string) bool { return id == on[0] || id == on[1] })[0]
+					b.realClock()
+					pastTick()
+					saveThroughView(t, b, first, old, "the film, saved")
+					if passes > 0 {
+						b.passesLater(passes)
+						b.realClock()
+					}
+					pastTick()
+					if err := b.gatedView().Rename(t.Context(), old, renamed, false, viewer); err != nil {
+						t.Fatal(err)
+					}
+					pastTick()
+					saveThroughView(t, b, on[0], old, "another film")
+					b.gone = map[string]bool{b.dirs[on[1]]: away}
+					b.passesLater(4)
+					b.gone = map[string]bool{}
+					b.passesLater(4)
+					b.holdsEverywhere(renamed, "the film, saved", 2)
+					b.holdsEverywhere(old, "another film", 2)
+					b.allTakenIn()
+				})
+			}
+		}
+	}
+}
+
+func TestCarriedAwaySince(t *testing.T) {
+	op := func(id int64, kind, disk, from, to, key string) catalog.ViewOp {
+		return catalog.ViewOp{ID: id, Kind: kind, Disk: disk, Path: from, Path2: to, State: catalog.OpDone, FileKey: key}
+	}
+	save := op(1, catalog.ViewReplace, "t1", "tmp", "A/a", "k")
+	folder := catalog.ViewOp{ID: 2, Kind: catalog.ViewRename, Disk: "t1", Path: "A", Path2: "B", State: catalog.OpDone, Folder: true, Holders: []string{"t1"}}
+	planned := op(2, catalog.ViewRename, "t1", "A/a", "b", "k")
+	planned.State = catalog.OpPlanned
+	for _, tc := range []struct {
+		name string
+		ops  []catalog.ViewOp
+		want bool
+	}{
+		{"nothing since", []catalog.ViewOp{save}, false},
+		{"renamed", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t1", "A/a", "b", "k")}, true},
+		{"renamed over another", []catalog.ViewOp{save, op(2, catalog.ViewReplace, "t1", "A/a", "b", "k")}, true},
+		{"its folder renamed", []catalog.ViewOp{save, folder}, true},
+		{"renamed and back", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t1", "A/a", "b", "k"), op(3, catalog.ViewRename, "t1", "b", "A/a", "k")}, false},
+		{"being renamed", []catalog.ViewOp{save, planned}, false},
+		{"another file renamed from there", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t1", "A/a", "b", "l")}, false},
+		{"renamed on another disk", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t2", "A/a", "b", "k")}, false},
+		{"a rename, no replacement", []catalog.ViewOp{op(1, catalog.ViewRename, "t1", "tmp", "A/a", "k"), op(2, catalog.ViewRename, "t1", "A/a", "b", "k")}, false},
+		{"a replacement with no inode", []catalog.ViewOp{op(1, catalog.ViewReplace, "t1", "tmp", "A/a", ""), op(2, catalog.ViewRename, "t1", "A/a", "b", "")}, false},
+	} {
+		if got := carriedAwaySince(tc.ops, 0); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
 
 func (b *bench) madeThroughView(disk, name, text string) {
