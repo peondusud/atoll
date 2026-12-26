@@ -122,6 +122,7 @@ type step struct {
 	GID        *int64            `json:"gid"`
 	By         string            `json:"by"`
 	Name       *string           `json:"name"`
+	Write      bool              `json:"write"`
 	Tree       []entry           `json:"tree"`
 	Query      string            `json:"query"`
 	Rows       json.RawMessage   `json:"rows"`
@@ -165,6 +166,14 @@ func stepFields(do string) ([]string, bool) {
 		return []string{"disk", "at", "errno", "path", "path_b64", "uid", "gid"}, true
 	case "setxattr":
 		return []string{"disk", "at", "errno", "path", "path_b64", "name", "text"}, true
+	case "open":
+		return []string{"disk", "at", "path", "path_b64", "name", "write"}, true
+	case "expect_open":
+		return []string{"name", "text"}, true
+	case "truncate":
+		return []string{"name", "size"}, true
+	case "close":
+		return []string{"name"}, true
 	case "advance", "rewind":
 		return []string{"by"}, true
 	case "config":
@@ -242,6 +251,8 @@ func parseScenario(data []byte) (*scenario, error) {
 			err = errors.New("no name, or no text")
 		case st.Do == "write_system":
 			err = checkSystemName(*st.Name)
+		case st.Do == "open", st.Do == "expect_open", st.Do == "truncate", st.Do == "close":
+			err = checkHeld(st)
 		case st.Do == "put_back" && st.Name == nil:
 			err = errors.New("no name")
 		case st.Do == "put_back":
@@ -437,6 +448,7 @@ type sandbox struct {
 	full    []string
 	unread  []string
 	served  map[string]*served
+	held    map[string]*os.File
 }
 
 // errNeedsRoot says that a scenario gives files away, which only root may.
@@ -466,6 +478,7 @@ func runFile(bin, file string, env []string) error {
 	defer func() { _ = os.RemoveAll(dir) }()
 	box := &sandbox{bin: bin, env: env, dir: dir, s: s, tops: map[string]map[string]bool{}, hidden: map[string]bool{}, away: map[string]bool{}, served: map[string]*served{}}
 	defer box.stopAll()
+	defer box.closeHeld()
 	if err := box.setUp(); err != nil {
 		return fmt.Errorf("set up: %w", err)
 	}
@@ -663,6 +676,10 @@ func (b *sandbox) do(s *step) error {
 		return b.putBack(*s.Name)
 	case "expect_system":
 		return b.expectSystem(s)
+	case "open":
+		return b.openFile(s)
+	case "expect_open", "truncate", "close":
+		return b.heldStep(s)
 	default:
 		return b.fileStep(s)
 	}

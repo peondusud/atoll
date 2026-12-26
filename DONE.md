@@ -2,9 +2,19 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 189 to 192, 2026-12-26
+
+The maintainer wanted the four before `v0.1.2`. `conformance/models/README.md` tells each; lines 374 to 377 of `CONFIRM.md` the details chosen alone.
+
+- **Flaws 189 and 190, files open in Atoll's own view**, both in `v0.1.1` too: a program that had a file open while another replaced it could truncate the new file on its disk, 500 bytes become 3, with nothing in the trash; and a film being played stopped a second after its name was deleted or replaced. A file open answers for itself now, and a new file is never taken for the old one. The inode numbers do not change. Measured on a real mount, before and after.
+- **Flaw 191, one copy for a day**, in `main`, never released: a version saved through the view over a film moved elsewhere directly is taken in at the next pass.
+- **Flaw 192, a replica late**, in `v0.1.1` too: a pass limited to names keeps clear of a name a copy left behind holds, and makes the replica on another disk at once.
+- **The runner** keeps a file open from one step to another: `open`, `expect_open`, `truncate` and `close` (`conformance/scenarios/README.md`).
+- **Tests**: `internal/view/fusefs/opened_test.go`, `internal/view/writer/setattropen_test.go`, `internal/ops/setopen_test.go`, `internal/jobs/viewsavewaits_test.go`, `internal/jobs/plancopyleft_test.go`, and three scenarios, `view-open-file-answers-for-itself.json`, `view-names-taken-again-at-once.json` and `view-save-over-film-moved-elsewhere.json`; each fails on the code before.
+
 ## Flaws 178 to 183 and 185 to 188, 2026-12-26
 
-Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Seven more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183 and 185 to 188; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 373, to confirm.
+Three failures in 12,800 new scenarios of the random test, seeds 626400 to 639199, on the code the soak had just judged, none of them flaw 177. `main` has the three; none was released. Seven more came of the fixes' own checks, below. `conformance/models/README.md`, flaws 178 to 183 and 185 to 188; lines 365 to 367 of `CONFIRM.md`, confirmed that day, and 368 to 373, confirmed the same day.
 
 - **Flaw 178, a film in the trash**: renamed through the view, its old name saved twice, its one disk unplugged before a pass, it went to that disk's trash at its return. It keeps its new name now, and what is saved at the old one is another file (`internal/catalog/scan.go`; `TestWhatTheViewSavedAgainAtANameItRenamedAFileAwayFromIsAnotherFile`, 19 orders of the view's journal).
 - **Flaw 179, a needless conflict**: a film renamed through the view to a name another film had just left, that one's disk unplugged. It waits for that disk now.
@@ -39,6 +49,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 ## The maintainer's answers of 2026-12-26
 
 - **About 12:44 UTC**, flaw 184, a symbolic link renamed over a file just saved: "the last replaces", with flaw 177, after `v0.1.2`; a limit of `specs.md` §21.2 until then.
+- **About 16:00 UTC**, flaws 189 and 190 to correct before `v0.1.2`, a file open always answering for itself and a new file never taken for the old one; flaws 191 and 192 before it too; and the register's lines 368 to 373 confirmed in a block (`git show a331c184:CONFIRM.md`), the question telling them in short.
 - **About 11:35 UTC**, no other soak before `v0.1.2`: that of the night stands, the fixes since acting only after something done through Atoll's own view, which the soak never uses; pull request #46 to merge once its CI is green on its last commit; and the register's lines 365 to 367 confirmed in a block (`git show 04209aad:CONFIRM.md`), the question telling each.
 - **About 00:07 UTC**, a rename still to make on a disk `failed` leaves the report of a pass, to build after `v0.1.2` (TODO.md).
 - **About 00:05 UTC**, `CLAUDE.md` mended in the five places above.

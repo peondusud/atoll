@@ -171,15 +171,20 @@ func TestATruncationAsksForWriteAccessButThroughAFileOpen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t, true)
 			a := b.node("Films/a.mkv")
+			var fh any
+			if tc.open {
+				opened, _, errno := a.Open(as(t), syscall.O_WRONLY)
+				if errno != 0 {
+					t.Fatal(errno)
+				}
+				defer func() { _ = opened.(*wfile).Release(as(t)) }()
+				fh = opened
+			}
 			b.chmodCopies(0o640)
 			in := &fuse.SetAttrIn{}
 			in.Valid = fuse.FATTR_SIZE
 			in.Size = 3
 			var attr fuse.AttrOut
-			var fh any
-			if tc.open {
-				fh = &wfile{}
-			}
 			if errno := a.Setattr(asUser(t, 1000), fh, in, &attr); errno != tc.want {
 				t.Errorf("setattr: %v, want %v", errno, tc.want)
 			}

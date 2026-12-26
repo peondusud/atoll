@@ -55,6 +55,10 @@ Black-box cases that judge an `atoll` binary through its CLI and the filesystem 
 | `chmod` | `disk`, a path, `mode` | sets a file's mode, written in octal digits with a leading 0, as `"0640"`: the permission bits, setuid, setgid and sticky |
 | `chown` | `disk`, a path, `uid`, `gid` | gives a file an owner, both ids from 0 to 4294967294: only in a scenario with `root` |
 | `setxattr` | `disk`, a path, `name`, `text` | gives a file an extended attribute of the `user.` namespace, `name` with the value `text`, as `setfattr` does |
+| `open` | `disk`, a path, `name`, `write` | opens a file and keeps it open as `name`, for the steps after it: to read, and to write too with `write` at `true` |
+| `expect_open` | `name`, `text` | reads that open file from its start to its end, more than a second later, once the kernel trusts no more what a view told it before: it must hold `text`, and `fstat` give its size |
+| `truncate` | `name`, `size` | gives that open file a size, as `ftruncate` does |
+| `close` | `name` | closes it. What a scenario leaves open is closed at its end |
 | `advance` | `by` | moves the clock forward, by a duration of `specs.md` §29.5 |
 | `rewind` | `by` | sets the clock back, by a duration of `specs.md` §29.5, as a machine whose clock was wrong has it (`specs.md` §15.6) |
 | `config` | `text` | rewrites the configuration with that text, `${SANDBOX}` replaced as in `config`, for the steps after it, as a user who edits it would. Only in a scenario with a `config` |
@@ -67,7 +71,7 @@ Black-box cases that judge an `atoll` binary through its CLI and the filesystem 
 | `put_back` | `name` | copies a backup of the catalog, `${SANDBOX}/backups/<name>`, over `${SANDBOX}/catalog.db`, and removes the log and the shared memory beside it, `catalog.db-wal` and `catalog.db-shm`: what a user does who puts a backup back, nothing of Atoll's running (`specs.md` §9). `name` is one name |
 | `expect_system` | `files`, `absent` | finds each of `files`, a `name` and its `text`, in `${SANDBOX}` itself with that text, and none of `absent`, a list of names; names as for `write_system`, and one of the two given |
 
-The steps from `write` to `setxattr`, and `expect_tree`, take `at` in place of `disk`: what they do, or look at, is then what a program does through the view served there. With `errno`, the name of an error such as `EROFS` or `EXDEV`, the step must fail with it.
+The steps from `write` to `setxattr`, `open` and `expect_tree` take `at` in place of `disk`: what they do, or look at, is then what a program does through the view served there. With `errno`, the name of an error such as `EROFS` or `EXDEV`, the step must fail with it.
 
 A path is `path`, or `path_b64` for bytes that are not UTF-8, relative to the top of the disk. It may be longer than `PATH_MAX`, which the kernel takes from no path given whole: the runner then makes, changes and reads it one name at a time below the top, as a command that works in a folder below would, and a scenario can hold what is past the limit of a mergerfs branch (`specs.md` §15.8). A step that fails stops the scenario, which fails. `specs.md` §29.4 also names operations through mergerfs, I/O errors and crashes: those steps arrive with what they test, and a step the runner does not know fails the scenario.
 

@@ -129,7 +129,7 @@ func newBench(t *testing.T, writes bool) *bench {
 	must(t, err)
 	b.numbers, err = view.NewNumbers(key)
 	must(t, err)
-	b.root = &node{tree: tree, w: w, numbers: b.numbers}
+	b.root = &node{tree: tree, w: w, numbers: b.numbers, names: &leftNames{}}
 	b.raw = fs.NewNodeFS(b.root, &fs.Options{})
 	return b
 }

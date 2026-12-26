@@ -912,6 +912,32 @@ func (d *Disk) setFileAttrs(parent fsx.Dir, name string, a *UserAttrs, uid, gid 
 	if err := check(&st); err != nil {
 		return err
 	}
+	return setOpenAttrs(w, name, a, uid, gid)
+}
+
+func SetOpenFileAttrs(w fsx.WritableFile, name string, a *UserAttrs) (fsx.Stat, error) {
+	st, err := w.Info()
+	if err != nil {
+		return fsx.Stat{}, classify(err)
+	}
+	uid, gid := st.Uid, st.Gid
+	if a.UID != nil {
+		uid = *a.UID
+	}
+	if a.GID != nil {
+		gid = *a.GID
+	}
+	if err := setOpenAttrs(w, name, a, uid, gid); err != nil {
+		return fsx.Stat{}, err
+	}
+	after, err := w.Info()
+	if err != nil {
+		return fsx.Stat{}, classify(err)
+	}
+	return after, nil
+}
+
+func setOpenAttrs(w fsx.WritableFile, name string, a *UserAttrs, uid, gid uint32) error {
 	if a.UID != nil || a.GID != nil {
 		if err := owned(w.SetOwner(uid, gid), name); err != nil {
 			return err

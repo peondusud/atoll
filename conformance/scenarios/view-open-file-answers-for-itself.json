@@ -1,0 +1,283 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "A file kept open through the view stays readable, with its own size, once another file is put in its place, once it is renamed and once it is deleted; and what is asked through it, a truncation, never reaches the file that took its name.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "media/Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "media/Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "open",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "name": "old",
+      "write": true
+    },
+    {
+      "do": "open",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "name": "reader"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Films/new.save",
+      "text": "a longer version, put in its place"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/new.save",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "expect_open",
+      "name": "old",
+      "text": "the film h"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/h.mkv",
+          "text": "a longer version, put in its place"
+        },
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "do": "expect_open",
+      "name": "reader",
+      "text": "the film h"
+    },
+    {
+      "do": "truncate",
+      "name": "old",
+      "size": 3
+    },
+    {
+      "do": "expect_open",
+      "name": "old",
+      "text": "the"
+    },
+    {
+      "do": "expect_open",
+      "name": "reader",
+      "text": "the"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/h.mkv",
+          "text": "a longer version, put in its place"
+        },
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "do": "open",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "name": "new"
+    },
+    {
+      "do": "delete",
+      "at": "pool",
+      "path": "Films/h.mkv"
+    },
+    {
+      "do": "expect_open",
+      "name": "new",
+      "text": "a longer version, put in its place"
+    },
+    {
+      "do": "expect_open",
+      "name": "old",
+      "text": "the"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "do": "open",
+      "at": "pool",
+      "path": "Shows/s.mkv",
+      "name": "show"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Shows/s.mkv",
+      "to": "Shows/t.mkv"
+    },
+    {
+      "do": "expect_open",
+      "name": "show",
+      "text": "a show"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Shows/t.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "do": "expect_open",
+      "name": "show",
+      "text": "a show"
+    },
+    {
+      "do": "close",
+      "name": "old"
+    },
+    {
+      "do": "close",
+      "name": "reader"
+    },
+    {
+      "do": "close",
+      "name": "new"
+    },
+    {
+      "do": "close",
+      "name": "show"
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE state = 'done' AND taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

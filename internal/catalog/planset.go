@@ -157,6 +157,29 @@ func FileIDsAt(ctx context.Context, db *sql.DB, names []string) ([]int64, error)
 	return out, nil
 }
 
+func FileIDsLeftAt(ctx context.Context, db *sql.DB, names map[string]bool) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, "SELECT file_id, old_lpath FROM copies WHERE old_lpath IS NOT NULL ORDER BY file_id, disk_id")
+	if err != nil {
+		return nil, fmt.Errorf("copies: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		var p []byte
+		if err := rows.Scan(&id, &p); err != nil {
+			return nil, fmt.Errorf("copies: %w", err)
+		}
+		if names[string(p)] {
+			out = append(out, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("copies: %w", err)
+	}
+	return slices.Compact(out), nil
+}
+
 // FilePathsBelow gives the paths of the files at or below a name, sorted.
 func FilePathsBelow(ctx context.Context, db *sql.DB, name string) ([]string, error) {
 	var out []string

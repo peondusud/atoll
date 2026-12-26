@@ -319,36 +319,40 @@ func (w *Writer) mayChange(a *asker, disk, path string, n *view.Node, change *op
 			acc.Presented, acc.Disk = view.AttrsOf(n), h
 			return w.allowed(a, disk, path, acc)
 		}
-		if change.Size != nil && !how.Open {
-			if _, err := check(&view.Access{Kind: view.AccessWrite}); err != nil {
-				return err
-			}
-		}
-		if change.UID != nil || change.GID != nil {
-			if _, err := check(&view.Access{Kind: view.AccessChown, UID: change.UID, GID: change.GID}); err != nil {
-				return err
-			}
-		}
-		if change.Mode != nil {
-			mode, err := check(&view.Access{Kind: view.AccessChmod, Mode: *change.Mode, GID: change.GID})
-			if err != nil {
-				return err
-			}
-			out.Mode = &mode
-		}
-		if change.Atime != nil || change.Mtime != nil {
-			kind := view.AccessTimes
-			if how.Now {
-				kind = view.AccessTouch
-			}
-			if _, err := check(&view.Access{Kind: kind}); err != nil {
-				return err
-			}
-		}
-		return nil
+		return changeChecked(&out, how, check)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+func changeChecked(change *ops.UserAttrs, how *Asked, check func(*view.Access) (uint32, error)) error {
+	if change.Size != nil && !how.Open {
+		if _, err := check(&view.Access{Kind: view.AccessWrite}); err != nil {
+			return err
+		}
+	}
+	if change.UID != nil || change.GID != nil {
+		if _, err := check(&view.Access{Kind: view.AccessChown, UID: change.UID, GID: change.GID}); err != nil {
+			return err
+		}
+	}
+	if change.Mode != nil {
+		mode, err := check(&view.Access{Kind: view.AccessChmod, Mode: *change.Mode, GID: change.GID})
+		if err != nil {
+			return err
+		}
+		change.Mode = &mode
+	}
+	if change.Atime != nil || change.Mtime != nil {
+		kind := view.AccessTimes
+		if how.Now {
+			kind = view.AccessTouch
+		}
+		if _, err := check(&view.Access{Kind: kind}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

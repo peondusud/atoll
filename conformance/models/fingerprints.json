@@ -128,7 +128,7 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "fd933e9976427d8c9c43451ac7cf207c85b4b3f0722ee0b2f1712e8c390a0ba6"
+      "sha256": "01e343ecc044ab594dddbaf7db14ddaa1fb51dae13c0eac779f14d7bb86b0c26"
     },
     {
       "section": "15.12",
@@ -138,7 +138,7 @@
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "17593d912ff5e3ed0690cfbbcca1e68ae2bbfc27b83edf1bef58464bf7e7708d"
+      "sha256": "37a756268b11afa2341ff536c7f89a4357b216e642ce1c42ae1733cb7ddfa398"
     },
     {
       "section": "16",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "e54a4b8a78fd457e146ce2d0384ffe92b26c983a40547ff49e07ff5ff139c7cb"
+      "sha256": "5f83b80cd136f093243d9ad5a47cca3e4aaf3c7dba40ce0a2819f8a137dbcf0f"
     },
     {
       "section": "22",

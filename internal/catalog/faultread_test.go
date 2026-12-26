@@ -235,6 +235,9 @@ func TestEveryReaderFailsWhole(t *testing.T) {
 		{"FileIDsAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return one(FileIDsAt(ctx, db, []string{"A/a", "B/c"}))
 		}},
+		{"FileIDsLeftAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return one(FileIDsLeftAt(ctx, db, map[string]bool{"A/a": true, "Z/b": true, "B/c": true}))
+		}},
 		{"FileIDsBelow", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileIDsBelow(ctx, db, "A")) }},
 		{"DueFiles", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(DueFiles(ctx, NewFileReader(db))) }},
 		{"FileAt", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) { return one(FileAt(ctx, db, "A/a")) }},

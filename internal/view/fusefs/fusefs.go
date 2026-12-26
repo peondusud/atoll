@@ -24,6 +24,9 @@ type node struct {
 	tree    *view.Tree
 	w       *writer.Writer
 	numbers *view.Numbers
+	names   *leftNames
+	copy    uint64
+	writers writers
 }
 
 var (
@@ -112,7 +115,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 
 // child is the node of a path below this one, which presents v.
 func (n *node) child(ctx context.Context, p string, v *view.Node) *fs.Inode {
-	return n.NewInode(ctx, &node{tree: n.tree, w: n.w, numbers: n.numbers}, stableOf(n.numbers, p, v))
+	return n.NewInode(ctx, &node{tree: n.tree, w: n.w, numbers: n.numbers, names: n.names, copy: copyOf(n.numbers, v)}, stableOf(n.numbers, n.names, p, v))
 }
 
 // stableOf is how go-fuse knows the node of a path, whose Ino it gives the kernel as the path's inode number (specs.md
@@ -120,18 +123,29 @@ func (n *node) child(ctx context.Context, p string, v *view.Node) *fs.Inode {
 // view presents it from and that copy's file key, its inode there, so that the names of a hard link share their number
 // as on the disk, and programs that look for hard links by it find them; Gen, its path's, keeps each name a node of its
 // own, as go-fuse knows a node by all three, so that what is asked of either is made at its own path. Anything else is
-// numbered by its path. Each number is the same at each lookup, so that go-fuse gives the kernel the node it already
-// knows once its 1 s are over, rather than a new one at each lookup, and is a keyed hash, under the key of the pool's
-// catalog: who makes a name cannot give it the number of another, which go-fuse would take for the same node.
-func stableOf(numbers *view.Numbers, p string, v *view.Node) fs.StableAttr {
-	if v.Kind == view.NodeFile && v.Nlink > 1 && v.FileKey != "" {
+// numbered by its path, and Gen keeps what is at a name now apart from what was there before, which a program may
+// still have open: for a file, its copy's disk and file key; for a folder or a symbolic link, the last time the view
+// took what was at that name, or above it, away. Each number is the same at each lookup, so that go-fuse gives the
+// kernel the node it already knows once its 1 s are over, rather than a new one at each lookup, and is a keyed hash,
+// under the key of the pool's catalog: who makes a name cannot give it the number of another, which go-fuse would take
+// for the same node.
+func stableOf(numbers *view.Numbers, names *leftNames, p string, v *view.Node) fs.StableAttr {
+	switch {
+	case v.Kind != view.NodeFile || v.FileKey == "":
+		return fs.StableAttr{Mode: kindMode(v.Kind), Ino: numbers.Path(p), Gen: names.since(p)}
+	case v.Nlink > 1:
 		return fs.StableAttr{Mode: syscall.S_IFREG, Ino: numbers.Link(v.Disk, v.FileKey), Gen: numbers.Path(p)}
 	}
-	return fs.StableAttr{Mode: kindMode(v.Kind), Ino: numbers.Path(p)}
+	return fs.StableAttr{Mode: syscall.S_IFREG, Ino: numbers.Path(p), Gen: numbers.Link(v.Disk, v.FileKey)}
 }
 
-func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	v, errno := n.lookup(ctx, n.logical())
+func (n *node) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	v, errno := n.presents(ctx)
+	if errno == 0 || errno == syscall.ENOENT {
+		if own := readsAnother(fh, v); own != nil {
+			v, errno = own, 0
+		}
+	}
 	if errno != 0 {
 		return errno
 	}
@@ -148,7 +162,7 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	dir := n.logical()
 	for i := range children {
 		c := &children[i]
-		entries = append(entries, fuse.DirEntry{Name: c.Name, Mode: kindMode(c.Node.Kind), Ino: stableOf(n.numbers, join(dir, c.Name), &c.Node).Ino})
+		entries = append(entries, fuse.DirEntry{Name: c.Name, Mode: kindMode(c.Node.Kind), Ino: stableOf(n.numbers, n.names, join(dir, c.Name), &c.Node).Ino})
 	}
 	return fs.NewListDirStream(entries), 0
 }
@@ -245,7 +259,7 @@ func Mount(tree *view.Tree, mount string, w *writer.Writer, numbers *view.Number
 	if w != nil {
 		options = options[1:]
 	}
-	server, err := fs.Mount(mount, &node{tree: tree, w: w, numbers: numbers}, &fs.Options{
+	server, err := fs.Mount(mount, &node{tree: tree, w: w, numbers: numbers, names: &leftNames{}}, &fs.Options{
 		EntryTimeout: &second, AttrTimeout: &second, NegativeTimeout: &none,
 		MountOptions: fuse.MountOptions{
 			AllowOther: true, FsName: "atoll", Name: "atoll", DirectMount: true, Options: options,
