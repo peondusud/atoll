@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -64,6 +65,58 @@ func TestWhatTheViewDidOnADiskLostIsCarriedOutOnce(t *testing.T) {
 				}
 				if n := b.count("SELECT count(*) FROM view_ops WHERE taken_ns IS NULL"); n != 0 {
 					t.Errorf("%d operations of the view still open", n)
+				}
+			})
+		}
+	}
+}
+
+func TestAFilmRenamedToADeletedOnesNameStaysWhereItsDiskIsLostDuringThePass(t *testing.T) {
+	const name, from = "Films/h.mkv", "Shows/h.mkv"
+	for _, calls := range []int{0, 5, 15, 25} {
+		for _, how := range []string{"failed", "retired"} {
+			t.Run(fmt.Sprintf("after %d calls, %s", calls, how), func(t *testing.T) {
+				b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n", "t1", "t2", "t3")
+				for _, id := range b.ids() {
+					b.write(id, "rest.mkv", "the rest")
+					b.write(id, "Films/k.mkv", "kept")
+					b.write(id, "Shows/k.mkv", "kept too")
+				}
+				for _, id := range []string{"t1", "t2"} {
+					b.write(id, name, "the film")
+					b.write(id, from, "the show")
+				}
+				b.scan(true)
+				settlesThroughView(t, b)
+				pastTick()
+				if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				if err := b.gatedView().Rename(t.Context(), from, name, false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				pastTick()
+				b.passesLater(1)
+				left := calls
+				b.fail = map[string]func(call, name string) error{b.dirs["t1"]: func(string, string) error {
+					if left--; left < 0 {
+						b.gone = map[string]bool{b.dirs["t1"]: true}
+					}
+					return nil
+				}}
+				b.passesLater(1)
+				if left >= 0 {
+					t.Fatalf("the pass made %d calls on t1", calls-left)
+				}
+				b.fail, b.gone = map[string]func(call, name string) error{}, map[string]bool{}
+				b.neverReadAgain(how, "t1")
+				restsAsTheDaemon(t, b, "t1")
+				b.passesLater(2)
+				for _, id := range []string{"t2", "t3"} {
+					if got := b.readMedia(id, name); got != "the show" {
+						t.Errorf("%s holds %q at %s: %s", id, got, name, b.filesLine())
+					}
 				}
 			})
 		}

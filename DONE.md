@@ -4,10 +4,12 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## Flaw 193, 2026-12-26
 
-A film sent to the trash of every disk, though nobody had deleted it: in `main`, never released. Everything through Atoll's own view: a film is saved, the save made on a disk that had no copy of it, then renamed or deleted; another film is renamed to that name; and the disk of that last rename is lost, `failed` or taken out of the pool, before a pass follows. A later pass read the operations of that disk a second time, and took the film that had come to the name for the one the save had replaced.
+A film sent to the trash of every disk, though nobody had deleted it: in `main`, never released. Everything through Atoll's own view: a film is deleted, another is renamed to its name, and the disk of both is lost for good, `failed` or taken out of the pool, during the second pass that follows. Or a film is saved, the save made on a disk that had no copy of it, then renamed or deleted, another is renamed to that name, and the disk of that rename is lost before any pass. A later pass read the operations of that disk a second time, and took the film that had come to the name for the one the save had replaced.
 
 - **The fix**: what an operation did is done once (`broughtAfter`, `internal/jobs/viewops.go`). `conformance/models/README.md`, flaw 193; line 378 of `CONFIRM.md`.
 - **Found by** playing every sequence of three acts through the view on two films, two layouts, then losing each disk in turn: 9,000 sequences, comparing what the films hold. With the fix, no film that was in the library of a disk still there is missing from it at the end. 21 sequences leave a film in a trash alone, where it was before the disk was lost, and 12 leave operations of the view open for a day, the files right: both to put to the maintainer. A test of the scratchpad, not in the repository.
+- **The TLA+ model** found the first form, in an instance written to check the fix, which passes with it (397,504 states); the instance is to join the model (`TODO.md`).
+- **The same 9,000 sequences with the disk `failed` but still in the pool** give the same: no film missing.
 - **Tests**: `internal/jobs/viewcarriedonce_test.go` and the scenario `view-name-taken-then-disk-lost.json`, which fail on the code before.
 
 - **`main`'s CI after pull request #46** failed in one job, `arm64`, by a test and not by the code: `TestAFilmRenamedOverASaveIsNoVersionOfTheFilmSaved` wrote its films in the order of a Go map, and where a clock tick fell between two disks, the view presented the film from another disk than the test expects. It writes them in one order now, as does `TestACopyMadeGivesAFileThatWaitsItsNameAtOnce`.
