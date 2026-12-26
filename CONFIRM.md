@@ -41,7 +41,7 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 
 ## Part 1: questions and limits that are his
 
-1. A rename still to make on a disk `failed` is reported `disk-unavailable` at every pass, made through the view or not (2026-12-20): nothing is read nor written there, and the line says nothing new. To leave out of the report, or to keep.
+Nothing waits here.
 
 ## Part 2: choices made alone, to confirm
 
