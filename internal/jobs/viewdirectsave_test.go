@@ -196,7 +196,7 @@ func TestWhatTheViewSentToTheTrashIsReadByInodeAndByName(t *testing.T) {
 		{"t1", "99", "d", false},
 		{"t1", "99", "e", false},
 	} {
-		if got := p.wentThroughView(tc.disk, tc.key, tc.place); got != tc.want {
+		if _, got := p.viewGone(tc.disk, tc.key, tc.place); got != tc.want {
 			t.Errorf("a copy on %s, inode %q, at %q: through the view %v, want %v", tc.disk, tc.key, tc.place, got, tc.want)
 		}
 	}

@@ -1494,6 +1494,28 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	return ops, nil
 }
 
+func CarryRename(ctx context.Context, db *sql.DB, op *Op) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		var first int64
+		var from []byte
+		err := tx.QueryRowContext(ctx, `SELECT id, path FROM ops WHERE state = 'planned' AND kind = 'rename' AND disk_id = ? AND file_key = ? AND path2 = ? AND id < ?
+			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE `+viewOwns+`) ORDER BY id DESC LIMIT 1`, op.Disk, op.FileKey, []byte(op.Path), op.ID).Scan(&first, &from)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+		if err := markOp(ctx, tx, first, OpDone); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE ops SET path = ? WHERE id = ?", from, op.ID); err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+		return nil
+	})
+}
+
 // RenameDone is what a rename of a file leaves.
 type RenameDone struct {
 	Nlink    int64

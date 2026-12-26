@@ -900,6 +900,58 @@ const viewTookAwaySQL = `
 		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
 	ORDER BY v.id DESC LIMIT 1`
 
+func MadeThroughView(ctx context.Context, db *sql.DB, open []ViewOp) (map[string]int64, error) {
+	made := map[string]int64{}
+	if !slices.ContainsFunc(open, func(v ViewOp) bool { return !v.Folder && v.FileKey != "" }) {
+		return made, nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT kind, disk_id, lpath, lpath2, coalesce(file_key, ''), at_ns FROM view_ops
+		WHERE folder = 0 AND state = 'done' AND kind IN ('create', 'rename', 'replace', 'unlink') ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	at := map[string]int64{}
+	for rows.Next() {
+		var kind, disk, key string
+		var path, path2 []byte
+		var atNS int64
+		if err := rows.Scan(&kind, &disk, &path, &path2, &key, &atNS); err != nil {
+			return nil, fmt.Errorf("view journal: %w", err)
+		}
+		from, to := disk+"\x00"+string(path), disk+"\x00"+string(path2)
+		if kind == ViewCreate {
+			at[from] = atNS
+			continue
+		}
+		since, ok := at[from]
+		delete(at, from)
+		if kind != ViewUnlink {
+			delete(at, to)
+		}
+		if !ok || key == "" {
+			continue
+		}
+		made[disk+"\x00"+key] = since
+		if kind != ViewUnlink {
+			at[to] = since
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("view journal: %w", err)
+	}
+	return made, nil
+}
+
+func CopySeenSince(ctx context.Context, db *sql.DB, fileID int64, disk string) (int64, error) {
+	var ns int64
+	if err := db.QueryRowContext(ctx, "SELECT first_seen_ns FROM copies WHERE file_id = ? AND disk_id = ?", fileID, disk).Scan(&ns); err != nil {
+		return 0, fmt.Errorf("copy on %q: %w", disk, err)
+	}
+	return ns, nil
+}
+
 func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {
 	var from []byte
 	err := db.QueryRowContext(ctx, viewTookAwaySQL, before, []byte(name), fileID).Scan(&from)

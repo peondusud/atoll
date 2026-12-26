@@ -2,13 +2,23 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 194 and 195 and observation 38, 2026-12-26 and 27
+
+The maintainer wanted flaw 194 and observation 38 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All three are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 383 of `CONFIRM.md` the details chosen alone.
+
+- **Flaw 194, a film left in a trash alone**: a film renamed through the view, its old name then saved twice, had its late copy sent to the trash by the second save. Had the disk of the rename died before the next pass, the film was in that trash alone, with nothing said. The view now takes that copy to its film's new name instead.
+- **Flaw 195, a film replaced by a file of another name**: a film renamed through the view, its late copy then deleted by hand on another disk, and a new file saved at the old name there: that file took the film's name on every disk, and the film went to the trash. In `main` alone, deleting that file could also send the film to the trash, as the disk had given it the inode of the copy just deleted. Both are mended.
+- **Observation 38, names exchanged on a disk since lost**: one to three operations of the view stayed open for a day. In one of the three forms, a film the user had replaced came back, which the question to the maintainer had not said; and a film which that disk alone held could leave the catalog with nothing said. All of it is mended.
+- **Tests**: `internal/jobs/viewlatecopy_test.go`, `internal/jobs/viewlostnames_test.go`, `internal/view/writer/sendonward_test.go`, and four scenarios, `view-late-copy-sent-on.json`, `view-late-copy-sent-on-then-deleted.json`, `view-save-where-late-copy-was-removed.json` and `view-names-exchanged-then-disk-lost.json`.
+- **The TLA+ model** holds the part of observation 38 it can say, a rename that takes the copy of its inode alone (`LostMovedByInode`), with one instance, `ViewFailedBackAloneLive`.
+
 ## Flaw 193, 2026-12-26
 
 A film sent to the trash of every disk, though nobody had deleted it: in `main`, never released. Everything through Atoll's own view: a film is deleted, another is renamed to its name, and the disk of both is lost for good, `failed` or taken out of the pool, during the second pass that follows. Or a film is saved, the save made on a disk that had no copy of it, then renamed or deleted, another is renamed to that name, and the disk of that rename is lost before any pass. A later pass read the operations of that disk a second time, and took the film that had come to the name for the one the save had replaced.
 
-- **The fix**: what an operation did is done once (`broughtAfter`, `internal/jobs/viewops.go`). `conformance/models/README.md`, flaw 193; line 378 of `CONFIRM.md`.
+- **The fix**: what an operation did is done once (`broughtAfter`, `internal/jobs/viewops.go`). `conformance/models/README.md`, flaw 193; line 378 of `CONFIRM.md`, confirmed that day.
 - **Found by** playing every sequence of three acts through the view on two films, two layouts, then losing each disk in turn: 9,000 sequences, comparing what the films hold. With the fix, no film that was in the library of a disk still there is missing from it at the end. 21 sequences leave a film in a trash alone, where it was before the disk was lost, and 12 leave operations of the view open for a day, the files right: both to put to the maintainer. A test of the scratchpad, not in the repository.
-- **The TLA+ model** found the first form, in an instance written to check the fix, which passes with it (397,504 states); the instance is to join the model (`TODO.md`).
+- **The TLA+ model** found the first form, in an instance written to check the fix, which passes with it (397,504 states). The rule is in the model since (`BroughtAfter`, `ViewNames.tla`), with two instances, `ViewFailedNameTaken` and `ViewFailedNameTakenLive`, which find the flaw without it.
 - **The same 9,000 sequences with the disk `failed` but still in the pool** give the same: no film missing.
 - **Tests**: `internal/jobs/viewcarriedonce_test.go` and the scenario `view-name-taken-then-disk-lost.json`, which fail on the code before.
 
@@ -16,7 +26,7 @@ A film sent to the trash of every disk, though nobody had deleted it: in `main`,
 
 ## Flaws 189 to 192, 2026-12-26
 
-The maintainer wanted the four before `v0.1.2`. `conformance/models/README.md` tells each; lines 374 to 377 of `CONFIRM.md` the details chosen alone.
+The maintainer wanted the four before `v0.1.2`. `conformance/models/README.md` tells each; lines 374 to 377 of `CONFIRM.md` the details chosen alone, confirmed that day.
 
 - **Flaws 189 and 190, files open in Atoll's own view**, both in `v0.1.1` too: a program that had a file open while another replaced it could truncate the new file on its disk, 500 bytes become 3, with nothing in the trash; and a film being played stopped a second after its name was deleted or replaced. A file open answers for itself now, and a new file is never taken for the old one. The inode numbers do not change. Measured on a real mount, before and after.
 - **Flaw 191, one copy for a day**, in `main`, never released: a version saved through the view over a film moved elsewhere directly is taken in at the next pass.
@@ -60,6 +70,8 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-26
 
+- **About 21:58 UTC**, flaw 194 and observation 38 to correct before `v0.1.2`; the tag `v0.1.2` once `main`'s CI is whole and green, a yes for `4f81bdd3` alone, and only had flaw 194 waited; and the register's lines 374 to 378 confirmed in a block (`git show f284733b:CONFIRM.md`), the question telling each.
+- **About 21:30 UTC**, pull request #47 merged, that one alone.
 - **About 12:44 UTC**, flaw 184, a symbolic link renamed over a file just saved: "the last replaces", with flaw 177, after `v0.1.2`; a limit of `specs.md` §21.2 until then.
 - **About 16:00 UTC**, flaws 189 and 190 to correct before `v0.1.2`, a file open always answering for itself and a new file never taken for the old one; flaws 191 and 192 before it too; and the register's lines 368 to 373 confirmed in a block (`git show a331c184:CONFIRM.md`), the question telling them in short.
 - **About 11:35 UTC**, no other soak before `v0.1.2`: that of the night stands, the fixes since acting only after something done through Atoll's own view, which the soak never uses; pull request #46 to merge once its CI is green on its last commit; and the register's lines 365 to 367 confirmed in a block (`git show 04209aad:CONFIRM.md`), the question telling each.

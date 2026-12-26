@@ -208,6 +208,8 @@ type pass struct {
 	// (viewPathOf).
 	viewOps       []catalog.ViewOp
 	keyFiles      map[string]int64
+	madeSince     map[string]int64
+	wentVersion   map[string]bool
 	throughView   map[string]int64
 	trashedAt     map[string]int64
 	throughViewOp map[string]int64
@@ -696,6 +698,9 @@ func (p *pass) look(ctx context.Context) error {
 		return err
 	}
 	if err := p.goneThenTaken(ctx); err != nil {
+		return err
+	}
+	if err := p.goneThenSavedOver(ctx); err != nil {
 		return err
 	}
 	if err := p.readBackJobs(ctx); err != nil {
@@ -1234,6 +1239,10 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			oldPath = nil
 		}
 		viewGone, throughView := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
+		viewGoneOp := p.viewGoneOp(c.Disk, c.FileKey.String, c.Place(f))
+		if throughView && p.sentAnother(f, c) {
+			viewGone, throughView, viewGoneOp = 0, false, 0
+		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := c.FileKey.Valid && p.leftFor[c.Disk+"\x00"+c.FileKey.String]
 		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, c.FileKey.String, s.Target))
@@ -1245,7 +1254,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
 			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: oldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
-			ViewGoneOp:  p.viewGoneOp(c.Disk, c.FileKey.String, c.Place(f)),
+			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
 			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
@@ -1390,14 +1399,23 @@ func (p *pass) decideNewThere(ctx context.Context, positions map[string]int) err
 	return nil
 }
 
-func (p *pass) markTakenBack(f *catalog.FileRow, positions map[string]int) {
+func (p *pass) markTakenBack(ctx context.Context, f *catalog.FileRow, positions map[string]int) error {
 	if len(p.newAt[f.Path]) == 0 {
-		return
+		return nil
 	}
 	file := p.propFile(f, "", positions)
-	if disk, name := solver.TakesBack(&file); disk != "" {
+	disk, name := solver.TakesBack(&file)
+	if disk == "" {
+		return nil
+	}
+	leaving, err := catalog.QueuedTrash(ctx, p.db, f.ID, disk, reasonDeleted)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if !leaving {
 		p.brought[broughtKey{f.ID, disk}] = name
 	}
+	return nil
 }
 
 func (p *pass) behindANewFile(f *catalog.FileRow) []*catalog.CopyRow {
@@ -1669,7 +1687,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			return err
 		}
 		p.markCarried(&page[i])
-		p.markTakenBack(&page[i], positions)
+		if err := p.markTakenBack(ctx, &page[i], positions); err != nil {
+			return err
+		}
 		byPath[page[i].Path] = &page[i]
 		queue = append(queue, &page[i])
 	}
@@ -2169,7 +2189,7 @@ func (p *pass) movedNames(d *solver.PropDecision, f *catalog.FileRow) []string {
 func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.FileChange {
 	change := catalog.FileChange{ID: f.ID, Path: f.Path, DropHash: d.DropHash, ClearConflict: d.ClearConflict, Src: d.Src, Reason: reasonDeleted}
 	change.ThroughView = d.Kind == solver.PropDeletion && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
-		return isGoneLike(p.verdictOf(f, &c).Verdict) && p.wentThroughView(c.Disk, c.FileKey.String, c.Place(f))
+		return isGoneLike(p.verdictOf(f, &c).Verdict) && p.wentThroughView(f, &c)
 	})
 	// A holder's copies behind go as renamed, each job with its own disk as its source, as a refused rename's (flaw 99).
 	if d.Kind == solver.PropGiveWay {

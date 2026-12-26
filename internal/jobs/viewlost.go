@@ -87,7 +87,7 @@ func replacedByLost(open []catalog.ViewOp, v *catalog.ViewOp, left map[int64]rep
 }
 
 // movedBy gives the file of the catalog a replacement of the view moved, by the inode of its copy on that disk, at the
-// name the operations before took it to; nil when the catalog holds none, as a file made since the last pass.
+// name the operations before took it to, or at its new name, where a pass placed it already; nil when the catalog holds none, as a file made since the last pass.
 func movedBy(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.ViewOp) (*catalog.FileRow, error) {
 	if v.FileKey == "" {
 		return nil, nil
@@ -106,7 +106,7 @@ func movedBy(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.
 				place = to
 			}
 		}
-		if place != v.Path {
+		if place != v.Path && place != v.Path2 {
 			continue
 		}
 		f, err := catalog.FileByID(ctx, db, known[i].FileID)
@@ -212,6 +212,7 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		}
 	}
 	disk := v.TrashDisk()
+	folders := folderTrail(p.viewNow, v.Path2OrPath(), disk, v.ID)
 	for _, place := range trailIn(p.viewNow, v.Path2OrPath(), disk, v.ID, false) {
 		held, err := catalog.CopiesPlacedAt(ctx, p.db, disk, place)
 		if err != nil {
@@ -219,7 +220,7 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		}
 		held = slices.DeleteFunc(held, func(k catalog.KnownCopy) bool {
 			return !went(v, slices.ContainsFunc(moved, func(m catalog.KnownCopy) bool { return m.FileID == k.FileID }), k.FileKey, k.CtimeNS) ||
-				broughtAfter(p.viewNow, v, disk, place, k.FileKey.String, key)
+				broughtAfter(p.viewNow, v, disk, place, k.FileKey.String, key) || k.FileKey.String != key && !slices.Contains(folders, place)
 		})
 		if len(held) == 0 {
 			continue

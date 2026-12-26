@@ -362,6 +362,47 @@ func (p *pass) goneThenTaken(ctx context.Context) error {
 	return nil
 }
 
+func (p *pass) goneThenSavedOver(ctx context.Context) error {
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		v := &open[i]
+		if v.Folder || v.State != catalog.OpDone || v.FileKey == "" || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace || !p.walked[v.Disk] {
+			continue
+		}
+		at, err := catalog.CopiesPlacedAt(ctx, p.db, v.Disk, v.Path2)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		for _, k := range at {
+			s := watch.SeenOf(p.seen[v.Disk], k.FileID)
+			if s == nil || s.Verdict != solver.VerdictReplaced || !k.FileKey.Valid || v.TrashDisk() == v.Disk && sentToTrash(v) == k.FileKey.String {
+				continue
+			}
+			if k.FileKey.String == v.FileKey {
+				reused, err := inodeReused(ctx, p.db, p.madeSince, v.Disk, v.FileKey, k.FileID)
+				if err != nil {
+					return err
+				}
+				if !reused {
+					continue
+				}
+			}
+			if v.Kind == catalog.ViewReplace && p.replacedFile(v, k.FileID, k.FilePath) ||
+				v.Kind == catalog.ViewRename && p.presentedWhen(k.FilePath, v.ID) == v.Path2 {
+				continue
+			}
+			if p.takenSince == nil {
+				p.takenSince = map[string]bool{}
+			}
+			p.takenSince[v.Disk+"\x00"+k.FileKey.String] = true
+			if err := p.readsGone(ctx, v.Disk, s, k.Path, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func carriedAwaySince(open []catalog.ViewOp, i int) bool {
 	v, at := &open[i], open[i].Path2
 	if v.Kind != catalog.ViewReplace || v.Folder || v.FileKey == "" {

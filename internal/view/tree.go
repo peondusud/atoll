@@ -133,6 +133,52 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) 
 	return n.FileID, nil
 }
 
+func (t *Tree) NameOfCopy(ctx context.Context, disk, path string) (string, error) {
+	id, err := t.fileByKey(ctx, disk, path)
+	if err != nil || id == 0 {
+		return "", err
+	}
+	name, places, err := catalog.PlacesOfCopy(ctx, t.db, id, disk)
+	if err != nil {
+		return "", fmt.Errorf("catalog: %w", err)
+	}
+	disks, err := t.disks(ctx)
+	if err != nil {
+		return "", err
+	}
+	ops, err := t.ops(ctx)
+	if err != nil {
+		return "", err
+	}
+	for i := range ops {
+		o := &ops[i]
+		name = takenAlong(o, name)
+		if o.Disk == disk || slices.Contains(o.Holders, disk) {
+			for j := range places {
+				places[j] = takenAlong(o, places[j])
+			}
+		}
+	}
+	if name == path || !slices.Contains(places, path) {
+		return "", nil
+	}
+	if now, err := t.fileAt(ctx, disks, ops, name); err != nil || now != id {
+		return "", err
+	}
+	return name, nil
+}
+
+func takenAlong(o *Op, path string) string {
+	switch {
+	case o.Kind != OpRename && o.Kind != OpReplace:
+	case o.Folder && at(path, o.Path):
+		return o.Path2 + path[len(o.Path):]
+	case !o.Folder && path == o.Path:
+		return o.Path2
+	}
+	return path
+}
+
 // fileByKey gives the file of the catalog whose copy a disk holds at a path, by the inode a look finds there: the copy
 // of that disk the catalog knows by that file key, of the same birth time where both are known, as an inode reused is
 // another file's; the one the catalog places at that path where two have that key. It gives 0 where the disk holds no

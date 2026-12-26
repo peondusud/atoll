@@ -321,9 +321,14 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 
 // wentReplaced records that a version went through the view, as what its replacement sent to the trash itself.
 func (p *pass) wentReplaced(l *viewVersion) {
+	if p.wentVersion == nil {
+		p.wentVersion = map[string]bool{}
+	}
+	p.wentVersion[l.disk+"\x00"+l.name] = true
 	if l.key != "" {
 		p.throughView[l.disk+"\x00"+l.key] = max(p.throughView[l.disk+"\x00"+l.key], l.atNS)
 		firstOp(p.throughViewOp, l.disk+"\x00"+l.key, l.by)
+		p.wentVersion[l.disk+"\x00"+l.key] = true
 	}
 	p.trashedAt[l.disk+"\x00"+l.name] = max(p.trashedAt[l.disk+"\x00"+l.name], l.atNS)
 	firstOp(p.trashedAtOp, l.disk+"\x00"+l.name, l.by)

@@ -150,6 +150,25 @@ func FileOfKey(ctx context.Context, db *sql.DB, disk, path, key string, bornNS i
 	return at, nil
 }
 
+func PlacesOfCopy(ctx context.Context, db *sql.DB, id int64, disk string) (path string, places []string, err error) {
+	var file, place, sent []byte
+	err = db.QueryRowContext(ctx, `SELECT f.lpath, COALESCE(c.old_lpath, f.lpath), (SELECT o.path2 FROM ops o
+			WHERE o.kind = 'rename' AND o.state = 'planned' AND o.disk_id = c.disk_id AND o.file_key = c.file_key AND o.path = COALESCE(c.old_lpath, f.lpath)
+				AND NOT EXISTS (SELECT 1 FROM view_ops v WHERE v.rename_op_id = o.id) ORDER BY o.id DESC LIMIT 1)
+		FROM files f JOIN copies c ON c.file_id = f.id WHERE f.id = ? AND c.disk_id = ?`, id, disk).Scan(&file, &place, &sent)
+	if isNoRows(err) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("copy of file %d on %q: %w", id, disk, err)
+	}
+	places = []string{string(place)}
+	if sent != nil {
+		places = append(places, string(sent))
+	}
+	return string(file), places, nil
+}
+
 // CopiesPlacedAt gives the copies of a disk the catalog places at a path (CopyPlacedOn), but for one to be made there.
 func CopiesPlacedAt(ctx context.Context, db *sql.DB, disk, path string) ([]KnownCopy, error) {
 	var out []KnownCopy

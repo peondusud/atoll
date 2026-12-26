@@ -1128,6 +1128,10 @@ CarriedOps == {w \in OpenOps : vops[w].st = "done" /\ ("top" \notin DOMAIN pc \/
 WentFor(w, f, d) == LET o == vops[w] IN
     \/ cc[f][d].obj = o.tkey
     \/ cc[f][d].obj <= o.nb /\ ~(cc[f][o.d].st # "none" /\ cc[f][o.d].obj = o.key)
+BroughtAfter(w, f, d, pl, acted, os) ==
+    /\ cc[f][d].obj # acted
+    /\ \E x \in os : /\ x > w /\ vops[x].st = "done" /\ vops[x].k \in {"rename", "replace"}
+                    /\ vops[x].d = d /\ vops[x].q = pl /\ vops[x].key = cc[f][d].obj
 RECURSIVE CarriedOn(_, _, _)
 CarriedOn(d, w, acc) ==
     IF w > MaxView \/ acc.v = "gone" THEN acc
@@ -1135,12 +1139,13 @@ CarriedOn(d, w, acc) ==
          IF w \in CarriedOps /\ o.k = "mvdir" /\ dstat[d] = "failed" /\ d \in o.h /\ acc.at[1] = o.p[1]
          THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = <<o.q[1], acc.at[2]>>, !.v = "moved"])
          ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace", "unlink"} \/ LostOp(w) THEN CarriedOn(d, w + 1, acc)
+         ELSE IF BroughtAfter(w, acc.f, d, acc.at, IF Sends(o) /\ SentFrom(o) = acc.at THEN o.tkey ELSE o.key, CarriedOps) THEN CarriedOn(d, w + 1, acc)
          ELSE IF o.d # d THEN IF o.k = "replace" /\ o.td = d /\ o.q = acc.at /\ WentFor(w, acc.f, d) THEN [acc EXCEPT !.v = "gone"]
                               ELSE CarriedOn(d, w + 1, acc)
          ELSE IF o.k = "replace" /\ o.q = acc.at /\ (acc.v = "moved" \/ WentFor(w, acc.f, d)) THEN [acc EXCEPT !.v = "gone"]
          ELSE IF o.k = "unlink" THEN IF o.p = acc.at /\ (acc.v = "moved" \/ WentFor(w, acc.f, d)) THEN [acc EXCEPT !.v = "gone"]
                                      ELSE CarriedOn(d, w + 1, acc)
-         ELSE IF o.p = acc.at THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = o.q, !.v = "moved"])
+         ELSE IF o.p = acc.at /\ ~OthersKey(acc.f, w) THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = o.q, !.v = "moved"])
          ELSE CarriedOn(d, w + 1, acc)
 CarriedSeen(f, d) == LET c0 == CarriedOn(d, 1, [at |-> Place(f, d), v |-> "there", f |-> f])
                          c == IF c0.v = "moved" /\ c0.at = Place(f, d) THEN [c0 EXCEPT !.v = "there"] ELSE c0
@@ -2531,7 +2536,7 @@ TrashWaits(i) == LET o == vops[i] IN
     \* lost with its disk, the trash with it: it replaced nothing, and nothing more is decided of that copy
     /\ ~(LostOp(i) /\ Never(o.td))
     /\ \/ \E f \in FileIds : /\ cc[f][o.td].st \notin {"none", "pending"} /\ Place(f, o.td) \in Trail(SentFrom(o), i + 1, o.td, OpenOps)
-                          /\ WentFor(i, f, o.td)
+                          /\ WentFor(i, f, o.td) /\ ~BroughtAfter(i, f, o.td, Place(f, o.td), o.tkey, OpenOps)
                           /\ LET seen == Up(o.td) /\ \E w \in pc.wk : w[1] = o.td
                                  there == IF seen THEN At(o.td, Place(f, o.td)) ELSE 0
                              IN there = 0 \/ (cc[f][o.td].obj = o.tkey /\ there # o.tkey)
@@ -2550,7 +2555,9 @@ PlaceWaits(i) == \E f \in FileIds, d \in Disks : TookThePlace(i, f, d) /\ ~Never
    (TrashWaits). *)
 CarriedMoot(i) == \/ /\ vops[i].k \in {"rename", "replace", "unlink"} /\ Never(vops[i].d) /\ ~TrashWaits(i)
                      /\ \/ LostOp(i)
-                        \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+                        \/ ~\E f \in FileIds : /\ cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+                                                 /\ ~BroughtAfter(i, f, vops[i].d, vops[i].p, vops[i].key, CarriedOps)
+                                                 /\ ~OthersKey(f, i)
                         \/ vops[i].k # "unlink" /\ CameBack(i)
                   \* "gone with its disk" (the maintainer, 2026-12-12, flaw 80; jobs.goneWithDisk): a folder the view made
                   \* on a disk failed or taken out went with it
@@ -2641,6 +2648,14 @@ ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
    never read again from the view's journal sends a file's other copies to the trash only for another file that a disk
    still read holds, never for a version lost with that disk. A property of the steps: a pass that decided the
    replacement while its disk was there deleted the file, whatever comes of that disk after. *)
+DeletedOnlyAsAsked == \A f \in FileIds, d \in Disks : cc[f][d].st = "del" =>
+    \E v \in VIds : vops[v].k = "unlink" /\ vops[v].tkey # 0 /\ objs[vops[v].tkey].ver = objs[cc[f][d].obj].ver
+
+MovedIn(v, o) == vops[v].k = "mvdir" \/ (vops[v].k \in {"rename", "replace"} /\ vops[v].key = o)
+LostMovedByInode == [][\A f \in FileIds, d \in Disks :
+                          (Never(d) /\ cc[f][d].st = "ok" /\ cc'[f][d].st = "ok" /\ Place(f, d)' # Place(f, d)) =>
+                              \E v \in VIds : MovedIn(v, cc[f][d].obj)]_vars
+
 LostReplacesNothing == [][pc.ph = "walk" /\ Never(pc.d) =>
                               \A f \in FileIds, e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ cc'[f][e].st = "del" =>
                                   \E g \in FileIds \ {f}, h \in Disks : ~Never(h) /\ cc[g][h].st = "ok"]_vars
