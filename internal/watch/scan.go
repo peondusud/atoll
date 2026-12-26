@@ -1219,7 +1219,14 @@ func filesOnly(ctx context.Context, db *sql.DB, c *config.Config, diskList []cat
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	for _, id := range above {
+	for i := range rows {
+		parents[rows[i].Path] = true
+	}
+	left, err := catalog.FileIDsLeftAt(ctx, db, parents)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	for _, id := range slices.Concat(above, left) {
 		if !ids[id] {
 			ids[id] = true
 			more = append(more, id)

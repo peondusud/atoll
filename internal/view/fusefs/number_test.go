@@ -50,7 +50,7 @@ func TestNumberVectors(t *testing.T) {
 		}
 		numbers := make([]uint64, len(v.Nodes))
 		for k, n := range v.Nodes {
-			numbers[k] = stableOf(under, n.Path, &view.Node{Kind: n.Kind, Disk: n.Disk, FileKey: n.FileKey, Nlink: n.Nlink}).Ino
+			numbers[k] = stableOf(under, &leftNames{}, n.Path, &view.Node{Kind: n.Kind, Disk: n.Disk, FileKey: n.FileKey, Nlink: n.Nlink}).Ino
 			if numbers[k] <= fuse.FUSE_ROOT_ID || numbers[k] == ^uint64(0) {
 				t.Errorf("vector %d (%s): %s has %d, a number FUSE reserves", i, v.Note, n.Path, numbers[k])
 			}

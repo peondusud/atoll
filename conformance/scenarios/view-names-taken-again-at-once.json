@@ -1,0 +1,227 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Through the view, all within a second: a folder is renamed, another is made at its old name, and each holds what is put in it; then a film is renamed, another file takes its name, and the film is renamed back over it, which takes effect.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "media/Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "media/Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media",
+          "kind": "dir"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Shows/s.mkv",
+          "text": "a show"
+        }
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Shows",
+      "to": "Old"
+    },
+    {
+      "do": "mkdir",
+      "at": "pool",
+      "path": "Shows"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Shows/y.txt",
+      "text": "put in Shows"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Old/x.txt",
+      "text": "put in Old"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Old/s.mkv",
+          "text": "a show"
+        },
+        {
+          "path": "Old/x.txt",
+          "text": "put in Old"
+        },
+        {
+          "path": "Shows/y.txt",
+          "text": "put in Shows"
+        }
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/h.mkv",
+      "to": "Films/z.mkv"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Films/new.save",
+      "text": "another film"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/new.save",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/z.mkv",
+      "to": "Films/h.mkv"
+    },
+    {
+      "do": "expect_tree",
+      "at": "pool",
+      "tree": [
+        {
+          "path": "Films/h.mkv",
+          "text": "the film h"
+        },
+        {
+          "path": "Films/k.mkv",
+          "text": "kept"
+        },
+        {
+          "path": "Old/s.mkv",
+          "text": "a show"
+        },
+        {
+          "path": "Old/x.txt",
+          "text": "put in Old"
+        },
+        {
+          "path": "Shows/y.txt",
+          "text": "put in Shows"
+        }
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE state = 'done' AND taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

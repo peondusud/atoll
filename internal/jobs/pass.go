@@ -238,8 +238,9 @@ type pass struct {
 	// replacedNames holds, by disk, the names that wait for one of them, and replacedLeft the places of those a look
 	// takes for gone, as they could not go yet, or as a dry run sends nothing.
 	replacedNames, replacedLeft map[string][]string
-	// replacedLost gives, by the replacement that came after it, the disks never read again whose version it replaced.
-	replacedLost map[int64]map[string]bool
+	// replacedLost gives, by the replacement that came after it, the disks never read again whose version it replaced,
+	// with that version's inode.
+	replacedLost map[int64]map[string]string
 	// asideStates are the disks' states as the pass began, which say with a file's copies which are set aside, read
 	// when the view sent a copy to the trash (asideOf).
 	asideStates map[string]solver.DiskState

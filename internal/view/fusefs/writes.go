@@ -105,7 +105,14 @@ func (n *node) Create(ctx context.Context, name string, _ uint32, mode uint32, o
 		return nil, nil, 0, errnoOf("the view cannot make a file", p, err)
 	}
 	fill(&out.Attr, v)
-	return n.child(ctx, p, v), &wfile{f: f}, 0, 0
+	child := n.child(ctx, p, v)
+	return child, child.Operations().(*node).writing(f), 0, 0 //nolint:forcetypeassert // child makes it
+}
+
+func (n *node) writing(f *writer.File) *wfile {
+	w := &wfile{f: f, node: n}
+	n.writers.add(w)
+	return w
 }
 
 func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
@@ -139,7 +146,11 @@ func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
 		return syscall.EROFS
 	}
 	p := join(n.logical(), name)
-	return errnoOf("the view cannot delete a file", p, n.w.Unlink(whole(ctx), p, caller(ctx)))
+	err := n.w.Unlink(whole(ctx), p, caller(ctx))
+	if err == nil {
+		n.leaves(name, p)
+	}
+	return errnoOf("the view cannot delete a file", p, err)
 }
 
 func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
@@ -147,7 +158,11 @@ func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
 		return syscall.EROFS
 	}
 	p := join(n.logical(), name)
-	return errnoOf("the view cannot remove a folder", p, n.w.Rmdir(whole(ctx), p, caller(ctx)))
+	err := n.w.Rmdir(whole(ctx), p, caller(ctx))
+	if err == nil {
+		n.leaves(name, p)
+	}
+	return errnoOf("the view cannot remove a folder", p, err)
 }
 
 // The flags of renameat2 that reach a FUSE server.
@@ -167,8 +182,19 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 	if flags&renameExchange != 0 {
 		return syscall.EINVAL
 	}
-	from := join(n.logical(), name)
-	return errnoOf("the view cannot rename", from, n.w.Rename(whole(ctx), from, join(to.logical(), newName), flags&renameNoReplace != 0, caller(ctx)))
+	from, onto := join(n.logical(), name), join(to.logical(), newName)
+	err := n.w.Rename(whole(ctx), from, onto, flags&renameNoReplace != 0, caller(ctx))
+	if err == nil {
+		n.leaves(name, from)
+		to.leaves(newName, onto)
+	}
+	return errnoOf("the view cannot rename", from, err)
+}
+
+func (n *node) leaves(name, p string) {
+	if c := n.GetChild(name); c != nil && c.StableAttr().Mode&syscall.S_IFMT != syscall.S_IFREG {
+		n.names.left(p)
+	}
 }
 
 // Link gives a file a second name on the disk it is presented from (specs.md §21.2). A folder answers EPERM, as on any
@@ -214,6 +240,9 @@ func (n *node) Setxattr(ctx context.Context, attr string, data []byte, flags uin
 	if errno != 0 {
 		return errno
 	}
+	if n.isNoMore(v) {
+		return syscall.ESTALE
+	}
 	return errnoOf("the view cannot set an extended attribute", p, n.w.SetXattr(whole(ctx), p, v, attr, data, int(flags), caller(ctx)))
 }
 
@@ -229,6 +258,9 @@ func (n *node) Removexattr(ctx context.Context, attr string) syscall.Errno {
 	v, errno := n.lookup(ctx, p)
 	if errno != 0 {
 		return errno
+	}
+	if n.isNoMore(v) {
+		return syscall.ESTALE
 	}
 	return errnoOf("the view cannot remove an extended attribute", p, n.w.RemoveXattr(whole(ctx), p, v, attr, caller(ctx)))
 }
@@ -290,13 +322,20 @@ func (n *node) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn
 	if n.w == nil {
 		return syscall.EROFS
 	}
-	p := n.logical()
-	if p == "" {
+	if n.IsRoot() {
 		return syscall.EPERM
 	}
-	v, errno := n.lookup(ctx, p)
-	if errno != 0 {
+	p := n.logical()
+	v, errno := n.presents(ctx)
+	if errno != 0 && errno != syscall.ENOENT {
 		return errno
+	}
+	open := n.changesAnother(fh, v)
+	switch {
+	case open == nil && v == nil:
+		return errno
+	case open == nil && n.isNoMore(v):
+		return syscall.ESTALE
 	}
 	a := &ops.UserAttrs{}
 	if mode, ok := in.GetMode(); ok {
@@ -323,7 +362,13 @@ func (n *node) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn
 	// time now, as touch sets them, which write access allows.
 	given := in.Valid&fuse.FATTR_ATIME != 0 && in.Valid&fuse.FATTR_ATIME_NOW == 0 || in.Valid&fuse.FATTR_MTIME != 0 && in.Valid&fuse.FATTR_MTIME_NOW == 0
 	how := writer.Asked{Caller: caller(ctx), Open: fh != nil, Now: !given}
-	got, err := n.w.Setattr(whole(ctx), p, v, a, how)
+	var got *view.Node
+	var err error
+	if open != nil {
+		got, err = n.w.SetattrOpen(open.f, a, how)
+	} else {
+		got, err = n.w.Setattr(whole(ctx), p, v, a, how)
+	}
 	if err != nil {
 		return errnoOf("the view cannot change attributes", p, err)
 	}
@@ -356,12 +401,13 @@ func (n *node) openToWrite(ctx context.Context, flags uint32) (fs.FileHandle, ui
 			return nil, 0, errnoOf("the view cannot truncate a file", p, err)
 		}
 	}
-	return &wfile{f: f}, 0, 0
+	return n.writing(f), 0, 0
 }
 
 // wfile is a file open for writing, on the disk it was made on or presented from.
 type wfile struct {
-	f *writer.File
+	f    *writer.File
+	node *node
 }
 
 var (
@@ -400,6 +446,9 @@ func (f *wfile) Flush(context.Context) syscall.Errno {
 }
 
 func (f *wfile) Release(context.Context) syscall.Errno {
+	if f.node != nil {
+		f.node.writers.drop(f)
+	}
 	if err := f.f.Close(); err != nil {
 		slog.Warn("a file written through the view did not close cleanly", "path", f.f.Path, "error", err)
 	}

@@ -176,6 +176,14 @@ func (f *ReadFile) Disk() string {
 	return f.disk
 }
 
+func (f *ReadFile) Info() (string, fsx.Stat, error) {
+	f.mu.Lock()
+	cur, disk := f.cur, f.disk
+	f.mu.Unlock()
+	st, err := cur.Info()
+	return disk, st, err //nolint:wrapcheck // fsx says what failed
+}
+
 // ReadAt reads from the copy the file holds, and from the next one a read that fails falls over to. A read that gave
 // bytes takes its descriptor's look again: on a disk lost, which gives none, it is what a fallover asks of the copy
 // read, and an edit the bytes given hold shows there (the maintainer's remedy of 2026-12-13 for flaw 86, "look at

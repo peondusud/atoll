@@ -1114,6 +1114,27 @@ func (w *Writer) Setattr(ctx context.Context, path string, n *view.Node, a *ops.
 	return view.NodeOfStat(targets[0], first, target), nil
 }
 
+func (w *Writer) SetattrOpen(f *File, a *ops.UserAttrs, how Asked) (*view.Node, error) {
+	st, err := f.Info()
+	if err != nil {
+		return nil, err
+	}
+	disk, change, asker := f.OnDisk(), *a, asking(how.Caller)
+	found := view.AttrsOf(view.NodeOfStat(disk, &st, ""))
+	err = changeChecked(&change, &how, func(acc *view.Access) (uint32, error) {
+		acc.Disk = found
+		return w.allowed(asker, disk, f.Path, acc)
+	})
+	if err != nil {
+		return nil, err
+	}
+	after, err := ops.SetOpenFileAttrs(f, f.Path, &change)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // ops says what failed
+	}
+	return view.NodeOfStat(disk, &after, ""), nil
+}
+
 // Link gives the file a path presents a second name, on the disk it is presented from, as a hard link on that disk
 // (specs.md §21.2): the folders above the new name that the disk lacks are made as for what is new. ErrIsFolder for a
 // folder, as on any filesystem; ErrCrossDisk when it cannot be made there, as across two filesystems, so that a

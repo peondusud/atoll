@@ -309,12 +309,12 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 		}
 	}
 	if p.replacedLost == nil {
-		p.replacedLost = map[int64]map[string]bool{}
+		p.replacedLost = map[int64]map[string]string{}
 	}
 	if p.replacedLost[l.by] == nil {
-		p.replacedLost[l.by] = map[string]bool{}
+		p.replacedLost[l.by] = map[string]string{}
 	}
-	p.replacedLost[l.by][l.disk] = true
+	p.replacedLost[l.by][l.disk] = l.key
 	p.wentReplaced(l)
 	return false, nil
 }

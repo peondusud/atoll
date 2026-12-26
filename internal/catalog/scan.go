@@ -695,14 +695,17 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 				AND EXISTS (SELECT 1 FROM copies k WHERE k.file_id = s.presented_id AND k.disk_id = r.disk_id
 					AND k.file_key = r.file_key)
 				AND (p.lpath IN (r.lpath, ?1) OR EXISTS (SELECT 1 FROM view_ops o WHERE o.id < s.id AND o.state = 'done'
-					AND o.taken_ns IS NULL AND o.kind IN ('rename', 'replace')
+					AND o.taken_ns IS NULL AND o.kind IN ('rename', 'replace') AND COALESCE(o.presented_id, 0) <> s.presented_id
 					AND (NOT o.folder AND o.lpath = p.lpath OR o.folder AND substr(p.lpath, 1, length(o.lpath) + 1) = CAST(o.lpath || x'2f' AS BLOB))))))
 	ELSE EXISTS (SELECT 1 FROM view_ops r JOIN view_ops s ON s.id > r.id
 		WHERE r.kind = 'replace' AND r.state = 'done' AND r.taken_ns IS NULL AND NOT r.folder AND r.lpath2 = ?1
 			AND r.presented_id = ?2
 			AND s.state = 'done' AND s.taken_ns IS NULL AND NOT s.folder
 			AND (s.kind = 'unlink' AND s.lpath = ?1 OR s.kind = 'replace' AND s.lpath2 = ?1 AND COALESCE(s.presented_id, 0) <> ?2
-				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id)
+				AND (s.presented_id IS NULL OR EXISTS (SELECT 1 FROM files q WHERE q.id = s.presented_id
+						AND EXISTS (SELECT 1 FROM view_ops o WHERE o.id < s.id AND o.state = 'done'
+							AND o.taken_ns IS NULL AND o.kind IN ('rename', 'replace') AND COALESCE(o.presented_id, 0) <> s.presented_id
+							AND (NOT o.folder AND o.lpath = q.lpath OR o.folder AND substr(q.lpath, 1, length(o.lpath) + 1) = CAST(o.lpath || x'2f' AS BLOB))))
 					OR EXISTS (SELECT 1 FROM ops o JOIN copies k ON k.disk_id = o.disk_id AND k.file_key = o.file_key
 						WHERE o.id = r.op_id AND k.file_id = ?2 AND EXISTS (SELECT 1 FROM copies l JOIN disks d ON d.id = l.disk_id
 							WHERE l.file_id = ?2 AND l.state <> 'pending' AND d.state NOT IN ('failed', 'retired')))))
