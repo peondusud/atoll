@@ -56,3 +56,5 @@ The lines go on from 374: entries of `DONE.md` name the lines that were here bef
 - **376.** Flaw 191, a gap in "in order" (flaw 160): a version saved through the view over a film its user moved elsewhere directly joins the file the catalog holds at that name, in conflict where the two differ, both kept, as `v0.1.1` does. The alternative: a file of its own, for which there is no other name.
 
 - **377.** Flaw 192, a gap in the rule of the passes limited to names (specs.md §15.13): such a pass also plans the files with a copy left at the name of a file it plans, or above it, as a whole pass does. The alternative: the replica waits for the next whole pass, as before.
+
+- **378.** Flaw 193, a gap in "carried out on the other disks" (2026-12-11) and "the trash's disk too" (flaw 79): what an operation of the view did on a disk since lost is read of a copy there only where that copy was at the name before the operation; one that a later operation of the view brought there, by its inode, stays. There is no alternative that keeps that film: before, it went to the trash of every disk.

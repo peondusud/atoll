@@ -1079,17 +1079,19 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 			continue
 		}
 		if v.Disk != c.Disk {
-			if v.Kind == catalog.ViewReplace && v.Path2 == place && (p.replacedLost[v.ID][c.Disk] || v.OpDisk == c.Disk && wentForFile(v, f, c)) {
+			key, lost := p.replacedLost[v.ID][c.Disk]
+			if v.Kind == catalog.ViewReplace && v.Path2 == place &&
+				(lost && !p.cameAfter(v, place, c, key) || v.OpDisk == c.Disk && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v))) {
 				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 			}
 			continue
 		}
 		switch {
-		case v.Kind == catalog.ViewReplace && v.Path2 == place && wentForFile(v, f, c):
+		case v.Kind == catalog.ViewReplace && v.Path2 == place && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v)):
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: p.replacements[v.ID].holds}
-		case v.Kind == catalog.ViewUnlink && v.Path == place && wentForFile(v, f, c):
+		case v.Kind == catalog.ViewUnlink && v.Path == place && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v)):
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
-		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place:
+		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place && !p.cameAfter(v, place, c, v.FileKey):
 			place, moved = v.Path2, true
 		}
 	}
@@ -1100,6 +1102,20 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	}
 	return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictMoved, Target: place, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64,
 		SameDate: true}
+}
+
+func (p *pass) cameAfter(v *catalog.ViewOp, place string, c *catalog.CopyRow, acted string) bool {
+	return broughtAfter(p.viewOps, v, c.Disk, place, c.FileKey.String, acted)
+}
+
+func broughtAfter(ops []catalog.ViewOp, v *catalog.ViewOp, disk, place, key, acted string) bool {
+	if key == "" || key == acted {
+		return false
+	}
+	return slices.ContainsFunc(ops, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.State == catalog.OpDone && !w.Folder && (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) &&
+			w.Disk == disk && w.Path2 == place && w.FileKey == key
+	})
 }
 
 // failed says whether a disk of the pool is failed: never read again, it holds nothing back.
@@ -2133,7 +2149,17 @@ func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, erro
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
-	return !there || p.cameBack(v), nil
+	if !there || p.cameBack(v) {
+		return true, nil
+	}
+	at, err := catalog.CopiesPlacedAt(ctx, p.db, v.Disk, v.Path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	own := slices.DeleteFunc(at, func(k catalog.KnownCopy) bool { return k.FilePath != v.Path })
+	return len(own) > 0 && !slices.ContainsFunc(own, func(k catalog.KnownCopy) bool {
+		return !broughtAfter(p.viewOps, v, v.Disk, v.Path, k.FileKey.String, v.FileKey)
+	}), nil
 }
 
 // cameBack says that the view's renames and replacements of files done on the disk of a rename, after it, take what it

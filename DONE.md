@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 193, 2026-12-26
+
+A film sent to the trash of every disk, though nobody had deleted it: in `main`, never released. Everything through Atoll's own view: a film is saved, the save made on a disk that had no copy of it, then renamed or deleted; another film is renamed to that name; and the disk of that last rename is lost, `failed` or taken out of the pool, before a pass follows. A later pass read the operations of that disk a second time, and took the film that had come to the name for the one the save had replaced.
+
+- **The fix**: what an operation did is done once (`broughtAfter`, `internal/jobs/viewops.go`). `conformance/models/README.md`, flaw 193; line 378 of `CONFIRM.md`.
+- **Found by** playing every sequence of three acts through the view on two films, two layouts, then losing each disk in turn: 9,000 sequences, comparing what the films hold. With the fix, no film that was in the library of a disk still there is missing from it at the end. 21 sequences leave a film in a trash alone, where it was before the disk was lost, and 12 leave operations of the view open for a day, the files right: both to put to the maintainer. A test of the scratchpad, not in the repository.
+- **Tests**: `internal/jobs/viewcarriedonce_test.go` and the scenario `view-name-taken-then-disk-lost.json`, which fail on the code before.
+
 ## Flaws 189 to 192, 2026-12-26
 
 The maintainer wanted the four before `v0.1.2`. `conformance/models/README.md` tells each; lines 374 to 377 of `CONFIRM.md` the details chosen alone.
