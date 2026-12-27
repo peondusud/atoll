@@ -376,11 +376,12 @@ type pass struct {
 	joined map[int64]bool
 	// brought gives the name another file holds where a folder's rename brought a copy of a file, which counts as moved
 	// there (decideBrought; flaw 124).
-	brought    map[broughtKey]string
-	sentOn     map[broughtKey]string
-	lastSeenAt map[broughtKey]string
-	placed     map[broughtKey]catalog.RowChange
-	leaving    map[int64]bool
+	brought       map[broughtKey]string
+	sentOn        map[broughtKey]string
+	lastSeenAt    map[broughtKey]string
+	lastChangedAt map[broughtKey]int64
+	placed        map[broughtKey]catalog.RowChange
+	leaving       map[int64]bool
 	// landed holds, in a dry run, the names it gave files on its earlier pages, renamed or joined there: they are taken,
 	// as a real pass's rows say once it wrote them (flaw 100: a dry run reads files due by their clock, which may want
 	// a name a file of an earlier page took)
@@ -1179,11 +1180,15 @@ func (p *pass) keepMoved() {
 	if len(p.viewOps) == 0 || p.seen == nil {
 		return
 	}
-	p.lastSeenAt = map[broughtKey]string{}
+	p.lastSeenAt, p.lastChangedAt = map[broughtKey]string{}, map[broughtKey]int64{}
 	for disk, list := range p.seen {
 		for i := range list {
-			if s := &list[i]; s.Verdict == solver.VerdictMoved {
+			switch s := &list[i]; s.Verdict {
+			case solver.VerdictMoved:
 				p.lastSeenAt[broughtKey{s.FileID, disk}] = s.Target
+			case solver.VerdictEdited:
+				p.lastChangedAt[broughtKey{s.FileID, disk}] = s.CtimeNS
+			case solver.VerdictUnknown, solver.VerdictThere, solver.VerdictUncertain, solver.VerdictReplaced, solver.VerdictOwn, solver.VerdictGone:
 			}
 		}
 	}

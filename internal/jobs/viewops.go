@@ -1908,7 +1908,11 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if trashed || onward || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
+		unread, err := p.changeWaits(ctx, &open[i])
+		if err != nil {
+			return err
+		}
+		if trashed || onward || unread || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -2765,6 +2769,20 @@ func (p *pass) carriedOnward(ctx context.Context, v *catalog.ViewOp) (bool, erro
 		}
 	}
 	return false, nil
+}
+
+func (p *pass) changeWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	id := p.keyFiles[v.Disk+"\x00"+v.FileKey]
+	ctime, changed := p.lastChangedAt[broughtKey{id, v.Disk}]
+	if v.Folder || !changed {
+		return false, nil
+	}
+	f, err := catalog.FileByID(ctx, p.db, id)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	i := copyAt(f, v.Disk)
+	return i >= 0 && f.Copies[i].CtimeNS.Int64 != ctime && p.touchedSince(f), nil
 }
 
 func (p *pass) carriedUnread(v *catalog.ViewOp) bool {

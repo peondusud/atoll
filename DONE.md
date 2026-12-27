@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 218, 2026-12-27
+
+A film renamed there and back through the view, then saved on another disk while a pass ran, ended in `conflict` with its version before. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 43, "journaled-since": `conformance/models/README.md`, and `TestAFilmRenamedThereAndBackThenSavedDuringAPassIsInNoConflict`. Line 399 of `CONFIRM.md`, to confirm.
+
 ## Flaw 217, 2026-12-27
 
 A film saved through the view, then renamed, a symbolic link made at its old name, then deleted or saved again: its version before came back at the old name, on every disk but the link's. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 116, "deleted, then replaced": `conformance/models/README.md`, three tests and two scenarios named there. Line 398 of `CONFIRM.md`, to confirm.
