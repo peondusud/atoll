@@ -4,7 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## Flaw 220, 2026-12-27
 
-A film moved directly to a name another film left in the same pass, then edited, kept its edit in one copy until the next whole pass. A regression of flaw 207's fix, never released, found by 12,800 random scenarios (seed 776699), which found nothing else; nothing lost. Corrected without asking, as `specs.md` §15.12 has the rule: `conformance/models/README.md`, `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce` and `daemon-moved-to-the-name-another-left-then-edited.json`. Line 403 of `CONFIRM.md`, to confirm.
+A film moved directly to a name another film left in the same pass, then edited, kept its edit in one copy until the next whole pass. A regression of flaw 207's fix, never released, found by 12,800 random scenarios (seed 776699), which found nothing else; nothing lost. Corrected without asking, as `specs.md` §15.12 has the rule: `conformance/models/README.md`, `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce` and `daemon-moved-to-the-name-another-left-then-edited.json`. Line 403 of `CONFIRM.md`, confirmed on 27 December.
 
 ## Six tests that failed by chance, 2026-12-27
 
@@ -151,6 +151,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-27
 
+- **About 14:58 UTC**, three answers: a symbolic link made through the view on a disk away keeps its name, where the view answers `EROFS`, as for a film (observation 41, "refuse", after `v0.1.2`); line 403 of the register, flaw 220; and line 402, what waits on a disk `failed` out of the pass report, exit code 0 when nothing else waits, after `v0.1.2`.
 - **About 12:20 UTC**, the register's lines 385 to 401 confirmed in a block (`git show 43f3b181:CONFIRM.md`), the question telling lines 385, 387, 388, 389, 391 and 398, and of the others that they are details of their remedies and corrections made without asking.
 - **About 11:55 UTC**, flaw 204 to correct before `v0.1.2`: a copy that a read verified once stays its film's after a rename (`specs.md` §7).
 - **About 01:55 UTC**, flaws 177 and 184 to correct before `v0.1.2`, and no longer after it. The merge of the next pull request and the tag are still to be asked for.
