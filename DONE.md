@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 214, 2026-12-27
+
+A file saved twice through the view with the same bytes, the second save during a pass, was left in one copy until the next whole pass. A regression of flaw 177's remedy, never released, found by 12,800 random scenarios (seed 747460), which found nothing else. Corrected without asking; line 396 of `CONFIRM.md`, `conformance/models/README.md`, and `TestAFileSavedAgainUnchangedDuringAPassKeepsItsCopies`.
+
 ## Flaws 211 to 213, 2026-12-27
 
 Three more, found by some 6,900 random sequences with a disk unplugged or lost, corrected without asking: gaps in a rule already written, with acts through Atoll's own view and the disk that took them lost before a pass. No byte was lost. `conformance/models/README.md` tells them; line 395 of `CONFIRM.md` the details chosen alone, to confirm.

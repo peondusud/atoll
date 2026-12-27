@@ -79,6 +79,37 @@ func TestTheLastFileTheViewPutAtANameDuringAPassReplacesTheOneItSavedThere(t *te
 	}
 }
 
+func TestAFileSavedAgainUnchangedDuringAPassKeepsItsCopies(t *testing.T) {
+	const g = "Shows/g.mkv"
+	everyDisk := []string{"t1", "t2", "t3"}
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, first := range everyDisk {
+			for _, again := range everyDisk {
+				for _, during := range everyDisk {
+					t.Run(first+", then "+again+", "+direct+", as "+during+" is read", func(t *testing.T) {
+						b := lastDuringBench(t, direct, map[string][]string{g: everyDisk}, g)
+						saveThroughView(t, b, first, g, "the same save")
+						pastTick()
+						b.duringAPass(during, func() {
+							pastTick()
+							saveThroughView(t, b, again, g, "the same save")
+							pastTick()
+						})
+						restsAsTheDaemon(t, b)
+						b.holdsEverywhere(g, "the same save", 2)
+						if n := len(b.openViewOps()); n != 0 {
+							t.Errorf("%d operations of the view no pass took in", n)
+						}
+						if n := b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = '" + g + "' AND c.state = 'stale'"); n != 0 {
+							t.Errorf("%d copies stale: %s", n, b.filesLine())
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 func symlinkThroughView(t *testing.T, b *bench, disk, name string) {
 	t.Helper()
 	b.spaces = map[string][2]int64{}

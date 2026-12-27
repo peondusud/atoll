@@ -336,6 +336,9 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], false, true); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale'", m.FileID, m.Changed[i].Disk); err != nil {
+			return fmt.Errorf("copy on %q: %w", m.Changed[i].Disk, err)
+		}
 	}
 	// A copy replaced, even by the same content, is a change, never a deletion: a deletion decided before its read no
 	// longer stands, and its trash job would send the file found there to the trash (specs.md §15.4; flaw 59 of
