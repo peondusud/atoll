@@ -4,15 +4,15 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## Flaw 218, 2026-12-27
 
-A film renamed there and back through the view, then saved on another disk while a pass ran, ended in `conflict` with its version before. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 43, "journaled-since": `conformance/models/README.md`, and `TestAFilmRenamedThereAndBackThenSavedDuringAPassIsInNoConflict`. Line 399 of `CONFIRM.md`, to confirm.
+A film renamed there and back through the view, then saved on another disk while a pass ran, ended in `conflict` with its version before. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 43, "journaled-since": `conformance/models/README.md`, and `TestAFilmRenamedThereAndBackThenSavedDuringAPassIsInNoConflict`. Line 399 of `CONFIRM.md`, confirmed on 27 December.
 
 ## Flaw 217, 2026-12-27
 
-A film saved through the view, then renamed, a symbolic link made at its old name, then deleted or saved again: its version before came back at the old name, on every disk but the link's. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 116, "deleted, then replaced": `conformance/models/README.md`, three tests and two scenarios named there. Line 398 of `CONFIRM.md`, to confirm.
+A film saved through the view, then renamed, a symbolic link made at its old name, then deleted or saved again: its version before came back at the old name, on every disk but the link's. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 116, "deleted, then replaced": `conformance/models/README.md`, three tests and two scenarios named there. Line 398 of `CONFIRM.md`, confirmed on 27 December.
 
 ## Flaw 216, 2026-12-27
 
-A new file, made through the view at the old name of a symbolic link the view had renamed, then renamed in its turn, was given the name of the link instead of its own. In `main` too, not in `v0.1.1`; nothing lost. Corrected without asking, as `specs.md` §21.2 has the rule ("by the inode", flaw 159): `conformance/models/README.md`, `TestAFileMadeAtTheOldNameOfALinkIsNotTakenWhereTheLinkWent` and `view-file-made-at-the-old-name-of-a-link.json`. Line 397 of `CONFIRM.md`, to confirm.
+A new file, made through the view at the old name of a symbolic link the view had renamed, then renamed in its turn, was given the name of the link instead of its own. In `main` too, not in `v0.1.1`; nothing lost. Corrected without asking, as `specs.md` §21.2 has the rule ("by the inode", flaw 159): `conformance/models/README.md`, `TestAFileMadeAtTheOldNameOfALinkIsNotTakenWhereTheLinkWent` and `view-file-made-at-the-old-name-of-a-link.json`. Line 397 of `CONFIRM.md`, confirmed on 27 December.
 
 ## Flaw 215, 2026-12-27
 
@@ -24,7 +24,7 @@ A file saved twice through the view with the same bytes, the second save during 
 
 ## Flaws 211 to 213, 2026-12-27
 
-Three more, found by some 6,900 random sequences with a disk unplugged or lost, corrected without asking: gaps in a rule already written, with acts through Atoll's own view and the disk that took them lost before a pass. No byte was lost. `conformance/models/README.md` tells them; line 395 of `CONFIRM.md` the details chosen alone, to confirm.
+Three more, found by some 6,900 random sequences with a disk unplugged or lost, corrected without asking: gaps in a rule already written, with acts through Atoll's own view and the disk that took them lost before a pass. No byte was lost. `conformance/models/README.md` tells them; line 395 of `CONFIRM.md` the details chosen alone, confirmed on 27 December.
 
 - **Flaw 211, in `v0.1.1` too**: a film renamed twice in a row, a new film then saved at the middle name, stayed at its first name on the other disks, and came back there though deleted since.
 - **Flaw 212, a regression never released**: a film replaced came back in `conflict` with a new one saved at its name.
@@ -33,7 +33,7 @@ Three more, found by some 6,900 random sequences with a disk unplugged or lost, 
 
 ## Flaws 207 to 210, 2026-12-27
 
-Four more, found by 12,800 random scenarios and 12,200 random sequences, corrected without asking: gaps in rules or remedies already written. No byte was lost. `conformance/models/README.md` tells them; line 394 of `CONFIRM.md` the details chosen alone, to confirm.
+Four more, found by 12,800 random scenarios and 12,200 random sequences, corrected without asking: gaps in rules or remedies already written. No byte was lost. `conformance/models/README.md` tells them; line 394 of `CONFIRM.md` the details chosen alone, confirmed on 27 December.
 
 - **Flaw 207, in `v0.1.1` too**: a film moved then edited on one disk, its folder renamed on another, kept its edit in one copy until the next whole pass.
 - **Flaw 208, a regression never released**: an edit waited a day for a copy left at an old name on a disk lost.
@@ -43,7 +43,7 @@ Four more, found by 12,800 random scenarios and 12,200 random sequences, correct
 
 ## Flaws 205 and 206, 2026-12-27
 
-Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more sequences drawn at random and corrected without asking, as `specs.md` §21.2 has the rule for both. `conformance/models/README.md` tells them; line 393 of `CONFIRM.md` the detail chosen alone, to confirm.
+Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more sequences drawn at random and corrected without asking, as `specs.md` §21.2 has the rule for both. `conformance/models/README.md` tells them; line 393 of `CONFIRM.md` the detail chosen alone, confirmed on 27 December.
 
 - **Flaw 205, a film deleted that comes back**: a film saved, renamed over another, then renamed again or deleted, all through the view and between passes that follow one another at once, kept its version from before the save, at a name its user had left.
 - **Flaw 206, an older version shown for a moment**: a film saved twice at the same size, then renamed, was presented in its first save until the next pass, and a deletion made then left the second one.
@@ -51,7 +51,7 @@ Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more seq
 
 ## Flaw 219, 2026-12-27
 
-A file open to write as Atoll's own view stopped stayed held in the view's journal until the view started again, for good if it never did: the SSD cache then never moved it. In `v0.1.1` too; nothing lost. Corrected without asking, as `specs.md` §21.2 already said that a stopped view holds nothing: `conformance/models/README.md`, and `TestTheViewLetsGoOfWhatItHeldOnceItIsServedNoMore`. It also made a scenario fail one time in about 200. Line 401 of `CONFIRM.md`, to confirm.
+A file open to write as Atoll's own view stopped stayed held in the view's journal until the view started again, for good if it never did: the SSD cache then never moved it. In `v0.1.1` too; nothing lost. Corrected without asking, as `specs.md` §21.2 already said that a stopped view holds nothing: `conformance/models/README.md`, and `TestTheViewLetsGoOfWhatItHeldOnceItIsServedNoMore`. It also made a scenario fail one time in about 200. Line 401 of `CONFIRM.md`, confirmed on 27 December.
 
 ## Flaw 204, 2026-12-27
 
@@ -63,7 +63,7 @@ A film replaced by a better version, then renamed, had one copy too many made; r
 
 ## Flaws 177, 184 and 196 to 203, 2026-12-27
 
-The maintainer wanted flaws 177 and 184, "the last replaces", before `v0.1.2` after all. Playing their remedies on some 21,000 sequences drawn at random found eight more flaws and three regressions of flaw 194's remedy, never pushed. All are mended. `conformance/models/README.md` tells each; lines 385 to 392 of `CONFIRM.md` the details chosen alone, to confirm.
+The maintainer wanted flaws 177 and 184, "the last replaces", before `v0.1.2` after all. Playing their remedies on some 21,000 sequences drawn at random found eight more flaws and three regressions of flaw 194's remedy, never pushed. All are mended. `conformance/models/README.md` tells each; lines 385 to 392 of `CONFIRM.md` the details chosen alone, confirmed on 27 December.
 
 - **Flaw 177, a film renamed onto a name during a pass**: over a film renamed there just before, it ended in conflict with an older copy, which the view could present. The last one replaces the others now, at whatever moment of a pass it comes.
 - **Flaw 184, a link renamed over a file just saved**: the file came back beside the link. The link is the last there.
@@ -143,6 +143,8 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-27
 
+- **About 12:20 UTC**, the register's lines 385 to 401 confirmed in a block (`git show 43f3b181:CONFIRM.md`), the question telling lines 385, 387, 388, 389, 391 and 398, and of the others that they are details of their remedies and corrections made without asking.
+- **About 11:55 UTC**, flaw 204 to correct before `v0.1.2`: a copy that a read verified once stays its film's after a rename (`specs.md` §7).
 - **About 01:55 UTC**, flaws 177 and 184 to correct before `v0.1.2`, and no longer after it. The merge of the next pull request and the tag are still to be asked for.
 - **About 01:00 UTC**, the register's lines 379 to 384 confirmed in a block (`git show 2c3a1daf:CONFIRM.md`), the question telling each.
 
