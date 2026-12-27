@@ -1630,6 +1630,14 @@ Some 6,900 more sequences drawn at random, a disk unplugged or lost among their 
 
 The models: `ViewNames.tla` has renames in a row on a disk lost, but no file made at a name one of them left, nor a save; no other model has a disk lost with operations of the view on it. Every model that cites §21.2 is confirmed unchanged.
 
+### Observation 41, a link's forms, 2026-12-27: the name of a symbolic link on a disk away was free for the view
+
+Found by the random sequences of flaw 217's check, played in real time; in `v0.1.1` too. A symbolic link made through the view, or directly, is on t1. t1 is unplugged, and a pass finds it `missing`. The view presented nothing at the link's name and held it free, where it refuses the name of a file on a disk `missing` (flaw 162): a file saved there landed on another disk, and the link was back beside it with t1. No byte was lost.
+
+The candidates: (a) **"refuse"**, recommended, as flaw 162's remedy; (b) a limit. The remedy, (a), chosen by the maintainer on 2026-12-27 (about 14:58 UTC), in specs.md §21.2 (A name on a disk away) and in the code: `catalog.HeldOnMissing` counts an entry of kind `symlink` on a disk `missing`, and `catalog.TakeViewOps` drops the entry of a link the view removed, renamed or replaced on a disk since `missing`, which no walk reads. `TestTheViewRefusesTheNameOfALinkOnADiskMissing` and `TestTheViewFreesTheNameOfALinkItsDiskIsLostOrItTookAway` (`internal/jobs/viewlinkaway_test.go`), and the scenario `view-link-disk-away.json`.
+
+specs.md §21.2 also said that such a name is free once its disk is `failed`: it is not, for a file as for a link, as the view presents the last copy from a disk `failed` (Which copy is presented), so that a file made there answers that the name is taken. The text says so since; nothing of the code changes for it. No model has a symbolic link on a disk away: those that cite the section are confirmed unchanged.
+
 ### Flaw 220, 2026-12-27: an edit looked for under a name two files had, the models confirmed unchanged
 
 A regression of flaw 207's fix (below), never released: neither `v0.1.1` nor `main` has it. Found by 12,800 more seeds of the random test of the passes (seed 776699), which found nothing else. No byte was lost.
