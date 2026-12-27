@@ -108,29 +108,34 @@ func (p *pass) workOn(ctx context.Context, d *config.Disk, handle *ops.Disk) err
 	return p.runTrashJobs(ctx, d)
 }
 
-// reportUnavailable lists what waits for a disk that cannot be written to. A job the guard holds is held
-// whatever its disk says.
+// reportUnavailable lists what waits for a disk that cannot be written to, but one failed. A job the guard holds is
+// held whatever its disk says.
 func (p *pass) reportUnavailable(ctx context.Context, id string) error {
-	folders, err := catalog.FolderJobs(ctx, p.db, id)
-	if err != nil {
-		return fmt.Errorf("catalog: %w", err)
-	}
-	slices.SortFunc(folders, func(a, b catalog.FolderJob) int { return strings.Compare(a.From, b.From) })
-	p.reportFoldersUnavailable(id, folders)
-	err = eachPending(ctx, p.db, id, func(rows []catalog.RenameRow) error {
-		for i := range rows {
-			p.record(Operation{Disk: id, Kind: KindRename, Path: rows[i].Place, To: rows[i].Target, Outcome: OutcomeUnavailable})
+	if !p.failed(id) {
+		if err := p.reportRenamesUnavailable(ctx, id); err != nil {
+			return err
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	jobs, err := catalog.TrashJobs(ctx, p.db, id)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	return p.reportJobsUnavailable(ctx, id, jobs)
+}
+
+func (p *pass) reportRenamesUnavailable(ctx context.Context, id string) error {
+	folders, err := catalog.FolderJobs(ctx, p.db, id)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	slices.SortFunc(folders, func(a, b catalog.FolderJob) int { return strings.Compare(a.From, b.From) })
+	p.reportFoldersUnavailable(id, folders)
+	return eachPending(ctx, p.db, id, func(rows []catalog.RenameRow) error {
+		for i := range rows {
+			p.record(Operation{Disk: id, Kind: KindRename, Path: rows[i].Place, To: rows[i].Target, Outcome: OutcomeUnavailable})
+		}
+		return nil
+	})
 }
 
 func (p *pass) reportJobsUnavailable(ctx context.Context, id string, jobs []catalog.TrashJob) error {
@@ -148,6 +153,9 @@ func (p *pass) reportJobsUnavailable(ctx context.Context, id string, jobs []cata
 		outcome := OutcomeUnavailable
 		if g := p.guards[jobs[i].Src]; g != nil && g.tripped {
 			outcome = OutcomeHeld
+		}
+		if outcome == OutcomeUnavailable && p.failed(id) {
+			continue
 		}
 		p.record(Operation{Disk: id, Kind: KindTrash, Path: copyOn(f, id).Place(f), Reason: jobs[i].Reason, Outcome: outcome})
 	}
@@ -1926,21 +1934,26 @@ func (p *pass) overwriteAgain(ctx context.Context, d *config.Disk, plan *diskPla
 }
 
 func (p *pass) listUnavailable(id string, plan *diskPlan) {
+	list := func(op Operation) {
+		if op.Outcome != OutcomeUnavailable || !p.failed(id) {
+			p.operated(op)
+		}
+	}
 	for i := range plan.folders {
-		p.operated(Operation{Disk: id, Kind: KindFolder, Path: plan.folders[i].From, To: plan.folders[i].To, Outcome: OutcomeUnavailable})
+		list(Operation{Disk: id, Kind: KindFolder, Path: plan.folders[i].From, To: plan.folders[i].To, Outcome: OutcomeUnavailable})
 	}
 	for i := range plan.renames {
-		p.operated(Operation{Disk: id, Kind: KindRename, Path: plan.renames[i].Place, To: plan.renames[i].Target, Outcome: OutcomeUnavailable})
+		list(Operation{Disk: id, Kind: KindRename, Path: plan.renames[i].Place, To: plan.renames[i].Target, Outcome: OutcomeUnavailable})
 	}
 	for i := range plan.trashes {
 		op := plan.trashes[i]
 		if op.Outcome != OutcomeHeld {
 			op.Outcome = OutcomeUnavailable
 		}
-		p.operated(op)
+		list(op)
 	}
 	for i := range plan.overwrites {
-		p.operated(plan.overwrites[i].operation(id, true))
+		list(plan.overwrites[i].operation(id, true))
 	}
 }
 

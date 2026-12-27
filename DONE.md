@@ -49,6 +49,10 @@ Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more seq
 - **Flaw 206, an older version shown for a moment**: a film saved twice at the same size, then renamed, was presented in its first save until the next pass, and a deletion made then left the second one.
 - **Tests**: `internal/jobs/viewsavedgone_test.go`, two more forms in `internal/view/taken_test.go`, and the scenario `view-save-renamed-twice-then-deleted.json`.
 
+## What waits for a disk `failed` leaves the report of a pass, 2026-12-27
+
+Chosen by the maintainer on 26 December, for after `v0.1.2`. Each pass listed the renames left to make on a disk marked `failed` as `disk-unavailable`, and ended with exit code 4, for as long as the disk stayed in the pool, though nothing is read nor written there any more. They have no line now, with `--dry-run` either, nor has a trash job left there, and the exit code is 0 when nothing else waits (`specs.md` §15.12). The rows stay as they are: a disk put back in service gets its renames, each with its line. No model says what a pass reports: those that cite §15.12 are confirmed unchanged. `TestWhatIsLeftToDoOnADiskFailedIsInNoReport` and the scenario `daemon-rename-disk-failed.json`. Line 402 of `CONFIRM.md`, to confirm.
+
 ## Flaw 219, 2026-12-27
 
 A file open to write as Atoll's own view stopped stayed held in the view's journal until the view started again, for good if it never did: the SSD cache then never moved it. In `v0.1.1` too; nothing lost. Corrected without asking, as `specs.md` §21.2 already said that a stopped view holds nothing: `conformance/models/README.md`, and `TestTheViewLetsGoOfWhatItHeldOnceItIsServedNoMore`. It also made a scenario fail one time in about 200. Line 401 of `CONFIRM.md`, confirmed on 27 December.
