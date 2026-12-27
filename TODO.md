@@ -21,6 +21,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
   - A film saved, then renamed over another and back while a pass runs in between, a link made at the name it left, its disk then lost: the film stays at the name before its last rename, reported `path-taken`, and an operation stays open for a day.
   - A film renamed over another through the view, its old name then saved twice, on two other disks, and its new one once, all before a pass, then the disk of the rename retired: the last save at the new name is in `conflict` with the film replaced, both kept.
   - A file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time: a `conflict`, both versions kept, as the time Atoll set is later than the new file's.
+- **A rename still to make on a disk `failed`** leaves the report of a pass (the maintainer, 2026-12-26), after `v0.1.2`: each pass reports it `disk-unavailable`, made through the view or not, where nothing is read nor written any more. `specs.md` §15.12 to say it, with a scenario.
 
 ## Models (TLA+)
 
