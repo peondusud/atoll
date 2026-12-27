@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func besideTheRest(b *bench) {
@@ -27,7 +28,7 @@ func TestTheFolderAtollMadeForAFilePutThereSinceStaysAtItsName(t *testing.T) {
 			b.scan(true)
 			b.passesLater(2)
 			pastTick()
-			b.realClock()
+			b.now = time.Now().UnixNano()
 			w := b.gatedView()
 			if err := w.Rename(t.Context(), "Shows/A", "Shows/C", false, viewer); err != nil {
 				t.Fatal(err)
