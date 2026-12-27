@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Observation 42, 2026-12-27
+
+`specs.md` §15.12 told the limit of observation 25 too narrowly, a film left waiting for a name held by a file in `conflict`: one direct move on each disk is enough where two of the films are changed besides, not two on one disk alone. The text says so, and what ends it: the conflict resolved, the film goes on and joins the name in `conflict`, for a second resolution. `TestAFilmWaitingForTheNameOfAFileInConflictGoesOnOnceItIsResolved` plays it, each version kept in turn. No rule of the program changes (line 404 of `CONFIRM.md`).
+
 ## The random test's false alarm, 2026-12-27
 
 Seed 787037, the one failure of 12,800 random scenarios of the passes, showed no flaw: the clock of the test's bench runs minutes ahead of the kernel's, so a copy a pass made seemed older than an operation of the view journaled before it, and went to the trash at each pass, to be made again. A seed that fails is now played a second time on the kernel's clock, each wait a real one, about ten seconds in all, and the failure says what that second play gives. Seed 787037 then passes, and says that the bench's clock alone may be at fault; seed 776699, on the code before flaw 220's fix, fails both times. A failure stays a failure either way: a person judges it.
