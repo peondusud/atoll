@@ -94,16 +94,16 @@ func (t *Tree) FileAt(ctx context.Context, path string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("catalog: %w", err)
 	}
-	return t.fileAt(ctx, disks, rows, opsOf(rows), path, true)
+	return t.fileAt(ctx, disks, rows, opsOf(rows), path, 0)
 }
 
-func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, ops []Op, path string, now bool) (int64, error) {
+func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, ops []Op, path string, beforeNS int64) (int64, error) {
 	s := Resolve(ops, path)
 	switch s.Kind {
 	case Absent:
 		return 0, nil
 	case FromDisk:
-		if now {
+		if beforeNS == 0 {
 			if id, err := t.fileByKey(ctx, s.Disk, path); err != nil || id != 0 {
 				return id, err
 			}
@@ -114,16 +114,16 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, 
 		o, before := &ops[s.Via-1], ops[:s.Via-1]
 		switch o.Kind {
 		case OpRename, OpReplace:
-			id, err := t.fileAt(ctx, disks, rows, before, o.Path, false)
+			id, err := t.fileAt(ctx, disks, rows, before, o.Path, rows[s.Via-1].AtNS)
 			if err != nil || id != 0 || o.Kind == OpRename {
 				return id, err
 			}
 			if replaced := rows[s.Via-1].Presented; replaced.Valid {
 				return replaced.Int64, nil
 			}
-			return t.fileAt(ctx, disks, rows, before, o.Path2, false)
+			return t.fileAt(ctx, disks, rows, before, o.Path2, rows[s.Via-1].AtNS)
 		case OpWrite, OpXattr:
-			return t.fileAt(ctx, disks, rows, before, path, now)
+			return t.fileAt(ctx, disks, rows, before, path, beforeNS)
 		}
 		return 0, nil
 	case FromCatalog:
@@ -135,6 +135,11 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, 
 	n, err := t.present(disks, s, path, at)
 	if err != nil || n == nil {
 		return 0, err
+	}
+	for _, rows := range at {
+		if beforeNS != 0 && rows.File != nil && rows.File.ID == n.FileID && rows.File.FirstSeenNS > beforeNS {
+			return 0, nil
+		}
 	}
 	return n.FileID, nil
 }
@@ -172,7 +177,7 @@ func (t *Tree) NameOfCopy(ctx context.Context, disk, path string) (string, error
 	if name == path || !slices.Contains(places, path) {
 		return "", nil
 	}
-	if now, err := t.fileAt(ctx, disks, rows, ops, name, true); err != nil || now != id {
+	if now, err := t.fileAt(ctx, disks, rows, ops, name, 0); err != nil || now != id {
 		return "", err
 	}
 	if s := Resolve(ops, name); s.Kind == FromDisk {

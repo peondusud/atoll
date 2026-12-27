@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 207 to 210, 2026-12-27
+
+Four more, found by 12,800 random scenarios and 12,200 random sequences, corrected without asking: gaps in rules or remedies already written. No byte was lost. `conformance/models/README.md` tells them; line 394 of `CONFIRM.md` the details chosen alone, to confirm.
+
+- **Flaw 207, in `v0.1.1` too**: a film moved then edited on one disk, its folder renamed on another, kept its edit in one copy until the next whole pass.
+- **Flaw 208, a regression never released**: an edit waited a day for a copy left at an old name on a disk lost.
+- **Flaw 209, a regression never released**: a film saved twice at the old name of another renamed through the view put that other in `conflict`.
+- **Flaw 210, a regression never released**: a rename through the view, made at one moment of a pass, was undone.
+- **Tests**: `internal/jobs/editmoved_test.go`, `internal/jobs/viewlatename_test.go`, and the scenarios `daemon-moved-then-edited-beside-a-folder-renamed.json` and `view-save-over-the-replica-of-a-film-made-again.json`.
+
 ## Flaws 205 and 206, 2026-12-27
 
 Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more sequences drawn at random and corrected without asking, as `specs.md` §21.2 has the rule for both. `conformance/models/README.md` tells them; line 393 of `CONFIRM.md` the detail chosen alone, to confirm.
