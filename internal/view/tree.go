@@ -79,9 +79,10 @@ func (t *Tree) Lookup(ctx context.Context, path string) (*Node, error) {
 // operation of the view decides what the path presents, the file whose copy the disk it presents from holds there, by
 // its inode, the catalog's copy of that disk with that file key (flaw 156, the maintainer's remedy of 2026-12-21, "by
 // the inode"). Where the catalog knows no copy by that inode, or that disk cannot be looked at now, it is the file the
-// operation carried there, along the operations before it: a file renamed there is the file renamed; one renamed onto
+// operation carried there, along the operations before it, whose names no disk is looked at for, as they may hold
+// something else since: a file renamed there is the file renamed; one renamed onto
 // it too, unless the view made it itself, as the temporary file of a save, which leaves the file it replaced at that
-// name, in a version of its own; one written or given an extended attribute there stays the file it was; anything
+// name, the one its row names, in a version of its own; one written or given an extended attribute there stays the file it was; anything
 // made, linked or moved there for room is the view's own. Before, the operations alone said it, and a rename of the
 // view left planned by an error, which never ran, made the save that followed it another file's.
 func (t *Tree) FileAt(ctx context.Context, path string) (int64, error) {
@@ -89,21 +90,23 @@ func (t *Tree) FileAt(ctx context.Context, path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	ops, err := t.ops(ctx)
+	rows, err := catalog.OpenViewOps(ctx, t.db)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("catalog: %w", err)
 	}
-	return t.fileAt(ctx, disks, ops, path)
+	return t.fileAt(ctx, disks, rows, opsOf(rows), path, true)
 }
 
-func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) (int64, error) {
+func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, ops []Op, path string, now bool) (int64, error) {
 	s := Resolve(ops, path)
 	switch s.Kind {
 	case Absent:
 		return 0, nil
 	case FromDisk:
-		if id, err := t.fileByKey(ctx, s.Disk, path); err != nil || id != 0 {
-			return id, err
+		if now {
+			if id, err := t.fileByKey(ctx, s.Disk, path); err != nil || id != 0 {
+				return id, err
+			}
 		}
 		if s.Via == 0 {
 			return 0, nil
@@ -111,22 +114,25 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, ops []Op, path string) 
 		o, before := &ops[s.Via-1], ops[:s.Via-1]
 		switch o.Kind {
 		case OpRename, OpReplace:
-			id, err := t.fileAt(ctx, disks, before, o.Path)
+			id, err := t.fileAt(ctx, disks, rows, before, o.Path, false)
 			if err != nil || id != 0 || o.Kind == OpRename {
 				return id, err
 			}
-			return t.fileAt(ctx, disks, before, o.Path2)
+			if replaced := rows[s.Via-1].Presented; replaced.Valid {
+				return replaced.Int64, nil
+			}
+			return t.fileAt(ctx, disks, rows, before, o.Path2, false)
 		case OpWrite, OpXattr:
-			return t.fileAt(ctx, disks, before, path)
+			return t.fileAt(ctx, disks, rows, before, path, now)
 		}
 		return 0, nil
 	case FromCatalog:
 	}
-	rows, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
+	at, err := catalog.ViewRowsOf(ctx, t.db, s.Paths)
 	if err != nil {
 		return 0, fmt.Errorf("catalog: %w", err)
 	}
-	n, err := t.present(disks, s, path, rows)
+	n, err := t.present(disks, s, path, at)
 	if err != nil || n == nil {
 		return 0, err
 	}
@@ -146,12 +152,16 @@ func (t *Tree) NameOfCopy(ctx context.Context, disk, path string) (string, error
 	if err != nil {
 		return "", err
 	}
-	ops, err := t.ops(ctx)
+	rows, err := catalog.OpenViewOps(ctx, t.db)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("catalog: %w", err)
 	}
+	ops := opsOf(rows)
 	for i := range ops {
 		o := &ops[i]
+		if o.Kind == OpReplace && !o.Folder && o.Path2 == name {
+			return "", nil
+		}
 		name = takenAlong(o, name)
 		if o.Disk == disk || slices.Contains(o.Holders, disk) {
 			for j := range places {
@@ -162,8 +172,13 @@ func (t *Tree) NameOfCopy(ctx context.Context, disk, path string) (string, error
 	if name == path || !slices.Contains(places, path) {
 		return "", nil
 	}
-	if now, err := t.fileAt(ctx, disks, ops, name); err != nil || now != id {
+	if now, err := t.fileAt(ctx, disks, rows, ops, name, true); err != nil || now != id {
 		return "", err
+	}
+	if s := Resolve(ops, name); s.Kind == FromDisk {
+		if n, err := t.look(s.Disk, name); err == nil && n != nil && n.Kind != NodeFile {
+			return "", nil
+		}
 	}
 	return name, nil
 }
@@ -237,11 +252,15 @@ func (t *Tree) ops(ctx context.Context) ([]Op, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	return opsOf(rows), nil
+}
+
+func opsOf(rows []catalog.ViewOp) []Op {
 	out := make([]Op, 0, len(rows))
 	for i := range rows {
 		out = append(out, OpOf(&rows[i]))
 	}
-	return out, nil
+	return out
 }
 
 // look says what a disk holds at a path, as a look there finds it, nil when it holds nothing. A folder presents one

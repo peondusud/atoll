@@ -50,3 +50,19 @@ Nothing waits here.
 ## Part 2: choices made alone, to confirm
 
 The lines go on from 385: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`; and 236, 238 and 239, confirmed that day too, which `git show 84406b9c:CONFIRM.md` gives; 262 to 265 and 267 to 323, which `git show dc89c2cc:CONFIRM.md` gives; 324 to 344, which `git show aec023d3:CONFIRM.md` gives; 345 to 348, which `git show 19c74318:CONFIRM.md` gives; and 349 to 351, which `git show c888463f:CONFIRM.md` gives.
+
+- **385.** **[contract]** Flaw 177: `view_ops.presented_id`, the file a replacement of the view replaced, written once until now, is written over by the pass that begins once the catalog holds the version the view had put at that name before it. No column, value or migration changes, and an older Atoll reads the row as before. The alternative: a pass works it out each time and writes nothing, but once the row of that version has gone, nothing would tell it any more.
+
+- **386.** Flaw 177: a walk leaves to the next pass the names of the view's operations on files made since the pass began. A file saved through the view during a pass is therefore replicated by the pass after it, asked for at once.
+
+- **387.** **[data]** Flaw 184: a link is the last at its name while that very link is there. With its disk `failed` or taken out of the pool, the file saved before it stays, with its replicas. The alternative: that file goes to the trash all the same, and nothing is left at the name.
+
+- **388.** **[data]** Flaws 196 and 201: a file made through the view at a name is gone once the view put something else at that name on its disk, or once a replica Atoll made is there; nothing looks for it any more. The journal has no inode for it. The alternative: a `conflict` at that name, to resolve by hand.
+
+- **389.** **[data]** A regression of flaw 194's remedy, never pushed: a late copy of a film that was saved since goes to the trash where a file takes its name, and not to the film's new name, as the save replaced that version. Where the disk of the save is lost before a pass, that version may be in the trash alone. The alternative: the copy is sent on, and the film ends in `conflict` with its own older version.
+
+- **390.** Another: a copy the view sent on to its film's name counts as renamed there through the view, once the catalog places it at the name the view presents the film at, unless a folder's rename took it there or another file holds that name.
+
+- **391.** **[data]** Flaw 202, a flaw of `v0.1.1` corrected without asking, as §14.2 has the rule for a copy: the change time a rename records is that of the look right after the move. And a file the view's journal says was put at the new name stays there. A file that a program saves directly at the new name in the microseconds between the move and that look still goes to the old name, where the next pass takes it for the film's new version: nothing tells it from a file the rename brought (2026-11-22). The alternative for that one: it stays at the new name, and so does a file saved at the old name right before the rename, at a name Atoll gave it.
+
+- **392.** Flaw 198: a film overwritten by another whose own name still waits, waits with it.

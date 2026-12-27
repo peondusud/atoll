@@ -405,13 +405,19 @@ func (p *pass) goneThenSavedOver(ctx context.Context) error {
 
 func carriedAwaySince(open []catalog.ViewOp, i int) bool {
 	v, at := &open[i], open[i].Path2
+	disk, key := v.Disk, v.FileKey
 	if v.Kind != catalog.ViewReplace || v.Folder || v.FileKey == "" {
 		return false
 	}
 	for j := i + 1; j < len(open); j++ {
 		u := &open[j]
-		if to, ok := carriedBy(u, at, v.Disk); ok && u.State == catalog.OpDone && (u.Folder || u.FileKey == v.FileKey) {
+		if u.State != catalog.OpDone {
+			continue
+		}
+		if to, ok := carriedBy(u, at, disk); ok && (u.Folder || u.FileKey == key) {
 			at = to
+		} else if at == v.Path2 && u.Kind == catalog.ViewReplace && u.Path2 == at && u.FileKey != "" {
+			disk, key = u.Disk, u.FileKey
 		}
 	}
 	return at != v.Path2

@@ -475,6 +475,13 @@ func (s *Session) open(ctx context.Context, id string) (*ops.Disk, error) {
 	if err != nil {
 		return nil, s.lose(ctx, id, err)
 	}
+	handle.LeaveWhatIsPutBy(func(path, fileKey string) bool {
+		put, err := catalog.ViewPutAt(ctx, s.db, id, path, fileKey)
+		if err != nil {
+			slog.Warn("a file found at the new name of a rename stays there", "disk", id, "path", path, "error", err)
+		}
+		return put || err != nil
+	})
 	if s.apply {
 		verdict := disks.Confirm(s.machine, sl.config)
 		if verdict.State == disks.Missing {

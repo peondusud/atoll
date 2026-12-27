@@ -150,6 +150,17 @@ func FileOfKey(ctx context.Context, db *sql.DB, disk, path, key string, bornNS i
 	return at, nil
 }
 
+func MadeByAtollAt(ctx context.Context, db *sql.DB, disk, path, key string) (bool, error) {
+	var made bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ? AND c.file_key = ? AND c.state <> 'pending' AND c.created_by = 'atoll' AND COALESCE(c.old_lpath, f.lpath) = ?)`,
+		disk, key, []byte(path)).Scan(&made)
+	if err != nil {
+		return false, fmt.Errorf("copy at %q on %q: %w", path, disk, err)
+	}
+	return made, nil
+}
+
 func PlacesOfCopy(ctx context.Context, db *sql.DB, id int64, disk string) (path string, places []string, err error) {
 	var file, place, sent []byte
 	err = db.QueryRowContext(ctx, `SELECT f.lpath, COALESCE(c.old_lpath, f.lpath), (SELECT o.path2 FROM ops o

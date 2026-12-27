@@ -33,6 +33,7 @@ type viewVersion struct {
 	// next is the file that replaced it, on any disk, and deleted says that the view deleted it.
 	next    *viewVersion
 	deleted bool
+	over    bool
 	// waits says that it is still on its disk, or may be, and that the operations at its names are not taken in yet.
 	waits bool
 	row   *catalog.CopyRow
@@ -59,6 +60,9 @@ func replacedVersions(open []catalog.ViewOp, elsewhere map[int64][]*viewVersion)
 	put := func(l *viewVersion) {
 		if held[l.name] == nil {
 			held[l.name] = map[string]*viewVersion{}
+		}
+		if before := held[l.name][l.disk]; before != nil && before != l {
+			before.over = true
 		}
 		held[l.name][l.disk] = l
 	}
@@ -148,7 +152,7 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 			if !c.FileKey.Valid || c.Place(f) != v.Path2 {
 				continue
 			}
-			held = held || c.Disk == v.Disk
+			held = held || c.Disk == v.Disk && c.State != "stale"
 			left = append(left, &viewVersion{disk: c.Disk, name: v.Path2, key: c.FileKey.String, row: c})
 		}
 		if held || len(left) == 0 {
@@ -211,6 +215,10 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 	if p.takenOut(l.disk) {
 		return p.lostReplaced(ctx, l)
 	}
+	if l.over && l.key == "" {
+		p.wentReplaced(l)
+		return false, nil
+	}
 	st, away, err := p.findVersion(ctx, l, l.key)
 	if err != nil {
 		return false, err
@@ -220,6 +228,16 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 		l.waits = true
 		return false, nil
 	}
+	if st != nil && l.key == "" {
+		made, err := catalog.MadeByAtollAt(ctx, p.db, l.disk, l.name, strconv.FormatUint(st.Ino, 10))
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		if made {
+			p.wentReplaced(l)
+			return false, nil
+		}
+	}
 	if st != nil {
 		if l.row != nil {
 			as, err := asRow(l, st)
@@ -227,8 +245,10 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 				return !as, err
 			}
 		}
-		if last := l.last(); !last.deleted && !p.takenOut(last.disk) {
-			there, away, err := p.findVersion(ctx, last, "")
+		last := l.last()
+		stands := last.deleted || p.takenOut(last.disk)
+		if !stands {
+			there, away, err := p.findLast(ctx, last)
 			if err != nil {
 				return false, err
 			}
@@ -238,9 +258,19 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 				p.replacedNames[l.disk] = append(p.replacedNames[l.disk], l.name)
 				return false, nil
 			}
-			if there == nil {
-				return true, nil
-			}
+			stands = there != nil
+		}
+		since, err := p.touchedNow(ctx, l.name, last.name)
+		if err != nil {
+			return false, err
+		}
+		if since {
+			l.waits = true
+			p.replacedNames[l.disk] = append(p.replacedNames[l.disk], l.name)
+			return false, nil
+		}
+		if !stands {
+			return true, nil
 		}
 		if st.Ctime.Sec*1_000_000_000+st.Ctime.Nsec > l.atNS {
 			return true, nil
@@ -267,6 +297,16 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 	}
 	p.wentReplaced(l)
 	return false, nil
+}
+
+func (p *pass) touchedNow(ctx context.Context, names ...string) (bool, error) {
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return slices.ContainsFunc(open, func(v catalog.ViewOp) bool {
+		return v.ID >= p.viewNext && slices.ContainsFunc(names, func(name string) bool { return touchesEither(&v, name) })
+	}), nil
 }
 
 func asRow(l *viewVersion, st *fsx.Stat) (bool, error) {
@@ -296,7 +336,7 @@ func (p *pass) atItsPlace(ctx context.Context, l *viewVersion) (bool, error) {
 // (carriedOut), and its file is deleted on the other disks.
 func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 	if last := l.last(); !last.deleted && !p.takenOut(last.disk) {
-		there, away, err := p.findVersion(ctx, last, "")
+		there, away, err := p.findLast(ctx, last)
 		if err != nil {
 			return false, err
 		}
@@ -355,6 +395,22 @@ func (p *pass) sendVersion(ctx context.Context, disk, name string, st *fsx.Stat)
 // findVersion looks for a file the view put on a disk at its name, of the inode key when one is given: none when no
 // regular file is there, away when its disk does not answer.
 func (p *pass) findVersion(ctx context.Context, l *viewVersion, key string) (st *fsx.Stat, away bool, err error) {
+	st, away, err = p.findAt(ctx, l)
+	if st != nil && (st.Kind != fsx.KindFile || key != "" && strconv.FormatUint(st.Ino, 10) != key) {
+		return nil, away, err
+	}
+	return st, away, err
+}
+
+func (p *pass) findLast(ctx context.Context, l *viewVersion) (st *fsx.Stat, away bool, err error) {
+	st, away, err = p.findAt(ctx, l)
+	if st != nil && st.Kind != fsx.KindFile && (st.Kind != fsx.KindSymlink || strconv.FormatUint(st.Ino, 10) != l.key) {
+		return nil, away, err
+	}
+	return st, away, err
+}
+
+func (p *pass) findAt(ctx context.Context, l *viewVersion) (st *fsx.Stat, away bool, err error) {
 	if !p.session.Readable(l.disk) {
 		return nil, true, nil
 	}
@@ -372,7 +428,7 @@ func (p *pass) findVersion(ctx context.Context, l *viewVersion, key string) (st 
 	case err != nil:
 		slog.Warn("a version the view put there could not be looked at", "disk", l.disk, "path", l.name, "error", err)
 		return nil, true, nil
-	case !there || found.Kind != fsx.KindFile || key != "" && strconv.FormatUint(found.Ino, 10) != key:
+	case !there:
 		return nil, false, nil
 	}
 	return &found, false, nil

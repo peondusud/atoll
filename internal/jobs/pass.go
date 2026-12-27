@@ -375,6 +375,7 @@ type pass struct {
 	// brought gives the name another file holds where a folder's rename brought a copy of a file, which counts as moved
 	// there (decideBrought; flaw 124).
 	brought    map[broughtKey]string
+	sentOn     map[broughtKey]string
 	lastSeenAt map[broughtKey]string
 	placed     map[broughtKey]catalog.RowChange
 	leaving    map[int64]bool
@@ -498,7 +499,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{}, done: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -632,7 +633,8 @@ func (p *pass) look(ctx context.Context) error {
 		// folders may have lost it.
 		view := append(p.viewPlannedOn(d.ID), p.replacedNames[d.ID]...)
 		look := &watch.Look{Write: p.apply, Own: p.ownFiles, Confirm: p.confirm, Planned: append(catalog.PlannedNamesOn(planned, d.ID), view...), ViewPlanned: view,
-			ViewRenamed: p.viewRenamedOn(d.ID), ViewTrashed: p.viewTrashedOn(d.ID), ViewLeft: p.replacedLeft[d.ID], Began: p.session.Began()}
+			ViewRenamed: p.viewRenamedOn(d.ID), ViewTrashed: p.viewTrashedOn(d.ID), ViewLeft: p.replacedLeft[d.ID], Began: p.session.Began(),
+			Since: func(ctx context.Context) ([]string, error) { return p.viewNamedSince(ctx, d.ID, planned) }}
 		p.planned[d.ID] = look.Planned
 		p.plannedRenames[d.ID] = renamesOn(planned, d.ID)
 		looking, asked := toWalk[d.ID]
@@ -654,6 +656,7 @@ func (p *pass) look(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
+		p.planned[d.ID] = look.Planned
 		if report.Whole {
 			p.out.Whole = append(p.out.Whole, d.ID)
 		}
@@ -1157,7 +1160,11 @@ func (p *pass) verdictOf(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySeen
 		}
 		return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictUnknown}
 	}
-	if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil {
+	s := watch.SeenOf(p.seen[c.Disk], f.ID)
+	if target, ok := p.sentOn[broughtKey{f.ID, c.Disk}]; ok {
+		return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictMoved, Target: target, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64, SameDate: s == nil}
+	}
+	if s != nil {
 		return s
 	}
 	if target, ok := p.brought[broughtKey{f.ID, c.Disk}]; ok {
@@ -1216,7 +1223,8 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		gone := p.goneSince(c, s.Verdict)
 		verdict, due, oldPath := s.Verdict, p.isDue(c), c.OldPath
 		// One its folder's rename brought to a name another file holds moved there from its file's path (decideBrought).
-		if _, brought := p.brought[broughtKey{f.ID, c.Disk}]; brought {
+		_, sentOn := p.sentOn[broughtKey{f.ID, c.Disk}]
+		if _, brought := p.brought[broughtKey{f.ID, c.Disk}]; brought || sentOn {
 			due, oldPath = true, nil
 		}
 		// A copy found moved against a folder's rename of the view that stands waits: its disk missed that rename,
@@ -1257,7 +1265,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
 			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
-			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && p.viewMoved(f, c, s.Target),
+			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && (sentOn || p.viewMoved(f, c, s.Target)),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 			DiskLost: p.takenOut(c.Disk),
 		})
@@ -1503,6 +1511,47 @@ func (p *pass) markCarried(f *catalog.FileRow) bool {
 	return carried
 }
 
+func (p *pass) markSentOn(ctx context.Context, f *catalog.FileRow) error {
+	if len(p.viewOps) == 0 || hasMoved(p, f) || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.OldPath != nil }) {
+		return nil
+	}
+	name, byFolder := p.viewPathBy(f)
+	if name == f.Path || byFolder {
+		return nil
+	}
+	var disks []string
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.State == string(solver.CopyPending) || c.OldPath == nil || *c.OldPath != name {
+			continue
+		}
+		if v := p.verdictOf(f, c).Verdict; v != solver.VerdictThere && v != solver.VerdictEdited && v != solver.VerdictReplaced {
+			continue
+		}
+		leaving, err := catalog.QueuedTrash(ctx, p.db, f.ID, c.Disk, reasonDeleted)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if !leaving {
+			disks = append(disks, c.Disk)
+		}
+	}
+	if len(disks) == 0 {
+		return nil
+	}
+	holder, err := catalog.FileAt(ctx, p.db, name)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if holder != nil {
+		return nil
+	}
+	for _, disk := range disks {
+		p.sentOn[broughtKey{f.ID, disk}] = name
+	}
+	return nil
+}
+
 func (p *pass) placeLeaving(ctx context.Context) error {
 	list, err := catalog.QueuedDeletions(ctx, p.db)
 	if err != nil {
@@ -1689,6 +1738,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			return err
 		}
 		p.markCarried(&page[i])
+		if err := p.markSentOn(ctx, &page[i]); err != nil {
+			return err
+		}
 		if err := p.markTakenBack(ctx, &page[i], positions); err != nil {
 			return err
 		}

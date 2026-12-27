@@ -30,6 +30,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	if err := catalog.PresentNow(ctx, p.db, open, p.apply); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
 	p.viewOps = open
 	if p.madeSince, err = catalog.MadeThroughView(ctx, p.db, open); err != nil {
 		return fmt.Errorf("catalog: %w", err)
@@ -1262,6 +1265,37 @@ func (p *pass) viewPlannedOn(disk string) []string {
 	return paths
 }
 
+func (p *pass) viewNamedSince(ctx context.Context, disk string, before []catalog.Op) ([]string, error) {
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	planned, err := catalog.PlannedOps(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	planned = slices.DeleteFunc(planned, func(op catalog.Op) bool {
+		return slices.ContainsFunc(before, func(old catalog.Op) bool { return old.ID == op.ID })
+	})
+	paths := catalog.PlannedNamesOn(planned, disk)
+	for i := range open {
+		v := &open[i]
+		if v.ID < p.viewNext || v.Folder {
+			continue
+		}
+		switch v.Kind {
+		case catalog.ViewCreate, catalog.ViewSymlink, catalog.ViewLink, catalog.ViewUnlink, catalog.ViewRename, catalog.ViewReplace, catalog.ViewMove:
+			if v.Disk == disk || v.Disk2 == disk || v.TrashDisk() == disk {
+				paths = append(paths, v.Path)
+				if v.Path2 != "" {
+					paths = append(paths, v.Path2)
+				}
+			}
+		}
+	}
+	return paths, nil
+}
+
 // viewRenamedOn gives the renames of files the view made on a disk, its replacements' among them, done when the pass
 // began and not taken in, in the order of their ids, each with the inode it renamed: a walk of that disk takes a copy
 // gone from an old name for one the view moved when the new name holds that inode (watch.Look.ViewRenamed;
@@ -1539,7 +1573,12 @@ func (p *pass) viewPath(path string) string {
 // the view, then renamed onto another, on a disk lost since, waited for the other's name, which nothing would free, for
 // good (seed 202158).
 func (p *pass) viewPathOf(f *catalog.FileRow) string {
-	path := f.Path
+	path, _ := p.viewPathBy(f)
+	return path
+}
+
+func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
+	path = f.Path
 	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
 		if p.replacements[v.ID].lost {
@@ -1551,10 +1590,10 @@ func (p *pass) viewPathOf(f *catalog.FileRow) string {
 			}
 		}
 		if to, ok := carriedBy(v, path, ""); ok {
-			path = to
+			path, byFolder = to, byFolder || v.Folder
 		}
 	}
-	return path
+	return path, byFolder
 }
 
 func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {

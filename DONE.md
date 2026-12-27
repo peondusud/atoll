@@ -2,6 +2,19 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 177, 184 and 196 to 203, 2026-12-27
+
+The maintainer wanted flaws 177 and 184, "the last replaces", before `v0.1.2` after all. Playing their remedies on some 21,000 sequences drawn at random found eight more flaws and three regressions of flaw 194's remedy, never pushed. All are mended. `conformance/models/README.md` tells each; lines 385 to 392 of `CONFIRM.md` the details chosen alone, to confirm.
+
+- **Flaw 177, a film renamed onto a name during a pass**: over a film renamed there just before, it ended in conflict with an older copy, which the view could present. The last one replaces the others now, at whatever moment of a pass it comes.
+- **Flaw 184, a link renamed over a file just saved**: the file came back beside the link. The link is the last there.
+- **Flaw 202, a film saved while Atoll renames it**, in `v0.1.1` too, with mergerfs as with Atoll's own view: a film is renamed, then saved at its new name as a pass renames its copy on that disk. It ended in conflict; saved through Atoll's own view in the first microseconds, it went to the film's old name and the film to the trash.
+- **Flaws 196, 197 and 199, a film or a save in the trash that nobody had put there**: a film renamed last onto a name where a file had just been made; the last save, made during a pass; and a film whose name was exchanged with another's just saved. In `main` alone, never released.
+- **Flaws 198, 200, 201 and 203**, in `main` alone too: a film kept under two names for a day, two versions of a film beside a link, a replica sent to the trash and made again at each pass for a day, and a new file in conflict with the film saved twice whose old name it took.
+- **Tests**: `internal/jobs/viewlastduring_test.go` and `internal/jobs/viewmidrename_test.go`, 17 tests, `internal/catalog/viewput_test.go` and `internal/ops/putby_test.go`, and the scenarios `view-symlink-over-a-save.json`, `view-file-made-then-replaced-twice.json`, `view-link-at-the-old-name-of-a-save.json`, `view-save-after-names-exchanged.json`, `view-save-moved-over-another-then-old-name-saved.json` and `view-save-renamed-over-a-copy-sent-on.json`. The four seeds of flaws 177 and 184 are played each night (`test/ci/passes-seeds.txt`).
+- **The TLA+ model** holds what a walk leaves to the next pass since it began, and a film overwritten by one that waits (`ViewNames.tla`).
+- **Two tests that failed at times**, by the clock and not by the code: `staleAway` (`internal/jobs/stalegoes_test.go`) and `TestAReadThatFailsFallsOverToNoOtherVersion` wrote twice within one tick of the filesystem's clock.
+
 ## Flaws 194 and 195 and observations 38 and 39, 2026-12-26 and 27
 
 The maintainer wanted flaw 194 and observations 38 and 39 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All four are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 384 of `CONFIRM.md` the details chosen alone, confirmed on 27 December.
@@ -71,6 +84,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-27
 
+- **About 01:55 UTC**, flaws 177 and 184 to correct before `v0.1.2`, and no longer after it. The merge of the next pull request and the tag are still to be asked for.
 - **About 01:00 UTC**, the register's lines 379 to 384 confirmed in a block (`git show 2c3a1daf:CONFIRM.md`), the question telling each.
 
 ## The maintainer's answers of 2026-12-26

@@ -65,7 +65,8 @@ type ViewOp struct {
 	RenameOp   int64
 	ThroughTmp bool
 	// Presented is, of a replacement, the file of the catalog the view presented at the name it landed on when it ran,
-	// its files.id, 0 when what it presented there was no file of the catalog but its own (view_ops.presented_id,
+	// its files.id, 0 when what it presented there was no file of the catalog but its own, until a pass begins once the
+	// catalog holds that one, whose id it then is (PresentNow; view_ops.presented_id,
 	// migration 0039; specs.md §9, §21.2; flaw 148, the maintainer's remedy of 2026-12-21, "journal the file
 	// presented"). Not valid for any other operation, nor for a replacement from before that migration.
 	Presented sql.NullInt64
@@ -886,6 +887,119 @@ func ViewFolderUnkeyedSince(ctx context.Context, db *sql.DB, disk, from, to stri
 // presents over the catalog's rows (specs.md §21.2).
 func OpenViewOps(ctx context.Context, db *sql.DB) ([]ViewOp, error) {
 	return readViewOps(ctx, db, openViewOpsSQL)
+}
+
+type putAt struct {
+	disk, key string
+}
+
+func lastPutAt(ctx context.Context, db *sql.DB, open []*ViewOp) (map[int64]putAt, error) {
+	at := map[string]putAt{}
+	for _, v := range open {
+		at[v.Path2] = putAt{}
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, kind, disk_id, lpath, COALESCE(lpath2, x''), COALESCE(file_key, '') FROM view_ops
+		WHERE folder = 0 AND state = 'done' AND id < ? ORDER BY id`, open[len(open)-1].ID)
+	if err != nil {
+		return nil, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out, next := map[int64]putAt{}, 0
+	for rows.Next() {
+		var id int64
+		var kind string
+		var path, path2 []byte
+		var put putAt
+		if err := rows.Scan(&id, &kind, &put.disk, &path, &path2, &put.key); err != nil {
+			return nil, fmt.Errorf("view journal: %w", err)
+		}
+		for ; open[next].ID <= id; next++ {
+			out[open[next].ID] = at[open[next].Path2]
+		}
+		if _, asked := at[string(path)]; asked {
+			at[string(path)] = putAt{}
+		}
+		if _, asked := at[string(path2)]; asked {
+			if kind != ViewRename && kind != ViewReplace {
+				put = putAt{}
+			}
+			at[string(path2)] = put
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("view journal: %w", err)
+	}
+	for ; next < len(open); next++ {
+		out[open[next].ID] = at[open[next].Path2]
+	}
+	return out, nil
+}
+
+func PresentNow(ctx context.Context, db *sql.DB, open []ViewOp, apply bool) error {
+	var asked []*ViewOp
+	for i := range open {
+		if v := &open[i]; v.Kind == ViewReplace && !v.Folder && v.Presented.Valid {
+			asked = append(asked, v)
+		}
+	}
+	if len(asked) == 0 {
+		return nil
+	}
+	last, err := lastPutAt(ctx, db, asked)
+	if err != nil {
+		return err
+	}
+	for _, v := range asked {
+		put := last[v.ID]
+		if put.key == "" {
+			continue
+		}
+		id, err := heldAt(ctx, db, v, put)
+		if err != nil {
+			return err
+		}
+		if id == 0 || id == v.Presented.Int64 {
+			continue
+		}
+		v.Presented.Int64 = id
+		if !apply {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, "UPDATE view_ops SET presented_id = ? WHERE id = ?", id, v.ID); err != nil {
+			return fmt.Errorf("view journal: %w", err)
+		}
+	}
+	return nil
+}
+
+func heldAt(ctx context.Context, db *sql.DB, v *ViewOp, put putAt) (int64, error) {
+	known, err := KnownCopiesByKey(ctx, db, put.disk, []string{put.key})
+	if err != nil {
+		return 0, err
+	}
+	own, err := KnownCopiesByKey(ctx, db, v.Disk, []string{v.FileKey})
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	for _, k := range known {
+		if k.Path == v.Path2 && (id == 0 || k.FileID < id) && !slices.ContainsFunc(own, func(o KnownCopy) bool { return o.FileID == k.FileID }) {
+			id = k.FileID
+		}
+	}
+	return id, nil
+}
+
+func ViewPutAt(ctx context.Context, db *sql.DB, disk, path, fileKey string) (bool, error) {
+	var put bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops WHERE taken_ns IS NULL AND state <> 'undone' AND disk_id = ?1 AND folder = 0
+		AND (kind IN ('rename', 'replace') AND lpath2 = ?2 AND file_key = ?3 OR kind IN ('create', 'move') AND lpath = ?2))`,
+		disk, []byte(path), fileKey).Scan(&put)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return put, nil
 }
 
 // ViewOpsOnSince gives every operation of the view on a disk journaled at or after a time in Unix nanoseconds UTC, in

@@ -1080,7 +1080,11 @@ PlannedAtStart(d, p) == "pl" \in DOMAIN pc /\ \E v \in pc.pl :
        /\ \/ p \in {vops[v].p, vops[v].q}
           \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
     \/ TrashAt(v, d, p)
-WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p)
+TouchedSinceStart(d, p) == "top" \in DOMAIN pc /\ \E v \in OpenOps :
+    /\ v >= pc.top /\ vops[v].k \in {"rename", "replace", "unlink"}
+    /\ \/ vops[v].d = d /\ p \in {vops[v].p, vops[v].q}
+       \/ TrashAt(v, d, p)
+WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p) \/ TouchedSinceStart(d, p)
 
 RowObj(d, o) == \E g \in FileIds : cc[g][d].st # "none" /\ cc[g][d].obj = o
 (* A copy that went through the view to the trash, whose file's deletion propagates whatever deletes.direct says: a
@@ -1179,6 +1183,10 @@ GoneThenTaken(f, d) == /\ WentFromItsPath(f, d)
                        /\ ~\E v \in OpenOps : /\ Sends(vops[v]) /\ vops[v].td = d /\ vops[v].tkey = cc[f][d].obj
                                                /\ SentFrom(vops[v]) = Place(f, d)
 
+HoldsAWaiting(f, d, o) == o # 0 /\ \E g \in FileIds \ {f} :
+    /\ cc[g][d].st # "none" /\ cc[g][d].obj = o
+    /\ WWaited(d, Place(g, d)) \/ WWaited(d, cf[g].path)
+
 (* A copy's verdict on the walk of d, but for an overwriting move (Verdict below). *)
 Verdict0(f, d) ==
     IF Never(d) THEN CarriedSeen(f, d) ELSE
@@ -1193,7 +1201,7 @@ Verdict0(f, d) ==
        ELSE IF At(d, pl) = 0 /\ ViewMovedFrom(d, pl) # {}
        THEN LET vt == vops[CHOOSE v \in ViewMovedFrom(d, pl) : TRUE].q IN
             IF WWaited(d, vt) THEN [v |-> "unknown", to |-> None, by |-> 0] ELSE [v |-> "moved", to |-> vt, by |-> 0]
-       ELSE IF HalfTrashed(d, o) THEN [v |-> "unknown", to |-> None, by |-> 0]
+       ELSE IF HalfTrashed(d, o) \/ HoldsAWaiting(f, d, At(d, pl)) THEN [v |-> "unknown", to |-> None, by |-> 0]
        ELSE IF At(d, pl) # 0 /\ ~RowObj(d, At(d, pl)) /\ ~GoneThenTaken(f, d) THEN [v |-> "replaced", to |-> None, by |-> At(d, pl)]
        ELSE [v |-> "gone", to |-> None, by |-> 0]
 
