@@ -49,6 +49,14 @@ Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more seq
 - **Flaw 206, an older version shown for a moment**: a film saved twice at the same size, then renamed, was presented in its first save until the next pass, and a deletion made then left the second one.
 - **Tests**: `internal/jobs/viewsavedgone_test.go`, two more forms in `internal/view/taken_test.go`, and the scenario `view-save-renamed-twice-then-deleted.json`.
 
+## Flaw 204, 2026-12-27
+
+A film replaced by a better version, then renamed, had one copy too many made; replaced or changed once more, it ended in `conflict`; deleted through Atoll's own view, it came back on every disk. In `v0.1.1` too, with mergerfs as with Atoll's own view, and with everyday acts: a download manager that upgrades a film, then renames it. Nothing was lost.
+
+- **The fix**, the maintainer's remedy: a copy that a read verified once is its film's, whatever a rename hides since (`specs.md` §7). No migration, and nothing more is read. `conformance/models/README.md`, flaw 204.
+- **Found by** the sequences that found flaws 196 to 203, then played as a user would.
+- **Tests**: `internal/jobs/savedrenamed_test.go` and the scenarios `daemon-replaced-renamed-then-replaced.json` and `view-replaced-renamed-then-deleted.json`.
+
 ## Flaws 177, 184 and 196 to 203, 2026-12-27
 
 The maintainer wanted flaws 177 and 184, "the last replaces", before `v0.1.2` after all. Playing their remedies on some 21,000 sequences drawn at random found eight more flaws and three regressions of flaw 194's remedy, never pushed. All are mended. `conformance/models/README.md` tells each; lines 385 to 392 of `CONFIRM.md` the details chosen alone, to confirm.

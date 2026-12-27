@@ -651,7 +651,8 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 	}
 	for _, disk := range o.Disks {
 		// With no hash to its file, it has nothing it was verified against.
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4", id, o.WithHash, c.ID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, o.WithHash, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}
@@ -685,7 +686,8 @@ func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *O
 		if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.disk_id = ? AND c.state = 'pending' AND NOT "+jobThere, id, disk); err != nil {
 			return fmt.Errorf("pending copy: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4", id, same, c.ID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, same, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}

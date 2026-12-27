@@ -2,15 +2,15 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-27, about 10:00 UTC)
+## Where things stand (2026-12-27, about 12:00 UTC)
 
-- **Branches.** `origin/main` is `4f81bdd3`, pull request #47, merged on 26 December at 21:32 UTC, its CI whole and green. `beta` adds, for the next pull request, the fixes of flaws 177, 184, 194 to 203 and 205 to 218 and of observations 38 and 39, and flaw 193's rule in the TLA+ model.
+- **Branches.** `origin/main` is `4f81bdd3`, pull request #47, merged on 26 December at 21:32 UTC, its CI whole and green. `beta` adds, for the next pull request, the fixes of flaws 177, 184, 194 to 218 and of observations 38 and 39, and flaw 193's rule in the TLA+ model.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md); the maintainer wants no other.
-- **Pull request #48**, `beta` to `main`, in draft. `44e1fe46`, flaws 207 to 216 included, is pushed, its local check whole and green: lint, scenarios, integration and race. Flaws 217 and 218 are in local commits.
-- **The checks of `beta`**: the 171 instances of `ViewNames.tla` its change of `b214d216` touches all gave what they expect (27 December, 09:52 UTC); of 12,800 random scenarios one failed, flaw 214, corrected since. Under way: the full check of flaw 218's commit, and new random sequences of acts through the view. Then, on the final code, 12,800 random scenarios from seed 754400.
+- **Pull request #48**, `beta` to `main`, in draft. `44e1fe46`, flaws 207 to 216 included, is pushed, its local check whole and green: lint, scenarios, integration and race. Flaws 204, 217 and 218 are in local commits.
+- **The checks of `beta`**: the 171 instances of `ViewNames.tla` its change of `b214d216` touches all gave what they expect (27 December, 09:52 UTC); of 12,800 random scenarios one failed, flaw 214, corrected since. Under way: the full check of flaw 204's commit, the final code, and on it 12,800 random scenarios from seed 754400 and 9,600 random sequences of acts through the view.
 - **Next**: those checks green, `beta` pushed, the pull request ready, its CI, the merge once the maintainer says so, `main`'s CI, then the tag `v0.1.2`, to ask for again: the yes of 26 December was for `4f81bdd3` alone.
-- **What `v0.1.2` mends**: of flaws 109 to 203 and 205 to 218, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176, 188 to 190, 192, 194, 195, 202, 205, 206, 207, 211, 217, 218).
-- **Waiting for the maintainer**: whether flaw 204 is mended before `v0.1.2` (a film replaced by a better version, then renamed, has one copy too many made, ends in `conflict` when it changes again on that disk, and comes back on every disk when it is deleted through Atoll's own view; in `v0.1.1` too, with mergerfs as well for the first two; no byte lost). The remedy, built and tried, not committed: a copy that a read verified once stays its film's after a rename; it changes the original-selection rule (`specs.md` §7). Then the merge of the next pull request, the tag, and lines 385 to 399 of `CONFIRM.md`.
+- **What `v0.1.2` mends**: of flaws 109 to 218, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176, 188 to 190, 192, 194, 195, 202, 204 to 207, 211, 217, 218).
+- **Waiting for the maintainer**: the merge of pull request #48, the tag, and lines 385 to 400 of `CONFIRM.md`.
 
 ## Flaws to fix
 

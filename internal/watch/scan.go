@@ -1463,7 +1463,7 @@ func asideDisks(f *catalog.FileRow, state map[string]solver.DiskState, rule func
 	at := func(i int) solver.AsideCopy {
 		c := &f.Copies[i]
 		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
-			Verified: c.VerifiedNS.Valid}
+			Verified: c.VerifiedNS.Valid || c.VerifyBeganNS.Valid}
 	}
 	// Most files have no copy a disk added may have brought: they are told so with nothing made.
 	some := false

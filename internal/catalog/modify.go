@@ -196,12 +196,12 @@ type StaleCopy struct {
 // first seen after its file and never verified, holding the file as its row says, or no other copy of the file that is
 // not one holds it, ok, surplus or unavailable, on a disk that is not failed or retired (adopted-pending, the
 // maintainer's remedy of 2026-12-08 for flaw 65 of conformance/models/README.md).
-const notAsideSQL = `NOT (o.created_by = 'user' AND o.first_seen_ns > f.first_seen_ns AND o.verified_ns IS NULL
+const notAsideSQL = `NOT (o.created_by = 'user' AND o.first_seen_ns > f.first_seen_ns AND o.verified_ns IS NULL AND o.verify_began_ns IS NULL
 		AND o.state IN ('ok', 'surplus', 'unavailable')
 		AND EXISTS(SELECT 1 FROM copies a JOIN disks ad ON ad.id = a.disk_id
 			WHERE a.file_id = o.file_id AND a.disk_id <> o.disk_id AND a.state IN ('ok', 'surplus', 'unavailable')
 				AND ad.state NOT IN ('failed', 'retired')
-				AND NOT (a.created_by = 'user' AND a.first_seen_ns > f.first_seen_ns AND a.verified_ns IS NULL)))`
+				AND NOT (a.created_by = 'user' AND a.first_seen_ns > f.first_seen_ns AND a.verified_ns IS NULL AND a.verify_began_ns IS NULL)))`
 
 // staleNoJobSQL finds, through the index of the stale copies, those that hold a file and that no queued trash job
 // covers, of a file that is neither in conflict nor corrupt and has a copy to make them again from: the first ok or
@@ -424,7 +424,7 @@ func takeVersion(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *Change
 	if err := takeLookUnread(ctx, tx, nowNS, fileID, c); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END WHERE file_id = ? AND disk_id = ?",
+	_, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, verify_began_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END WHERE file_id = ? AND disk_id = ?",
 		fileID, c.Disk)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
