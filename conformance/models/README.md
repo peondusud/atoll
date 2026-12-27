@@ -1451,7 +1451,7 @@ Seed 693367, of 12,800; in `main`, not in `v0.1.1`, which ends in `conflict` at 
 
 The save replaced the film renamed, and waited for that film to come to the name ("in order", flaw 160). It never does, its user having moved it elsewhere: that was read where the catalog held no file at the name (seeds 144835 and 147677), not where it held one, here the film edited (`savedForAnother`, `internal/catalog/scan.go`). Nor does a name the film left only for a save over it, the temporary name of an atomic save, count as one it comes from: in the seed the film was moved to that very name. The save joins the file at the name now, a `conflict` where the two differ, both kept. The tests are `TestAViewSaveNeverWaitsForAFileMovedElsewhere` and the scenario `view-save-over-film-moved-elsewhere.json`. `ViewNames.tla` has no file saved through the view.
 
-### Flaw 221, 2026-12-27: a folder's rename through the view is undone once a disk that missed it, a deletion there and a disk lost come together, open
+### Flaw 221, 2026-12-27: a folder's rename through the view is undone for the files of a disk lost since, once another disk missed it, open
 
 Found by 51,200 random scenarios on the code of `v0.1.2` (seed 851922); the same in `v0.1.1`. No byte is lost.
 
@@ -1459,7 +1459,7 @@ Found by 51,200 random scenarios on the code of `v0.1.2` (seed 851922); the same
 2. Through the view, C/g is deleted. t2 is taken out of the pool before another pass.
 3. The deletion waits for `deletes.debounce`, and the folder's rename with it. The next pass still has B/h at its old name, and makes its replica on t1 there. Once the deletion is decided, t1's copy at B/h keeps the file at that name, and t3's copy is renamed back from C/h.
 
-The film ends at B/h on t1 and t3, the user's rename undone. Without the deletion, or without the disk that missed the rename, it ends at C/h. The candidates: (a) **"the rename stands"**, recommended: while a rename of a folder made through the view waits to be taken in, a file below it gets no replica at its old name, and follows its folder; (b) a limit.
+The film ends at B/h on t1 and t3, the user's rename undone. The deletion is not needed: with no pass between the rename and the loss of t2, B/g ends at C/g and B/h at B/h, the folder split in two; the same with t2 marked `failed`. Without the disk that missed the rename, or with the pass and without the deletion, both end below C. The candidates: (a) **"the rename stands"**, recommended: while a rename of a folder made through the view waits to be taken in, a file below it gets no replica at its old name, and follows its folder; (b) a limit.
 
 ### Flaw 222, 2026-12-27: a version the view replaced goes to its trash at the next whole pass alone, open
 
