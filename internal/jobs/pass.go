@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -299,7 +298,7 @@ type pass struct {
 	rows        map[string]int64
 	walked      map[string]bool
 	seen        map[string][]watch.CopySeen
-	apart       map[string]string
+	apart       map[broughtKey]int64
 	moves       map[string][]watch.FolderMove
 	guards      map[string]*guardState
 	plans       map[string]*diskPlan
@@ -500,7 +499,7 @@ func RunLaterOn(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sink, closed Closed) *pass {
 	return &pass{
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
-		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, apart: map[string]string{}, moves: map[string][]watch.FolderMove{},
+		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, apart: map[broughtKey]int64{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{}, done: map[int64]bool{},
 		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
@@ -2025,6 +2024,9 @@ func (p *pass) applyDecisions(ctx context.Context, decisions []solver.PropDecisi
 		p.machine.Checkpoint("decided")
 		for i := range decisions {
 			p.noteMoved(&decisions[i], rows[decisions[i].Path])
+			if err := p.noteApart(ctx, &decisions[i], rows[decisions[i].Path]); err != nil {
+				return err
+			}
 		}
 		// A copy gone with deletes.direct = "restore" is made again in its place (specs.md §15.5). Its row went with the
 		// decision: a crash here leaves the file below its level, which the plan places as any. With replication off,
@@ -2164,6 +2166,49 @@ func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	p.decidedNow[f.ID] = true
 }
 
+func (p *pass) noteApart(ctx context.Context, d *solver.PropDecision, f *catalog.FileRow) error {
+	if d.Kind != solver.PropRename && d.Kind != solver.PropRival {
+		return nil
+	}
+	for i := range d.Copies {
+		a := &d.Copies[i]
+		if a.Action != solver.ActOtherTarget {
+			continue
+		}
+		other, err := catalog.FileAt(ctx, p.db, a.Target)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if other != nil {
+			p.apart[broughtKey{f.ID, a.Disk}] = other.ID
+		}
+	}
+	return nil
+}
+
+func (p *pass) fileOfMoved(ctx context.Context, disk string, s *watch.CopySeen) (*catalog.FileRow, error) {
+	id := s.FileID
+	for range len(p.apart) + 1 {
+		f, err := catalog.FileByID(ctx, p.db, id)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk }) {
+			return f, nil
+		}
+		other, ok := p.apart[broughtKey{id, disk}]
+		if !ok {
+			break
+		}
+		id = other
+	}
+	f, err := catalog.FileAt(ctx, p.db, s.Target)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return f, nil
+}
+
 // goesAtOnce says that a deletion recorded took away every copy it takes, none left to a trash job: each was gone
 // already, or on a disk never read again. What is left of its file, a copy that moved to another file's name, is the
 // next pass's to decide, which no job's end asks for (specs.md §15.12, The next pass, at once).
@@ -2204,9 +2249,6 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 			return
 		}
 		p.decided(Decision{Path: d.Path, Kind: "renamed", To: d.Target})
-		if _, ok := p.apart[d.Path]; ok {
-			p.apart[d.Path] = d.Target
-		}
 		var told []string
 		for i := range d.Copies {
 			a := &d.Copies[i]
@@ -2215,7 +2257,6 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 			case a.Action == solver.ActOtherTarget && !slices.Contains(told, a.Target):
 				told = append(told, a.Target)
 				p.decided(Decision{Path: d.Path, Kind: "renamed", To: a.Target})
-				p.apart[a.Target] = ""
 			case (a.Action == solver.ActPending || a.Action == solver.ActClear) && s.Verdict == solver.VerdictMoved:
 				p.decided(Decision{Path: d.Path, Kind: string(solver.PropPathTaken), To: s.Target})
 			}
@@ -3250,15 +3291,9 @@ func (p *pass) editedAsMoved(ctx context.Context, id string) ([]watch.Named, err
 		if s.Verdict != solver.VerdictMoved {
 			continue
 		}
-		f, err := catalog.FileByID(ctx, p.db, s.FileID)
+		f, err := p.fileOfMoved(ctx, id, s)
 		if err != nil {
-			return nil, fmt.Errorf("catalog: %w", err)
-		}
-		if f == nil || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == id }) {
-			// Its copy joined the file at its new name (specs.md §15.12, Rivals).
-			if f, err = catalog.FileAt(ctx, p.db, cmp.Or(p.apart[s.Target], s.Target)); err != nil {
-				return nil, fmt.Errorf("catalog: %w", err)
-			}
+			return nil, err
 		}
 		if f == nil {
 			continue

@@ -1493,6 +1493,16 @@ Some 6,900 more sequences drawn at random, a disk unplugged or lost among their 
 
 The models: `ViewNames.tla` has renames in a row on a disk lost, but no file made at a name one of them left, nor a save; no other model has a disk lost with operations of the view on it. Every model that cites §21.2 is confirmed unchanged.
 
+### Flaw 220, 2026-12-27: an edit looked for under a name two files had, the models confirmed unchanged
+
+A regression of flaw 207's fix (below), never released: neither `v0.1.1` nor `main` has it. Found by 12,800 more seeds of the random test of the passes (seed 776699), which found nothing else. No byte was lost.
+
+A film g is on three disks, h on two at least. Directly, g is renamed to a third name on t1 and to h's name on t2, where it replaces h, then edited there; h is renamed on t1, to g's old name or to any other. One pass follows the three renames: g's copy on t2 becomes a file of its own at h's name, which h leaves in the same pass. Flaw 207's fix followed the new file by its name, and took the rename of h, decided after, for the new file's: it looked for the edit in h, found nothing, and asked for no next pass. The edit stayed in one copy until the next whole pass, up to a week later.
+
+The pass now notes, once its decisions are recorded, the row each copy moved to another name went to, and follows that row, whatever names it takes since (`noteApart` and `fileOfMoved`, `internal/jobs/pass.go`). Corrected without asking: the rule is flaw 120's, "the next pass at once" (specs.md §15.12). `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce`, three forms, and the scenario `daemon-moved-to-the-name-another-left-then-edited.json`, which fails without the fix.
+
+The models: none has the wait between two passes, nor the next one a pass asks for. Every model that cites §15.12 is confirmed unchanged.
+
 ### Flaws 207 to 210, 2026-12-27: four gaps in remedies, the models confirmed unchanged
 
 12,800 more seeds of the random test of the passes and 12,200 more sequences drawn at random found four ways to end wrong. Only flaw 207 is in `v0.1.1` too; `main` has it as well, and flaw 209's wrong name in the journal, with no end known to be wrong there. The three others are regressions of the branch, never released. Corrected without asking: each is a rule the specification has, or a gap in a remedy. No byte was lost.

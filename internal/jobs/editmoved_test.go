@@ -45,6 +45,46 @@ func TestAFilmMovedThenEditedInAFolderRenamedElsewhereGoesOnAtOnce(t *testing.T)
 	}
 }
 
+func TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce(t *testing.T) {
+	const g, h, to = "Films/g.mkv", "Shows/A/h.mkv", "Shows/B/h.mkv"
+	for _, tc := range []struct {
+		name string
+		act  func(b *bench)
+		at   string
+	}{
+		{"the other renamed to its old name", func(b *bench) {
+			b.rename("t1", g, to)
+			b.rename("t2", g, h)
+			b.rename("t1", h, g)
+		}, h},
+		{"the other renamed to a third name", func(b *bench) {
+			b.rename("t1", g, to)
+			b.rename("t2", g, h)
+			b.rename("t1", h, "Films/h.mkv")
+		}, h},
+		{"the other renamed, then the folder of the name it left", func(b *bench) {
+			b.rename("t1", g, to)
+			b.rename("t2", g, h)
+			b.rename("t1", h, "Films/h.mkv")
+			b.rename("t3", "Shows/A", "Shows/C")
+		}, h},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := filmsBench(t, "settle = \"0s\"\nreplicas = 2", "propagate", map[string][]string{g: {"t1", "t2", "t3"}, h: {"t1", "t2"}}, g, h)
+			tc.act(b)
+			pastTick()
+			b.write("t2", h, "g, moved and edited")
+			pastTick()
+			restsAsTheDaemon(t, b)
+			for _, id := range b.ids() {
+				if got := b.readMedia(id, tc.at); got != "g, moved and edited" {
+					t.Errorf("%s holds %q at %s: %s", id, got, tc.at, b.filesLine())
+				}
+			}
+		})
+	}
+}
+
 func TestAnEditIsDecidedThoughItsCopyOnADiskLostWentFromItsOldName(t *testing.T) {
 	const g, h, f = "Shows/g.mkv", "Shows/h.mkv", "Films/h.mkv"
 	for _, how := range []string{"failed", "retired"} {

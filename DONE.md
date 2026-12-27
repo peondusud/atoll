@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 220, 2026-12-27
+
+A film moved directly to a name another film left in the same pass, then edited, kept its edit in one copy until the next whole pass. A regression of flaw 207's fix, never released, found by 12,800 random scenarios (seed 776699), which found nothing else; nothing lost. Corrected without asking, as `specs.md` §15.12 has the rule: `conformance/models/README.md`, `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce` and `daemon-moved-to-the-name-another-left-then-edited.json`. Line 403 of `CONFIRM.md`, to confirm.
+
+## Six tests that failed by chance, 2026-12-27
+
+None showed a fault of Atoll. Four changed a copy within the same tick of the kernel's clock, 4 ms, as the look before (`8078b427`). One made a folder the filesystem could give the inode of the one removed, the bench's clock minutes ahead of its birth, which failed the `arm64` job of pull request #48; one had two copies born in one tick (`cd830ac6`).
+
 ## Flaw 218, 2026-12-27
 
 A film renamed there and back through the view, then saved on another disk while a pass ran, ended in `conflict` with its version before. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 43, "journaled-since": `conformance/models/README.md`, and `TestAFilmRenamedThereAndBackThenSavedDuringAPassIsInNoConflict`. Line 399 of `CONFIRM.md`, confirmed on 27 December.

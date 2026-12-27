@@ -1,0 +1,259 @@
+{
+ "format_version": 1,
+ "spec": "specs.md §15.12, §15.13",
+ "description": "A film g renamed directly to another name on one disk and, on another, to the name of the film h, which it replaces there, then edited; h renamed directly to the name g left. The pass that follows the three renames asks for the next one at once, for the edit, under the name g has on that disk, which h had until then: that pass decides the edit and makes its replicas, which nothing leaves to the rescan.",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/F/g",
+     "text": "the film g"
+    },
+    {
+     "path": "media/S/h",
+     "text": "the film h"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/F/g",
+     "text": "the film g"
+    },
+    {
+     "path": "media/S/h",
+     "text": "the film h"
+    }
+   ]
+  },
+  {
+   "id": "t3",
+   "uuid": "9b3c5d7e-1f20-4b3c-8d4e-5f6a7b8c9d0e",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/F/g",
+     "text": "the film g"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9b3c5d7e-1f20-4b3c-8d4e-5f6a7b8c9d0e\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[defaults]\nreplicas = 2\nsettle = \"0s\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "rename",
+   "disk": "t1",
+   "path": "media/F/g",
+   "to": "media/S/k"
+  },
+  {
+   "do": "rename",
+   "disk": "t2",
+   "path": "media/F/g",
+   "to": "media/S/h"
+  },
+  {
+   "do": "rename",
+   "disk": "t1",
+   "path": "media/S/h",
+   "to": "media/F/g"
+  },
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/S/h",
+   "text": "g, moved, then edited"
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ],
+   "stdout_json": {
+    "dry_run": false,
+    "disks": [
+     {
+      "id": "t1",
+      "state": "online",
+      "reason": null,
+      "message": null,
+      "walked": true
+     },
+     {
+      "id": "t2",
+      "state": "online",
+      "reason": null,
+      "message": null,
+      "walked": true
+     },
+     {
+      "id": "t3",
+      "state": "online",
+      "reason": null,
+      "message": null,
+      "walked": true
+     }
+    ],
+    "decisions": [
+     {
+      "path": "F/g",
+      "decision": "renamed",
+      "to": "S/k"
+     },
+     {
+      "path": "F/g",
+      "decision": "renamed",
+      "to": "S/h"
+     },
+     {
+      "path": "S/h",
+      "decision": "renamed",
+      "to": "F/g"
+     }
+    ],
+    "operations": [
+     {
+      "disk": "t3",
+      "kind": "rename",
+      "path": "F/g",
+      "to": "S/k",
+      "outcome": "renamed"
+     },
+     {
+      "disk": "t3",
+      "kind": "rename",
+      "path": "S/h",
+      "to": "F/g",
+      "outcome": "renamed"
+     },
+     {
+      "disk": "t2",
+      "kind": "replicate",
+      "path": "F/g",
+      "source": "t1",
+      "outcome": "replicated"
+     },
+     {
+      "disk": "t1",
+      "kind": "replicate",
+      "path": "S/h",
+      "source": "t2",
+      "outcome": "changed"
+     },
+     {
+      "disk": "t3",
+      "kind": "replicate",
+      "path": "S/h",
+      "source": "t2",
+      "outcome": "changed"
+     },
+     {
+      "disk": "t2",
+      "kind": "replicate",
+      "path": "S/k",
+      "source": "t1",
+      "outcome": "replicated"
+     }
+    ],
+    "guards": [],
+    "waiting": 0,
+    "next_due": "2030-01-01T00:03:00.000000000Z"
+   }
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle",
+    "--json"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), f.state, count(*), min(c.state), min(c.size), max(c.size) FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'S/h'",
+   "rows": [
+    [
+     "S/h",
+     "ok",
+     3,
+     "ok",
+     21,
+     21
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM jobs",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  }
+ ],
+ "clock": "2030-01-01T00:00:00Z"
+}
