@@ -165,6 +165,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-27
 
+- **About 22:31 UTC**, pull request #48 merged, that one alone.
 - **About 14:58 UTC**, three answers: a symbolic link made through the view on a disk away keeps its name, where the view answers `EROFS`, as for a film (observation 41, "refuse", after `v0.1.2`); line 403 of the register, flaw 220; and line 402, what waits on a disk `failed` out of the pass report, exit code 0 when nothing else waits, after `v0.1.2`.
 - **About 12:20 UTC**, the register's lines 385 to 401 confirmed in a block (`git show 43f3b181:CONFIRM.md`), the question telling lines 385, 387, 388, 389, 391 and 398, and of the others that they are details of their remedies and corrections made without asking.
 - **About 11:55 UTC**, flaw 204 to correct before `v0.1.2`: a copy that a read verified once stays its film's after a rename (`specs.md` §7).
