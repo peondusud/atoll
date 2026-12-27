@@ -80,6 +80,7 @@ func TestALinkToTheSecondCopyReadsNoCopyWhole(t *testing.T) {
 // records it without reading that copy whole, as for a link, and gives the other copy the attribute.
 func TestAnAttributeThroughTheViewReadsNoCopyWhole(t *testing.T) {
 	b, w, disk, other := xattrPool(t, "")
+	pastTick()
 	setThroughView(b, w, "Films/a.mkv", "user.DOSATTRIB", "0x20")
 	reads := b.readsOfName(disk, "a.mkv")
 	b.settleAll(3)

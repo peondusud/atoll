@@ -17,6 +17,7 @@ func (b *bench) chown(id, path string) int64 {
 	b.t.Helper()
 	full := filepath.Join(b.dirs[id], "media", path)
 	before := b.ctimeOf(id, path)
+	b.afterLooks()
 	for uid := 4242; ; uid++ {
 		if err := os.Chown(full, uid, uid); err != nil {
 			b.t.Fatal(err)
