@@ -184,9 +184,10 @@ type PropFile struct {
 	Leaving bool
 	// Lost says that no disk of the pool holds a copy of it any more, each being failed or taken out: it keeps its name
 	// only until another file comes to it (specs.md §15.12).
-	Lost     bool
-	NewThere []string
-	Copies   []PropCopy
+	Lost      bool
+	MovedAway bool
+	NewThere  []string
+	Copies    []PropCopy
 	// short is the name it takes before the one the view presents it at, which a file that stays holds (handovers).
 	short string
 }
@@ -762,7 +763,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		return PropDecision{Path: f.Path, Kind: PropHeld, Copies: everyCopy(f, ActStay)}
 	case len(left) == 0:
 		return PropDecision{Path: f.Path, Kind: PropGone, Copies: everyCopy(f, ActDrop)}
-	case len(taken) > 0 && (direct == "propagate" || slices.ContainsFunc(taken, isThroughView) || slices.ContainsFunc(taken, isOverwritten)) &&
+	case len(taken) > 0 && (!f.MovedAway && (direct == "propagate" || slices.ContainsFunc(taken, isOverwritten)) || slices.ContainsFunc(taken, isThroughView)) &&
 		(isDeletion(f, taken, left) || replacedByMove(f, taken, left)):
 		d := PropDecision{Path: f.Path, Kind: PropDeletion, Src: gone[0].Disk}
 		for i := range f.Copies {
@@ -777,7 +778,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: heldCurrent(gone) && laterThanWhatWent(gone, left) || noneVerified(left)}
 	// With restore, what a deletion would have sent to the trash stays, and what went is made again in its place, from
 	// the first copy found there by position (specs.md §15.5).
-	if direct == "restore" && len(taken) > 0 && isDeletion(f, taken, left) {
+	if direct == "restore" && len(taken) > 0 && !slices.ContainsFunc(taken, isOverwritten) && isDeletion(f, taken, left) {
 		// A copy left as it is, at a wildcard name on the type ntfs, is read only when no other is there (specs.md §15.8).
 		at := slices.IndexFunc(left, func(c *PropCopy) bool { return c.Verdict == VerdictThere && !c.Left })
 		if at < 0 {
@@ -820,7 +821,7 @@ func handovers(files []PropFile, taken []string, direct string) map[string]PropD
 	given := splits(files, direct, out)
 	for i := range files {
 		holder := &files[i]
-		if _, done := out[holder.Path]; done || isRenameCandidate(holder) || !slices.ContainsFunc(holder.Copies, isOverwrittenGone) {
+		if _, done := out[holder.Path]; done || holder.MovedAway || isRenameCandidate(holder) || !slices.ContainsFunc(holder.Copies, isOverwrittenGone) {
 			continue
 		}
 		// A file replaced is deleted (replacedByMove): one that changed elsewhere, or holds no current version, is kept.

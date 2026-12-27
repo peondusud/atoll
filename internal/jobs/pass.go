@@ -1276,6 +1276,8 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ViewMoved }) {
 		file.ViewPath = p.viewPathOf(f)
 	}
+	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
+		p.takenAwayByTheView(f) && !p.deletedThroughView(f.Path)
 	return file
 }
 

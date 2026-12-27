@@ -79,6 +79,7 @@ type propVector struct {
 		ViewPath     string   `json:"view_path"`
 		Leaving      bool     `json:"leaving"`
 		Lost         bool     `json:"lost"`
+		MovedAway    bool     `json:"moved_away"`
 		NewThere     []string `json:"new_there"`
 		Copies       []struct {
 			Disk      *string      `json:"disk"`
@@ -134,7 +135,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 		if f.Path == nil || f.State == nil || f.Copies == nil {
 			t.Fatalf("vector %d: a file needs path, state and copies", i)
 		}
-		file := PropFile{Path: *f.Path, State: *f.State, ConflictHeld: f.ConflictHeld, Follow: f.Follow, Running: f.Running, ViewPath: f.ViewPath, Leaving: f.Leaving, Lost: f.Lost, NewThere: f.NewThere}
+		file := PropFile{Path: *f.Path, State: *f.State, ConflictHeld: f.ConflictHeld, Follow: f.Follow, Running: f.Running, ViewPath: f.ViewPath, Leaving: f.Leaving, MovedAway: f.MovedAway, Lost: f.Lost, NewThere: f.NewThere}
 		for k := range f.Copies {
 			c := &f.Copies[k]
 			if c.Disk == nil || c.Position == nil || c.Verdict == nil || c.Due == nil || c.CreatedBy == nil || c.FirstSeen == nil || c.Verified == nil {

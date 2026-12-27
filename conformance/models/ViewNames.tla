@@ -1221,8 +1221,14 @@ Over(f, d) == cc[f][d].st \in {"ok", "stale"} /\ Verdict(f, d).v = "gone" /\ (Ne
 Movers(f, d) == {g \in FileIds \ {f} : cc[g][d].st \in {"ok", "stale"} /\ Verdict(g, d).v = "moved" /\ Verdict(g, d).to = Place(f, d)}
 (* A copy of f on another disk than d that changed since its row, a version no move saw; and none of f's copies moved,
    which makes f a rename's, decided as before. *)
+SentByView(f, os) == \E v \in os : Sends(vops[v]) /\ ~LostOp(v) /\ SentFrom(vops[v]) = Fol(f, cf[f].path, {w \in os : w < v})
+MovedAway(f, e) == LET os == {v \in OpenOps : v < pc.top} IN
+    /\ cc[f][e].old = None /\ FolOn(cf[f].path, 1, e, os) # cf[f].path /\ Fol(f, cf[f].path, os) # cf[f].path /\ ~SentByView(f, os)
+KnownMoved(f, e) == /\ cc[f][e].st \in {"ok", "stale"}
+                    /\ IF Up(e) \/ Never(e) THEN Verdict(f, e).v = "moved" ELSE MovedAway(f, e)
+
 EditedElse(f, d) == \E e \in Disks \ {d} : cc[f][e].st = "ok" /\ Verdict(f, e).v = "replaced"
-NoneMoved(f) == ~\E e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
+NoneMoved(f) == ~\E e \in Disks : KnownMoved(f, e)
 (* "followed by the pass" (§15.12): f replaced, none of its other copies changed since its row, nor moved, nor f in
    conflict, as each holds the version the move replaced or an older one: a deletion whatever deletes.direct says, its
    other copies, the one the view presents included, to the trash, the rename followed there once its row is gone.
@@ -1508,7 +1514,7 @@ SwapRows(f, q) == [e \in Disks |->
 \* file's path, where the view's earlier rename had it (jobs.goneFromItsPath), or f moved on another disk
 GoneInRename(f, d) == \/ /\ cc[f][d].old # None
                          /\ ~WentFromItsPath(f, d)
-                      \/ \E e \in Disks \ {d} : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
+                      \/ \E e \in Disks \ {d} : KnownMoved(f, e)
 
 DeletedBeside(f, d) ==
     LET moved == {e \in Disks \ {d} : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"}
@@ -2670,6 +2676,13 @@ LostReplacesNothing == [][pc.ph = "walk" /\ Never(pc.d) =>
    would be the view's own and its file deleted, the replacement undone since. That is what a walk's wait at that
    name is for, on the rename's disk as on the copy's (Waited, TrashAt): a property of the steps, which the
    instances that replace with deletes.direct at restore check (README.md). *)
+RenamedAwayKept == [][\A f \in FileIds, v \in OpenOps :
+    LET d == vops[v].d IN
+    vops[v].k = "rename" /\ vops[v].st = "done" /\ ~Up(d) /\ ~Never(d) /\ pc.ph = "walk" /\ v < pc.top
+        /\ cc[f][d].st = "ok" /\ cc[f][d].obj = vops[v].key /\ cc[f][d].old = None
+        /\ Fol(f, cf[f].path, {w \in OpenOps : w < pc.top}) # cf[f].path
+        /\ cc'[f][d].st # cc[f][d].st => cc'[f][d].st # "del"]_vars
+
 DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
                      \A f \in FileIds : cc[f][pc.d].st = "ok" /\ cc'[f][pc.d].st = "none" =>
                          \/ cc[f][pc.d].obj \in trash[pc.d] \/ TrashedAt(pc.d, Place(f, pc.d))

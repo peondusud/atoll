@@ -108,7 +108,7 @@
     {
       "section": "15.5",
       "title": "### 15.5 Deletions directly on one disk",
-      "sha256": "68d6b517937a3201a17f6fb63af2e69bce4cfb9f93b6f09194aa87edea68e11f"
+      "sha256": "ded24c5c022c7f649a8a3a6a45cea34b1c2e233fc38ddfbc2d54f4fbf9039825"
     },
     {
       "section": "15.6",
@@ -133,7 +133,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "36b7e2047012c13b9f20344e686c778e6f36769c944a85b1903bf04f464144a1"
+      "sha256": "35dbd0ba3e45922481d0a20dbc576afe9a2132a01a7ea1662225496be12de79c"
     },
     {
       "section": "15.13",

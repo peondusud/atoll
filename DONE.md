@@ -2,15 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
-## Flaws 194 and 195 and observation 38, 2026-12-26 and 27
+## Flaws 194 and 195 and observations 38 and 39, 2026-12-26 and 27
 
-The maintainer wanted flaw 194 and observation 38 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All three are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 383 of `CONFIRM.md` the details chosen alone.
+The maintainer wanted flaw 194 and observations 38 and 39 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All four are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 384 of `CONFIRM.md` the details chosen alone.
 
 - **Flaw 194, a film left in a trash alone**: a film renamed through the view, its old name then saved twice, had its late copy sent to the trash by the second save. Had the disk of the rename died before the next pass, the film was in that trash alone, with nothing said. The view now takes that copy to its film's new name instead.
 - **Flaw 195, a film replaced by a file of another name**: a film renamed through the view, its late copy then deleted by hand on another disk, and a new file saved at the old name there: that file took the film's name on every disk, and the film went to the trash. In `main` alone, deleting that file could also send the film to the trash, as the disk had given it the inode of the copy just deleted. Both are mended.
 - **Observation 38, names exchanged on a disk since lost**: one to three operations of the view stayed open for a day. In one of the three forms, a film the user had replaced came back, which the question to the maintainer had not said; and a film which that disk alone held could leave the catalog with nothing said. All of it is mended.
-- **Tests**: `internal/jobs/viewlatecopy_test.go`, `internal/jobs/viewlostnames_test.go`, `internal/view/writer/sendonward_test.go`, and four scenarios, `view-late-copy-sent-on.json`, `view-late-copy-sent-on-then-deleted.json`, `view-save-where-late-copy-was-removed.json` and `view-names-exchanged-then-disk-lost.json`.
-- **The TLA+ model** holds the part of observation 38 it can say, a rename that takes the copy of its inode alone (`LostMovedByInode`), with one instance, `ViewFailedBackAloneLive`.
+- **Observation 39, a film deleted for want of a disk**: a film renamed through the view, the disk of that rename unplugged before a pass, and its late copy deleted by hand on another disk: Atoll took that for the film's deletion, and its good copies went to the trash. It now waits for that disk.
+- **Tests**: `internal/jobs/viewlatecopy_test.go`, `internal/jobs/viewlostnames_test.go`, `internal/view/writer/sendonward_test.go`, and the scenarios `view-late-copy-sent-on.json`, `view-late-copy-sent-on-then-deleted.json`, `view-save-where-late-copy-was-removed.json`, `view-names-exchanged-then-disk-lost.json` and `view-late-copy-removed-disk-of-the-rename-away.json`, five in all.
+- **The TLA+ model** holds the part of observation 38 it can say, a rename that takes the copy of its inode alone (`LostMovedByInode`), with one instance, `ViewFailedBackAloneLive`, and observation 39 with two, `ViewRenamedAwayDeleted` and `ViewRenamedAwayMovedOver`: it no longer knows what a disk away holds.
 
 ## Flaw 193, 2026-12-26
 
@@ -70,6 +71,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-26
 
+- **About 23:47 UTC**, observation 39 to correct before `v0.1.2`: a film the view renamed on a disk now away waits for that disk, whatever a user deleted at its old name on another.
 - **About 21:58 UTC**, flaw 194 and observation 38 to correct before `v0.1.2`; the tag `v0.1.2` once `main`'s CI is whole and green, a yes for `4f81bdd3` alone, and only had flaw 194 waited; and the register's lines 374 to 378 confirmed in a block (`git show f284733b:CONFIRM.md`), the question telling each.
 - **About 21:30 UTC**, pull request #47 merged, that one alone.
 - **About 12:44 UTC**, flaw 184, a symbolic link renamed over a file just saved: "the last replaces", with flaw 177, after `v0.1.2`; a limit of `specs.md` §21.2 until then.

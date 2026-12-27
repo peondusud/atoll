@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func lateCopyBench(t *testing.T, direct string) *bench {
+func lateCopyBench(t *testing.T, direct string, more ...string) *bench {
 	t.Helper()
 	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 1\n[deletes]\ndirect = \""+direct+"\"\n", "t1", "t2", "t3")
 	for _, id := range b.ids() {
@@ -20,6 +20,9 @@ func lateCopyBench(t *testing.T, direct string) *bench {
 	b.write("t1", lateName, "the film")
 	pastTick()
 	b.write("t2", lateName, "the film")
+	for _, id := range more {
+		b.write(id, lateName, "the film")
+	}
 	b.scan(true)
 	settlesThroughView(t, b)
 	return b
@@ -218,4 +221,87 @@ func TestASaveWhereAUserMovedAnotherFilmOverALateCopyLeavesBothFilms(t *testing.
 			})
 		}
 	}
+}
+
+func TestAFilmRenamedOnADiskAwayWaitsForThatDiskWhereItsLateCopyWentDirectly(t *testing.T) {
+	const name, other = "Shows/z.mkv", "Films/g.mkv"
+	for _, tc := range []struct {
+		name        string
+		do          func(t *testing.T, b *bench)
+		late, other string
+	}{
+		{"removed", func(_ *testing.T, b *bench) { b.remove("t2", lateName) }, "", "the other film"},
+		{"removed, then saved there", func(t *testing.T, b *bench) {
+			b.remove("t2", lateName)
+			saveThroughView(t, b, "t2", lateName, "a save")
+		}, "a save", "the other film"},
+		{"another film moved over it", func(_ *testing.T, b *bench) { b.rename("t2", other, lateName) }, "the other film", ""},
+	} {
+		for _, direct := range []string{"propagate", "restore"} {
+			for _, third := range []bool{false, true} {
+				for _, then := range []string{"back", "retired", "failed"} {
+					if !third && then != "back" {
+						continue
+					}
+					t.Run(fmt.Sprintf("%s, %s, a third copy %t, %s", tc.name, direct, third, then), func(t *testing.T) {
+						more := []string{}
+						if third {
+							more = append(more, "t3")
+						}
+						b := lateCopyBench(t, direct, more...)
+						for _, id := range []string{"t2", "t3"} {
+							b.write(id, other, "the other film")
+						}
+						b.scan(true)
+						settlesThroughView(t, b)
+						pastTick()
+						if err := b.gatedView().Rename(t.Context(), lateName, name, false, viewer); err != nil {
+							t.Fatal(err)
+						}
+						if got := b.readMedia("t1", name); got != "the film" {
+							t.Fatalf("t1 holds %q at %s", got, name)
+						}
+						pastTick()
+						tc.do(t, b)
+						b.gone = map[string]bool{b.dirs["t1"]: true}
+						b.passesLater(3)
+						if got := b.count("SELECT count(*) FROM jobs WHERE kind = 'trash' AND state <> 'done'"); got != 0 {
+							t.Errorf("%d copies wait for the trash with the disk away: %s", got, b.filesLine())
+						}
+						if got := b.readMedia("t3", lateName); third && got != "the film" {
+							t.Errorf("t3 holds %q at %s with the disk away", got, lateName)
+						}
+						b.gone = map[string]bool{}
+						ids := b.ids()
+						if then == "back" {
+							restsAsTheDaemon(t, b)
+						} else {
+							b.neverReadAgain(then, "t1")
+							ids = []string{"t2", "t3"}
+							restsAsTheDaemon(t, b, "t1")
+						}
+						b.passesLater(2)
+						holdsOn(t, b, map[string]string{name: "the film", lateName: tc.late, other: tc.other}, ids...)
+					})
+				}
+			}
+		}
+	}
+	t.Run("the film deleted through the view since", func(t *testing.T) {
+		b := lateCopyBench(t, "propagate", "t3")
+		pastTick()
+		if err := b.gatedView().Rename(t.Context(), lateName, name, false, viewer); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.gatedView().Unlink(t.Context(), name, viewer); err != nil {
+			t.Fatal(err)
+		}
+		b.remove("t2", lateName)
+		b.gone = map[string]bool{b.dirs["t1"]: true}
+		b.passesLater(3)
+		b.neverReadAgain("retired", "t1")
+		b.gone = map[string]bool{}
+		restsAsTheDaemon(t, b, "t1")
+		holdsOn(t, b, map[string]string{name: "", lateName: ""}, "t2", "t3")
+	})
 }
