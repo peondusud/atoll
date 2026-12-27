@@ -79,3 +79,39 @@ func TestAFilmSentOnToANameAPassIsFreeingWaitsForIt(t *testing.T) {
 		})
 	}
 }
+
+func TestAFileMadeAtTheOldNameOfALinkIsNotTakenWhereTheLinkWent(t *testing.T) {
+	const h, f, z = "Films/h.mkv", "Films/f.mkv", "Shows/z.mkv"
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, to := range []string{h, "Films/link"} {
+			for _, when := range []string{"as t1 is read", "as t2 is read", "t3 away"} {
+				t.Run(direct+", the link to "+to+", "+when, func(t *testing.T) {
+					b := filmsBench(t, "settle = \"0s\"\nreplicas = 1", direct, map[string][]string{h: {"t1", "t2", "t3"}}, h)
+					symlinkThroughView(t, b, "t1", z)
+					actThroughView(t, b, viewAct{z, to})
+					createThroughView(t, b, "t2", z, "a new film z")
+					rename := func() {
+						pastTick()
+						b.realClock()
+						actThroughView(t, b, viewAct{z, f})
+						pastTick()
+					}
+					if when == "t3 away" {
+						b.gone[b.dirs["t3"]] = true
+						b.passesLater(2)
+						rename()
+						b.passesLater(2)
+						delete(b.gone, b.dirs["t3"])
+					} else {
+						b.duringAPass(when[3:5], rename)
+					}
+					settlesThroughView(t, b, z)
+					b.holdsEverywhere(f, "a new film z", 2)
+					if n := b.count("SELECT count(*) FROM files WHERE CAST(lpath AS TEXT) = '" + z + "' OR state = 'conflict'"); n != 0 {
+						t.Errorf("%s", b.filesLine())
+					}
+				})
+			}
+		}
+	}
+}

@@ -1612,7 +1612,7 @@ func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {
 func (p *pass) cameBy(f *catalog.FileRow) int {
 	for i := len(p.viewOps) - 1; i >= 0; i-- {
 		v := &p.viewOps[i]
-		if to, ok := carriedBy(v, v.Path, ""); ok && to == f.Path && !p.replacements[v.ID].lost && p.keyFiles[v.Disk+"\x00"+v.FileKey] == f.ID {
+		if to, ok := carriedBy(v, v.Path, ""); ok && (to == f.Path || v.Path == f.Path) && !p.replacements[v.ID].lost && p.keyFiles[v.Disk+"\x00"+v.FileKey] == f.ID {
 			return i
 		}
 	}
