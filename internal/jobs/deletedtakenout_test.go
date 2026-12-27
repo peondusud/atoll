@@ -1,16 +1,13 @@
 package jobs
 
-import (
-	"slices"
-	"testing"
-)
+import "testing"
 
 // A file replaced, through the view or directly, by a rename onto its name on a disk that stays, while its other disk is
 // lost; that disk then failed, or taken out of the pool: the copy of the file replaced there, which no trash job can
 // reach, is dropped from the catalog, the file with it, and the file renamed takes its name; the view's replacement is
 // taken in (specs.md §15.4; the maintainer's remedy of 2026-12-12, "gone with its disk, deletions too", flaw 82 of
 // conformance/models/README.md: before, the file replaced kept its row and its name for good). On a disk failed, the
-// rename of the copy there waits as any job on a disk not writable, disk-unavailable (§14.1).
+// rename of the copy there waits, and no pass reports it (§15.12).
 func TestAFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles(t *testing.T) {
 	for _, by := range []string{"the view, lost first", "the view, lost after a pass", "a user on the disk"} {
 		for _, how := range []string{"failed", "retired"} {
@@ -64,10 +61,7 @@ func TestAFileReplacedWhileItsOtherDiskIsLostThenTakenOutSettles(t *testing.T) {
 					t.Errorf("the catalog holds %s", got)
 				}
 				out := b.pass()
-				waiting := func(o Operation) bool {
-					return how == "failed" && o.Disk == other && o.Kind == "rename" && o.Outcome == "disk-unavailable"
-				}
-				if len(out.Decisions) != 0 || slices.ContainsFunc(out.Operations, func(o Operation) bool { return !waiting(o) }) {
+				if len(out.Decisions)+len(out.Operations) != 0 {
 					t.Errorf("one more pass still decides %+v and runs %+v", out.Decisions, out.Operations)
 				}
 				if got := b.text("SELECT count(*) FROM jobs WHERE kind = 'trash'"); got != "0" {
