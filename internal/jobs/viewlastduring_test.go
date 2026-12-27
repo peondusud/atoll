@@ -110,6 +110,36 @@ func TestAFileSavedAgainUnchangedDuringAPassKeepsItsCopies(t *testing.T) {
 	}
 }
 
+func TestAFilmFoundAtItsNewNameAsItsOldOneIsSavedIsNoNewFile(t *testing.T) {
+	const f, a, z = "Films/f.mkv", "Shows/a.mkv", "Shows/z.mkv"
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, during := range []string{"t1", "t2"} {
+			t.Run(direct+", as "+during+" is read", func(t *testing.T) {
+				b := filmsBench(t, "settle = \"0s\"\nreplicas = 1", direct, map[string][]string{f: {"t2", "t3"}, a: {"t1", "t3"}, z: {"t2", "t3"}}, f, a, z)
+				actThroughView(t, b, viewAct{f, z})
+				b.passesLater(3)
+				pastTick()
+				b.realClock()
+				actThroughView(t, b, viewAct{z, a}, viewAct{a, f})
+				b.passesLater(1)
+				pastTick()
+				b.realClock()
+				saveThroughView(t, b, "t2", a, "a new film a")
+				pastTick()
+				b.duringAPass(during, func() {
+					pastTick()
+					saveThroughView(t, b, "t2", z, "a new film z")
+					pastTick()
+				})
+				settlesThroughView(t, b)
+				b.holdsEverywhere(f, "the film "+f, 2)
+				b.holdsEverywhere(a, "a new film a", 2)
+				b.holdsEverywhere(z, "a new film z", 2)
+			})
+		}
+	}
+}
+
 func symlinkThroughView(t *testing.T, b *bench, disk, name string) {
 	t.Helper()
 	b.spaces = map[string][2]int64{}

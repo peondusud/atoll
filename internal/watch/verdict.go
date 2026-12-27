@@ -191,6 +191,8 @@ func (c *compared) row(k *catalog.KnownCopy, at *FoundFile) {
 			rowLook, look := RowLook(k), FoundLook(at)
 			if !solver.SameFile(&rowLook, &look) {
 				c.others = append(c.others, at)
+				row := *k
+				c.unreached = append(c.unreached, RowLook(&row))
 				c.awaits(k)
 			}
 			v, _ := solver.VerdictOf(&solver.VerdictInput{Row: rowLook, AtName: &look})

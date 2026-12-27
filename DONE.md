@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 215, 2026-12-27
+
+A film renamed through the view, another then saved at its old name while a pass ran, was taken for a new file at its new name, and its other copies ended in `conflict` with what was saved. A regression of flaw 177's remedy, never released; nothing lost. Corrected without asking, as `specs.md` §15.10 has the rule: `conformance/models/README.md`, and `TestAFilmFoundAtItsNewNameAsItsOldOneIsSavedIsNoNewFile`.
+
 ## Flaw 214, 2026-12-27
 
 A file saved twice through the view with the same bytes, the second save during a pass, was left in one copy until the next whole pass. A regression of flaw 177's remedy, never released, found by 12,800 random scenarios (seed 747460), which found nothing else. Corrected without asking; line 396 of `CONFIRM.md`, `conformance/models/README.md`, and `TestAFileSavedAgainUnchangedDuringAPassKeepsItsCopies`.
