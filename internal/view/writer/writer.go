@@ -1694,6 +1694,11 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 			return fmt.Errorf("%w", err)
 		}
 		if t.Disk != n.Disk {
+			if t.Kind == view.NodeFile {
+				if err := w.sendOnward(ctx, a, n.Disk, from, to); err != nil {
+					return err
+				}
+			}
 			if trash, err = w.replacedOn(ctx, a, n.Disk, to, t); err != nil {
 				return err
 			}
@@ -1724,6 +1729,48 @@ func (w *Writer) replacedOn(ctx context.Context, a *asker, disk, to string, t *v
 		return "", err
 	}
 	return t.Disk, nil
+}
+
+func (w *Writer) sendOnward(ctx context.Context, a *asker, disk, from, to string) error {
+	c := a.checked(disk)
+	if at := c[to]; !at.Found || at.Kind != fsx.KindFile || at.Ino == c[from].Ino {
+		return nil
+	}
+	name, err := w.tree.NameOfCopy(ctx, disk, to)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	if name == "" {
+		return nil
+	}
+	return a.use(w.handles, disk, func(d *ops.Disk) error {
+		op, err := catalog.BeginRename(ctx, w.db, disk, to, name, fmt.Sprintf("%d", c[to].Ino), w.now())
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		moved := d.RenameUserThrough(op, w.like(ctx), c)
+		done := moved == nil
+		if !done {
+			if errors.Is(moved, ops.ErrDiskLost) || errors.Is(moved, ops.ErrOtherMount) {
+				return moved
+			}
+			if done, err = d.ResolveViewRename(op); err != nil {
+				return errors.Join(moved, err)
+			}
+		}
+		if !done {
+			w.log.Warn("a copy of another file stays at a name", "disk", disk, "path", to, "to", name, "error", moved)
+			if err := catalog.Undo(ctx, w.db, op, false, w.now()); err != nil {
+				return fmt.Errorf("%w", err)
+			}
+			return nil
+		}
+		if err := catalog.CarryRename(ctx, w.db, op); err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		a.saw(disk, to, &fsx.Stat{}, false)
+		return nil
+	})
 }
 
 // gate holds a folder's rename back (specs.md §21.2, the gate; the maintainer, 2026-12-09, "garder l'actuelle et

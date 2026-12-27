@@ -811,9 +811,10 @@ func TestARowNotReachedSaysNothingOfItsCopy(t *testing.T) {
 		c.row(k, tc.at)
 		want := CopySeen{FileID: 3, Verdict: solver.VerdictUnknown, AsRow: tc.asRow}
 		unreached := 0
-		if tc.at == nil {
+		if tc.at == nil || tc.others == 1 {
 			unreached = 1
-		} else if found != 1 {
+		}
+		if tc.at != nil && found != 1 {
 			t.Errorf("%s: found %d times", tc.name, found)
 		}
 		if len(c.r.Seen) != 1 || c.r.Seen[0] != want || len(c.others) != tc.others || len(c.unreached) != unreached || len(c.open) != 0 {

@@ -1302,7 +1302,7 @@ func writeHashes(ctx context.Context, tx *sql.Tx, nowNS int64, w *HashWrite) err
 		}
 	}
 	for _, disk := range w.Unverified {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL WHERE file_id = ? AND disk_id = ?", w.FileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ?", w.FileID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}

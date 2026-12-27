@@ -18,6 +18,7 @@ func linkedPool(t *testing.T, more string) (b *bench, disk, other string) {
 	b.write("t1", "Films/a.mkv", "a film")
 	b.write("t2", "Films/a.mkv", "a film")
 	b.scan(true)
+	pastTick()
 	n, err := b.viewOf().Link(t.Context(), "Films/a.mkv", "Films/b.mkv", viewer)
 	if err != nil {
 		t.Fatal(err)

@@ -51,6 +51,7 @@ type swapNames struct {
 	nameA, nameB, park string
 	timeA, timeB       fsx.Time
 	rowA, rowB         *catalog.KnownCopy
+	nowA, nowB         fsx.Stat
 }
 
 // SwapThroughTmp swaps the names of two copies in three steps, a holding the first copy and the target of b the second
@@ -127,10 +128,10 @@ func (d *Disk) SwapThroughTmp(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, 
 	if err := s.unpark3(); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if movedA, err = d.movedFrom(s.dirB, s.nameB, &lookA); err != nil {
+	if movedA, err = d.arrivedAs(&s.nowA, &lookA); err != nil {
 		return nil, nil, nil, nil, halfMade(err)
 	}
-	if movedB, err = d.movedFrom(s.dirA, s.nameA, &lookB); err != nil {
+	if movedB, err = d.arrivedAs(&s.nowB, &lookB); err != nil {
 		return nil, nil, nil, nil, halfMade(err)
 	}
 	return movedA, movedB, &lookA, &lookB, nil
@@ -198,12 +199,14 @@ func (s *swapNames) move2() error {
 		}
 		return halfMade(err)
 	}
-	if _, err := holds(s.dirB, s.nameB, sameFileAs(s.rowA)); err != nil {
-		if errors.Is(err, ErrGone) && d.putBack(s.dirA, s.nameA, s.dirB, s.nameB, staying) && s.parkBack() {
+	now, err := holds(s.dirB, s.nameB, sameFileAs(s.rowA))
+	if err != nil {
+		if errors.Is(err, ErrGone) && !d.isPutBy(s.a.Path2, s.dirB, s.nameB) && d.putBack(s.dirA, s.nameA, s.dirB, s.nameB, staying) && s.parkBack() {
 			return fmt.Errorf("%w: %w", ErrExchangedBack, err)
 		}
 		return halfMade(err)
 	}
+	s.nowA = now
 	d.machine.Checkpoint("swap-moved")
 	if err := syncEntry(s.dirB, s.nameB); err != nil {
 		return err
@@ -228,9 +231,11 @@ func (s *swapNames) unpark3() error {
 	if err := d.moveNoReplace(s.tmp, s.park, s.dirA, s.nameA, sameFileAs(s.rowB), byLink); err != nil {
 		return halfMade(err)
 	}
-	if _, err := holds(s.dirA, s.nameA, sameFileAs(s.rowB)); err != nil {
+	now, err := holds(s.dirA, s.nameA, sameFileAs(s.rowB))
+	if err != nil {
 		return halfMade(err)
 	}
+	s.nowB = now
 	d.machine.Checkpoint("moved")
 	if err := syncEntry(s.dirA, s.nameA); err != nil {
 		return err

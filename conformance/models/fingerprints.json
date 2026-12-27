@@ -33,12 +33,12 @@
     {
       "section": "7",
       "title": "## 7. Choosing the original",
-      "sha256": "f70fd8ac7ca801b7b2316e6c1fdc495cd2f2e712d1eb387b4c519c1a5a0375de"
+      "sha256": "928bfb8965560ce9168f1418a6d7f37391dc2516537e1cdc826149fa0f1d7788"
     },
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "38c092402938c31bc4c64f1cf3b27f1002a3baf88e20b80bfe6bc604949afd5a"
+      "sha256": "86baf6d49b85212ee3e9304844c05f8a1ce7c3fd3134534c76dda0a86471e7d0"
     },
     {
       "section": "10",
@@ -103,12 +103,12 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "6d884a9e03d1114a885a86667bc80fd237ed14a25a7ecf8b6ca050abdc536bf9"
+      "sha256": "9af74c7e3ddec2681f7c96dab19cc19452a4fc48c61cafcc362f532d0b39e309"
     },
     {
       "section": "15.5",
       "title": "### 15.5 Deletions directly on one disk",
-      "sha256": "68d6b517937a3201a17f6fb63af2e69bce4cfb9f93b6f09194aa87edea68e11f"
+      "sha256": "ded24c5c022c7f649a8a3a6a45cea34b1c2e233fc38ddfbc2d54f4fbf9039825"
     },
     {
       "section": "15.6",
@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "01e343ecc044ab594dddbaf7db14ddaa1fb51dae13c0eac779f14d7bb86b0c26"
+      "sha256": "89a4cde4ec2164406ec4e6764190c943cabceb36d3ed8f33c8c0313625c73188"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "36b7e2047012c13b9f20344e686c778e6f36769c944a85b1903bf04f464144a1"
+      "sha256": "4d9f759b54f06398a93cfe66f85c1a75cf1c67e0834a3544145f87bb4f2a2312"
     },
     {
       "section": "15.13",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "a487e2e1e8c9eb13335a1cf5e34e80a0e581d2526110f37de42776b4371c7234"
+      "sha256": "452ba2b0fd253fde3264310d91e44e1f1dfdd3952f6d86e54c744a8cd1e4f216"
     },
     {
       "section": "22",

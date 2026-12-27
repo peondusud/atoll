@@ -112,6 +112,7 @@ func TestAPassAfterTheViewsMoveKeepsTheCopyLeftOnAFullDiskWithNoTmp(t *testing.T
 		}
 		return nil
 	}
+	pastTick()
 	if _, err := f.WriteAt([]byte("second part"), 11); err != nil {
 		t.Fatal(err)
 	}

@@ -1080,7 +1080,11 @@ PlannedAtStart(d, p) == "pl" \in DOMAIN pc /\ \E v \in pc.pl :
        /\ \/ p \in {vops[v].p, vops[v].q}
           \/ vops[v].k \in {"mvdir", "rmdir"} /\ p[1] \in {vops[v].p[1], vops[v].q[1]}
     \/ TrashAt(v, d, p)
-WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p)
+TouchedSinceStart(d, p) == "top" \in DOMAIN pc /\ \E v \in OpenOps :
+    /\ v >= pc.top /\ vops[v].k \in {"rename", "replace", "unlink"}
+    /\ \/ vops[v].d = d /\ p \in {vops[v].p, vops[v].q}
+       \/ TrashAt(v, d, p)
+WWaited(d, p) == Waited(d, p) \/ PlannedAtStart(d, p) \/ TouchedSinceStart(d, p)
 
 RowObj(d, o) == \E g \in FileIds : cc[g][d].st # "none" /\ cc[g][d].obj = o
 (* A copy that went through the view to the trash, whose file's deletion propagates whatever deletes.direct says: a
@@ -1128,6 +1132,10 @@ CarriedOps == {w \in OpenOps : vops[w].st = "done" /\ ("top" \notin DOMAIN pc \/
 WentFor(w, f, d) == LET o == vops[w] IN
     \/ cc[f][d].obj = o.tkey
     \/ cc[f][d].obj <= o.nb /\ ~(cc[f][o.d].st # "none" /\ cc[f][o.d].obj = o.key)
+BroughtAfter(w, f, d, pl, acted, os) ==
+    /\ cc[f][d].obj # acted
+    /\ \E x \in os : /\ x > w /\ vops[x].st = "done" /\ vops[x].k \in {"rename", "replace"}
+                    /\ vops[x].d = d /\ vops[x].q = pl /\ vops[x].key = cc[f][d].obj
 RECURSIVE CarriedOn(_, _, _)
 CarriedOn(d, w, acc) ==
     IF w > MaxView \/ acc.v = "gone" THEN acc
@@ -1135,12 +1143,13 @@ CarriedOn(d, w, acc) ==
          IF w \in CarriedOps /\ o.k = "mvdir" /\ dstat[d] = "failed" /\ d \in o.h /\ acc.at[1] = o.p[1]
          THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = <<o.q[1], acc.at[2]>>, !.v = "moved"])
          ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace", "unlink"} \/ LostOp(w) THEN CarriedOn(d, w + 1, acc)
+         ELSE IF BroughtAfter(w, acc.f, d, acc.at, IF Sends(o) /\ SentFrom(o) = acc.at THEN o.tkey ELSE o.key, CarriedOps) THEN CarriedOn(d, w + 1, acc)
          ELSE IF o.d # d THEN IF o.k = "replace" /\ o.td = d /\ o.q = acc.at /\ WentFor(w, acc.f, d) THEN [acc EXCEPT !.v = "gone"]
                               ELSE CarriedOn(d, w + 1, acc)
          ELSE IF o.k = "replace" /\ o.q = acc.at /\ (acc.v = "moved" \/ WentFor(w, acc.f, d)) THEN [acc EXCEPT !.v = "gone"]
          ELSE IF o.k = "unlink" THEN IF o.p = acc.at /\ (acc.v = "moved" \/ WentFor(w, acc.f, d)) THEN [acc EXCEPT !.v = "gone"]
                                      ELSE CarriedOn(d, w + 1, acc)
-         ELSE IF o.p = acc.at THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = o.q, !.v = "moved"])
+         ELSE IF o.p = acc.at /\ ~OthersKey(acc.f, w) THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = o.q, !.v = "moved"])
          ELSE CarriedOn(d, w + 1, acc)
 CarriedSeen(f, d) == LET c0 == CarriedOn(d, 1, [at |-> Place(f, d), v |-> "there", f |-> f])
                          c == IF c0.v = "moved" /\ c0.at = Place(f, d) THEN [c0 EXCEPT !.v = "there"] ELSE c0
@@ -1174,6 +1183,10 @@ GoneThenTaken(f, d) == /\ WentFromItsPath(f, d)
                        /\ ~\E v \in OpenOps : /\ Sends(vops[v]) /\ vops[v].td = d /\ vops[v].tkey = cc[f][d].obj
                                                /\ SentFrom(vops[v]) = Place(f, d)
 
+HoldsAWaiting(f, d, o) == o # 0 /\ \E g \in FileIds \ {f} :
+    /\ cc[g][d].st # "none" /\ cc[g][d].obj = o
+    /\ WWaited(d, Place(g, d)) \/ WWaited(d, cf[g].path)
+
 (* A copy's verdict on the walk of d, but for an overwriting move (Verdict below). *)
 Verdict0(f, d) ==
     IF Never(d) THEN CarriedSeen(f, d) ELSE
@@ -1188,7 +1201,7 @@ Verdict0(f, d) ==
        ELSE IF At(d, pl) = 0 /\ ViewMovedFrom(d, pl) # {}
        THEN LET vt == vops[CHOOSE v \in ViewMovedFrom(d, pl) : TRUE].q IN
             IF WWaited(d, vt) THEN [v |-> "unknown", to |-> None, by |-> 0] ELSE [v |-> "moved", to |-> vt, by |-> 0]
-       ELSE IF HalfTrashed(d, o) THEN [v |-> "unknown", to |-> None, by |-> 0]
+       ELSE IF HalfTrashed(d, o) \/ HoldsAWaiting(f, d, At(d, pl)) THEN [v |-> "unknown", to |-> None, by |-> 0]
        ELSE IF At(d, pl) # 0 /\ ~RowObj(d, At(d, pl)) /\ ~GoneThenTaken(f, d) THEN [v |-> "replaced", to |-> None, by |-> At(d, pl)]
        ELSE [v |-> "gone", to |-> None, by |-> 0]
 
@@ -1216,8 +1229,14 @@ Over(f, d) == cc[f][d].st \in {"ok", "stale"} /\ Verdict(f, d).v = "gone" /\ (Ne
 Movers(f, d) == {g \in FileIds \ {f} : cc[g][d].st \in {"ok", "stale"} /\ Verdict(g, d).v = "moved" /\ Verdict(g, d).to = Place(f, d)}
 (* A copy of f on another disk than d that changed since its row, a version no move saw; and none of f's copies moved,
    which makes f a rename's, decided as before. *)
+SentByView(f, os) == \E v \in os : Sends(vops[v]) /\ ~LostOp(v) /\ SentFrom(vops[v]) = Fol(f, cf[f].path, {w \in os : w < v})
+MovedAway(f, e) == LET os == {v \in OpenOps : v < pc.top} IN
+    /\ cc[f][e].old = None /\ FolOn(cf[f].path, 1, e, os) # cf[f].path /\ Fol(f, cf[f].path, os) # cf[f].path /\ ~SentByView(f, os)
+KnownMoved(f, e) == /\ cc[f][e].st \in {"ok", "stale"}
+                    /\ IF Up(e) \/ Never(e) THEN Verdict(f, e).v = "moved" ELSE MovedAway(f, e)
+
 EditedElse(f, d) == \E e \in Disks \ {d} : cc[f][e].st = "ok" /\ Verdict(f, e).v = "replaced"
-NoneMoved(f) == ~\E e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
+NoneMoved(f) == ~\E e \in Disks : KnownMoved(f, e)
 (* "followed by the pass" (§15.12): f replaced, none of its other copies changed since its row, nor moved, nor f in
    conflict, as each holds the version the move replaced or an older one: a deletion whatever deletes.direct says, its
    other copies, the one the view presents included, to the trash, the rename followed there once its row is gone.
@@ -1503,7 +1522,7 @@ SwapRows(f, q) == [e \in Disks |->
 \* file's path, where the view's earlier rename had it (jobs.goneFromItsPath), or f moved on another disk
 GoneInRename(f, d) == \/ /\ cc[f][d].old # None
                          /\ ~WentFromItsPath(f, d)
-                      \/ \E e \in Disks \ {d} : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"
+                      \/ \E e \in Disks \ {d} : KnownMoved(f, e)
 
 DeletedBeside(f, d) ==
     LET moved == {e \in Disks \ {d} : cc[f][e].st \in {"ok", "stale"} /\ Verdict(f, e).v = "moved"}
@@ -2531,7 +2550,7 @@ TrashWaits(i) == LET o == vops[i] IN
     \* lost with its disk, the trash with it: it replaced nothing, and nothing more is decided of that copy
     /\ ~(LostOp(i) /\ Never(o.td))
     /\ \/ \E f \in FileIds : /\ cc[f][o.td].st \notin {"none", "pending"} /\ Place(f, o.td) \in Trail(SentFrom(o), i + 1, o.td, OpenOps)
-                          /\ WentFor(i, f, o.td)
+                          /\ WentFor(i, f, o.td) /\ ~BroughtAfter(i, f, o.td, Place(f, o.td), o.tkey, OpenOps)
                           /\ LET seen == Up(o.td) /\ \E w \in pc.wk : w[1] = o.td
                                  there == IF seen THEN At(o.td, Place(f, o.td)) ELSE 0
                              IN there = 0 \/ (cc[f][o.td].obj = o.tkey /\ there # o.tkey)
@@ -2550,7 +2569,9 @@ PlaceWaits(i) == \E f \in FileIds, d \in Disks : TookThePlace(i, f, d) /\ ~Never
    (TrashWaits). *)
 CarriedMoot(i) == \/ /\ vops[i].k \in {"rename", "replace", "unlink"} /\ Never(vops[i].d) /\ ~TrashWaits(i)
                      /\ \/ LostOp(i)
-                        \/ ~\E f \in FileIds : cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+                        \/ ~\E f \in FileIds : /\ cc[f][vops[i].d].st # "none" /\ Place(f, vops[i].d) = vops[i].p
+                                                 /\ ~BroughtAfter(i, f, vops[i].d, vops[i].p, vops[i].key, CarriedOps)
+                                                 /\ ~OthersKey(f, i)
                         \/ vops[i].k # "unlink" /\ CameBack(i)
                   \* "gone with its disk" (the maintainer, 2026-12-12, flaw 80; jobs.goneWithDisk): a folder the view made
                   \* on a disk failed or taken out went with it
@@ -2641,6 +2662,14 @@ ViewJournalTrue == ghost.flags \cap {"done-wrong", "undone-wrong"} = {}
    never read again from the view's journal sends a file's other copies to the trash only for another file that a disk
    still read holds, never for a version lost with that disk. A property of the steps: a pass that decided the
    replacement while its disk was there deleted the file, whatever comes of that disk after. *)
+DeletedOnlyAsAsked == \A f \in FileIds, d \in Disks : cc[f][d].st = "del" =>
+    \E v \in VIds : vops[v].k = "unlink" /\ vops[v].tkey # 0 /\ objs[vops[v].tkey].ver = objs[cc[f][d].obj].ver
+
+MovedIn(v, o) == vops[v].k = "mvdir" \/ (vops[v].k \in {"rename", "replace"} /\ vops[v].key = o)
+LostMovedByInode == [][\A f \in FileIds, d \in Disks :
+                          (Never(d) /\ cc[f][d].st = "ok" /\ cc'[f][d].st = "ok" /\ Place(f, d)' # Place(f, d)) =>
+                              \E v \in VIds : MovedIn(v, cc[f][d].obj)]_vars
+
 LostReplacesNothing == [][pc.ph = "walk" /\ Never(pc.d) =>
                               \A f \in FileIds, e \in Disks : cc[f][e].st \in {"ok", "stale"} /\ cc'[f][e].st = "del" =>
                                   \E g \in FileIds \ {f}, h \in Disks : ~Never(h) /\ cc[g][h].st = "ok"]_vars
@@ -2655,6 +2684,13 @@ LostReplacesNothing == [][pc.ph = "walk" /\ Never(pc.d) =>
    would be the view's own and its file deleted, the replacement undone since. That is what a walk's wait at that
    name is for, on the rename's disk as on the copy's (Waited, TrashAt): a property of the steps, which the
    instances that replace with deletes.direct at restore check (README.md). *)
+RenamedAwayKept == [][\A f \in FileIds, v \in OpenOps :
+    LET d == vops[v].d IN
+    vops[v].k = "rename" /\ vops[v].st = "done" /\ ~Up(d) /\ ~Never(d) /\ pc.ph = "walk" /\ v < pc.top
+        /\ cc[f][d].st = "ok" /\ cc[f][d].obj = vops[v].key /\ cc[f][d].old = None
+        /\ Fol(f, cf[f].path, {w \in OpenOps : w < pc.top}) # cf[f].path
+        /\ cc'[f][d].st # cc[f][d].st => cc'[f][d].st # "del"]_vars
+
 DirectKept == [][Direct = "restore" /\ pc.ph = "walk" =>
                      \A f \in FileIds : cc[f][pc.d].st = "ok" /\ cc'[f][pc.d].st = "none" =>
                          \/ cc[f][pc.d].obj \in trash[pc.d] \/ TrashedAt(pc.d, Place(f, pc.d))

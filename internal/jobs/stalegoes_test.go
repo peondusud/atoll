@@ -20,6 +20,7 @@ func staleAway(t *testing.T, edit, away string) *bench {
 		t.Fatal("no replica of Atoll's on t2")
 	}
 	b.gone[b.dirs[away]] = true
+	pastTick()
 	b.write(edit, "a", "changed")
 	b.now = b.ctimeOf(edit, "a") + settleNS
 	out := b.passNames(edit, watch.Named{Path: "a"})

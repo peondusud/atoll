@@ -51,7 +51,7 @@ func RefreshCopy(ctx context.Context, db *sql.DB, fileID int64, disk string, see
 		if err != nil && !isNoRows(err) {
 			return fmt.Errorf("copy: %w", err)
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE copies AS c SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL,
+		res, err := tx.ExecContext(ctx, `UPDATE copies AS c SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL, verify_began_ns = NULL,
 			gone_ns = NULL, gone_kind = NULL WHERE c.file_id = ? AND c.disk_id = ? AND EXISTS(SELECT 1 FROM files WHERE id = ? AND state = 'conflict')
 			AND `+notRunningPending,
 			seen.Size, seen.MtimeNS, seen.CtimeNS, seen.BtimeNS, seen.FileKey, seen.Nlink, fileID, disk, fileID)

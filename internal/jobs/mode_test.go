@@ -15,6 +15,7 @@ func (b *bench) chmod(id, path string, modes ...os.FileMode) os.FileMode {
 	b.t.Helper()
 	full := filepath.Join(b.dirs[id], "media", path)
 	before := b.ctimeOf(id, path)
+	b.afterLooks()
 	for i := 0; ; i++ {
 		mode := modes[i%len(modes)]
 		if err := os.Chmod(full, mode); err != nil {

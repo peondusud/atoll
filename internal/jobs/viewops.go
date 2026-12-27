@@ -30,8 +30,14 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
+	if err := catalog.PresentNow(ctx, p.db, open, p.apply); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
 	p.viewOps = open
-	if p.keyFiles, err = keyFilesOf(ctx, p.db, open); err != nil {
+	if p.madeSince, err = catalog.MadeThroughView(ctx, p.db, open); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if p.keyFiles, err = keyFilesOf(ctx, p.db, open, p.madeSince); err != nil {
 		return err
 	}
 	if p.replacements, err = replacementsOf(ctx, p.db, open, p.takenOut); err != nil {
@@ -1091,7 +1097,8 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone, Overwritten: p.replacements[v.ID].holds}
 		case v.Kind == catalog.ViewUnlink && v.Path == place && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v)):
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
-		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place && !p.cameAfter(v, place, c, v.FileKey):
+		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place && !p.cameAfter(v, place, c, v.FileKey) &&
+			!p.movedAnother(v, f.ID, c.FileKey.String):
 			place, moved = v.Path2, true
 		}
 	}
@@ -1116,6 +1123,37 @@ func broughtAfter(ops []catalog.ViewOp, v *catalog.ViewOp, disk, place, key, act
 		return w.ID > v.ID && w.State == catalog.OpDone && !w.Folder && (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) &&
 			w.Disk == disk && w.Path2 == place && w.FileKey == key
 	})
+}
+
+func (p *pass) movedAnother(v *catalog.ViewOp, fileID int64, key string) bool {
+	if v.FileKey == "" || key == v.FileKey {
+		return false
+	}
+	if id, ok := p.keyFiles[v.Disk+"\x00"+v.FileKey]; ok {
+		return id != fileID
+	}
+	if key == "" {
+		return false
+	}
+	at, owner := "", int64(0)
+	for i := range p.viewOps {
+		w := &p.viewOps[i]
+		if w.ID >= v.ID {
+			break
+		}
+		if w.State != catalog.OpDone || w.Kind != catalog.ViewRename && w.Kind != catalog.ViewReplace {
+			continue
+		}
+		if !w.Folder && w.Disk == v.Disk && w.FileKey == v.FileKey {
+			if at == "" && w.Presented.Valid {
+				owner = w.Presented.Int64
+			}
+			at = w.Path2
+		} else if to, ok := carriedBy(w, at, v.Disk); ok && w.Folder && at != "" {
+			at = to
+		}
+	}
+	return at == v.Path && owner != fileID
 }
 
 // failed says whether a disk of the pool is failed: never read again, it holds nothing back.
@@ -1228,6 +1266,37 @@ func (p *pass) viewPlannedOn(disk string) []string {
 		}
 	}
 	return paths
+}
+
+func (p *pass) viewNamedSince(ctx context.Context, disk string, before []catalog.Op) ([]string, error) {
+	open, err := catalog.OpenViewOps(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	planned, err := catalog.PlannedOps(ctx, p.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	planned = slices.DeleteFunc(planned, func(op catalog.Op) bool {
+		return slices.ContainsFunc(before, func(old catalog.Op) bool { return old.ID == op.ID })
+	})
+	paths := catalog.PlannedNamesOn(planned, disk)
+	for i := range open {
+		v := &open[i]
+		if v.ID < p.viewNext || v.Folder {
+			continue
+		}
+		switch v.Kind {
+		case catalog.ViewCreate, catalog.ViewSymlink, catalog.ViewLink, catalog.ViewUnlink, catalog.ViewRename, catalog.ViewReplace, catalog.ViewMove:
+			if v.Disk == disk || v.Disk2 == disk || v.TrashDisk() == disk {
+				paths = append(paths, v.Path)
+				if v.Path2 != "" {
+					paths = append(paths, v.Path2)
+				}
+			}
+		}
+	}
+	return paths, nil
 }
 
 // viewRenamedOn gives the renames of files the view made on a disk, its replacements' among them, done when the pass
@@ -1507,7 +1576,12 @@ func (p *pass) viewPath(path string) string {
 // the view, then renamed onto another, on a disk lost since, waited for the other's name, which nothing would free, for
 // good (seed 202158).
 func (p *pass) viewPathOf(f *catalog.FileRow) string {
-	path := f.Path
+	path, _ := p.viewPathBy(f)
+	return path
+}
+
+func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
+	path = f.Path
 	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
 		if p.replacements[v.ID].lost {
@@ -1519,10 +1593,10 @@ func (p *pass) viewPathOf(f *catalog.FileRow) string {
 			}
 		}
 		if to, ok := carriedBy(v, path, ""); ok {
-			path = to
+			path, byFolder = to, byFolder || v.Folder
 		}
 	}
-	return path
+	return path, byFolder
 }
 
 func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {
@@ -1538,7 +1612,7 @@ func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {
 func (p *pass) cameBy(f *catalog.FileRow) int {
 	for i := len(p.viewOps) - 1; i >= 0; i-- {
 		v := &p.viewOps[i]
-		if to, ok := carriedBy(v, v.Path, ""); ok && to == f.Path && !p.replacements[v.ID].lost && p.keyFiles[v.Disk+"\x00"+v.FileKey] == f.ID {
+		if to, ok := carriedBy(v, v.Path, ""); ok && (to == f.Path || v.Path == f.Path) && !p.replacements[v.ID].lost && p.keyFiles[v.Disk+"\x00"+v.FileKey] == f.ID {
 			return i
 		}
 	}
@@ -1547,7 +1621,7 @@ func (p *pass) cameBy(f *catalog.FileRow) int {
 
 // keyFilesOf gives the file whose row holds the inode each rename or replacement of a file the view journaled moved,
 // by its disk and that inode, 0 where rows of more than one file hold it (viewPathOf).
-func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) (map[string]int64, error) {
+func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, madeSince map[string]int64) (map[string]int64, error) {
 	files := map[string]int64{}
 	for i := range open {
 		v := &open[i]
@@ -1563,6 +1637,13 @@ func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) (map[str
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
 		for j := range known {
+			reused, err := inodeReused(ctx, db, madeSince, v.Disk, v.FileKey, known[j].FileID)
+			if err != nil {
+				return nil, err
+			}
+			if reused {
+				continue
+			}
 			if id, ok := files[k]; !ok {
 				files[k] = known[j].FileID
 			} else if id != known[j].FileID {
@@ -1571,6 +1652,22 @@ func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp) (map[str
 		}
 	}
 	return files, nil
+}
+
+func (p *pass) movedThere(v *catalog.ViewOp, f *catalog.FileRow, c *catalog.CopyRow) bool {
+	return v.Kind == catalog.ViewReplace && v.Presented.Valid && c.OldPath == nil && p.presentedWhen(f.Path, v.ID) != v.Path2 && !p.replacedFile(v, f.ID, f.Path)
+}
+
+func inodeReused(ctx context.Context, db *sql.DB, madeSince map[string]int64, disk, key string, fileID int64) (bool, error) {
+	made, ok := madeSince[disk+"\x00"+key]
+	if !ok {
+		return false, nil
+	}
+	seen, err := catalog.CopySeenSince(ctx, db, fileID, disk)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	return seen < made, nil
 }
 
 // throughViewOf gives what the view sent to the trash, by the operations no pass has taken in: the copies by disk and
@@ -1649,9 +1746,57 @@ func (p *pass) viewGoneOp(disk, fileKey, place string) int64 {
 // made again under deletes.direct = "restore", and the view's operation was never taken in, the view presenting
 // another tree than the disks held for good (conformance/models/README.md, flaw 75, the maintainer's remedy of
 // 2026-12-11, "the name too").
-func (p *pass) wentThroughView(disk, fileKey, place string) bool {
-	_, went := p.viewGone(disk, fileKey, place)
-	return went
+func (p *pass) wentThroughView(f *catalog.FileRow, c *catalog.CopyRow) bool {
+	_, went := p.viewGone(c.Disk, p.keyOfCopy(f, c), c.Place(f))
+	return went && !p.sentAnother(f, c)
+}
+
+func (p *pass) keyOfCopy(f *catalog.FileRow, c *catalog.CopyRow) string {
+	if c.FileKey.Valid || c.State == string(solver.CopyPending) {
+		return c.FileKey.String
+	}
+	key, place := "", c.Place(f)
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.AtNS > c.FirstSeenNS && key != "" {
+			break
+		}
+		if v.State != catalog.OpDone || v.Disk != c.Disk || v.Folder {
+			continue
+		}
+		moves := v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace
+		switch {
+		case moves && v.Path2 == place:
+			key = v.FileKey
+		case (moves || v.Kind == catalog.ViewUnlink) && v.Path == place:
+			key = ""
+		}
+	}
+	return key
+}
+
+func (p *pass) sentAnother(f *catalog.FileRow, c *catalog.CopyRow) bool {
+	inode := p.keyOfCopy(f, c)
+	key, name := c.Disk+"\x00"+inode, c.Disk+"\x00"+c.Place(f)
+	if p.wentVersion[key] || p.wentVersion[name] {
+		return false
+	}
+	made, reused := p.madeSince[key]
+	reused = reused && made > c.FirstSeenNS
+	another := false
+	for _, v := range standingOps(p.viewOps, p.replacements) {
+		sent := sentToTrash(&v)
+		if sent == "" || v.TrashDisk() != c.Disk {
+			continue
+		}
+		keyed := sent == inode
+		named := v.State == catalog.OpDone && v.Path2OrPath() == c.Place(f)
+		if keyed && !reused && !p.movedThere(&v, f, c) || named && (c.OldPath != nil || p.presentedWhen(f.Path, v.ID) == f.Path) {
+			return false
+		}
+		another = another || keyed || named
+	}
+	return another
 }
 
 // viewGone gives when the view journaled the deletion of a copy that went through it (wentThroughView), and whether it
@@ -1759,7 +1904,15 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
+		onward, err := p.carriedOnward(ctx, &open[i])
+		if err != nil {
+			return err
+		}
+		unread, err := p.changeWaits(ctx, &open[i])
+		if err != nil {
+			return err
+		}
+		if trashed || onward || unread || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -2158,7 +2311,7 @@ func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, erro
 	}
 	own := slices.DeleteFunc(at, func(k catalog.KnownCopy) bool { return k.FilePath != v.Path })
 	return len(own) > 0 && !slices.ContainsFunc(own, func(k catalog.KnownCopy) bool {
-		return !broughtAfter(p.viewOps, v, v.Disk, v.Path, k.FileKey.String, v.FileKey)
+		return !broughtAfter(p.viewOps, v, v.Disk, v.Path, k.FileKey.String, v.FileKey) && !p.movedAnother(v, k.FileID, k.FileKey.String)
 	}), nil
 }
 
@@ -2582,6 +2735,54 @@ type viewNames struct {
 	folder bool
 	path   string
 	path2  string
+}
+
+func (p *pass) carriedOnward(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	if v.State != catalog.OpDone || v.Folder || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace || !p.takenOut(v.Disk) {
+		return false, nil
+	}
+	at, err := catalog.CopiesPlacedAt(ctx, p.db, v.Disk, v.Path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for _, k := range at {
+		if k.FileKey.String != v.FileKey {
+			continue
+		}
+		f, err := catalog.FileByID(ctx, p.db, k.FileID)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		i := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == v.Disk })
+		if i < 0 {
+			continue
+		}
+		s := p.carriedOut(f, &f.Copies[i])
+		if s == nil || s.Verdict == solver.VerdictMoved && s.Target == v.Path2 {
+			continue
+		}
+		if s.Verdict == solver.VerdictGone {
+			return true, nil
+		}
+		if freed, err := p.freedByView(ctx, s.Target, f.ID); err != nil || freed {
+			return freed, err
+		}
+	}
+	return false, nil
+}
+
+func (p *pass) changeWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	id := p.keyFiles[v.Disk+"\x00"+v.FileKey]
+	ctime, changed := p.lastChangedAt[broughtKey{id, v.Disk}]
+	if v.Folder || !changed {
+		return false, nil
+	}
+	f, err := catalog.FileByID(ctx, p.db, id)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	i := copyAt(f, v.Disk)
+	return i >= 0 && f.Copies[i].CtimeNS.Int64 != ctime && p.touchedSince(f), nil
 }
 
 func (p *pass) carriedUnread(v *catalog.ViewOp) bool {

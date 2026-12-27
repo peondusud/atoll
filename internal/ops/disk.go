@@ -67,6 +67,19 @@ type Disk struct {
 	// the table has no entry: it says what EINVAL from a rename means (specs.md §17.1), and whether a link moves its
 	// file's modification time (§17, §22).
 	driver string
+	putBy  func(path, fileKey string) bool
+}
+
+func (d *Disk) LeaveWhatIsPutBy(by func(path, fileKey string) bool) {
+	d.putBy = by
+}
+
+func (d *Disk) isPutBy(path string, at fsx.Dir, name string) bool {
+	if d.putBy == nil {
+		return false
+	}
+	st, err := at.Stat(name)
+	return err == nil && st.Kind == fsx.KindFile && d.putBy(path, strconv.FormatUint(st.Ino, 10))
 }
 
 // Open opens the top of a disk, which holds a time to precisionNS. The caller confirms it afterwards, then calls
@@ -882,10 +895,14 @@ func (d *Disk) movedFrom(dir fsx.Dir, name string, seen *fsx.Stat) (*Moved, erro
 	if err != nil {
 		return nil, classify(err)
 	}
-	if err := d.withoutOwn(&st); err != nil {
+	return d.arrivedAs(&st, seen)
+}
+
+func (d *Disk) arrivedAs(st, seen *fsx.Stat) (*Moved, error) {
+	if err := d.withoutOwn(st); err != nil {
 		return nil, err
 	}
-	return &Moved{Stat: st, PriorNS: timeOf(seen.Ctime)}, nil
+	return &Moved{Stat: *st, PriorNS: timeOf(seen.Ctime)}, nil
 }
 
 // FromTrash moves an entry of the trash back to its path. Every parent folder is there by now, each
@@ -1055,8 +1072,9 @@ func (d *Disk) RenameFile(op *Op, row *catalog.KnownCopy) (*Moved, *fsx.Stat, er
 	}
 	// Known at its new name as the look of the link path and the reprise know it, by the identity of §15.1, never by its
 	// inode alone (specs.md §17.2).
-	if _, err := holds(target.Dir, newName, sameFileAs(row)); err != nil {
-		if errors.Is(err, ErrGone) {
+	arrived, err := holds(target.Dir, newName, sameFileAs(row))
+	if err != nil {
+		if errors.Is(err, ErrGone) && !d.isPutBy(op.Path2, target.Dir, newName) {
 			d.putBack(source.Dir, name, target.Dir, newName, staying)
 		}
 		return nil, nil, err
@@ -1076,7 +1094,7 @@ func (d *Disk) RenameFile(op *Op, row *catalog.KnownCopy) (*Moved, *fsx.Stat, er
 		return nil, nil, lost(err)
 	}
 	d.machine.Checkpoint("source-synced")
-	moved, err := d.movedFrom(target.Dir, newName, &seen)
+	moved, err := d.arrivedAs(&arrived, &seen)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1140,8 +1158,10 @@ func (d *Disk) ExchangeFiles(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, m
 	// Each known at its new name as a rename knows it, by the identity of §15.1, never by its inode alone. One name that
 	// did not hold its copy when the exchange ran, as a file a program saved there since the look right before, has the
 	// two exchanged back at once.
-	if err := exchanged(dirA.Dir, nameA, dirB.Dir, nameB, rowA, rowB); err != nil {
-		if errors.Is(err, ErrGone) && d.exchangeBack(dirA.Dir, nameA, dirB.Dir, nameB, timeA.Mtime, timeB.Mtime) {
+	nowA, nowB, err := exchanged(dirA.Dir, nameA, dirB.Dir, nameB, rowA, rowB)
+	if err != nil {
+		put := d.isPutBy(a.Path, dirA.Dir, nameA) || d.isPutBy(b.Path, dirB.Dir, nameB)
+		if errors.Is(err, ErrGone) && !put && d.exchangeBack(dirA.Dir, nameA, dirB.Dir, nameB, timeA.Mtime, timeB.Mtime) {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %w", ErrExchangedBack, err)
 		}
 		return nil, nil, nil, nil, err
@@ -1164,10 +1184,10 @@ func (d *Disk) ExchangeFiles(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, m
 		return nil, nil, nil, nil, lost(err)
 	}
 	d.machine.Checkpoint("source-synced")
-	if movedA, err = d.movedFrom(dirB.Dir, nameB, &lookA); err != nil {
+	if movedA, err = d.arrivedAs(&nowA, &lookA); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if movedB, err = d.movedFrom(dirA.Dir, nameA, &lookB); err != nil {
+	if movedB, err = d.arrivedAs(&nowB, &lookB); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	return movedA, movedB, &lookA, &lookB, nil
@@ -1175,12 +1195,12 @@ func (d *Disk) ExchangeFiles(a, b *Op, rowA, rowB *catalog.KnownCopy) (movedA, m
 
 // exchanged says whether each of two names an exchange swapped holds the other's copy, by the identity of §15.1:
 // ErrGone when one does not.
-func exchanged(dirA fsx.Dir, nameA string, dirB fsx.Dir, nameB string, rowA, rowB *catalog.KnownCopy) error {
-	if _, err := holds(dirB, nameB, sameFileAs(rowA)); err != nil {
-		return err
+func exchanged(dirA fsx.Dir, nameA string, dirB fsx.Dir, nameB string, rowA, rowB *catalog.KnownCopy) (nowA, nowB fsx.Stat, err error) {
+	if nowA, err = holds(dirB, nameB, sameFileAs(rowA)); err != nil {
+		return nowA, nowB, err
 	}
-	_, err := holds(dirA, nameA, sameFileAs(rowB))
-	return err
+	nowB, err = holds(dirA, nameA, sameFileAs(rowB))
+	return nowA, nowB, err
 }
 
 // exchangeBack exchanges two names back, once the look after their exchange found that one of them did not hold its

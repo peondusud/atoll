@@ -197,7 +197,7 @@ func TestASaveOverSomethingElseIsRecordedOnlyOnceTheViewMovedIt(t *testing.T) {
 		p := newPass(b.db, b.config, b, true, nil, nil)
 		p.viewOps = c.ops
 		var err error
-		if p.keyFiles, err = keyFilesOf(t.Context(), b.db, c.ops); err != nil {
+		if p.keyFiles, err = keyFilesOf(t.Context(), b.db, c.ops, nil); err != nil {
 			t.Fatal(err)
 		}
 		got, err := p.savedSince(t.Context(), "t2", c.names)

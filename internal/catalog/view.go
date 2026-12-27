@@ -160,7 +160,7 @@ func viewFiles(ctx context.Context, db *sql.DB, marks string, args []any, out ma
 	rows, err := db.QueryContext(ctx, `SELECT f.lpath, f.id, f.state, coalesce(f.original_disk, ''), f.conflict_held, f.size, f.mtime_ns, f.first_seen_ns,
 			c.disk_id, c.state, c.size, c.mtime_ns, c.nlink, c.mode, c.uid, c.gid, c.btime_ns, c.ctime_ns, c.first_seen_ns,
 			CASE WHEN c.gone_ns IS NULL THEN '' ELSE coalesce(c.gone_kind, 'gone') END, coalesce(c.old_lpath, x''),
-			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL,
+			coalesce(c.file_key, ''), coalesce(c.created_by, ''), c.verified_ns IS NOT NULL OR c.verify_began_ns IS NOT NULL,
 			EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'trash' AND j.dst_disk = c.disk_id AND j.file_id = c.file_id
 				AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		FROM files f LEFT JOIN copies c ON c.file_id = f.id WHERE f.lpath IN (`+marks+`) ORDER BY f.lpath, c.disk_id`, args...)

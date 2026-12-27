@@ -651,7 +651,8 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 	}
 	for _, disk := range o.Disks {
 		// With no hash to its file, it has nothing it was verified against.
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4", id, o.WithHash, c.ID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, o.WithHash, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}
@@ -685,7 +686,8 @@ func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *O
 		if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.disk_id = ? AND c.state = 'pending' AND NOT "+jobThere, id, disk); err != nil {
 			return fmt.Errorf("pending copy: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4", id, same, c.ID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, same, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}
@@ -1492,6 +1494,28 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 		return nil, fmt.Errorf("%q: %w", renames[0].Path, err)
 	}
 	return ops, nil
+}
+
+func CarryRename(ctx context.Context, db *sql.DB, op *Op) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		var first int64
+		var from []byte
+		err := tx.QueryRowContext(ctx, `SELECT id, path FROM ops WHERE state = 'planned' AND kind = 'rename' AND disk_id = ? AND file_key = ? AND path2 = ? AND id < ?
+			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE `+viewOwns+`) ORDER BY id DESC LIMIT 1`, op.Disk, op.FileKey, []byte(op.Path), op.ID).Scan(&first, &from)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+		if err := markOp(ctx, tx, first, OpDone); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE ops SET path = ? WHERE id = ?", from, op.ID); err != nil {
+			return fmt.Errorf("journal: %w", err)
+		}
+		return nil
+	})
 }
 
 // RenameDone is what a rename of a file leaves.

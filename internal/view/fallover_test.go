@@ -249,6 +249,7 @@ func TestReadsAtOnceFallOverOnce(t *testing.T) {
 // 2026-12-13, "look at each read"). An edit made once the last bytes were given is in none of them: the read falls over.
 func TestAReadFallsOverFromNoCopyEditedSinceItsLastBytesOnADiskLost(t *testing.T) {
 	edit := func(b *falloverBench) {
+		time.Sleep(20 * time.Millisecond)
 		g, err := os.OpenFile(filepath.Join(b.top, "t1", "Films", "a.mkv"), os.O_WRONLY, 0)
 		if err != nil {
 			b.t.Fatal(err)
@@ -347,6 +348,7 @@ func TestAReadThatFailsFallsOverToNoOtherVersion(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newFalloverBench(t)
+			time.Sleep(20 * time.Millisecond)
 			if tc.before {
 				tc.set(b)
 			}

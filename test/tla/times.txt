@@ -30,7 +30,8 @@
 # FlawViewMadeAgainElsewhere of flaw 106, FlawViewReplaceTakenLive of flaw 108, GateViewPutSinceOther, and the three
 # ViewFailed* of flaws 134 and 135, likewise, and on 2026-12-22 for ViewFailedReplaceOnwardLive, of seed 202158,
 # and on 2026-12-23 for ViewNewFileKept, ViewReplacedGone and ViewReplacedGoneRestore, likewise, and on 2026-12-25 for
-# the eleven ViewUnlink* of the deletion through the view, likewise.
+# the eleven ViewUnlink* of the deletion through the view, likewise, and on 2026-12-26 for the two ViewFailedNameTaken* and ViewFailedBackAloneLive
+# of flaw 193, and on 2026-12-27 for the two ViewRenamedAway* of observation 39, likewise.
 # An instance this file does not name weighs a minute. A time that is no longer right only makes the parts less
 # even: take it again from a run's log when one part grows past the others.
 1 AdoptionChmod
@@ -417,6 +418,9 @@
 20 ViewFailedFoldersRemovedLive
 23 ViewFailedLive
 21 ViewFailedMkdirLive
+112 ViewFailedNameTaken
+162 ViewFailedNameTakenLive
+220 ViewFailedBackAloneLive
 15 ViewFailedReplaceAloneLive
 14 ViewFailedReplaceAloneRestoreLive
 33 ViewFailedReplaceLive
@@ -450,6 +454,8 @@
 6 ViewParallel
 88 ViewParallelDelete
 125 ViewParallelLost
+74 ViewRenamedAwayDeleted
+77 ViewRenamedAwayMovedOver
 345 ViewReplaceAcross
 122 ViewReplaceAcrossLive
 646 ViewReplaceAcrossRestore

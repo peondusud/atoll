@@ -350,6 +350,7 @@ type Look struct {
 	// ViewPlanned holds those of them the view's operations left planned or under way: a copy found moved to one says
 	// nothing yet of where it went, which only that operation can say (specs.md §15.12).
 	ViewPlanned []string
+	Since       func(context.Context) ([]string, error)
 	// ViewRenamed holds the renames of files the view made on this disk, done, which no pass has taken in, its
 	// replacements' among them, in the order of their ids: a copy gone from the old name of one went where it took the
 	// inode it renamed, whatever inode its row holds (specs.md §15.12, §21.2).
@@ -648,6 +649,13 @@ func withoutOwnLinks(m disks.Machine, d *config.Disk, w *Walked) error {
 func compareWalk(ctx context.Context, db *sql.DB, c *config.Config, d *config.Disk, w *Walked, r *Report, look *Look, now int64, named *namedLook) (*catalog.Walk, error) {
 	r.Unreadable, r.Refused = w.Unreadable, w.Refused
 	r.OtherMounts, r.TooLong = w.OtherMounts, w.TooLong
+	if look.Since != nil {
+		since, err := look.Since(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
+		}
+		look.Planned, look.ViewPlanned = slices.Concat(look.Planned, since), slices.Concat(look.ViewPlanned, since)
+	}
 	if len(look.ViewLeft) > 0 {
 		left := pathSet(look.ViewLeft)
 		w.Files = slices.DeleteFunc(w.Files, func(f FoundFile) bool { return left[f.Path] })
@@ -1455,7 +1463,7 @@ func asideDisks(f *catalog.FileRow, state map[string]solver.DiskState, rule func
 	at := func(i int) solver.AsideCopy {
 		c := &f.Copies[i]
 		return solver.AsideCopy{State: solver.CopyState(c.State), DiskState: state[c.Disk], CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS,
-			Verified: c.VerifiedNS.Valid}
+			Verified: c.VerifiedNS.Valid || c.VerifyBeganNS.Valid}
 	}
 	// Most files have no copy a disk added may have brought: they are told so with nothing made.
 	some := false

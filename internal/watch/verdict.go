@@ -64,6 +64,7 @@ type compared struct {
 	open []*openRow
 	// unreached holds what the rows the walk could not get to say.
 	unreached []solver.FileLook
+	waiting   []solver.FileLook
 	// planned holds the names only a reprise can tell of.
 	planned map[string]bool
 	// viewPlanned holds those of them the view's operations left planned or under way.
@@ -190,6 +191,9 @@ func (c *compared) row(k *catalog.KnownCopy, at *FoundFile) {
 			rowLook, look := RowLook(k), FoundLook(at)
 			if !solver.SameFile(&rowLook, &look) {
 				c.others = append(c.others, at)
+				row := *k
+				c.unreached = append(c.unreached, RowLook(&row))
+				c.awaits(k)
 			}
 			v, _ := solver.VerdictOf(&solver.VerdictInput{Row: rowLook, AtName: &look})
 			seen.AsRow = v == solver.VerdictThere
@@ -197,6 +201,7 @@ func (c *compared) row(k *catalog.KnownCopy, at *FoundFile) {
 			// On its own copy of the row: the next row is read into this one, and a look points into it.
 			row := *k
 			c.unreached = append(c.unreached, RowLook(&row))
+			c.awaits(k)
 			seen.AsRow = atOrBelow(c.planned, k.Path)
 		}
 		c.r.Seen = append(c.r.Seen, seen)
@@ -226,6 +231,18 @@ func (c *compared) row(k *catalog.KnownCopy, at *FoundFile) {
 		c.others = append(c.others, at)
 	}
 	c.open = append(c.open, &openRow{k: compactRow(k), at: at})
+}
+
+func (c *compared) awaits(k *catalog.KnownCopy) {
+	if atOrBelow(c.planned, k.Path) {
+		row := *k
+		c.waiting = append(c.waiting, RowLook(&row))
+	}
+}
+
+func (c *compared) isAwaited(at *FoundFile) bool {
+	look := FoundLook(at)
+	return slices.ContainsFunc(c.waiting, func(row solver.FileLook) bool { return solver.SameFile(&row, &look) })
 }
 
 // markStraddled finds a file renamed while the walk went: found at a name no row holds, with one link, and
@@ -320,7 +337,7 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 			v = solver.VerdictGone
 		}
 		var through *FoundFile
-		if v == solver.VerdictGone {
+		if v == solver.VerdictGone || v == solver.VerdictReplaced && o.at == nil {
 			if through = c.viaView(index, o.k.path, o.k.fileKey); through != nil {
 				v, target = solver.VerdictMoved, through.Path
 			}
@@ -358,9 +375,14 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 	// overwriting move, as `mv a b` over b loses b's: it is gone, so that its file is decided as a deletion, and the
 	// file that moved takes the name once it is free (specs.md §15.12). Any other file at its name replaced it.
 	for _, o := range c.open {
-		if o.verdict == solver.VerdictReplaced && o.at != nil && o.at.claims > 0 {
+		if o.verdict != solver.VerdictReplaced || o.at == nil {
+			continue
+		}
+		if o.at.claims > 0 {
 			o.verdict, o.overwritten = solver.VerdictGone, true
 			gone[o.k.fileKey] = true
+		} else if c.isAwaited(o.at) {
+			o.verdict = solver.VerdictUnknown
 		}
 	}
 	own, err := c.ownFiles(d, look, gone)
@@ -384,8 +406,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 // was never decided, and the operations of the view at that name never taken in.
 func (c *compared) trashedByView(k *knownRow) bool {
 	return slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool {
-		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey
+		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey || k.fileKey == "" && c.wentBefore(k.path, &t)
 	})
+}
+
+func (c *compared) wentBefore(from string, t *ViewTrash) bool {
+	return t.FileKey != "" && !c.openKeys[t.FileKey] && slices.ContainsFunc(c.viewRenamed[from], func(r ViewRename) bool { return r.FileKey == t.FileKey && r.ID < t.ID })
 }
 
 // halfTrashed says that an operation of the view left planned or under way sent the copy of an inode to the trash.

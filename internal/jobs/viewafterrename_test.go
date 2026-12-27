@@ -499,6 +499,10 @@ func TestCarriedAwaySince(t *testing.T) {
 		{"being renamed", []catalog.ViewOp{save, planned}, false},
 		{"another file renamed from there", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t1", "A/a", "b", "l")}, false},
 		{"renamed on another disk", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t2", "A/a", "b", "k")}, false},
+		{"replaced there from another disk", []catalog.ViewOp{save, op(2, catalog.ViewReplace, "t2", "tmp", "A/a", "l")}, false},
+		{"replaced there from another disk, then renamed", []catalog.ViewOp{save, op(2, catalog.ViewReplace, "t2", "tmp", "A/a", "l"), op(3, catalog.ViewRename, "t2", "A/a", "b", "l")}, true},
+		{"replaced there with no inode, then renamed", []catalog.ViewOp{save, op(2, catalog.ViewReplace, "t2", "tmp", "A/a", ""), op(3, catalog.ViewRename, "t2", "A/a", "b", "l")}, false},
+		{"replaced where it was renamed, then back", []catalog.ViewOp{save, op(2, catalog.ViewRename, "t1", "A/a", "b", "k"), op(3, catalog.ViewReplace, "t2", "tmp", "b", "l"), op(4, catalog.ViewRename, "t2", "b", "A/a", "l")}, true},
 		{"a rename, no replacement", []catalog.ViewOp{op(1, catalog.ViewRename, "t1", "tmp", "A/a", "k"), op(2, catalog.ViewRename, "t1", "A/a", "b", "k")}, false},
 		{"a replacement with no inode", []catalog.ViewOp{op(1, catalog.ViewReplace, "t1", "tmp", "A/a", ""), op(2, catalog.ViewRename, "t1", "A/a", "b", "")}, false},
 	} {

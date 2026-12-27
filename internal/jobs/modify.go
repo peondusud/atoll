@@ -150,7 +150,8 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			continue
 		}
 		if states[c.Disk] == solver.DiskFailed || states[c.Disk] == solver.DiskRetired {
-			if s := p.carriedOut(f, c); s != nil && s.Verdict == solver.VerdictGone {
+			if s := p.carriedOut(f, c); s != nil && s.Verdict == solver.VerdictGone &&
+				(c.OldPath == nil || p.goneFromItsPath(f.ID, f.Path, c.Disk, p.keyOfCopy(f, c))) {
 				in.Copies = append(in.Copies, solver.ModCopy{
 					Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
 				})

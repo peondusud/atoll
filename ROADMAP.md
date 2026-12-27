@@ -25,7 +25,7 @@ For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b (the maintaine
 What stands between the code as it is and a core the maintainer can call rock solid. Each part is a list of tasks in TODO.md.
 
 - **The models (TLA+).** Liveness for every module that checks safety alone or nearly, a `Flaw*` configuration shown to find its flaw again with its remedy out, a power cut, a crash of the daemon and a third disk in `ViewNames.tla`, and the gaps the models' README names. Every flaw a model finds is recorded and put to the maintainer, then fixed with his remedy, a failing test first.
-- **The random test of the passes.** Flaw 177, the one flaw known and open, fixed after `v0.1.2`; then new seeds each night, until long series find nothing.
+- **The random test of the passes.** New seeds each night, and new sequences of acts through the view played during a pass, until long series find nothing.
 - **The mutation gates.** Every package that acts on the disks has one (`test/ci/gates.txt`): raised as the mutants that live are killed, and the weekly run seen to pass on all of them.
 - **Soaks.** A soak on the code of each release, its peak under the 200 MB of §26: 24 hours, or what the maintainer says, 8 hours for `v0.1.2`, after the 24 of 25 December.
 - **The maintainer's own hardware.** The notifications on his claimed Plex, its libraries on the merged view; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges; the remount of a USB disk that resets; the SSD cache on a real SSD and copies at once on his disks; the UPS through NUT; the NTFS measures that need Windows.
