@@ -2,6 +2,12 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The weekly mutation run, 2026-12-27
+
+Run 52100566123, on `44e1fe46`, failed in fifteen jobs, and showed no fault of Atoll:
+- **`jobs`**, ten of its parts: the tests they ran took more than the 10 minutes `go test` gives by default. `test/ci/mutation.sh` now gives them 90, and gremlins still sets its own limit on each mutant. An eleventh part met a test that failed by chance, mended in `cd830ac6`; the job that sums the parts failed with them.
+- **`view`, `trash`, `ops` and `watch`**: under their floors, by code that came with the last flaws and that only the tests of `jobs` and of the view's writer reached. Twenty tests judge it in its own package: `nameofcopy_test.go`, `purgebacked_test.go`, `nofileat_test.go` and `walkrules_test.go`. Four mutants that change nothing are named in `test/ci/mutation-equivalents.txt`.
+
 ## Flaw 220, 2026-12-27
 
 A film moved directly to a name another film left in the same pass, then edited, kept its edit in one copy until the next whole pass. A regression of flaw 207's fix, never released, found by 12,800 random scenarios (seed 776699), which found nothing else; nothing lost. Corrected without asking, as `specs.md` §15.12 has the rule: `conformance/models/README.md`, `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce` and `daemon-moved-to-the-name-another-left-then-edited.json`. Line 403 of `CONFIRM.md`, confirmed on 27 December.
