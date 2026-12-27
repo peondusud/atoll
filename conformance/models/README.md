@@ -1451,6 +1451,24 @@ Seed 693367, of 12,800; in `main`, not in `v0.1.1`, which ends in `conflict` at 
 
 The save replaced the film renamed, and waited for that film to come to the name ("in order", flaw 160). It never does, its user having moved it elsewhere: that was read where the catalog held no file at the name (seeds 144835 and 147677), not where it held one, here the film edited (`savedForAnother`, `internal/catalog/scan.go`). Nor does a name the film left only for a save over it, the temporary name of an atomic save, count as one it comes from: in the seed the film was moved to that very name. The save joins the file at the name now, a `conflict` where the two differ, both kept. The tests are `TestAViewSaveNeverWaitsForAFileMovedElsewhere` and the scenario `view-save-over-film-moved-elsewhere.json`. `ViewNames.tla` has no file saved through the view.
 
+### Flaw 221, 2026-12-27: a folder's rename through the view is undone once a disk that missed it, a deletion there and a disk lost come together, open
+
+Found by 51,200 random scenarios on the code of `v0.1.2` (seed 851922); the same in `v0.1.1`. No byte is lost.
+
+1. B/g is on t1 and t2, B/h on t2 and t3. Through the view, B is renamed to C; t3 misses it, an I/O error. A pass renames the folder on t3.
+2. Through the view, C/g is deleted. t2 is taken out of the pool before another pass.
+3. The deletion waits for `deletes.debounce`, and the folder's rename with it. The next pass still has B/h at its old name, and makes its replica on t1 there. Once the deletion is decided, t1's copy at B/h keeps the file at that name, and t3's copy is renamed back from C/h.
+
+The film ends at B/h on t1 and t3, the user's rename undone. Without the deletion, or without the disk that missed the rename, it ends at C/h. The candidates: (a) **"the rename stands"**, recommended: while a rename of a folder made through the view waits to be taken in, a file below it gets no replica at its old name, and follows its folder; (b) a limit.
+
+### Flaw 222, 2026-12-27: a version the view replaced goes to its trash at the next whole pass alone, open
+
+Found by the same scenarios (seed 848189); the same in `v0.1.1`. t3 is unplugged. Through the view, B/h is renamed onto F/g; F/g is edited directly on t1, then saved through the view, on t2, where it is then moved directly to B/h. Once t3 is back, the daemon's passes end with F/g in `conflict`, the version of t1, which the save replaced, still at the name, where mergerfs may present it. The next whole pass sends it to the trash, `overwritten`: at the rescan at the latest. No byte is lost. The candidates: (a) **"next pass at once"**, recommended, as for flaw 152; (b) a limit.
+
+### Flaw 223, 2026-12-27: a file saved through the view stays in one copy until the next whole pass, open
+
+Found by the same scenarios (seed 813137); the same in `v0.1.1`. On t2, B/h is moved directly onto A/g. Through the view, A/g is renamed over A/h, which t2 misses, an I/O error, and A/h is saved, on t1; on t2, A/h is moved directly to B/g, and t2 is unplugged for a pass. Once t2 is back, the replica of the save ends `changed`, as its change was not decided yet, and no pass is asked for: the save stays in one copy until the next whole pass, the rescan at the latest. Were t1 lost before, the save would be lost with it. The candidates: (a) **"next pass at once"**, recommended, as for flaw 152: a replica that ends `changed` has its file looked at by the next pass, asked for at once; (b) a limit.
+
 ### Flaw 219, 2026-12-27: what a stopped view held open stays held until it starts again
 
 Found by a scenario, `view-new-file-place.json`, that failed one time in about 200; in `v0.1.1` too. The kernel tells the view of a file's last close after the program's own `close` has returned. A view stopped right then, or stopped while a program writes, ended with that file's row still `open`, which no pass takes in. Its next start let go of it, as specs.md §21.2 says; a view that never starts again, its pool back on mergerfs, never did: the row stayed for good, the net of a day leaves it, as it takes what is `done` alone, and the SSD cache never moved that copy to a data disk.
