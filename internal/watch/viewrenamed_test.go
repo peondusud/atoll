@@ -322,3 +322,30 @@ func TestACopySentToTheTrashByAnOperationOfTheViewUnderWaySaysNothing(t *testing
 		})
 	}
 }
+
+func TestARowWithNoInodeWentWithTheFileTheViewRenamedFromItsName(t *testing.T) {
+	const f, z = "Films/f.mkv", "Shows/z.mkv"
+	for _, tc := range []struct {
+		name    string
+		key     string
+		renamed []ViewRename
+		trashed ViewTrash
+		open    map[string]bool
+		went    bool
+	}{
+		{"renamed, then sent to the trash", "", []ViewRename{{ID: 1, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "7"}, nil, true},
+		{"renamed on, then sent to the trash", "", []ViewRename{{ID: 1, From: f, To: "Shows/a.mkv", FileKey: "7"}, {ID: 2, From: "Shows/a.mkv", To: z, FileKey: "7"}}, ViewTrash{ID: 3, Path: z, FileKey: "7"}, nil, true},
+		{"a row that says another inode", "8", []ViewRename{{ID: 1, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "7"}, nil, false},
+		{"another file sent to the trash", "", []ViewRename{{ID: 1, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "9"}, nil, false},
+		{"sent to the trash before the rename", "", []ViewRename{{ID: 2, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 1, Path: z, FileKey: "7"}, nil, false},
+		{"by the rename itself", "", []ViewRename{{ID: 2, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "7"}, nil, false},
+		{"renamed from another name", "", []ViewRename{{ID: 1, From: "Films/g.mkv", To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "7"}, nil, false},
+		{"the file of another row", "", []ViewRename{{ID: 1, From: f, To: z, FileKey: "7"}}, ViewTrash{ID: 2, Path: z, FileKey: "7"}, map[string]bool{"7": true}, false},
+		{"no inode in the journal", "", []ViewRename{{ID: 1, From: f, To: z}}, ViewTrash{ID: 2, Path: z}, nil, false},
+	} {
+		c := &compared{viewRenamed: renamedFrom(tc.renamed), viewTrashed: []ViewTrash{tc.trashed}, openKeys: tc.open}
+		if got := c.trashedByView(&knownRow{path: f, fileKey: tc.key}); got != tc.went {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}

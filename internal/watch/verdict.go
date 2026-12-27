@@ -406,8 +406,12 @@ func (c *compared) resolve(ctx context.Context, db *sql.DB, d *config.Disk, w *W
 // was never decided, and the operations of the view at that name never taken in.
 func (c *compared) trashedByView(k *knownRow) bool {
 	return slices.ContainsFunc(c.viewTrashed, func(t ViewTrash) bool {
-		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey
+		return t.Path == k.path || k.fileKey != "" && t.FileKey == k.fileKey || k.fileKey == "" && c.wentBefore(k.path, &t)
 	})
+}
+
+func (c *compared) wentBefore(from string, t *ViewTrash) bool {
+	return t.FileKey != "" && !c.openKeys[t.FileKey] && slices.ContainsFunc(c.viewRenamed[from], func(r ViewRename) bool { return r.FileKey == t.FileKey && r.ID < t.ID })
 }
 
 // halfTrashed says that an operation of the view left planned or under way sent the copy of an inode to the trash.

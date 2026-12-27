@@ -115,3 +115,50 @@ func TestAFileMadeAtTheOldNameOfALinkIsNotTakenWhereTheLinkWent(t *testing.T) {
 		}
 	}
 }
+
+func TestAVersionSentToTheTrashFromItsNewNameLeavesTheOldOneToALink(t *testing.T) {
+	const f, a, z = "Films/f.mkv", "Shows/a.mkv", "Shows/z.mkv"
+	for _, direct := range []string{"propagate", "restore"} {
+		for _, way := range []string{"renamed", "renamed twice"} {
+			for _, then := range []string{"deleted", "saved again", "replaced by another"} {
+				t.Run(direct+", "+way+", "+then, func(t *testing.T) {
+					b := filmsBench(t, "settle = \"0s\"\nreplicas = 1", direct, map[string][]string{f: {"t1", "t3"}, a: {"t1", "t2", "t3"}}, f, a)
+					saveThroughView(t, b, "t2", f, "the film f, saved")
+					pastTick()
+					b.passesLater(1)
+					pastTick()
+					b.realClock()
+					if way == "renamed" {
+						actThroughView(t, b, viewAct{f, z})
+					} else {
+						actThroughView(t, b, viewAct{f, "Shows/y.mkv"}, viewAct{"Shows/y.mkv", z})
+					}
+					symlinkThroughView(t, b, "t2", f)
+					b.passesLater(1)
+					pastTick()
+					b.realClock()
+					want := ""
+					switch then {
+					case "deleted":
+						if err := b.gatedView().Unlink(t.Context(), z, viewer); err != nil {
+							t.Fatal(err)
+						}
+					case "saved again":
+						want = "the film f, saved again"
+						saveThroughView(t, b, "t3", z, want)
+					default:
+						want = "the film " + a
+						actThroughView(t, b, viewAct{a, z})
+					}
+					settlesThroughView(t, b)
+					if want != "" {
+						b.holdsEverywhere(z, want, 2)
+					}
+					if n := b.count("SELECT count(*) FROM files WHERE CAST(lpath AS TEXT) = '" + f + "'"); n != 0 {
+						t.Errorf("a version before stays at %s, beside the link: %s", f, b.filesLine())
+					}
+				})
+			}
+		}
+	}
+}

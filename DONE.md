@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 217, 2026-12-27
+
+A film saved through the view, then renamed, a symbolic link made at its old name, then deleted or saved again: its version before came back at the old name, on every disk but the link's. In `v0.1.1` too; nothing lost. Corrected without asking, as a gap in the maintainer's remedy for flaw 116, "deleted, then replaced": `conformance/models/README.md`, three tests and two scenarios named there. Line 398 of `CONFIRM.md`, to confirm.
+
 ## Flaw 216, 2026-12-27
 
 A new file, made through the view at the old name of a symbolic link the view had renamed, then renamed in its turn, was given the name of the link instead of its own. In `main` too, not in `v0.1.1`; nothing lost. Corrected without asking, as `specs.md` §21.2 has the rule ("by the inode", flaw 159): `conformance/models/README.md`, `TestAFileMadeAtTheOldNameOfALinkIsNotTakenWhereTheLinkWent` and `view-file-made-at-the-old-name-of-a-link.json`. Line 397 of `CONFIRM.md`, to confirm.
