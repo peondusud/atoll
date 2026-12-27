@@ -1463,7 +1463,7 @@ The film ends at B/h on t1 and t3, the user's rename undone. The deletion is not
 
 ### Flaw 222, 2026-12-27: a version the view replaced goes to its trash at the next whole pass alone, open
 
-Found by the same scenarios (seed 848189); the same in `v0.1.1`. t3 is unplugged. Through the view, B/h is renamed onto F/g; F/g is edited directly on t1, then saved through the view, on t2, where it is then moved directly to B/h. Once t3 is back, the daemon's passes end with F/g in `conflict`, the version of t1, which the save replaced, still at the name, where mergerfs may present it. The next whole pass sends it to the trash, `overwritten`: at the rescan at the latest. No byte is lost. The candidates: (a) **"next pass at once"**, recommended, as for flaw 152; (b) a limit.
+Found by the same scenarios (seed 848189); the same in `v0.1.1`. Through the view, B/h is renamed onto F/g; F/g is edited directly on t1, to another size than what the view saves next, on t2, where the save is then moved directly to B/h, all before a pass. The daemon's passes end with F/g in `conflict`, the version of t1, which the save replaced, still at the name, where mergerfs may present it. The next whole pass sends it to the trash, `overwritten`: at the rescan at the latest. No byte is lost. The candidates: (a) **"next pass at once"**, recommended, as for flaw 152; (b) a limit.
 
 ### Flaw 223, 2026-12-27: a file saved through the view stays in one copy until the next whole pass, open
 
