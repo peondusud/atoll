@@ -6,7 +6,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 Run 52100566123, on `44e1fe46`, failed in sixteen jobs, and showed no fault of Atoll:
 - **`jobs`**, ten of its parts: the tests they ran took more than the 10 minutes `go test` gives by default. `test/ci/mutation.sh` now gives them 90, and gremlins still sets its own limit on each mutant. An eleventh part met a test that failed by chance, mended in `cd830ac6`; the job that sums the parts failed with them.
-- **`view`, `trash`, `ops` and `watch`**: under their floors, by code that came with the last flaws and that only the tests of `jobs` and of the view's writer reached. Twenty tests judge it in its own package: `nameofcopy_test.go`, `purgebacked_test.go`, `nofileat_test.go` and `walkrules_test.go`. Four mutants that change nothing are named in `test/ci/mutation-equivalents.txt`.
+- **`view`, `trash`, `ops` and `watch`**: under their floors, by code that came with the last flaws and that only the tests of `jobs` and of the view's writer reached. Twenty tests judge it in its own package: `nameofcopy_test.go`, `purgebacked_test.go`, `nofileat_test.go` and `walkrules_test.go`. Four mutants that change nothing are named in `test/ci/mutation-equivalents.txt`. Measured again that evening (efficacy, then coverage): `view` 99.34 % and 98.17 %, `trash` 99.88 % and 99.42 %, `ops` 99.95 % and 97.40 %, `watch` 99.56 % and 92.94 %, all above their floors.
 
 ## Flaw 220, 2026-12-27
 
