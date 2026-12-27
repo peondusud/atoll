@@ -2,13 +2,13 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-27, about 00:20 UTC)
+## Where things stand (2026-12-27, about 01:05 UTC)
 
 - **Branches.** `origin/main` is `4f81bdd3`, pull request #47, merged at 21:32 UTC, its CI whole and green since 23:17 UTC: flaws 189 to 193 and two tests that wrote their films in a random order. `beta` adds the fixes of flaws 194 and 195 and of observations 38 and 39, and flaw 193's rule in the TLA+ model, for the next pull request.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md); the maintainer wants no other.
 - **Next**: the whole check of `beta`, a pull request in draft, its CI, the merge once the maintainer says so, `main`'s CI, then the tag `v0.1.2`, to ask for again: the yes of 26 December was for `4f81bdd3` alone, without flaw 194's fix, and only had that fix waited; observation 39's was asked for before the tag too.
 - **What `v0.1.2` mends**: of flaws 109 to 195, all fixed but 177 and 184 (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176, 188 to 190, 192, 194, 195).
-- **Waiting for the maintainer**: lines 379 to 384 of `CONFIRM.md`; later the merge of the next pull request, and the tag.
+- **Waiting for the maintainer**: the merge of the next pull request, once its CI is green, then the tag.
 
 ## Flaws to fix
 

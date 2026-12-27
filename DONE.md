@@ -4,7 +4,7 @@ Finished work, newest first. Each item names its commits; unless it says otherwi
 
 ## Flaws 194 and 195 and observations 38 and 39, 2026-12-26 and 27
 
-The maintainer wanted flaw 194 and observations 38 and 39 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All four are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 384 of `CONFIRM.md` the details chosen alone.
+The maintainer wanted flaw 194 and observations 38 and 39 before `v0.1.2`; flaw 195, found on the way, is a gap in an earlier remedy of theirs. All four are in `v0.1.1` too, with Atoll's own view alone. `conformance/models/README.md` tells each; lines 379 to 384 of `CONFIRM.md` the details chosen alone, confirmed on 27 December.
 
 - **Flaw 194, a film left in a trash alone**: a film renamed through the view, its old name then saved twice, had its late copy sent to the trash by the second save. Had the disk of the rename died before the next pass, the film was in that trash alone, with nothing said. The view now takes that copy to its film's new name instead.
 - **Flaw 195, a film replaced by a file of another name**: a film renamed through the view, its late copy then deleted by hand on another disk, and a new file saved at the old name there: that file took the film's name on every disk, and the film went to the trash. In `main` alone, deleting that file could also send the film to the trash, as the disk had given it the inode of the copy just deleted. Both are mended.
@@ -68,6 +68,10 @@ Three failures in 12,800 new scenarios of the random test, seeds 626400 to 63919
 ## The .md files gone over, 2026-12-26
 
 Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1. `CLAUDE.md` is mended in five places on the maintainer's word (about 00:05 UTC): no comment in new code, the files of both releases never written again, the 22 models, the four weekly workflows, and the loop-device tests driven through the binary alone.
+
+## The maintainer's answers of 2026-12-27
+
+- **About 01:00 UTC**, the register's lines 379 to 384 confirmed in a block (`git show 2c3a1daf:CONFIRM.md`), the question telling each.
 
 ## The maintainer's answers of 2026-12-26
 
