@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/fsx"
@@ -51,13 +52,24 @@ func TestThePassesComeToRestWhateverTheUserDid(t *testing.T) {
 	}
 	for _, seed := range seeds {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
-			u := &user{t: t, r: rand.New(rand.NewPCG(uint64(seed), 0)), sure: true} //nolint:gosec // scenarios, not secrets
-			u.play(seed)
-			if len(u.wrong) > 0 {
-				t.Errorf("seed %d: %s\n%s", seed, strings.Join(u.wrong, "; "), u.log.String())
+			u := played(t, seed, false)
+			if len(u.wrong) == 0 {
+				return
 			}
+			again := "passes, so its bench's clock alone may be at fault"
+			if slow := played(t, seed, true); len(slow.wrong) > 0 {
+				again = "fails too: " + strings.Join(slow.wrong, "; ")
+			}
+			t.Errorf("seed %d: %s\nplayed on the kernel's clock, it %s\n%s", seed, strings.Join(u.wrong, "; "), again, u.log.String())
 		})
 	}
+}
+
+func played(t *testing.T, seed int, kernelClock bool) *user {
+	t.Helper()
+	u := &user{t: t, r: rand.New(rand.NewPCG(uint64(seed), 0)), sure: true, kernelClock: kernelClock} //nolint:gosec // scenarios, not secrets
+	u.play(seed)
+	return u
 }
 
 func settleEnv(name string, def int) int {
@@ -99,6 +111,8 @@ type user struct {
 	away   string // a disk unplugged for now
 	lost   string // a disk failed or taken out of the pool
 	texts  int
+
+	kernelClock bool
 }
 
 func (u *user) say(format string, args ...any) { fmt.Fprintf(&u.log, format+"\n", args...) }
@@ -115,8 +129,11 @@ func (u *user) play(seed int) {
 	// One scenario in two goes through the view alone, and one in three loses a disk for good.
 	viewOnly, loses := seed%2 == 0, seed%3 == 0
 	u.rules = fmt.Sprintf("[defaults]\nsettle = \"0s\"\nreplicas = %d\n[deletes]\ndirect = %q\n", replicas, direct)
+	if u.kernelClock {
+		u.rules += "debounce = \"1s\"\n"
+	}
 	u.b = newBenchWith(u.t, u.rules, settleDisks...)
-	u.b.trace = &u.log
+	u.b.trace, u.b.kernelClock = &u.log, u.kernelClock
 	u.say("direct %s, replicas %d, view alone %v", direct, replicas, viewOnly)
 	u.fill()
 	u.passes(2)
@@ -192,6 +209,10 @@ func (u *user) fill() {
 }
 
 func (u *user) later() {
+	if u.kernelClock {
+		u.b.waitUntil(u.b.now + (1050 * time.Millisecond).Nanoseconds())
+		return
+	}
 	u.b.realClock()
 	u.b.now += settleNS + 60_000_000_000
 }
@@ -557,9 +578,20 @@ func (b *bench) asTheDaemon(t *testing.T) []*Outcome {
 		for _, id := range slices.Concat(out.WaitDisks, out.Whole) {
 			scope[id] = Whole
 		}
+		if b.kernelClock {
+			b.waitUntil(out.NextDue.Int64 + 1)
+			continue
+		}
 		b.now = max(b.now, out.NextDue.Int64) + 1
 	}
 	return list
+}
+
+func (b *bench) waitUntil(at int64) {
+	if wait := time.Duration(at - max(b.now, time.Now().UnixNano())); wait > 0 {
+		time.Sleep(wait)
+	}
+	b.now = max(b.now+1, at, time.Now().UnixNano())
 }
 
 // quiet says what a pass that should have nothing to do decided or did: a file held from a name another has is told at

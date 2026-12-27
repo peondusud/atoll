@@ -61,6 +61,8 @@ type bench struct {
 	types  map[string]string
 	points []string
 	now    int64
+
+	kernelClock bool
 	// base is the configuration's text up to the tables a test adds after the disks.
 	base string
 }

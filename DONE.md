@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The random test's false alarm, 2026-12-27
+
+Seed 787037, the one failure of 12,800 random scenarios of the passes, showed no flaw: the clock of the test's bench runs minutes ahead of the kernel's, so a copy a pass made seemed older than an operation of the view journaled before it, and went to the trash at each pass, to be made again. A seed that fails is now played a second time on the kernel's clock, each wait a real one, about ten seconds in all, and the failure says what that second play gives. Seed 787037 then passes, and says that the bench's clock alone may be at fault; seed 776699, on the code before flaw 220's fix, fails both times. A failure stays a failure either way: a person judges it.
+
 ## The weekly mutation run, 2026-12-27
 
 Run 52100566123, on `44e1fe46`, failed in sixteen jobs, and showed no fault of Atoll:
