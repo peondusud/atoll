@@ -2,6 +2,15 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 211 to 213, 2026-12-27
+
+Three more, found by some 6,900 random sequences with a disk unplugged or lost, corrected without asking: gaps in a rule already written, with acts through Atoll's own view and the disk that took them lost before a pass. No byte was lost. `conformance/models/README.md` tells them; line 395 of `CONFIRM.md` the details chosen alone, to confirm.
+
+- **Flaw 211, in `v0.1.1` too**: a film renamed twice in a row, a new film then saved at the middle name, stayed at its first name on the other disks, and came back there though deleted since.
+- **Flaw 212, a regression never released**: a film replaced came back in `conflict` with a new one saved at its name.
+- **Flaw 213, a regression never released**: two operations of the view stayed open for a day.
+- **Tests**: `internal/jobs/viewchainlost_test.go`, and the scenarios `view-renames-in-a-row-then-name-made-again-then-disk-lost.json`, `view-renames-in-a-row-then-deleted-then-disk-lost.json` and `view-replaced-film-then-its-replacement-saved-on-a-disk-lost.json`.
+
 ## Flaws 207 to 210, 2026-12-27
 
 Four more, found by 12,800 random scenarios and 12,200 random sequences, corrected without asking: gaps in rules or remedies already written. No byte was lost. `conformance/models/README.md` tells them; line 394 of `CONFIRM.md` the details chosen alone, to confirm.

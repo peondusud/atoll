@@ -1541,20 +1541,25 @@ func (p *pass) markSentOn(ctx context.Context, f *catalog.FileRow) error {
 	if len(disks) == 0 {
 		return nil
 	}
-	holder, err := catalog.FileAt(ctx, p.db, name)
-	if err != nil {
-		return fmt.Errorf("catalog: %w", err)
-	}
-	if holder != nil {
-		v := p.deletedByView(name)
-		if v == nil || v.Kind == catalog.ViewReplace && !p.replacedFile(v, holder.ID, holder.Path) {
-			return nil
-		}
+	if freed, err := p.freedByView(ctx, name, f.ID); err != nil || !freed {
+		return err
 	}
 	for _, disk := range disks {
 		p.sentOn[broughtKey{f.ID, disk}] = name
 	}
 	return nil
+}
+
+func (p *pass) freedByView(ctx context.Context, name string, id int64) (bool, error) {
+	holder, err := catalog.FileAt(ctx, p.db, name)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if holder == nil || holder.ID == id {
+		return true, nil
+	}
+	v := p.deletedByView(name)
+	return v != nil && (v.Kind != catalog.ViewReplace || p.replacedFile(v, holder.ID, holder.Path)), nil
 }
 
 func (p *pass) placeLeaving(ctx context.Context) error {

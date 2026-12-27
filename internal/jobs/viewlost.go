@@ -37,9 +37,7 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		if err != nil {
 			return nil, err
 		}
-		held := file != nil && slices.ContainsFunc(file.Copies, func(c catalog.CopyRow) bool {
-			return !takenOut(c.Disk) && c.State != string(solver.CopyPending)
-		})
+		held := heldBeside(file, "", takenOut)
 		stays, deleted := sinceReplaced(open, v)
 		if out == nil {
 			out = map[int64]replacement{}
@@ -59,11 +57,31 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
-		if swept {
+		if !swept {
+			continue
+		}
+		file, err := movedBy(ctx, db, open, v)
+		if err != nil {
+			return nil, err
+		}
+		if !leftSince(open, v) || !heldBeside(file, v.Disk, takenOut) {
 			out[v.ID] = replacement{lost: true}
 		}
 	}
 	return out, nil
+}
+
+func heldBeside(file *catalog.FileRow, disk string, takenOut func(disk string) bool) bool {
+	return file != nil && slices.ContainsFunc(file.Copies, func(c catalog.CopyRow) bool {
+		return c.Disk != disk && !takenOut(c.Disk) && c.State != string(solver.CopyPending)
+	})
+}
+
+func leftSince(open []catalog.ViewOp, v *catalog.ViewOp) bool {
+	return slices.ContainsFunc(open, func(w catalog.ViewOp) bool {
+		_, left := carriedBy(&w, v.Path2, "")
+		return left && w.ID > v.ID && !w.Folder && w.State == catalog.OpDone
+	})
 }
 
 func replacedByLost(open []catalog.ViewOp, v *catalog.ViewOp, left map[int64]replacement) bool {

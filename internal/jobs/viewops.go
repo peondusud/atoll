@@ -1126,11 +1126,14 @@ func broughtAfter(ops []catalog.ViewOp, v *catalog.ViewOp, disk, place, key, act
 }
 
 func (p *pass) movedAnother(v *catalog.ViewOp, fileID int64, key string) bool {
-	if key == "" || v.FileKey == "" || key == v.FileKey {
+	if v.FileKey == "" || key == v.FileKey {
 		return false
 	}
 	if id, ok := p.keyFiles[v.Disk+"\x00"+v.FileKey]; ok {
 		return id != fileID
+	}
+	if key == "" {
+		return false
 	}
 	at, owner := "", int64(0)
 	for i := range p.viewOps {
@@ -1901,7 +1904,11 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if trashed || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
+		onward, err := p.carriedOnward(ctx, &open[i])
+		if err != nil {
+			return err
+		}
+		if trashed || onward || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 	}
@@ -2724,6 +2731,40 @@ type viewNames struct {
 	folder bool
 	path   string
 	path2  string
+}
+
+func (p *pass) carriedOnward(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	if v.State != catalog.OpDone || v.Folder || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace || !p.takenOut(v.Disk) {
+		return false, nil
+	}
+	at, err := catalog.CopiesPlacedAt(ctx, p.db, v.Disk, v.Path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for _, k := range at {
+		if k.FileKey.String != v.FileKey {
+			continue
+		}
+		f, err := catalog.FileByID(ctx, p.db, k.FileID)
+		if err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+		i := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == v.Disk })
+		if i < 0 {
+			continue
+		}
+		s := p.carriedOut(f, &f.Copies[i])
+		if s == nil || s.Verdict == solver.VerdictMoved && s.Target == v.Path2 {
+			continue
+		}
+		if s.Verdict == solver.VerdictGone {
+			return true, nil
+		}
+		if freed, err := p.freedByView(ctx, s.Target, f.ID); err != nil || freed {
+			return freed, err
+		}
+	}
+	return false, nil
 }
 
 func (p *pass) carriedUnread(v *catalog.ViewOp) bool {
