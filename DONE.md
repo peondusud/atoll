@@ -49,6 +49,10 @@ Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more seq
 - **Flaw 206, an older version shown for a moment**: a film saved twice at the same size, then renamed, was presented in its first save until the next pass, and a deletion made then left the second one.
 - **Tests**: `internal/jobs/viewsavedgone_test.go`, two more forms in `internal/view/taken_test.go`, and the scenario `view-save-renamed-twice-then-deleted.json`.
 
+## Flaw 219, 2026-12-27
+
+A file open to write as Atoll's own view stopped stayed held in the view's journal until the view started again, for good if it never did: the SSD cache then never moved it. In `v0.1.1` too; nothing lost. Corrected without asking, as `specs.md` §21.2 already said that a stopped view holds nothing: `conformance/models/README.md`, and `TestTheViewLetsGoOfWhatItHeldOnceItIsServedNoMore`. It also made a scenario fail one time in about 200. Line 401 of `CONFIRM.md`, to confirm.
+
 ## Flaw 204, 2026-12-27
 
 A film replaced by a better version, then renamed, had one copy too many made; replaced or changed once more, it ended in `conflict`; deleted through Atoll's own view, it came back on every disk. In `v0.1.1` too, with mergerfs as with Atoll's own view, and with everyday acts: a download manager that upgrades a film, then renames it. Nothing was lost.

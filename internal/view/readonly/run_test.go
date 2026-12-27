@@ -147,12 +147,16 @@ func (m *awayMachine) Mount(mount string) disks.MountSeen {
 type fakeServed struct {
 	done      chan struct{}
 	unmounted bool
+	ends      bool
 	fail      error
 }
 
 func (f *fakeServed) Done() <-chan struct{} { return f.done }
 func (f *fakeServed) Unmount() error {
 	f.unmounted = true
+	if f.ends {
+		close(f.done)
+	}
 	return f.fail
 }
 
@@ -392,6 +396,53 @@ func TestTheViewThatWritesEndsWhenUnmountedByAnother(t *testing.T) {
 	}
 	if !strings.Contains(b.said(), "the view is mounted, and writes") {
 		t.Errorf("the log:\n%s", b.said())
+	}
+}
+
+func TestTheViewLetsGoOfWhatItHeldOnceItIsServedNoMore(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		byOther bool
+		ends    bool
+		refused bool
+		want    string
+	}{
+		{"stopped", false, true, false, catalog.OpDone},
+		{"detached, a program still at a file", false, false, false, catalog.ViewHeld},
+		{"unmounted by another", true, false, false, catalog.OpDone},
+		{"stopped, the catalog refusing", false, true, true, catalog.ViewHeld},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newRunBench(t)
+			b.o.Writes, b.served.ends = true, c.ends
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			ended := b.start(ctx)
+			exec := func(q string) {
+				if _, err := b.o.DB.ExecContext(t.Context(), q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec("INSERT INTO view_ops(kind, disk_id, lpath, folder, state, at_ns) VALUES ('write', 't2', CAST('Films/a.mkv' AS BLOB), 0, 'open', 1)")
+			if c.refused {
+				exec("CREATE TRIGGER refuse BEFORE UPDATE OF state ON view_ops BEGIN SELECT RAISE(ABORT, 'refused'); END")
+			}
+			if c.byOther {
+				close(b.served.done)
+			} else {
+				stop()
+			}
+			if err := <-ended; errors.Is(err, ErrUnmounted) != c.byOther {
+				t.Errorf("the view ended with %v", err)
+			}
+			var got string
+			if err := b.o.DB.QueryRowContext(t.Context(), "SELECT state FROM view_ops").Scan(&got); err != nil || got != c.want {
+				t.Errorf("what it held is %q, %v; want %q", got, err, c.want)
+			}
+			if said := strings.Contains(b.said(), "let go of at its next start"); said != c.refused {
+				t.Errorf("the log:\n%s", b.said())
+			}
+		})
 	}
 }
 

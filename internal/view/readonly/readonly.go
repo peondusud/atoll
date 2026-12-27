@@ -153,9 +153,11 @@ func Run(ctx context.Context, o Options) error {
 			if err := m.Unmount(); err != nil {
 				return fmt.Errorf("unmount %s: %w", o.Point, err)
 			}
+			letGo(ctx, &o, m, w)
 			o.Log.Info("the view is unmounted", "point", o.Point)
 			return nil
 		case <-m.Done():
+			letGo(ctx, &o, m, w)
 			return fmt.Errorf("%s: %w", o.Point, ErrUnmounted)
 		case <-ticker.C:
 			c.check(ctx)
@@ -166,6 +168,20 @@ func Run(ctx context.Context, o Options) error {
 				}
 			}
 		}
+	}
+}
+
+func letGo(ctx context.Context, o *Options, m served, w *writer.Writer) {
+	if w == nil {
+		return
+	}
+	select {
+	case <-m.Done():
+	default:
+		return
+	}
+	if err := catalog.ReleaseViewOps(context.WithoutCancel(ctx), o.DB); err != nil {
+		o.Log.Warn("what the view held open is let go of at its next start", "error", err)
 	}
 }
 
