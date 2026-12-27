@@ -1221,7 +1221,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		}
 		s := p.verdictOf(f, c)
 		gone := p.goneSince(c, s.Verdict)
-		verdict, due, oldPath := s.Verdict, p.isDue(c), c.OldPath
+		verdict, due, oldPath, key := s.Verdict, p.isDue(c), c.OldPath, p.keyOfCopy(f, c)
 		// One its folder's rename brought to a name another file holds moved there from its file's path (decideBrought).
 		_, sentOn := p.sentOn[broughtKey{f.ID, c.Disk}]
 		if _, brought := p.brought[broughtKey{f.ID, c.Disk}]; brought || sentOn {
@@ -1243,18 +1243,18 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			verdict, due = solver.VerdictUncertain, false
 		}
 		// One behind that the view sent to the trash from its file's path went from there, whatever its row says.
-		if oldPath != nil && verdict == solver.VerdictGone && p.goneFromItsPath(f.ID, f.Path, c.Disk, c.FileKey.String) {
+		if oldPath != nil && verdict == solver.VerdictGone && p.goneFromItsPath(f.ID, f.Path, c.Disk, key) {
 			oldPath = nil
 		}
-		viewGone, throughView := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
-		viewGoneOp := p.viewGoneOp(c.Disk, c.FileKey.String, c.Place(f))
+		viewGone, throughView := p.viewGone(c.Disk, key, c.Place(f))
+		viewGoneOp := p.viewGoneOp(c.Disk, key, c.Place(f))
 		if throughView && p.sentAnother(f, c) {
 			viewGone, throughView, viewGoneOp = 0, false, 0
 		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
-		left := c.FileKey.Valid && p.leftFor[c.Disk+"\x00"+c.FileKey.String]
-		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, c.FileKey.String, s.Target))
-		if left || p.takenSince[c.Disk+"\x00"+c.FileKey.String] {
+		left := key != "" && p.leftFor[c.Disk+"\x00"+key]
+		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, key, s.Target))
+		if left || p.takenSince[c.Disk+"\x00"+key] {
 			// The journal says where it went: no move of it is to be waited for.
 			due = true
 		}
@@ -1264,7 +1264,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
 			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
-			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)),
+			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && (sentOn || p.viewMoved(f, c, s.Target)),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 			DiskLost: p.takenOut(c.Disk),

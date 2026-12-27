@@ -429,8 +429,8 @@ func moveUndecided(file *catalog.ViewFile) bool {
 	return file != nil && slices.ContainsFunc(file.Copies, func(c catalog.ViewCopy) bool { return c.GoneKind == string(solver.VerdictMoved) })
 }
 
-// inSyncOn says whether the catalog holds a file's copy on a disk in sync, where it is, at the size and time a look
-// found there.
+// inSyncOn says whether the catalog holds a file's copy on a disk in sync, where it is, by the inode, the size and the
+// time a look found there.
 func inSyncOn(file *catalog.ViewFile, live *Node) bool {
 	if file == nil {
 		return false
@@ -440,7 +440,7 @@ func inSyncOn(file *catalog.ViewFile, live *Node) bool {
 			continue
 		}
 		return (c.State == string(solver.CopyOK) || c.State == string(solver.CopySurplus)) && c.GoneKind == "" && c.OldPath == "" &&
-			c.Size.Valid && c.Size.Int64 == live.Size && c.MtimeNS.Valid && c.MtimeNS.Int64 == live.MtimeNS
+			c.FileKey == live.FileKey && c.Size.Valid && c.Size.Int64 == live.Size && c.MtimeNS.Valid && c.MtimeNS.Int64 == live.MtimeNS
 	}
 	return false
 }

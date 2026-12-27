@@ -2,6 +2,14 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 205 and 206, 2026-12-27
+
+Two flaws of `v0.1.1`, with Atoll's own view alone, found by some 3,000 more sequences drawn at random and corrected without asking, as `specs.md` §21.2 has the rule for both. `conformance/models/README.md` tells them; line 393 of `CONFIRM.md` the detail chosen alone, to confirm.
+
+- **Flaw 205, a film deleted that comes back**: a film saved, renamed over another, then renamed again or deleted, all through the view and between passes that follow one another at once, kept its version from before the save, at a name its user had left.
+- **Flaw 206, an older version shown for a moment**: a film saved twice at the same size, then renamed, was presented in its first save until the next pass, and a deletion made then left the second one.
+- **Tests**: `internal/jobs/viewsavedgone_test.go`, two more forms in `internal/view/taken_test.go`, and the scenario `view-save-renamed-twice-then-deleted.json`.
+
 ## Flaws 177, 184 and 196 to 203, 2026-12-27
 
 The maintainer wanted flaws 177 and 184, "the last replaces", before `v0.1.2` after all. Playing their remedies on some 21,000 sequences drawn at random found eight more flaws and three regressions of flaw 194's remedy, never pushed. All are mended. `conformance/models/README.md` tells each; lines 385 to 392 of `CONFIRM.md` the details chosen alone, to confirm.

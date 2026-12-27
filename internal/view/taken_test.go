@@ -20,13 +20,16 @@ func TestAFileTakenInWhenItsOriginalMovedToAnotherCopy(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		row   string // the copy on t1, as the catalog holds it
-		size  int64  // what a look finds on t1
+		key   string
+		size  int64 // what a look finds on t1
 		taken bool
 	}{
-		{"in sync on its disk", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", 10, true},
-		{"its row behind what the disk holds", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", 12, false},
-		{"stale on its disk", "(1, 't1', 10, 9, 'user', 300, NULL, 'stale', 420, 1, 2, 1)", 10, false},
-		{"not recorded on its disk", "", 10, false},
+		{"in sync on its disk", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", "7", 10, true},
+		{"its row not read since the view wrote it", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", "", 10, false},
+		{"its row another file's", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", "8", 10, false},
+		{"its row behind what the disk holds", "(1, 't1', 10, 9, 'user', 300, NULL, 'ok', 420, 1, 2, 1)", "7", 12, false},
+		{"stale on its disk", "(1, 't1', 10, 9, 'user', 300, NULL, 'stale', 420, 1, 2, 1)", "7", 10, false},
+		{"not recorded on its disk", "", "7", 10, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -41,6 +44,7 @@ func TestAFileTakenInWhenItsOriginalMovedToAnotherCopy(t *testing.T) {
 				`INSERT INTO copies(file_id, disk_id, size, mtime_ns, created_by, first_seen_ns, btime_ns, state, mode, uid, gid, nlink)
 					VALUES ` + copies,
 				`INSERT INTO entries(lpath, disk_id, kind, mode, mtime_ns, created_by) VALUES (x'46696c6d73', 't1', 'dir', 493, 5, 'user'), (x'46696c6d73', 't2', 'dir', 493, 5, 'user')`,
+				"UPDATE copies SET file_key = NULLIF('" + tc.key + "', '') WHERE disk_id = 't1'",
 			} {
 				if _, err := db.ExecContext(ctx, q); err != nil {
 					t.Fatal(err)
@@ -61,7 +65,7 @@ func TestAFileTakenInWhenItsOriginalMovedToAnotherCopy(t *testing.T) {
 				if disk != "t1" || path != "Films/new.mkv" {
 					return nil, true, nil
 				}
-				return &Node{Kind: NodeFile, Disk: "t1", Size: tc.size, MtimeNS: 9, Mode: 0o644, Nlink: 1}, true, nil
+				return &Node{Kind: NodeFile, Disk: "t1", Size: tc.size, MtimeNS: 9, Mode: 0o644, Nlink: 1, FileKey: "7"}, true, nil
 			}
 			taken, err := TakenIn(ctx, db, open, true, false, look, nil, nil)
 			if err != nil {

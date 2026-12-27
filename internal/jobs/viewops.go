@@ -1744,12 +1744,37 @@ func (p *pass) viewGoneOp(disk, fileKey, place string) int64 {
 // another tree than the disks held for good (conformance/models/README.md, flaw 75, the maintainer's remedy of
 // 2026-12-11, "the name too").
 func (p *pass) wentThroughView(f *catalog.FileRow, c *catalog.CopyRow) bool {
-	_, went := p.viewGone(c.Disk, c.FileKey.String, c.Place(f))
+	_, went := p.viewGone(c.Disk, p.keyOfCopy(f, c), c.Place(f))
 	return went && !p.sentAnother(f, c)
 }
 
+func (p *pass) keyOfCopy(f *catalog.FileRow, c *catalog.CopyRow) string {
+	if c.FileKey.Valid || c.State == string(solver.CopyPending) {
+		return c.FileKey.String
+	}
+	key, place := "", c.Place(f)
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.AtNS > c.FirstSeenNS && key != "" {
+			break
+		}
+		if v.State != catalog.OpDone || v.Disk != c.Disk || v.Folder {
+			continue
+		}
+		moves := v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace
+		switch {
+		case moves && v.Path2 == place:
+			key = v.FileKey
+		case (moves || v.Kind == catalog.ViewUnlink) && v.Path == place:
+			key = ""
+		}
+	}
+	return key
+}
+
 func (p *pass) sentAnother(f *catalog.FileRow, c *catalog.CopyRow) bool {
-	key, name := c.Disk+"\x00"+c.FileKey.String, c.Disk+"\x00"+c.Place(f)
+	inode := p.keyOfCopy(f, c)
+	key, name := c.Disk+"\x00"+inode, c.Disk+"\x00"+c.Place(f)
 	if p.wentVersion[key] || p.wentVersion[name] {
 		return false
 	}
@@ -1761,7 +1786,7 @@ func (p *pass) sentAnother(f *catalog.FileRow, c *catalog.CopyRow) bool {
 		if sent == "" || v.TrashDisk() != c.Disk {
 			continue
 		}
-		keyed := c.FileKey.Valid && sent == c.FileKey.String
+		keyed := sent == inode
 		named := v.State == catalog.OpDone && v.Path2OrPath() == c.Place(f)
 		if keyed && !reused && !p.movedThere(&v, f, c) || named && (c.OldPath != nil || p.presentedWhen(f.Path, v.ID) == f.Path) {
 			return false
