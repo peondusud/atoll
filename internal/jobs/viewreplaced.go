@@ -277,7 +277,7 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 		}
 		op := Operation{Disk: l.disk, Kind: KindTrash, Path: l.name, Reason: catalog.ReasonOverwritten, Outcome: OutcomeToTrash}
 		if p.apply {
-			if op.Outcome, err = p.sendVersion(ctx, l.disk, l.name, st); err != nil {
+			if op.Outcome, err = p.sendKnownVersion(ctx, l, st); err != nil {
 				return false, err
 			}
 		} else if !p.session.Writable(l.disk) {
@@ -388,6 +388,23 @@ func (p *pass) sendVersion(ctx context.Context, disk, name string, st *fsx.Stat)
 	outcome, err := p.session.Send(ctx, &catalog.FileRow{Path: name}, c, catalog.ReasonOverwritten)
 	if err != nil {
 		return "", fmt.Errorf("%w", err)
+	}
+	return outcome, nil
+}
+
+func (p *pass) sendKnownVersion(ctx context.Context, l *viewVersion, st *fsx.Stat) (string, error) {
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, l.disk, []string{strconv.FormatUint(st.Ino, 10)})
+	if err != nil {
+		return "", fmt.Errorf("catalog: %w", err)
+	}
+	outcome, err := p.sendVersion(ctx, l.disk, l.name, st)
+	if err != nil || outcome != trash.OutcomeTrashed {
+		return outcome, err
+	}
+	for i := range known {
+		if err := catalog.EndConflictOfOneVersion(ctx, p.db, p.now, known[i].FileID); err != nil {
+			return "", fmt.Errorf("catalog: %w", err)
+		}
 	}
 	return outcome, nil
 }

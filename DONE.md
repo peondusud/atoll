@@ -2,6 +2,16 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaws 221 to 224, 2026-12-28
+
+Four flaws of `v0.1.1` too, none losing a byte, found by random scenarios of the passes and mended before `v0.1.2`, the first three on the maintainer's word of 28 December, at about 00:05 UTC, the remedies those proposed:
+- **221**: a folder renamed through the view, which a disk missed and whose maker was lost before a pass, was split in two, some of its films back at the old name. The rename stands, and the replicas a film lacks are made at once.
+- **222**: the version a save through the view had replaced stayed at its name, the film in `conflict`, until the next whole pass. The next pass comes at once, the version goes to the trash, the conflict ends and the save has its replica.
+- **223**: a film saved through the view stayed in one copy until the next whole pass.
+- **224**, corrected without asking: a film saved at a name that another film takes in the same pass waited, with no replica, for the next whole pass.
+
+`conformance/models/README.md`, the model `ViewNames.tla` updated for the first; `internal/jobs/viewfoldersplit_test.go` and `view-version-replaced-goes-at-once.json`. Lines 405 and 406 of `CONFIRM.md`, to confirm.
+
 ## Observation 42, 2026-12-27
 
 `specs.md` §15.12 told the limit of observation 25 too narrowly, a film left waiting for a name held by a file in `conflict`: one direct move on each disk is enough where two of the films are changed besides, not two on one disk alone. The text says so, and what ends it: the conflict resolved, the film goes on and joins the name in `conflict`, for a second resolution. `TestAFilmWaitingForTheNameOfAFileInConflictGoesOnOnceItIsResolved` plays it, each version kept in turn. No rule of the program changes (line 404 of `CONFIRM.md`).

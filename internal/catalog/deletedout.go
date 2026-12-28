@@ -98,3 +98,18 @@ func ForgetSentByView(ctx context.Context, db *sql.DB, fileID int64, disk, fileK
 	})
 	return forgot, err
 }
+
+func EndConflictOfOneVersion(ctx context.Context, db *sql.DB, nowNS, fileID int64) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		var sizes, verified int64
+		err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT c.size), count(c.verified_ns) FROM copies c JOIN files f ON f.id = c.file_id
+			WHERE c.file_id = ? AND (f.state = 'conflict' OR f.conflict_held)`, fileID).Scan(&sizes, &verified)
+		if err != nil {
+			return fmt.Errorf("copies: %w", err)
+		}
+		if sizes != 1 {
+			return nil
+		}
+		return applyFile(ctx, tx, nowNS, &FileChange{ID: fileID, DropHash: verified == 0, ClearConflict: true})
+	})
+}
