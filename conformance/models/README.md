@@ -1530,6 +1530,12 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
+### Observation 47, 2026-12-28: with no replica, a film moved onto a name whose file has only a copy behind left waits for good, open
+
+Found by the random test of the passes, seed 1261365, one of 12,800; on `main` too. No byte is lost, and mergerfs shows every file. With `replicas = 0`, film `f` is at F/g on t1, film `a` at A/h on t1, t2 and t3, film `b` at B/g on t2. A user moves, directly, `b` to F/g on t2, `a` to F/g on t3 and `f` to A/h on t1. Two passes give `a` the name F/g and `f` the name A/h; t2's copy of `a`, still at A/h, waits for F/g, which `b` holds there. t3 is then taken out of the pool: the only copy of `a` left is the one behind, so `a` gives no way to `b` (§15.12, "At a name a file holds"), and its rename finds the name taken, at every pass. The view presents neither `b` nor t2's copy of `a`, nor what is saved through it at B/g since. With one replica or more, the copy that a pass makes of `a` at F/g elsewhere lets `b` join it, in `conflict`.
+
+A remedy to put to the maintainer: as for a new file at that name (flaw 167), a file whose only copies left are behind takes its old name back, and the one moved there is a file of its own.
+
 ### Flaw 231, 2026-12-28: a copy edited on a disk away, its file decided deleted meanwhile, waits for the next whole pass, fixed
 
 Found by the random test of the passes, seed 1076617, one of 51,200, first told as an end that is right but late; not played on `v0.1.1`. No byte is lost. A film is on three disks. The view renames its folder, which t2 misses, then saves the film at its new name, on t3, and a user edits t1's copy there directly. A pass decides the film deleted, the save standing at its name as another file, t1 unplugged. Back, t1's copy is found edited by the job that was to send it to the trash, which leaves it, `changed`: nothing asked for another pass, so the edit, neither decided nor copied, waited for the next whole pass, the rescan's at worst.
