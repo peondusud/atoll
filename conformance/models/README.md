@@ -1530,6 +1530,14 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
+### Flaw 231, 2026-12-28: a copy edited on a disk away, its file decided deleted meanwhile, waits for the next whole pass, fixed
+
+Found by the random test of the passes, seed 1076617, one of 51,200, first told as an end that is right but late; not played on `v0.1.1`. No byte is lost. A film is on three disks. The view renames its folder, which t2 misses, then saves the film at its new name, on t3, and a user edits t1's copy there directly. A pass decides the film deleted, the save standing at its name as another file, t1 unplugged. Back, t1's copy is found edited by the job that was to send it to the trash, which leaves it, `changed`: nothing asked for another pass, so the edit, neither decided nor copied, waited for the next whole pass, the rescan's at worst.
+
+A pass whose job of a deletion ends so asks for the next one at once, as §15.12 says of what another pass may give: the edit then joins the save in `conflict`, both kept.
+
+Corrected without asking, as a gap in a rule already written (`CONFIRM.md`, line 414). `internal/jobs/deletionedited_test.go`; no step of a scenario makes one disk miss a rename of the view between two others. The models are confirmed unchanged: a pass of theirs may follow any other at once.
+
 ### The text of §9, §15.4, §15.10, §15.12 and §21.2, 2026-12-28
 
 These sections were cut into points, and the history in their sentences, who decided a clause, when, and what happened before, went to `docs/specs-history.md`, as numbered notes, but for §9, whose history stays in place. No word of a rule changed: with the notes put back in their places and the titles of the points left out, the text is the one before, a script checked. The models that cite them are confirmed unchanged.

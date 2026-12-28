@@ -172,6 +172,7 @@
 100. Before, its rename found that copy there, `path-taken`, at each pass, and the copy waited for the rename, for good
 101. Before, such a file waited for the next event there, or for the rescan: the other copies of a file that took another's name kept their old name, and those of a file edited then renamed before a pass kept the version before the edit, said `ok`
 102. Before, nothing brought that pass: the replicas waited for the next one, whatever its reason, up to the rescan
+103. 2026-12-28, flaw 231 of `conformance/models/README.md`: before, a copy edited on a disk away, its file decided deleted meanwhile, kept its edit in one copy until the next whole pass
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

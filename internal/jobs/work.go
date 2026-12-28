@@ -1393,6 +1393,9 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		if err := catalog.DropJob(ctx, p.db, job.ID); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
+		if job.Reason == reasonDeleted {
+			p.asksNext()
+		}
 	}
 	p.record(Operation{Disk: d.ID, Kind: KindTrash, Path: c.Place(f), Reason: job.Reason, Outcome: outcome})
 	p.gaveToAWait(job.FileID, outcome)
