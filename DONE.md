@@ -70,7 +70,7 @@ Each on 200,000 files a disk, in qemu without KVM, held to the 200 MB (190.7 MiB
 
 ## Flaws
 
-A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 225 are fixed on `main`, 226 to 230 on `beta`.
+A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 230 are fixed on `main`, and flaw 233 on `beta`.
 
 | Flaws | When, 2026 | Found by, and about |
 |---|---|---|
@@ -88,6 +88,7 @@ A flaw is a case where the program, or the rule it follows, does what it must no
 | 178 to 225 | 26 to 28 December | the same, with sequences played one by one: names taken again after a rename, files open in the view, disks lost after a rename |
 | 226 to 230 | 28 December | the same: a film deleted then saved again, a save whose disk is lost, and edits and moves made directly on a disk beside what the view did |
 | 231, 232 | 28 December | a copy edited on a disk away, its file decided deleted meanwhile, taken in at the next pass, at once; a name the view hid behind a rename undone |
+| 233 | 28 December | a save copied to a disk lost within the 30 seconds after, which went to the trash of the other disks as deleted |
 
 ## Decisions in force
 
@@ -133,7 +134,7 @@ An ext4 without a journal is refused at `disk add`, and `readonly` when found la
 
 Each line holds the titles of one day, as `git show 09ec08a1:DONE.md` has them, without their date nor what follows it.
 
-- **2026-12-28** — Flaw 232 · Flaw 231 · The four longest sections of rules of `specs.md` made readable, their history apart · The name of a symbolic link on a disk away is refused · What waits for a disk `failed` leaves the report of a pass · The notifications on a claimed Plex · Reserved names measured on Windows 11 · The register emptied, lines 404 to 412 · Flaw 230 · DONE.md made short · Flaws 228 and 229 · Flaw 227 · Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
+- **2026-12-28** — Flaw 233 · Flaw 232 · Flaw 231 · The four longest sections of rules of `specs.md` made readable, their history apart · The name of a symbolic link on a disk away is refused · What waits for a disk `failed` leaves the report of a pass · The notifications on a claimed Plex · Reserved names measured on Windows 11 · The register emptied, lines 404 to 412 · Flaw 230 · DONE.md made short · Flaws 228 and 229 · Flaw 227 · Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
 - **2026-12-27** — Observation 42 · The random test's false alarm · The weekly mutation run · Flaw 220 · Six tests that failed by chance · Flaw 218 · Flaw 217 · Flaw 216 · Flaw 215 · Flaw 214 · Flaws 211 to 213 · Flaws 207 to 210 · Flaws 205 and 206 · Flaw 219 · Flaw 204 · Flaws 177, 184 and 196 to 203 · The maintainer's answers of 2026-12-27
 - **2026-12-26** — Flaws 194 and 195 and observations 38 and 39 · Flaw 193 · Flaws 189 to 192 · Flaws 178 to 183 and 185 to 188 · The soak of 8 hours before `v0.1.2` · The .md files gone over · The maintainer's answers of 2026-12-26
 - **2026-12-25** — The view's deletion in the TLA+ model · The maintainer's answers of 2026-12-25 · Flaw 176, and a save that waited for a film lost with its disk · A film renamed over another below a folder made again · A film deleted below a folder a disk still had to rename · Flaws 174 and 175 · Three gaps around a save through the view · A film saved again where another only passed · The mutants of `cmd/atoll` · A first pass ten times slower, found by the soak

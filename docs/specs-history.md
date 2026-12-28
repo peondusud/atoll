@@ -376,3 +376,4 @@
 198. Before, no row said that the file had that version there, and the file came back in its version before, from its copies on the other disks, at the name its user had taken it from ("Saved over something else, then deleted" in `conformance/models/README.md`)
 199. Before, the versions made a `conflict`, the view's operations there left open until the user resolved it, and a deletion through the view brought back the version before the last
 200. 2026-12-28, flaw 232 of `conformance/models/README.md`: before, such an operation waited for a name that the one undone still gave from a disk that no longer held it, and that one waited for it, so that the view hid what the other disks held there until the net let go of both, a day later
+201. 2026-12-28, flaw 233 of `conformance/models/README.md`, never released: before, the disk lost just after, the save went to the trash of every other disk as deleted

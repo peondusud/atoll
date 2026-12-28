@@ -1530,6 +1530,14 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
+### Flaw 233, 2026-12-28: a file saved through the view goes to the trash of every disk once a disk it was copied to is lost, fixed
+
+Found by the random test of the passes, seed 1296150, one of 19,200 on the fixes of flaws 231 and 232; on `main` too, not in `v0.1.1`: a regression never released. Three disks hold a show and a film. Through the view, the show is deleted, then the film is renamed to its name, on t1, then a file is saved there, on t2. A pass sends the versions before to the trash and copies the save to t1 and t3. Then t1 is declared `failed`, or taken out of the pool, within `deletes.debounce`, 30 s by default, of that pass, and a pass looks before that time ends. The operations of the view are not taken in yet, as the deletion of the film replaced waits for its time. On a disk never read again, a pass reads as gone the copy at the name of the version a later save replaced ("the last replaces", flaw 180): it took the replica of the save for that version. When the next pass comes only once both times are over, as after a long pass or with the daemon stopped, it decides the save deleted, and sends it to the trash of t2 and t3. The save is then in the trash alone, for as long as it is kept, and on the disk lost.
+
+A copy at that name with another inode than the version replaced, changed since the save, came after it, and is not gone (`changedAfter`, in `carriedOut`).
+
+Corrected without asking, as a regression never released (`CONFIRM.md`). `internal/jobs/viewsavecopiedlost_test.go`, four forms that all fail before; `view-saved-then-copied-to-a-disk-lost.json`. The seed itself still fails, on the bench's clock alone, which dates the view's operations after the files the kernel dates: played on the kernel's clock, it passes. The models are confirmed unchanged: `ViewNames.tla` has neither the replicas a pass makes nor the time a deletion waits.
+
 ### Observation 47, 2026-12-28: with no replica, a film moved onto a name whose file has only a copy behind left waits for good, open
 
 Found by the random test of the passes, seed 1261365, one of 12,800; on `main` too. No byte is lost, and mergerfs shows every file. With `replicas = 0`, film `f` is at F/g on t1, film `a` at A/h on t1, t2 and t3, film `b` at B/g on t2. A user moves, directly, `b` to F/g on t2, `a` to F/g on t3 and `f` to A/h on t1. Two passes give `a` the name F/g and `f` the name A/h; t2's copy of `a`, still at A/h, waits for F/g, which `b` holds there. t3 is then taken out of the pool: the only copy of `a` left is the one behind, so `a` gives no way to `b` (§15.12, "At a name a file holds"), and its rename finds the name taken, at every pass. The view presents neither `b` nor t2's copy of `a`, nor what is saved through it at B/g since. With one replica or more, the copy that a pass makes of `a` at F/g elsewhere lets `b` join it, in `conflict`.
@@ -1542,7 +1550,7 @@ Found by the random test of the passes, seed 1076617, one of 51,200, first told 
 
 A pass whose job of a deletion ends so asks for the next one at once, as §15.12 says of what another pass may give, unless the time that copy waits for brings one already, as when its user renamed it: the edit then joins the save in `conflict`, both kept.
 
-Corrected without asking, as a gap in a rule already written (`CONFIRM.md`, line 414). `internal/jobs/deletionedited_test.go`; no step of a scenario makes one disk miss a rename of the view between two others. The models are confirmed unchanged: a pass of theirs may follow any other at once.
+Corrected without asking, as a gap in a rule already written (`CONFIRM.md`, line 415). `internal/jobs/deletionedited_test.go`; no step of a scenario makes one disk miss a rename of the view between two others. The models are confirmed unchanged: a pass of theirs may follow any other at once.
 
 ### The text of §9, §15.4, §15.10, §15.12 and §21.2, 2026-12-28
 
