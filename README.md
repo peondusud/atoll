@@ -71,6 +71,8 @@ Installing either changes nothing on its own: no unit is enabled or started, and
 
 ### Setting up a pool
 
+[docs/first-try.md](docs/first-try.md) goes through a first try step by step, on two NTFS disks of a Windows PC started on Debian from a USB stick.
+
 1. `sudo atoll init --pool-id <id> --view-mount <path>` writes `/etc/atoll/atoll.toml` and the catalog.
 2. `sudo atoll disk add <mount point>` adds each disk.
 3. `sudo systemctl enable --now atoll` starts the daemon.

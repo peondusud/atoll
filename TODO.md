@@ -13,7 +13,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1227999; 19,200 more run from 1228000; the next start is 1247200.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1247199; the next start is 1247200.
 - **Observations 43 to 46** (`conformance/models/README.md`), to put to the maintainer, each to fix or to write as a limit: a disk lost for good after renames and saves through the view, 37 of 7,784 random sequences; two edits of one film made directly on two disks, 3 of 8,787; a film moved directly onto the temporary name of a save under way, one seed of 51,200; and, with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, one name hidden there for up to a day, 1 of 577.
 - **Two random scenarios that end right, but late**, in the 51,200 above (seeds 1063619 and 1076617): a conflict said only at the next whole pass, and a folder renamed, then renamed back, for nothing. Nothing is lost. To put to the maintainer with them.
 - **A symbolic link on a disk away keeps its name** (the maintainer, 2026-12-27, "refuse"), in the pull request after `v0.1.2`: while the disk that holds a link made through the view is missing, the view answers `EROFS` to what would write at its name, as for a film (flaw 162), until the disk comes back, is `failed` or taken out. `catalog.HeldOnMissing`; tried, the five forms of observation 41 with a link end well. `specs.md` §21.2 to say it, with a test and a scenario.
@@ -48,6 +48,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 Each needs the maintainer, his machine or his go-ahead.
 
+- **A first try on real disks**, on the maintainer's PC started on Debian 13 from a USB stick, two of their NTFS disks in it (the maintainer, 2026-12-28): `docs/first-try.md`, once `v0.1.2` is released. They are to say which two.
 - **A soak** before each release, on its code (the maintainer, 2026-12-18: 24 hours). For `v0.1.2`, 8 hours (2026-12-25), as the one of 24 passed on 25 December, before the fix of the first pass and on the test build (DONE.md).
 - **Plex**: the notifications once the libraries of the maintainer's own server read the merged view (a claimed Plex, in a container, follows them with its token since 2026-12-28); the read-only view (`atoll mount`) at `view.readonly_mount` under it.
 - **openmediavault**: the form of `atoll mergerfs-config --omv` in the plugin itself, in a browser, on real disks, and on openmediavault 7, whose plugin differs (`docs/research/omv-mergerfs.md`).
