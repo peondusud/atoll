@@ -1,6 +1,6 @@
 # To do
 
-Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
+Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
 ## Where things stand (2026-12-28, about 14:25 UTC)
 
@@ -9,9 +9,9 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **The checks of flaws 221 to 224**, all green: lint and the race detector's run on `f5c158ba`, the 828 scenarios on `b636fa39`, the integration tests and 12,800 random scenarios from seed 882400 on `69f8587e`; the program is the same in the three. About 35,700 plays of random sequences of acts through the view, one act of each put at another moment of a pass each time, before their limit of an hour cut them: none ended wrong.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md); the maintainer wants no other.
 - **The checks before it**, on the code of pull request #48: the full check whole and green; 64,000 random scenarios from seeds 792800 and 805600, three of which found flaws 221 to 223; 12,800 from seed 856800, on the fixes of those three, one of which found flaw 224 and two a fault of the first form of flaw 221's fix.
-- **Next**: flaws 228 and 229 fixed on `main` before the tag `v0.1.2`, in a new pull request, with flaws 226 and 227 if the maintainer agrees; then the tag, to ask for once `main`'s CI is green; then what waits for the tag.
+- **Next**: flaws 228 and 229 fixed on `main` before the tag `v0.1.2`, in a new pull request, with flaws 226 and 227 (the maintainer, 2026-12-28, about 14:30 UTC); then the tag, to ask for once `main`'s CI is green; then what waits for the tag.
 - **What `v0.1.2` mends**: of flaws 109 to 225, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176, 188 to 190, 192, 194, 195, 202, 204 to 207, 211, 217 to 219, 221 to 224).
-- **Waiting for the maintainer**: whether flaws 226 and 227 go in the same pull request as flaw 228, before `v0.1.2`; lines 404 to 407 of `CONFIRM.md`; later, the merge, then the tag `v0.1.2`.
+- **Waiting for the maintainer**: lines 404 to 407 of `CONFIRM.md`; later, the merge, then the tag `v0.1.2`.
 
 ## Flaws to fix
 

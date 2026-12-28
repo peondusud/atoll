@@ -5,7 +5,7 @@ The register of what waits for the maintainer's word, in one place (his answer o
 - **Part 1**: the questions and the limits that are his to decide.
 - **Part 2**: the choices made alone while building, to confirm. Each has its alternative. A line marked **[data]** says what becomes of a user's bytes, or which bytes a program is given; a line marked **[contract]** touches what §29.3 names a contract, or what a user sees of the CLI. Those are put to him one by one. The lines with no mark are confirmed in a block.
 
-How it is kept: a choice made alone gets its line here in the commit that makes it, beside its mark in `DONE.md`. When he answers, the line goes, and `DONE.md` records the answer with its date.
+How it is kept: a choice made alone gets its line here in the commit that makes it, which says the reasons. Once answered, the line goes, and the commit that takes it out records the answer with its date. `DONE.md` was compacted on 2026-12-28: the entries of it named below are in `git show 09ec08a1:DONE.md`.
 
 What he decided and is still to build is not here: `TODO.md`, "Decided by the maintainer on 2026-12-10, about 18:45 UTC, to build" and "Decided by the maintainer on 2026-12-09, about 18:30 UTC, to do".
 

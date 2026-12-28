@@ -4,19 +4,19 @@
 
 Atoll adds file-level redundancy to heterogeneous disks (SATA, USB DAS) that hold a media library (Plex, Emby, Jellyfin), without moving existing files.
 
-**Under development and not ready for real data.** The safe core, the complete Linux MVP, Atoll's own view and the disk-sleep features (phases 1a to 2b) are built and released, each release after a soak; what goes beyond the core is experimental, and the tries on real disks are still to come. [ROADMAP.md](ROADMAP.md) says what lies ahead, and [TODO.md](TODO.md) where the work stands.
+**Under development and not ready for real data.** The safe core, the complete Linux MVP, Atoll's own view and the disk-sleep features (phases 1a to 2b) are built and [released](https://github.com/peondusud/atoll/releases), each release after a soak on 200,000 files a disk. What goes beyond the core is experimental, and the tries on real disks are still to come. [ROADMAP.md](ROADMAP.md) says what lies ahead, [TODO.md](TODO.md) where the work stands, and [DONE.md](DONE.md) what is built and how it is verified.
 
 ## How it works
 
 - **Copies.** Each file under a disk's `media/` folder can have 0 to 2 full copies on other disks, at the same relative path and under the same name. Every disk stays a normal folder tree, readable on its own.
 - **The merged view.** A merged view presents each file once, the in-sync copy with the oldest creation time: mergerfs, or Atoll's own FUSE view. Media servers read that view. Atoll's own view can serve them read only beside mergerfs (`atoll mount`): browsing it wakes no disk, and each file reads from its original copy.
 - **Break glass.** Stopping or uninstalling Atoll breaks nothing. Existing paths stay as they were, no disk holds a hidden file, and plain mergerfs, mounted from the line `atoll mergerfs-config` prints, gives the same view.
-- **No data lost.** Atoll never deletes or overwrites the last verified copy of a file. What it replaces goes to a trash on the same disk first. When in doubt, it keeps both versions and reports a conflict.
+- **No data lost.** Atoll never deletes or overwrites the last verified copy of a file. What it replaces goes to a trash on the same disk first. When in doubt, it keeps both versions and reports a conflict, for `atoll conflicts resolve`.
 - **Changes.** A modification, a rename or a deletion made on one disk reaches the other copies, what they lose going to their trash. The mass-deletion and mass-modification guards pause it when too much changes at once, within minutes or over a day, until `atoll guard` answers.
 - **A deletion through mergerfs is final.** mergerfs sends a deletion to every copy at once (`category.action=epall`, specs.md §15.2): every copy goes, none to a trash, and no guard holds it back, as nothing is left to propagate. A deletion made directly on one disk reaches the other copies only through their trash, and Atoll's own view sends the copy it deletes to the trash too.
-- **Checked.** Every copy is verified by a BLAKE3 hash before it takes its place, and the scrub reads the copies again within their time windows. A corrupt copy is repaired from a healthy one, its bytes kept in the trash, and never presented while a healthy copy exists.
+- **Checked.** Every copy is verified by a BLAKE3 hash before it takes its place, and the scrub reads the copies again within their time windows. A corrupt copy is repaired from a healthy one, its bytes kept in the trash. Atoll's own view never presents it while a healthy copy exists; through mergerfs it may show until its repair.
 - **Disks.** A disk is known by its filesystem's identifier. Atoll writes to it only once it has confirmed, in the current session, that the disk is mounted as expected. A disk that is away counts as missing, never as empty. An NTFS volume that Windows left hibernated is only read. After a USB reset, the disk is mounted again through systemd.
-- **The catalog.** The SQLite catalog is a cache that can be rebuilt: the truth is on the disks.
+- **The catalog.** The SQLite catalog is a cache that can be rebuilt: the truth is on the disks. It is backed up each day, and Atoll refuses one older than what its disks hold.
 
 The Go version runs on Linux, amd64 and arm64. A Rust rewrite with the same contracts follows, then Windows.
 
@@ -39,13 +39,15 @@ A release promises the core, used through mergerfs, made very reliable and very 
 |---|---|
 | [specs.md](specs.md) | The specification, and the source of truth |
 | [ROADMAP.md](ROADMAP.md) | What lies ahead: the milestones, and what remains before each |
-| [TODO.md](TODO.md), [DONE.md](DONE.md) | Where the work stands and the open tasks, and finished work with how it was verified |
+| [TODO.md](TODO.md) | Where the work stands, and the open tasks |
+| [DONE.md](DONE.md) | Finished work, in short: releases, what is built and how it is verified, the flaws fixed, the limits accepted |
 | [CONFIRM.md](CONFIRM.md) | The register of what waits for the maintainer's word |
 | [LESSONS.md](LESSONS.md) | What the work taught |
 | [docs/research/](docs/research/) | The measurements behind open design decisions |
 | [docs/threat-model.md](docs/threat-model.md) | The threats to each entry point, what holds them, and the gaps left |
-| [conformance/](conformance/README.md) | Vectors, scenarios and TLA+ models shared by the Go and Rust versions |
-| [api/](api/README.md) | The `--json` schemas of the command line |
+| [conformance/](conformance/README.md) | Vectors, scenarios and [TLA+ models](conformance/models/README.md) shared by the Go and Rust versions |
+| [api/](api/README.md) | The `--json` schemas of the command line, the local API and the metrics |
+| [test/](test/) | The loop-device tests and the qemu guest that runs them, the CI's scripts, the media servers and the collectors |
 | [deploy/](deploy/) | A sample configuration, the systemd units, and the `.deb`'s scripts |
 
 ## Installing a release
@@ -93,6 +95,7 @@ make conformance        # the black-box scenarios against a conformance build
 make test-qemu          # test/loopdev as root in qemu, on two kernels, with only Docker on the host
 make model-check        # the TLA+ models of conformance/models/, checked by TLC, with only Docker
 make model-by-hand      # the instances of those models the CI leaves out, about an hour and a half
+make passes SEEDS=2000  # the random test of the passes, on that many seeds
 make cover              # the coverage of the unit tests and of the scenarios, by package (bin/cover/), and its floor
 make test-qemu-cover    # test-qemu with both builds made with -cover, the counters of each guest into bin/qemu-cover/
 make cover-qemu         # make cover with what test-qemu-cover gathered counted too, in columns of their own
@@ -101,6 +104,7 @@ make mutation           # mutation tests of the pure core (gremlins), and each p
 make test-mediaservers  # the notifications on real Plex, Jellyfin and Emby in containers, with no account
 make test-collectors    # the OTLP export on a real OpenTelemetry Collector, Elastic Agent and Vector in containers
 test/ci/run.sh [REV]    # every check of a commit, with only git and Docker
+make lint               # golangci-lint, and the named equivalents of the mutation tests
 make release-snapshot   # a release as a tag makes one, into dist/, with only Docker: nothing is uploaded
 ```
 
