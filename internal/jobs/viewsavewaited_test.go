@@ -46,3 +46,40 @@ func TestASaveRenamedOntoAnotherFilmIsCopiedOnceItsDiskIsBack(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFilmsStayWhereTheyWereOnceTheDiskOfTheSaveIsLost(t *testing.T) {
+	all := []string{"t1", "t2", "t3"}
+	for _, how := range []string{"failed", "retired"} {
+		for _, direct := range []string{"propagate", "restore"} {
+			t.Run(how+" "+direct, func(t *testing.T) {
+				b := benchOnTheKernelsClock(t, direct, 2, map[string][]string{"A/g.mkv": all, "A/h.mkv": all})
+				if err := b.gatedView().Rename(t.Context(), "A", "B", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				saveThroughView(t, b, "t2", "B/g.mkv", "saved on t2")
+				if err := b.gatedView().Rename(t.Context(), "B/g.mkv", "B/h.mkv", false, viewer); err != nil {
+					t.Fatal(err)
+				}
+				b.gone = map[string]bool{b.dirs["t2"]: true}
+				b.passesLater(3)
+				b.gone = map[string]bool{}
+				b.neverReadAgain(how, "t2")
+				b.passesLater(6)
+				for _, name := range []string{"B/g.mkv", "B/h.mkv"} {
+					want := "film A" + name[1:]
+					for _, id := range []string{"t1", "t3"} {
+						if got := b.readMedia(id, name); got != want {
+							t.Errorf("%s holds %q at %s, want %q", id, got, name, want)
+						}
+					}
+					if n, err := b.treeOf().Lookup(t.Context(), name); err != nil || n == nil {
+						t.Errorf("the view shows nothing at %s: %v", name, err)
+					}
+				}
+				if out := b.pass(); len(out.Decisions)+len(out.Operations) > 0 {
+					t.Errorf("a pass after them does %v %v", out.Decisions, out.Operations)
+				}
+			})
+		}
+	}
+}
