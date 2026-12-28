@@ -56,6 +56,8 @@ func (b *bench) actsOfForm(t *testing.T, acts string) {
 			view(b.gatedView().Unlink(t.Context(), f[1], viewer))
 		case "edit":
 			b.write(f[1], f[2], "edited on "+f[1]+" at "+f[2])
+		case "move":
+			b.rename(f[1], f[2], f[3])
 		case "away":
 			b.gone = map[string]bool{b.dirs[f[1]]: true}
 			for range 2 {

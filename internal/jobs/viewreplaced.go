@@ -511,3 +511,8 @@ func (p *pass) takenElsewhere(disk, fileKey, target string) bool {
 		return l.disk == disk && l.key == fileKey && l.name != target
 	})
 }
+
+func (p *pass) sentByInode(disk, fileKey string) bool {
+	_, sent := p.throughView[disk+"\x00"+fileKey]
+	return sent && fileKey != ""
+}

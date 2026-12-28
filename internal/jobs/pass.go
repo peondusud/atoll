@@ -1270,7 +1270,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := key != "" && p.leftFor[c.Disk+"\x00"+key]
-		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, key, s.Target))
+		throughView = throughView && !left && (verdict != solver.VerdictMoved || p.sentByInode(c.Disk, key) && !p.takenElsewhere(c.Disk, key, s.Target))
 		if left || p.takenSince[c.Disk+"\x00"+key] {
 			// The journal says where it went: no move of it is to be waited for.
 			due = true
