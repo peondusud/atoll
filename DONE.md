@@ -8,7 +8,7 @@ Four flaws of `v0.1.1` too, none losing a byte, found by random scenarios of the
 - **221**: a folder renamed through the view, which a disk missed and whose maker was lost before a pass, was split in two, some of its films back at the old name. The rename stands, and the replicas a film lacks are made at once.
 - **222**: the version a save through the view had replaced stayed at its name, the film in `conflict`, until the next whole pass. The next pass comes at once, the version goes to the trash, the conflict ends and the save has its replica.
 - **223**: a film saved through the view stayed in one copy until the next whole pass.
-- **224**, corrected without asking: a film saved at a name that another film takes in the same pass waited, with no replica, for the next whole pass.
+- **224**, corrected without asking: a film at a name that another film takes in the same pass, saved through the view or made directly, waited, with no replica, for the next whole pass. Three scenarios expected that wait, and now expect the next pass at once.
 
 `conformance/models/README.md`, the model `ViewNames.tla` updated for the first; `internal/jobs/viewfoldersplit_test.go` and `view-version-replaced-goes-at-once.json`. Lines 405 and 406 of `CONFIRM.md`, to confirm.
 
