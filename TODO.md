@@ -59,4 +59,4 @@ Each needs the maintainer, his machine or his go-ahead.
 
 ## Documents
 
-- `specs.md` as a text: §15.12 and §21.2 hold each rule and its history in the same sentences, in paragraphs of up to 31,885 characters; §26 and §27 are logs of measures.
+- `specs.md` as a text: §15.12 and §21.2 now hold their rules alone, cut into points, their history in `docs/specs-history.md`. The same is to do for the other sections of rules, §15.4, §15.10, §15.13, §9 and §16 first, and §26 and §27 are logs of measures.

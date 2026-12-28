@@ -1530,6 +1530,10 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
+### The text of §15.12 and §21.2, 2026-12-28
+
+Both sections were cut into points, and the history in their sentences, who decided a clause, when, and what happened before, went to `docs/specs-history.md`, as numbered notes. No word of a rule changed: with the notes put back in their places and the titles of the points left out, the text is the one before, a script checked. The models that cite them are confirmed unchanged.
+
 ### Flaw 230, 2026-12-28: a film a user moved away reads as the one the view sent to the trash from its name, fixed
 
 Found by the random test of the passes, seed 1194631, one of 51,200 on the fixes of flaws 226 to 229; on `main` too, and `v0.1.1` does not end it right either. No disk is away, and no byte is lost. A film `h` is on three disks, `g` on t1 and t3, and a third film on t2 and t3. On t2, a user moves `h` directly onto the name of `g`. Through the view, the third film is renamed to `h`, on t2, then `h` is saved, on t3. The view sends what t2 holds at `h` to the trash, the third film. Its journal says so by the inode and by the name, "the name too" of flaw 75, and the row of the film `h` on t2 still has that name: the pass read that copy as sent to the trash by the view, though its walk had just found it at `g`. A copy the view sent away is no rival at a name, so the film waited `path-taken` at each pass, for good, past the day after which the view's operations are let go of. Atoll counted three copies of `h`, where the save had one and no replica.
