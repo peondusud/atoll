@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The weekly mutation run, 2026-12-28
+
+Run 52182715340, on `7fe18711`: every package measured whole passes its gate, `view`, `trash`, `ops` and `watch` among them. `jobs` has no score: three of its 14 parts ran past the 5 h 30 a job is given, as `viewops.go`, `pass.go` and the files that came since have grown. Those three are ten now, 21 parts in all, cut where that run's times say, each to take about four hours at most. To run again once `v0.1.2` is out.
+
 ## Flaw 225, 2026-12-28
 
 A regression of 27 December, in `main` and never released, found by one of 25,600 random scenarios on the fixes of flaws 221 to 224, and corrected without asking: a film saved through the view, then renamed directly to the very name the save's temporary file had, went back to its old name once its other copies were gone, and the save waited for the next whole pass in one copy. No byte lost. One condition in `viewPathBy`; `internal/jobs/viewsavename_test.go`, `view-film-renamed-to-its-save-name.json`; line 407 of `CONFIRM.md`, to confirm.
