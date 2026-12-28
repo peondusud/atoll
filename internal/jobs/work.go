@@ -558,6 +558,9 @@ func (p *pass) record(op Operation) {
 		p.waits = true
 	case trash.OutcomeTrashed, trash.OutcomeRenamed, OutcomeReplicated:
 		p.moved = true
+		if op.Kind == KindRename && len(p.viewOps) > 0 {
+			p.renamedTo[op.Disk+"\x00"+op.To] = true
+		}
 	case OutcomeHeld:
 		p.out.Held = true
 	case trash.OutcomeIOError, OutcomeUnavailable:

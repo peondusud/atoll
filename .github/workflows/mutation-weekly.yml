@@ -101,7 +101,8 @@ jobs:
   # -failfast cuts short for one killed, at the times of jobs' tests measured alone with one CPU on a loaded machine,
   # 1,031 s in all without the sweeps; 88.5 hours of tests in all, none of the parts over 7.7, under 2 hours at 4
   # workers, under 4 at 2, besides about 20 minutes of the map of the tests and of gremlins' first run. A file whose
-  # lines move only moves the balance: the ranges cover every line.
+  # lines move only moves the balance: the ranges cover every line. Three of the 14 parts of then ran past the limit on
+  # 2026-12-28 (run 52182715340), the code having grown: they are ten since, at what each file's mutants took in that run.
   jobs-parts:
     name: mutation (jobs, ${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -117,7 +118,8 @@ jobs:
           - { part: "01", files: pass, lines: "1-644" }
           - { part: "02", files: pass, lines: "645-965" }
           - { part: "03", files: pass, lines: "966-1667" }
-          - { part: "04", files: pass, lines: "1668-" }
+          - { part: "04", files: pass, lines: "1668-2400" }
+          - { part: "15", files: pass, lines: "2401-" }
           - { part: "05", files: replicate, lines: "1-726" }
           - { part: "06", files: replicate, lines: "727-" }
           - { part: "07", files: work, lines: "1-692" }
@@ -126,8 +128,14 @@ jobs:
           - { part: "10", files: parallel, lines: "284-" }
           - { part: "11", files: modify, lines: "" }
           - { part: "12", files: passcopies, lines: "" }
-          - { part: "13", files: "scrub|repair|viewops", lines: "" }
-          - { part: "14", files: "!pass|replicate|work|parallel|modify|passcopies|scrub|repair|viewops", lines: "" }
+          - { part: "13", files: "scrub|repair", lines: "" }
+          - { part: "16", files: viewops, lines: "1-900" }
+          - { part: "17", files: viewops, lines: "901-1700" }
+          - { part: "18", files: viewops, lines: "1701-2300" }
+          - { part: "19", files: viewops, lines: "2301-" }
+          - { part: "20", files: "viewoverstale|viewletgo|viewparts", lines: "" }
+          - { part: "21", files: "viewlost|viewreplaced", lines: "" }
+          - { part: "14", files: "!pass|replicate|work|parallel|modify|passcopies|scrub|repair|viewops|viewoverstale|viewletgo|viewparts|viewlost|viewreplaced", lines: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

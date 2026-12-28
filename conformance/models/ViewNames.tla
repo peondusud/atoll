@@ -1140,7 +1140,7 @@ RECURSIVE CarriedOn(_, _, _)
 CarriedOn(d, w, acc) ==
     IF w > MaxView \/ acc.v = "gone" THEN acc
     ELSE LET o == vops[w] IN
-         IF w \in CarriedOps /\ o.k = "mvdir" /\ dstat[d] = "failed" /\ d \in o.h /\ acc.at[1] = o.p[1]
+         IF w \in CarriedOps /\ o.k = "mvdir" /\ (dstat[d] = "failed" \/ (dstat[d] = "out" /\ ~Never(o.d))) /\ d \in o.h /\ acc.at[1] = o.p[1]
          THEN CarriedOn(d, w + 1, [acc EXCEPT !.at = <<o.q[1], acc.at[2]>>, !.v = "moved"])
          ELSE IF w \notin CarriedOps \/ o.k \notin {"rename", "replace", "unlink"} \/ LostOp(w) THEN CarriedOn(d, w + 1, acc)
          ELSE IF BroughtAfter(w, acc.f, d, acc.at, IF Sends(o) /\ SentFrom(o) = acc.at THEN o.tkey ELSE o.key, CarriedOps) THEN CarriedOn(d, w + 1, acc)
@@ -1253,7 +1253,11 @@ Changed(f, d) == /\ cf[f].on
                     \/ cc[f][d].st = "stale" /\ (Over(f, d) \/ Verdict(f, d).v = "moved")
                  /\ Verdict(f, d).v \in {"moved", "replaced", "gone"}
 SeenKey(f, d) == <<f, Verdict(f, d).v, Verdict(f, d).to, Verdict(f, d).by>>
-Due(f, d) == SeenKey(f, d) \in vseen[d]
+FolderStands(f, d) ==
+    /\ Never(d) /\ Verdict(f, d).v = "moved"
+    /\ \E w \in CarriedOps : /\ vops[w].k = "mvdir" /\ d \in vops[w].h /\ ~Never(vops[w].d)
+                            /\ vops[w].p[1] = cf[f].path[1]
+Due(f, d) == SeenKey(f, d) \in vseen[d] \/ FolderStands(f, d)
 
 (* A copy of a file on another disk than d at a name that disk's walk waits at, or waited at in this pass, its verdict
    unknown, or with a change its walk found first, not yet due: the file's decision waits (solver.Decide, folderWaits),

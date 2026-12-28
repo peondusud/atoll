@@ -922,6 +922,20 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 	if err := p.carryFolders(ctx, carry); err != nil {
 		return err
 	}
+	if err := p.lostBelow(ctx, func(disk string, f *catalog.FileRow) {
+		key := disk + "\x00" + strconv.FormatInt(f.ID, 10)
+		if clocked[key] {
+			return
+		}
+		clocked[key] = true
+		if p.carried == nil {
+			p.carried = map[int64]bool{}
+		}
+		p.carried[f.ID] = true
+		clocks[disk] = append(clocks[disk], catalog.CopyClock{FileID: f.ID, Kind: string(solver.VerdictMoved)})
+	}); err != nil {
+		return err
+	}
 	if !p.apply {
 		return nil
 	}
@@ -931,6 +945,37 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 	for _, disk := range slices.Sorted(maps.Keys(clocks)) {
 		if err := catalog.StartClocks(ctx, p.db, disk, p.now, clocks[disk]); err != nil {
 			return fmt.Errorf("catalog: %w", err)
+		}
+	}
+	return nil
+}
+
+func (p *pass) lostBelow(ctx context.Context, carried func(string, *catalog.FileRow)) error {
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if !v.Folder || v.Kind != catalog.ViewRename || v.State != catalog.OpDone || p.takenOut(v.Disk) ||
+			v.Holders != nil && !slices.ContainsFunc(v.Holders, func(d string) bool { return !p.configured(d) }) {
+			continue
+		}
+		reader := catalog.NewFileReader(p.db)
+		for {
+			page, err := catalog.FilesBelow(ctx, reader, v.Path)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			for j := range page {
+				f := &page[j]
+				target := p.viewPathOf(f)
+				for k := range f.Copies {
+					c := &f.Copies[k]
+					if target != f.Path && !p.configured(c.Disk) && v.HeldOn(c.Disk) && c.OldPath == nil && !c.GoneNS.Valid && p.viewMoved(f, c, target) {
+						carried(c.Disk, f)
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -1584,7 +1629,7 @@ func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
 	path = f.Path
 	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
-		if p.replacements[v.ID].lost {
+		if p.replacements[v.ID].lost || v.Kind == catalog.ViewReplace && v.Presented.Valid && v.Presented.Int64 == f.ID {
 			continue
 		}
 		if !v.Folder && v.FileKey != "" {
@@ -2675,7 +2720,7 @@ func (p *pass) madeWithNoRow(ctx context.Context, disk string) ([]watch.Named, e
 		if err != nil {
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
-		if held {
+		if held && !p.renamedTo[disk+"\x00"+path] {
 			continue
 		}
 		node, _, err := p.lookForView(ctx, disk, path)

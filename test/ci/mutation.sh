@@ -86,7 +86,7 @@ GOBIN=$(pwd)/$out go install "github.com/go-gremlins/gremlins/cmd/gremlins@$grem
 # killed. -count=1 too: gremlins gives each mutant its timeout from its first run of the tests, and a result go test
 # took from its cache, as for a package whose code and tests are those of a run before, timed out mutants the tests
 # kill. v0.7.0 passes both rightly itself; GOFLAGS keeps them whatever gremlins does.
-export GOFLAGS="${GOFLAGS:+$GOFLAGS }-cpu=1 -count=1"
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-cpu=1 -count=1 -timeout=90m"
 # MUTATION_SKIP, a regexp of test names with no space, as go test's -skip reads it, leaves those tests out of every run,
 # the map of a package of by_test included: jobs' sweeps of a whole pass, which reach most of its mutants and take more
 # than half an hour of its tests, so that its weekly parts fit in a job each (.github/workflows/mutation-weekly.yml).

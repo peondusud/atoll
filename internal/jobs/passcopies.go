@@ -189,12 +189,12 @@ func (p *pass) settledCopies(ctx context.Context, jobs []watch.PlannedJob) []wat
 	parts := p.partPaths(ctx)
 	// A file whose folder's rename brought a copy to a name another holds is to join it, what it leaves at its own path
 	// going first: nothing is made there meanwhile (decideBrought).
-	joining := map[int64]bool{}
-	for key := range p.brought {
-		joining[key.file] = true
+	joining := map[int64][]string{}
+	for key, target := range p.brought {
+		joining[key.file] = append(joining[key.file], target)
 	}
 	return slices.DeleteFunc(jobs, func(j watch.PlannedJob) bool {
-		if joining[j.FileID] {
+		if slices.ContainsFunc(joining[j.FileID], func(target string) bool { return target != j.Path }) {
 			return true
 		}
 		size := j.Size

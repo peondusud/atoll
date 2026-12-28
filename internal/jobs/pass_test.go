@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/disks"
@@ -61,6 +63,9 @@ type bench struct {
 	types  map[string]string
 	points []string
 	now    int64
+
+	kernelClock bool
+	lastBorn    int64
 	// base is the configuration's text up to the tables a test adds after the disks.
 	base string
 }
@@ -307,8 +312,26 @@ func (b *bench) write(id, path, text string) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		b.t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-		b.t.Fatal(err)
+	_, missing := os.Lstat(full)
+	for tries := 0; ; tries++ {
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			b.t.Fatal(err)
+		}
+		if missing == nil {
+			return
+		}
+		var st unix.Statx_t
+		if err := unix.Statx(unix.AT_FDCWD, full, 0, unix.STATX_BTIME, &st); err != nil {
+			b.t.Fatal(err)
+		}
+		if born := st.Btime.Sec*1_000_000_000 + int64(st.Btime.Nsec); born >= b.lastBorn || tries == 50 {
+			b.lastBorn = born
+			return
+		}
+		if err := os.Remove(full); err != nil {
+			b.t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

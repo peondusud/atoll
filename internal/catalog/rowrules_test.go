@@ -205,6 +205,21 @@ func TestTheWritersOfRowsChangeThoseAlone(t *testing.T) {
 			return yes(ForgetSentByView(ctx, db, 2, "u2", "29"))
 		}, "false",
 			map[string]string{"SELECT disk_id FROM copies WHERE file_id = 2 ORDER BY disk_id": "c1 u1 u2", "SELECT id || '' FROM jobs WHERE file_id = 2 AND kind = 'trash' ORDER BY id": "20 21"}},
+		{"EndConflictOfOneVersion", `DELETE FROM copies WHERE file_id = 4 AND disk_id = 'u2'; UPDATE files SET blake3 = zeroblob(32) WHERE id = 4;`, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(EndConflictOfOneVersion(ctx, db, 77, 4))
+		}, "<nil>", map[string]string{"SELECT state || conflict_held || (blake3 IS NULL) || '/' || updated_ns FROM files WHERE id = 4": "pending01/77"}},
+		{"EndConflictOfOneVersion, read", `DELETE FROM copies WHERE file_id = 4 AND disk_id = 'u2'; UPDATE copies SET verified_ns = 3 WHERE file_id = 4; UPDATE files SET blake3 = zeroblob(32) WHERE id = 4;`, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(EndConflictOfOneVersion(ctx, db, 77, 4))
+		}, "<nil>", map[string]string{"SELECT state || conflict_held || (blake3 IS NULL) || '/' || updated_ns FROM files WHERE id = 4": "pending00/77"}},
+		{"EndConflictOfOneVersion, two sizes", ``, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(EndConflictOfOneVersion(ctx, db, 77, 4))
+		}, "<nil>", map[string]string{"SELECT state || conflict_held || (blake3 IS NULL) || '/' || updated_ns FROM files WHERE id = 4": "conflict11/1"}},
+		{"EndConflictOfOneVersion, corrupt and holding one", `UPDATE files SET conflict_held = 1 WHERE id = 5;`, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(EndConflictOfOneVersion(ctx, db, 77, 5))
+		}, "<nil>", map[string]string{"SELECT state || conflict_held || (blake3 IS NULL) || '/' || updated_ns FROM files WHERE id = 5": "corrupt00/77"}},
+		{"EndConflictOfOneVersion, no conflict", ``, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(EndConflictOfOneVersion(ctx, db, 77, 1))
+		}, "<nil>", map[string]string{"SELECT state || conflict_held || (blake3 IS NULL) || '/' || updated_ns FROM files WHERE id = 1": "ok00/1"}},
 		{"ConflictBeside", "UPDATE copies SET verified_ns = 8 WHERE file_id = 5;", func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(ConflictBeside(ctx, db, 5, "u1", []string{"u2"}, 77))
 		}, "<nil>", map[string]string{"SELECT disk_id || '=' || state || (verified_ns IS NULL) FROM copies WHERE file_id = 5 ORDER BY disk_id": "u1=ok1 u2=ok1",

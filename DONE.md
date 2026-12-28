@@ -2,6 +2,40 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## The weekly mutation run, 2026-12-28
+
+Run 52182715340, on `7fe18711`: every package measured whole passes its gate, `view`, `trash`, `ops` and `watch` among them. `jobs` has no score: three of its 14 parts ran past the 5 h 30 a job is given, as `viewops.go`, `pass.go` and the files that came since have grown. Those three are ten now, 21 parts in all, cut where that run's times say, each to take about four hours at most. To run again once `v0.1.2` is out.
+
+## Flaw 225, 2026-12-28
+
+A regression of 27 December, in `main` and never released, found by one of 25,600 random scenarios on the fixes of flaws 221 to 224, and corrected without asking: a film saved through the view, then renamed directly to the very name the save's temporary file had, went back to its old name once its other copies were gone, and the save waited for the next whole pass in one copy. No byte lost. One condition in `viewPathBy`; `internal/jobs/viewsavename_test.go`, `view-film-renamed-to-its-save-name.json`; line 407 of `CONFIRM.md`, to confirm.
+
+## Flaws 221 to 224, 2026-12-28
+
+Four flaws of `v0.1.1` too, none losing a byte, found by random scenarios of the passes and mended before `v0.1.2`, the first three on the maintainer's word of 28 December, at about 00:05 UTC, the remedies those proposed:
+- **221**: a folder renamed through the view, which a disk missed and whose maker was lost before a pass, was split in two, some of its films back at the old name. The rename stands, and the replicas a film lacks are made at once.
+- **222**: the version a save through the view had replaced stayed at its name, the film in `conflict`, until the next whole pass. The next pass comes at once, the version goes to the trash, the conflict ends and the save has its replica.
+- **223**: a film saved through the view stayed in one copy until the next whole pass.
+- **224**, corrected without asking: a film at a name that another film takes in the same pass, saved through the view or made directly, waited, with no replica, for the next whole pass. Three scenarios expected that wait, and now expect the next pass at once.
+
+`conformance/models/README.md`, the model `ViewNames.tla` updated for the first; `internal/jobs/viewfoldersplit_test.go` and `view-version-replaced-goes-at-once.json`. Lines 405 and 406 of `CONFIRM.md`, to confirm.
+
+The full check of the code (`69f8587e`) failed at one test of the race detector's run, `TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile`, by chance: many tests hold that the first disk has the oldest copy, the one the view presents, and the clock of Docker's machine under WSL steps back by up to 5 ms, several times a minute. With another disk's copy the oldest, that test fails the same way each time. The file a test writes is now never born before the one written before it: the bench writes it again until it is not.
+
+## Observation 42, 2026-12-27
+
+`specs.md` §15.12 told the limit of observation 25 too narrowly, a film left waiting for a name held by a file in `conflict`: one direct move on each disk is enough where two of the films are changed besides, not two on one disk alone. The text says so, and what ends it: the conflict resolved, the film goes on and joins the name in `conflict`, for a second resolution. `TestAFilmWaitingForTheNameOfAFileInConflictGoesOnOnceItIsResolved` plays it, each version kept in turn. No rule of the program changes (line 404 of `CONFIRM.md`).
+
+## The random test's false alarm, 2026-12-27
+
+Seed 787037, the one failure of 12,800 random scenarios of the passes, showed no flaw: the clock of the test's bench runs minutes ahead of the kernel's, so a copy a pass made seemed older than an operation of the view journaled before it, and went to the trash at each pass, to be made again. A seed that fails is now played a second time on the kernel's clock, each wait a real one, about ten seconds in all, and the failure says what that second play gives. Seed 787037 then passes, and says that the bench's clock alone may be at fault; seed 776699, on the code before flaw 220's fix, fails both times. A failure stays a failure either way: a person judges it.
+
+## The weekly mutation run, 2026-12-27
+
+Run 52100566123, on `44e1fe46`, failed in sixteen jobs, and showed no fault of Atoll:
+- **`jobs`**, ten of its parts: the tests they ran took more than the 10 minutes `go test` gives by default. `test/ci/mutation.sh` now gives them 90, and gremlins still sets its own limit on each mutant. An eleventh part met a test that failed by chance, mended in `cd830ac6`; the job that sums the parts failed with them.
+- **`view`, `trash`, `ops` and `watch`**: under their floors, by code that came with the last flaws and that only the tests of `jobs` and of the view's writer reached. Twenty tests judge it in its own package: `nameofcopy_test.go`, `purgebacked_test.go`, `nofileat_test.go` and `walkrules_test.go`. Four mutants that change nothing are named in `test/ci/mutation-equivalents.txt`. Measured again that evening (efficacy, then coverage): `view` 99.34 % and 98.17 %, `trash` 99.88 % and 99.42 %, `ops` 99.95 % and 97.40 %, `watch` 99.56 % and 92.94 %, all above their floors.
+
 ## Flaw 220, 2026-12-27
 
 A film moved directly to a name another film left in the same pass, then edited, kept its edit in one copy until the next whole pass. A regression of flaw 207's fix, never released, found by 12,800 random scenarios (seed 776699), which found nothing else; nothing lost. Corrected without asking, as `specs.md` §15.12 has the rule: `conformance/models/README.md`, `TestAFilmMovedToTheNameAnotherLeftThenEditedGoesOnAtOnce` and `daemon-moved-to-the-name-another-left-then-edited.json`. Line 403 of `CONFIRM.md`, confirmed on 27 December.
@@ -151,6 +185,7 @@ Every link, path, `make` target and test name of the 32 `.md` files checked agai
 
 ## The maintainer's answers of 2026-12-27
 
+- **About 22:31 UTC**, pull request #48 merged, that one alone.
 - **About 14:58 UTC**, three answers: a symbolic link made through the view on a disk away keeps its name, where the view answers `EROFS`, as for a film (observation 41, "refuse", after `v0.1.2`); line 403 of the register, flaw 220; and line 402, what waits on a disk `failed` out of the pass report, exit code 0 when nothing else waits, after `v0.1.2`.
 - **About 12:20 UTC**, the register's lines 385 to 401 confirmed in a block (`git show 43f3b181:CONFIRM.md`), the question telling lines 385, 387, 388, 389, 391 and 398, and of the others that they are details of their remedies and corrections made without asking.
 - **About 11:55 UTC**, flaw 204 to correct before `v0.1.2`: a copy that a read verified once stays its film's after a rename (`specs.md` §7).
