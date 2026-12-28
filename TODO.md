@@ -2,9 +2,10 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-28, about 05:05 UTC)
+## Where things stand (2026-12-28, about 05:55 UTC)
 
-- **Branches.** `origin/main` is `8f05b7fc`, pull request #48, merged on 27 December at 22:31 UTC; its CI is whole and green. `beta` adds the fixes of flaws 221 to 224 (`69f8587e`), which the maintainer wants in `v0.1.2` (28 December, about 00:05 UTC), tests and documents. Pull request #49, `beta` to `main`, takes them. Flaw 225, a regression of 27 December that one of 25,600 random scenarios from seed 895200 found, is mended too, to go into the same pull request once checked (DONE.md).
+- **Branches.** `origin/main` is `8f05b7fc`, pull request #48, merged on 27 December at 22:31 UTC; its CI is whole and green. `beta` adds the fixes of flaws 221 to 224 (`69f8587e`), which the maintainer wants in `v0.1.2` (28 December, about 00:05 UTC), tests and documents. Pull request #49, `beta` to `main`, takes them. Flaw 225, a regression of 27 December that one of 25,600 random scenarios from seed 895200 found, is mended too (`1014c32b`), in the same pull request, whose CI runs again.
+- **The checks of `1014c32b`**, the code meant for `v0.1.2`, all green: the full check, race included, the 829 scenarios, and 12,800 random scenarios from seed 920800.
 - **The checks of flaws 221 to 224**, all green: lint and the race detector's run on `f5c158ba`, the 828 scenarios on `b636fa39`, the integration tests and 12,800 random scenarios from seed 882400 on `69f8587e`; the program is the same in the three. About 35,700 plays of random sequences of acts through the view, one act of each put at another moment of a pass each time, before their limit of an hour cut them: none ended wrong.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md); the maintainer wants no other.
 - **The checks before it**, on the code of pull request #48: the full check whole and green; 64,000 random scenarios from seeds 792800 and 805600, three of which found flaws 221 to 223; 12,800 from seed 856800, on the fixes of those three, one of which found flaw 224 and two a fault of the first form of flaw 221's fix.
