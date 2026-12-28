@@ -1393,7 +1393,7 @@ func (p *pass) runTrashJob(ctx context.Context, d *config.Disk, job *catalog.Tra
 		if err := catalog.DropJob(ctx, p.db, job.ID); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
-		if job.Reason == reasonDeleted {
+		if job.Reason == reasonDeleted && (!c.GoneNS.Valid || p.isDue(c)) {
 			p.asksNext()
 		}
 	}

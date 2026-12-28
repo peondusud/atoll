@@ -1540,7 +1540,7 @@ A remedy to put to the maintainer: as for a new file at that name (flaw 167), a 
 
 Found by the random test of the passes, seed 1076617, one of 51,200, first told as an end that is right but late; not played on `v0.1.1`. No byte is lost. A film is on three disks. The view renames its folder, which t2 misses, then saves the film at its new name, on t3, and a user edits t1's copy there directly. A pass decides the film deleted, the save standing at its name as another file, t1 unplugged. Back, t1's copy is found edited by the job that was to send it to the trash, which leaves it, `changed`: nothing asked for another pass, so the edit, neither decided nor copied, waited for the next whole pass, the rescan's at worst.
 
-A pass whose job of a deletion ends so asks for the next one at once, as §15.12 says of what another pass may give: the edit then joins the save in `conflict`, both kept.
+A pass whose job of a deletion ends so asks for the next one at once, as §15.12 says of what another pass may give, unless the time that copy waits for brings one already, as when its user renamed it: the edit then joins the save in `conflict`, both kept.
 
 Corrected without asking, as a gap in a rule already written (`CONFIRM.md`, line 414). `internal/jobs/deletionedited_test.go`; no step of a scenario makes one disk miss a rename of the view between two others. The models are confirmed unchanged: a pass of theirs may follow any other at once.
 
