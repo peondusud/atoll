@@ -9,7 +9,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **Next**: that pull request made ready once they have passed, and its CI; its merge, then the tag `v0.1.2` once `main`'s CI is green, each on the maintainer's word; then what waits for the tag, below.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped; the maintainer wants no other.
 - **What `v0.1.2` mends**: flaws 109 to 230 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
-- **Waiting for the maintainer**: lines 404 to 412 of `CONFIRM.md`.
+- **Waiting for the maintainer**: nothing now. The register is empty (`CONFIRM.md`), its next line 413.
 
 ## Flaws to fix
 
