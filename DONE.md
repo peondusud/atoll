@@ -12,6 +12,8 @@ Four flaws of `v0.1.1` too, none losing a byte, found by random scenarios of the
 
 `conformance/models/README.md`, the model `ViewNames.tla` updated for the first; `internal/jobs/viewfoldersplit_test.go` and `view-version-replaced-goes-at-once.json`. Lines 405 and 406 of `CONFIRM.md`, to confirm.
 
+The full check of the code (`69f8587e`) failed at one test of the race detector's run, `TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile`, by chance: many tests hold that the first disk has the oldest copy, the one the view presents, and the clock of Docker's machine under WSL steps back by up to 5 ms, several times a minute. With another disk's copy the oldest, that test fails the same way each time. The file a test writes is now never born before the one written before it: the bench writes it again until it is not.
+
 ## Observation 42, 2026-12-27
 
 `specs.md` §15.12 told the limit of observation 25 too narrowly, a film left waiting for a name held by a file in `conflict`: one direct move on each disk is enough where two of the films are changed besides, not two on one disk alone. The text says so, and what ends it: the conflict resolved, the film goes on and joins the name in `conflict`, for a second resolution. `TestAFilmWaitingForTheNameOfAFileInConflictGoesOnOnceItIsResolved` plays it, each version kept in turn. No rule of the program changes (line 404 of `CONFIRM.md`).
