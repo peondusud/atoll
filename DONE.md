@@ -183,6 +183,11 @@ Three failures in 12,800 new scenarios of the random test, seeds 626400 to 63919
 
 Every link, path, `make` target and test name of the 32 `.md` files checked against the repository, by a script not kept: none was broken. Mended: `TODO.md` held finished work, an answered question and a weekly run already passed; `ROADMAP.md` held phase 2c, which is done; `README.md` left phase 2b out of what is released, and the register out of its table; `test/qemu/README.md` gave the soak's first pass twice the time a file it has. The one question left open goes to `CONFIRM.md`, Part 1. `CLAUDE.md` is mended in five places on the maintainer's word (about 00:05 UTC): no comment in new code, the files of both releases never written again, the 22 models, the four weekly workflows, and the loop-device tests driven through the binary alone.
 
+## The maintainer's answers of 2026-12-28
+
+- **About 11:38 UTC**, pull request #49 merged, that one alone, with the fixes of flaws 221 to 225.
+- **About 00:05 UTC**, flaws 221, 222 and 223 mended before `v0.1.2`.
+
 ## The maintainer's answers of 2026-12-27
 
 - **About 22:31 UTC**, pull request #48 merged, that one alone.
