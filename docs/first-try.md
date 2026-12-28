@@ -10,13 +10,13 @@ The commands of parts 5 to 7 were played on 28 December 2026 on two NTFS images 
 - The stick, which is erased when the image is written to it.
 - Nothing else: the configuration and the catalog live in the memory of the Debian session, and are gone when it ends.
 
-Take two disks whose content you have elsewhere, or empty ones. Linux's NTFS drivers have seen less use than Windows' own, and a first try is no place for the only copy of anything. Two partitions of one disk do not do: Atoll refuses them.
+Take two disks that hold nothing you would miss: old ones, or two USB sticks of 16 GB or more, formatted in NTFS. **Unplug every other disk first**, the USB ones before you write the stick, the internal ones, their data cable out, before you start from it: a disk that is not there cannot be chosen by mistake. Linux's NTFS drivers have seen less use than Windows' own, and a first try is no place for the only copy of anything. Two partitions of one disk do not do: Atoll refuses them.
 
 ## 1. In Windows
 
 1. On each of the two disks, make a folder `media`, at the top. In the first one's, put a few **copies** of films, in folders as a media library has them, `media\Movies\Film A (2020)\Film A (2020).mkv`. Leave the second one's empty.
 2. Check that neither disk is encrypted: `manage-bde -status` in an administrator's PowerShell says `Protection Off` for both. Keep the BitLocker recovery key of the system disk at hand if it has one: some PCs ask for it after a start from USB.
-3. Download `debian-live-13.x.y-amd64-gnome.iso` and `SHA256SUMS` from <https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/>, compare the hash (`Get-FileHash`), and write the image to a stick of 8 GB or more with [Rufus](https://rufus.ie/), in DD mode. Check twice which disk Rufus is to erase.
+3. Download `debian-live-13.x.y-amd64-gnome.iso` and `SHA256SUMS` from <https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/>, compare the hash (`Get-FileHash`), and write the image to a stick of 8 GB or more with [Rufus](https://rufus.ie/), in DD mode. Check twice which disk Rufus is to erase: with every other USB disk unplugged, the stick is the only one it lists.
 4. Shut Windows down with `shutdown /s /t 0`, not from the menu. Fast Startup leaves a disk half in use, and Atoll then only reads it.
 
 ## 2. Starting Debian
