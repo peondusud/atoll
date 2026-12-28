@@ -1534,7 +1534,7 @@ Corrected without asking, as regressions never released and, for the fifth form,
 
 Found by the random test of the passes, seed 1261365, one of 12,800; on `main` too. No byte is lost, and mergerfs shows every file. With `replicas = 0`, film `f` is at F/g on t1, film `a` at A/h on t1, t2 and t3, film `b` at B/g on t2. A user moves, directly, `b` to F/g on t2, `a` to F/g on t3 and `f` to A/h on t1. Two passes give `a` the name F/g and `f` the name A/h; t2's copy of `a`, still at A/h, waits for F/g, which `b` holds there. t3 is then taken out of the pool: the only copy of `a` left is the one behind, so `a` gives no way to `b` (§15.12, "At a name a file holds"), and its rename finds the name taken, at every pass. The view presents neither `b` nor t2's copy of `a`, nor what is saved through it at B/g since. With one replica or more, the copy that a pass makes of `a` at F/g elsewhere lets `b` join it, in `conflict`.
 
-A remedy to put to the maintainer: as for a new file at that name (flaw 167), a file whose only copies left are behind takes its old name back, and the one moved there is a file of its own.
+A remedy to put to the maintainer: as for a new file at that name (flaw 167), a file whose only copies left are behind takes its old name back, and the one moved there is a file of its own. Tried in its simplest form, it only moves the wait: `a` then waits for A/h, which `f` holds. The other choice is to write it as a limit, beside those of observation 25.
 
 ### Flaw 231, 2026-12-28: a copy edited on a disk away, its file decided deleted meanwhile, waits for the next whole pass, fixed
 
