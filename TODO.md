@@ -2,11 +2,11 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-28, about 14:45 UTC)
+## Where things stand (2026-12-28, about 15:40 UTC)
 
 - **`main`** is `712a4d50`, pull request #49, its CI green, 26 jobs of 26. It holds flaws 226 to 229, so `v0.1.2` waits for their fixes.
-- **`beta`** holds those four fixes (the maintainer, 2026-12-28: all four in the same pull request, before `v0.1.2`), and `DONE.md` made short; not pushed yet. Every scenario, the tests of the passes and 8,787 random sequences with a direct edit pass on this code, but for three sequences, observation 44. Its full check runs, race included, with 51,200 random scenarios from seed 1164000.
-- **Next**: push `beta`, a new pull request, in draft until its checks are green; its merge, then the tag `v0.1.2` once `main`'s CI is green, each on the maintainer's word; then what waits for the tag, below.
+- **`beta`** holds those four fixes (the maintainer, 2026-12-28: all four in the same pull request, before `v0.1.2`), and `DONE.md` made short, in a new pull request, a draft. Every scenario, the tests of the passes and 8,787 random sequences with a direct edit pass on this code, but for three sequences, observation 44. Its full check is green, race included (`f446760f`); 51,200 random scenarios from seed 1164000 run.
+- **Next**: that pull request made ready once those scenarios have passed, and its CI; its merge, then the tag `v0.1.2` once `main`'s CI is green, each on the maintainer's word; then what waits for the tag, below.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped; the maintainer wants no other.
 - **What `v0.1.2` mends**: flaws 109 to 229 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
 - **Waiting for the maintainer**: lines 404 to 411 of `CONFIRM.md`.
