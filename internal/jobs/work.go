@@ -1495,7 +1495,7 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
 }
 
 // overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an

@@ -58,7 +58,7 @@ func TestOnlyAReplacementDoneIsLostWithItsDisk(t *testing.T) {
 		op(3, catalog.ViewReplace, "t1", catalog.OpDone),
 		op(4, catalog.ViewReplace, "t2", catalog.OpDone),
 	}
-	left, err := replacementsOf(t.Context(), b.db, open, func(disk string) bool { return disk == "t2" })
+	left, err := replacementsOf(t.Context(), b.db, open, func(disk string) bool { return disk == "t2" }, func(disk string) bool { return disk == "t2" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestWhatAReplacementLeftOnADiskNeverReadAgain(t *testing.T) {
 	}
 	check := func(name string, lost, holds bool, ops ...catalog.ViewOp) {
 		t.Helper()
-		left, err := replacementsOf(t.Context(), b.db, ops, func(disk string) bool { return disk == "t2" })
+		left, err := replacementsOf(t.Context(), b.db, ops, func(disk string) bool { return disk == "t2" }, func(disk string) bool { return disk == "t2" })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +230,7 @@ func TestAReplacementLostDeletedNothing(t *testing.T) {
 	v := catalog.ViewOp{ID: 5, Kind: catalog.ViewReplace, Path: "x", Path2: "y", State: catalog.OpDone, Disk: "t2", FileKey: "70", OpID: 1, OpKind: catalog.OpTrash, OpDisk: "t1", OpFileKey: "7"}
 	for _, lost := range []bool{false, true} {
 		p := &pass{viewOps: []catalog.ViewOp{v}, replacements: map[int64]replacement{5: {lost: lost}}}
-		if got := p.deletedThroughView("y"); got == lost {
+		if got := p.deletedThroughView(&catalog.FileRow{Path: "y"}); got == lost {
 			t.Errorf("lost %v: the file it replaced was deleted through the view: %v", lost, got)
 		}
 	}

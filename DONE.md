@@ -131,7 +131,7 @@ An ext4 without a journal is refused at `disk add`, and `readonly` when found la
 
 Each line holds the titles of one day, as `git show 09ec08a1:DONE.md` has them, without their date nor what follows it.
 
-- **2026-12-28** — Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
+- **2026-12-28** — Flaw 227 · Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
 - **2026-12-27** — Observation 42 · The random test's false alarm · The weekly mutation run · Flaw 220 · Six tests that failed by chance · Flaw 218 · Flaw 217 · Flaw 216 · Flaw 215 · Flaw 214 · Flaws 211 to 213 · Flaws 207 to 210 · Flaws 205 and 206 · Flaw 219 · Flaw 204 · Flaws 177, 184 and 196 to 203 · The maintainer's answers of 2026-12-27
 - **2026-12-26** — Flaws 194 and 195 and observations 38 and 39 · Flaw 193 · Flaws 189 to 192 · Flaws 178 to 183 and 185 to 188 · The soak of 8 hours before `v0.1.2` · The .md files gone over · The maintainer's answers of 2026-12-26
 - **2026-12-25** — The view's deletion in the TLA+ model · The maintainer's answers of 2026-12-25 · Flaw 176, and a save that waited for a film lost with its disk · A film renamed over another below a folder made again · A film deleted below a folder a disk still had to rename · Flaws 174 and 175 · Three gaps around a save through the view · A film saved again where another only passed · The mutants of `cmd/atoll` · A first pass ten times slower, found by the soak

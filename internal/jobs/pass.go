@@ -1301,7 +1301,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.ViewPath = p.viewPathOf(f)
 	}
 	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
-		p.takenAwayByTheView(f) && !p.deletedThroughView(f.Path)
+		p.takenAwayByTheView(f) && !p.deletedThroughView(f)
 	return file
 }
 
@@ -1580,7 +1580,7 @@ func (p *pass) freedByView(ctx context.Context, name string, id int64) (bool, er
 	if holder == nil || holder.ID == id {
 		return true, nil
 	}
-	v := p.deletedByView(name)
+	v := p.deletedByView(name, 0)
 	return v != nil && (v.Kind != catalog.ViewReplace || p.replacedFile(v, holder.ID, holder.Path)), nil
 }
 
@@ -1869,7 +1869,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		p.holdLanding(&file)
 		// A file the view deleted or replaced, a copy of which is still to go to the trash (solver.PropFile.Leaving): one a
 		// job takes there, or any left while no look says what became of the one the view sent there, its disk away.
-		if p.deletedThroughView(f.Path) {
+		if p.deletedThroughView(f) {
 			waiting, err := catalog.JobDisks(ctx, p.db, f.ID)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
@@ -1995,7 +1995,7 @@ func movedElsewhere(p *pass, f *catalog.FileRow) bool {
 }
 
 func (p *pass) onlyFollowed(f *catalog.FileRow, c *catalog.CopyRow, target string, throughView bool) bool {
-	return target == f.Path || (throughView || p.deletedThroughView(f.Path)) && p.viewMoved(f, c, target)
+	return target == f.Path || (throughView || p.deletedThroughView(f)) && p.viewMoved(f, c, target)
 }
 
 func (p *pass) applyDecisions(ctx context.Context, decisions []solver.PropDecision, rows map[string]*catalog.FileRow) error {

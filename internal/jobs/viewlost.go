@@ -22,11 +22,16 @@ type replacement struct {
 	// holds says that a file the catalog holds took the name there, on the disk whose copy went to the trash, and is there
 	// still: what a walk of that disk would read as an overwriting move.
 	holds bool
+	of    int64
+}
+
+func (r replacement) leaves(file int64) bool {
+	return r.lost || r.of != 0 && file != 0 && r.of != file
 }
 
 // replacementsOf reads, among the operations of the view no pass has taken in, what each replacement done on a disk
 // never read again left (replacement), by the operation's id.
-func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, takenOut func(disk string) bool) (map[int64]replacement, error) {
+func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, takenOut, settled func(disk string) bool) (map[int64]replacement, error) {
 	var out map[int64]replacement
 	for i := range open {
 		v := &open[i]
@@ -42,11 +47,21 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		if out == nil {
 			out = map[int64]replacement{}
 		}
-		out[v.ID] = replacement{
+		left := replacement{
 			lost:    v.FileKey != "" && !held && !deleted,
 			deleted: v.FileKey != "" && !held && deleted,
 			holds:   file != nil && stays && v.Disk == v.TrashDisk(),
 		}
+		if settled(v.Disk) && left.lost && !stays && v.Presented.Valid {
+			on, err := sentOn(ctx, db, open, v)
+			if err != nil {
+				return nil, err
+			}
+			if heldBeside(on, "", takenOut) || replacedSince(open, v, takenOut) {
+				left.lost, left.of = false, v.Presented.Int64
+			}
+		}
+		out[v.ID] = left
 	}
 	for i := len(open) - 1; i >= 0 && len(out) > 0; i-- {
 		v := &open[i]
@@ -82,6 +97,23 @@ func leftSince(open []catalog.ViewOp, v *catalog.ViewOp) bool {
 		_, left := carriedBy(&w, v.Path2, "")
 		return left && w.ID > v.ID && !w.Folder && w.State == catalog.OpDone
 	})
+}
+
+func replacedSince(open []catalog.ViewOp, v *catalog.ViewOp, takenOut func(disk string) bool) bool {
+	place, stands := v.Path2, false
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		if !w.Folder && (w.Kind == catalog.ViewReplace || w.Kind == catalog.ViewRename) && w.Path2 == place {
+			stands = !takenOut(w.Disk)
+		}
+		if to, ok := carriedBy(w, place, ""); ok {
+			place = to
+		}
+	}
+	return stands
 }
 
 func replacedByLost(open []catalog.ViewOp, v *catalog.ViewOp, left map[int64]replacement) bool {
@@ -136,6 +168,36 @@ func movedBy(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.
 	return nil, nil
 }
 
+func sentOn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.ViewOp) (*catalog.FileRow, error) {
+	known, err := catalog.KnownCopiesByKey(ctx, db, v.Disk, []string{v.FileKey})
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	place := v.Path2
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		to, ok := carriedBy(w, place, v.Disk)
+		if !ok {
+			continue
+		}
+		place = to
+		for k := range known {
+			if known[k].Path != place {
+				continue
+			}
+			f, err := catalog.FileByID(ctx, db, known[k].FileID)
+			if err != nil {
+				return nil, fmt.Errorf("catalog: %w", err)
+			}
+			return f, nil
+		}
+	}
+	return nil, nil
+}
+
 // sinceReplaced says whether what a replacement of the view put at its new name stays there by the operations of the
 // view after it, done, and whether the view deleted it, or what replaced it since, wherever a rename of the view took it.
 func sinceReplaced(open []catalog.ViewOp, v *catalog.ViewOp) (stays, deleted bool) {
@@ -182,7 +244,7 @@ func unreplacedOf(open []catalog.ViewOp, left map[int64]replacement) map[string]
 }
 
 func (p *pass) readAway(ctx context.Context) error {
-	left, err := replacementsOf(ctx, p.db, p.viewOps, func(disk string) bool { return !p.session.Readable(disk) })
+	left, err := replacementsOf(ctx, p.db, p.viewOps, func(disk string) bool { return !p.session.Readable(disk) }, p.takenOut)
 	if err != nil {
 		return err
 	}
@@ -228,7 +290,7 @@ func (p *pass) madeAgainAway(f *catalog.FileRow, by *catalog.ViewOp) bool {
 }
 
 func (p *pass) awaitsItsLast(f *catalog.FileRow) bool {
-	by := p.deletedByView(f.Path)
+	by := p.deletedByView(f.Path, f.ID)
 	awaited := by != nil && (p.away[by.ID].lost || p.away[by.ID].deleted && !p.takenOut(by.Disk) || p.madeAgainAway(f, by))
 	return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 		if c.State == string(solver.CopyPending) || !isGoneLike(p.verdictOf(f, &c).Verdict) || p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)) {
@@ -255,7 +317,7 @@ func (p *pass) unreplaced(disk, fileKey, place string) bool {
 // disk wait for a trash that went with it: it replaced nothing, and no pass will decide more of that copy.
 func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) {
 	key := sentToTrash(v)
-	if key == "" || v.State != catalog.OpDone || p.replacements[v.ID].lost && p.takenOut(v.TrashDisk()) {
+	if key == "" || v.State != catalog.OpDone || (p.replacements[v.ID].lost || p.replacements[v.ID].of != 0) && p.takenOut(v.TrashDisk()) {
 		return false, nil
 	}
 	// The file a replacement put at that name, whose copy there follows it, is none that went.

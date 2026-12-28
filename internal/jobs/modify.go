@@ -1170,7 +1170,7 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	left, err := replacementsOf(ctx, p.db, open, p.takenOut)
+	left, err := replacementsOf(ctx, p.db, open, p.takenOut, p.takenOut)
 	if err != nil {
 		return err
 	}

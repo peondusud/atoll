@@ -1491,6 +1491,33 @@ Found by 25,600 random scenarios played on the fixes of flaws 221 to 224 (seed 9
 
 That operation names the film as the one it replaced: what it moved from that name was another file, the save. The film's path is no longer carried along it (`viewPathBy`): the film keeps the name the user gave it, the save is its version, and its replica is made in the same pass, as in `v0.1.1`. Seed 453170 was the same by a rename through the view. Corrected without asking, a regression (`CONFIRM.md`, line 407). `TestAFilmRenamedToTheNameItsSaveCameFromHasItsSaveReplicated`, `view-film-renamed-to-its-save-name.json`. The models are confirmed unchanged: `ViewNames.tla` has no name of a save's temporary file, and its replacements move a film from the name it has.
 
+### Flaw 227, 2026-12-28: a film saved, then renamed through the view, comes back in the version before once the disk of the save is lost, fixed
+
+Found by 10,000 random sequences of acts through the view, a disk lost at their end; on `main` too. No byte is lost. A film is on t1 and t2. Through the view, a new version is saved at its name, on t3, then renamed. A pass copies it to t1 at its new name, and t3 is lost, `failed` or `retired`, before the next pass. The film ends at its new name in the new version, and at its old name too, in the version before, copied up to its level: two films for one.
+
+By flaw 132's remedy, a replacement whose version went with its disk replaced nothing, "no other disk holding a copy of the file it renamed". Two forms were judged lost that are not:
+
+1. The version has a copy on another disk, but at the name a later rename gave it: the pass looked for its file at the name of the save alone (`movedBy`). It now follows the later renames of the view too (`sentOn`).
+2. The version was replaced since, through the view, by one on a disk still read, and renamed: a save on t3, a save on t1, a rename. The last version put there says whether what it replaced goes (`replacedSince`). Where the last one is on the disk lost, the version before every save stays, as line 327 of the register had it.
+
+Such a replacement keeps the file the view presented there (`replacement.of`), and counts for that file alone: the deletion it is, the wait for its trash and its taking in (`leaves`, `replacedGone`). It applies to a disk `failed` or taken out, never to one that is only away, which may come back. Three forms of the remedy failed the same day, none of them pushed: one sent to the trash a film that another rename of the view had brought to the name of the save, one left operations open for good, one counted a disk only away.
+
+Of 7,784 random sequences that end with a disk lost, 335 ended wrong before the remedy and 37 with it, none of which ended well before: observation 43.
+
+Corrected without asking, a gap in the remedy of flaw 132 (`CONFIRM.md`). `internal/jobs/viewsavesenton_test.go`, 28 forms, 12 of the first 24 failing before; `view-film-saved-renamed-then-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
+
+### Observation 43, 2026-12-28: what still ends wrong once a disk is lost for good, open
+
+On `main` too. 37 of 7,784 random sequences of four to six acts through the view, a disk `failed` or `retired` at their end. No byte that a disk still read holds is lost. Three families:
+
+1. A film renamed, its new name saved on the disk lost, its old name saved anew: the film's copy still at the old name on a disk that lagged behind, and the new save, end in `conflict` there, both kept. 18 sequences.
+2. A film saved on the disk lost, renamed, then its new name saved or replaced elsewhere: the version before stays at the old name beside the new one. 10.
+3. A film renamed over another on the disk lost, its old name then saved on every disk that held it: its only copies left are in the trash of those disks, where `atoll trash restore` takes them until the purge. 5.
+
+The four others: two whose passes do not come to rest, two that leave a copy behind at a version a save replaced.
+
+To put to the maintainer.
+
 ### Flaw 226, 2026-12-28: a film deleted, saved again, then deleted through the view comes back with the disk of the save away, fixed
 
 Found by 51,200 random scenarios played on the fixes of flaws 221 to 225 (seed 944674); in `v0.1.1` too. No byte is lost. A film is on t1 and t2. Through the view it is deleted, t1's copy going to the trash, and a new version is saved at its name, on t3; a pass begins; the new version is renamed, then deleted, and t3 is unplugged before the next pass. That pass took t1's copy as gone and the film as kept, and made that copy again from t2: the film deleted twice was back on the disks in its first version. Once t3 was back the film stayed, at its old name; with no rename between, it went to the trash then.
@@ -1499,7 +1526,7 @@ It is flaw 188 with a save that replaced nothing, the film deleted before it: th
 
 The first form of the remedy, never pushed, held a film too where another one took its name on the disk away: a folder renamed, a film renamed over one of its films, then a third over that one, the disk of the last rename unplugged. Once the disk was back the film replaced was made again on the two others, at the name of the third, which a conflict kept from its own copies (seed 1034138, one of 76,800 random scenarios on it). What a rename moved there tells the two apart, by the inode the journal keeps: a file the catalog holds as another is no version of this one. `TestAFilmWhoseNameAnotherTookThroughTheViewGoesWithThatDiskAway`.
 
-No scenario: a run of `daemon --until-idle` makes every pass the save needs, and the flaw is between two of them. The random test said that its own clock might be at fault, the seed passing on the kernel's: there the film came back too, and went once t3 was there again. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
+`view-film-deleted-saved-deleted-disk-away.json`, the daemon stopped after one pass. The random test said that its own clock might be at fault, the seed passing on the kernel's: there the film came back too, and went once t3 was there again. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
 ### Flaw 219, 2026-12-27: what a stopped view held open stays held until it starts again
 

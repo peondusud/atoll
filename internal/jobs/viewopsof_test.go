@@ -79,7 +79,7 @@ func TestWhatTheViewDeleted(t *testing.T) {
 		{Kind: catalog.ViewUnlink, Path: "c"},
 	}}
 	for path, want := range map[string]bool{"a": true, "b": true, "b.tmp": false, "c": false, "d": false} {
-		if got := p.deletedThroughView(path); got != want {
+		if got := p.deletedThroughView(&catalog.FileRow{Path: path}); got != want {
 			t.Errorf("%s: %v", path, got)
 		}
 	}
@@ -114,7 +114,7 @@ func TestWhatTheViewDeletedAtANameItRenamed(t *testing.T) {
 		"k":   false, // renamed away before the file that took its name was deleted
 		"m":   true,  // that file
 	} {
-		if got := p.deletedThroughView(path); got != want {
+		if got := p.deletedThroughView(&catalog.FileRow{Path: path}); got != want {
 			t.Errorf("%s: %v", path, got)
 		}
 	}
