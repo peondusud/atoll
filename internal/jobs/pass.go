@@ -220,6 +220,7 @@ type pass struct {
 	unreplacedAt map[string]bool
 	away         map[int64]replacement
 	awayAt       map[string]bool
+	madeAway     map[int64]int64
 	// leftFor holds, by disk and inode, the copies a replacement of the view sent to the trash that were no copies of the
 	// file it replaced: gone, and no change nor deletion of their file (leftForAnother; flaw 145).
 	leftFor map[string]bool

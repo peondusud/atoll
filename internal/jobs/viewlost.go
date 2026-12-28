@@ -187,12 +187,49 @@ func (p *pass) readAway(ctx context.Context) error {
 		return err
 	}
 	p.away, p.awayAt = left, unreplacedOf(p.viewOps, left)
-	return nil
+	p.madeAway, err = madeOn(ctx, p.db, p.viewOps, func(disk string) bool { return !p.session.Readable(disk) && !p.takenOut(disk) })
+	return err
+}
+
+func madeOn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, on func(disk string) bool) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	for i := range open {
+		v := &open[i]
+		if v.State != catalog.OpDone || v.Folder || !on(v.Disk) {
+			continue
+		}
+		switch v.Kind {
+		case catalog.ViewCreate:
+			out[v.ID] = 0
+		case catalog.ViewRename, catalog.ViewReplace:
+			file, err := movedBy(ctx, db, open, v)
+			if err != nil {
+				return nil, err
+			}
+			out[v.ID] = 0
+			if file != nil {
+				out[v.ID] = file.ID
+			}
+		}
+	}
+	return out, nil
+}
+
+func (p *pass) madeAgainAway(f *catalog.FileRow, by *catalog.ViewOp) bool {
+	name := by.Path2OrPath()
+	return slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		moved, away := p.madeAway[w.ID]
+		at := w.Path2
+		if w.Kind == catalog.ViewCreate {
+			at = w.Path
+		}
+		return away && w.ID > by.ID && at == name && (moved == 0 || moved == f.ID)
+	})
 }
 
 func (p *pass) awaitsItsLast(f *catalog.FileRow) bool {
 	by := p.deletedByView(f.Path)
-	awaited := by != nil && (p.away[by.ID].lost || p.away[by.ID].deleted && !p.takenOut(by.Disk))
+	awaited := by != nil && (p.away[by.ID].lost || p.away[by.ID].deleted && !p.takenOut(by.Disk) || p.madeAgainAway(f, by))
 	return slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 		if c.State == string(solver.CopyPending) || !isGoneLike(p.verdictOf(f, &c).Verdict) || p.unreplaced(c.Disk, c.FileKey.String, c.Place(f)) {
 			return false
