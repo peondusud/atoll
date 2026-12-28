@@ -1029,8 +1029,13 @@ func (p *pass) lookBefore(ctx context.Context, d *config.Disk, handle *ops.Disk,
 		return "", false, fmt.Errorf("%w: %w", errLook, err)
 	}
 	if taken {
-		if r.Place != r.Target && targetThere && target.Kind == fsx.KindFile && p.savedOver(d.ID, r, &target) {
-			return p.sendBefore(ctx, d.ID, r, &source)
+		if r.Place != r.Target && targetThere && target.Kind == fsx.KindFile {
+			if v := p.savedOver(d.ID, r, &target); v != nil {
+				if edited, err := p.editedBehind(ctx, d.ID, r, &source, v); err != nil || edited {
+					return trash.OutcomeChanged, false, err
+				}
+				return p.sendBefore(ctx, d.ID, r, &source)
+			}
 		}
 		return trash.OutcomePathTaken, false, nil
 	}
@@ -1111,20 +1116,20 @@ func (p *pass) fromWhereFound(ctx context.Context, d *config.Disk, handle *ops.D
 // copy of this disk there coming after it, as its disk is lost (specs.md §21.2). Its caller asks it only of a copy at
 // another name than the target: a copy at its target is no copy behind, and what the view put there is no version it
 // replaced (the random test of the passes, seed 121312: the file the view renamed onto that name went to the trash).
-func (p *pass) savedOver(disk string, r *catalog.RenameRow, target *fsx.Stat) bool {
+func (p *pass) savedOver(disk string, r *catalog.RenameRow, target *fsx.Stat) *catalog.ViewOp {
 	found, err := watch.FileFrom(r.Target, target)
 	if err != nil || found.FileKey == "" {
-		return false
+		return nil
 	}
 	open := standingOps(p.viewOps, p.replacements)
 	for i := range open {
 		v := &open[i]
 		if v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Disk == disk && v.Path2 == r.Target &&
 			v.FileKey == found.FileKey && p.replacedFile(v, r.FileID, r.Target) {
-			return true
+			return v
 		}
 	}
-	return false
+	return nil
 }
 
 // sendBefore carries out a rename of a copy behind as the view's journal had it, when a save of its file through the
@@ -1495,7 +1500,7 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f.Path) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
 }
 
 // overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an

@@ -71,7 +71,7 @@ func TakenIn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, walkedAll, 
 	ops := make([]Op, 0, len(open))
 	laid := make([]catalog.ViewOp, 0, len(open))
 	for i := range open {
-		if !apart[open[i].ID] {
+		if !apart[open[i].ID] && (!moot[open[i].ID] || open[i].Kind != catalog.ViewReplace) {
 			ops, laid = append(ops, OpOf(&open[i])), append(laid, open[i])
 		}
 	}

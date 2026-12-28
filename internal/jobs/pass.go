@@ -220,6 +220,7 @@ type pass struct {
 	unreplacedAt map[string]bool
 	away         map[int64]replacement
 	awayAt       map[string]bool
+	madeAway     map[int64]int64
 	// leftFor holds, by disk and inode, the copies a replacement of the view sent to the trash that were no copies of the
 	// file it replaced: gone, and no change nor deletion of their file (leftForAnother; flaw 145).
 	leftFor map[string]bool
@@ -232,6 +233,7 @@ type pass struct {
 	// trashedOwner holds, by their id, the replacements of the view whose copy sent to the trash the catalog holds as a
 	// file's, at the name each landed on (trashedOwnerOf).
 	trashedOwner map[int64]int64
+	besides      map[int64]int64
 	viewSince    int64
 	// replaced holds the versions the view replaced on other disks than its replacements', and replacedOps what the pass
 	// did of them before its walks (sendReplaced).
@@ -1268,7 +1270,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := key != "" && p.leftFor[c.Disk+"\x00"+key]
-		throughView = throughView && !left && (verdict != solver.VerdictMoved || !p.takenElsewhere(c.Disk, key, s.Target))
+		throughView = throughView && !left && (verdict != solver.VerdictMoved || p.sentByInode(c.Disk, key) && !p.takenElsewhere(c.Disk, key, s.Target))
 		if left || p.takenSince[c.Disk+"\x00"+key] {
 			// The journal says where it went: no move of it is to be waited for.
 			due = true
@@ -1279,7 +1281,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
 			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
-			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
+			Unreplaced:  left || p.besides[viewGoneOp] == f.ID || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && (sentOn || p.viewMoved(f, c, s.Target)),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 			DiskLost: p.takenOut(c.Disk),
@@ -1300,7 +1302,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.ViewPath = p.viewPathOf(f)
 	}
 	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
-		p.takenAwayByTheView(f) && !p.deletedThroughView(f.Path)
+		p.takenAwayByTheView(f) && !p.deletedThroughView(f)
 	return file
 }
 
@@ -1579,7 +1581,7 @@ func (p *pass) freedByView(ctx context.Context, name string, id int64) (bool, er
 	if holder == nil || holder.ID == id {
 		return true, nil
 	}
-	v := p.deletedByView(name)
+	v := p.deletedByView(name, 0)
 	return v != nil && (v.Kind != catalog.ViewReplace || p.replacedFile(v, holder.ID, holder.Path)), nil
 }
 
@@ -1868,7 +1870,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		p.holdLanding(&file)
 		// A file the view deleted or replaced, a copy of which is still to go to the trash (solver.PropFile.Leaving): one a
 		// job takes there, or any left while no look says what became of the one the view sent there, its disk away.
-		if p.deletedThroughView(f.Path) {
+		if p.deletedThroughView(f) {
 			waiting, err := catalog.JobDisks(ctx, p.db, f.ID)
 			if err != nil {
 				return fmt.Errorf("catalog: %w", err)
@@ -1994,7 +1996,7 @@ func movedElsewhere(p *pass, f *catalog.FileRow) bool {
 }
 
 func (p *pass) onlyFollowed(f *catalog.FileRow, c *catalog.CopyRow, target string, throughView bool) bool {
-	return target == f.Path || (throughView || p.deletedThroughView(f.Path)) && p.viewMoved(f, c, target)
+	return target == f.Path || (throughView || p.deletedThroughView(f)) && p.viewMoved(f, c, target)
 }
 
 func (p *pass) applyDecisions(ctx context.Context, decisions []solver.PropDecision, rows map[string]*catalog.FileRow) error {

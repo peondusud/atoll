@@ -154,6 +154,7 @@ func TestASaveOverSomethingElseIsRecordedOnlyOnceTheViewMovedIt(t *testing.T) {
 	b.write("t1", "z", "another")
 	b.write("t2", "z", "another")
 	b.scan(true)
+	b.exec("UPDATE files SET updated_ns = 1")
 	id := func(path string) int64 {
 		return int64(b.count("SELECT id FROM files WHERE lpath = ?", []byte(path)))
 	}

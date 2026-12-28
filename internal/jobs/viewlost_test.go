@@ -156,6 +156,7 @@ func TestAFileRenamedOntoAnotherThroughTheViewOnADiskFailedSinceIsCarriedOut(t *
 			b.write("t2", "B/h.mkv", "the long film B/h")
 			b.write("t3", "B/h.mkv", "the long film B/h")
 			b.scan(true)
+			b.lookedOnItsClock()
 			pastTick()
 			if err := b.viewWithout("t3").Rename(t.Context(), "B/h.mkv", name, false, viewer); err != nil {
 				t.Fatal(err)

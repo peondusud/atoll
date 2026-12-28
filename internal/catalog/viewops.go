@@ -1066,6 +1066,18 @@ func CopySeenSince(ctx context.Context, db *sql.DB, fileID int64, disk string) (
 	return ns, nil
 }
 
+func ChangedDirectlySince(ctx context.Context, db *sql.DB, f *FileRow, c *CopyRow, sinceNS int64) (bool, error) {
+	var changed bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM files WHERE id = ?5 AND updated_ns > ?4) AND NOT EXISTS(SELECT 1 FROM view_ops
+		WHERE disk_id = ?1 AND folder = 0 AND state <> 'undone' AND (taken_ns IS NULL OR taken_ns > ?4)
+		AND (file_key = ?3 AND kind IN ('replace', 'rename', 'link') OR lpath = ?2 AND kind IN ('create', 'write', 'move')))`,
+		c.Disk, []byte(c.Place(f)), c.FileKey.String, sinceNS, f.ID).Scan(&changed)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return changed, nil
+}
+
 func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {
 	var from []byte
 	err := db.QueryRowContext(ctx, viewTookAwaySQL, before, []byte(name), fileID).Scan(&from)

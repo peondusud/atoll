@@ -1,0 +1,224 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "Through the view, a film is renamed onto another, whose copies are on the other disks, then saved at its new name; both films are then edited directly, each on a disk, all before a pass. The save gets its row in the catalog, in conflict with the edit of the film it was saved over, and nothing waits for the film that was renamed, which its own edit keeps at its old name (flaw 228).",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt1.txt",
+          "text": "kept in Films on t1"
+        },
+        {
+          "path": "media/Shows/kt1.txt",
+          "text": "kept in Shows on t1"
+        },
+        {
+          "path": "media/On1/k.txt",
+          "text": "kept"
+        },
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film Films/g.mkv"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt2.txt",
+          "text": "kept in Films on t2"
+        },
+        {
+          "path": "media/Shows/kt2.txt",
+          "text": "kept in Shows on t2"
+        },
+        {
+          "path": "media/On2/k.txt",
+          "text": "kept"
+        },
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film Films/g.mkv"
+        },
+        {
+          "path": "media/Shows/h.mkv",
+          "text": "the film Shows/h.mkv"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+      "fs": "ext4",
+      "capacity": 300000000,
+      "tree": [
+        {
+          "path": "media/Films/kt3.txt",
+          "text": "kept in Films on t3"
+        },
+        {
+          "path": "media/Shows/kt3.txt",
+          "text": "kept in Shows on t3"
+        },
+        {
+          "path": "media/On3/k.txt",
+          "text": "kept"
+        },
+        {
+          "path": "media/Shows/h.mkv",
+          "text": "the film Shows/h.mkv"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 2\n[placement]\ncolocate = \"folder\"\n[[rule]]\nlabel = \"single\"\npath = \"On*/**\"\nreplicas = 0\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/g.mkv",
+      "to": "Shows/h.mkv"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "On1/new.save",
+      "text": "saved through the view"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "On1/new.save",
+      "to": "Shows/h.mkv"
+    },
+    {
+      "do": "write",
+      "disk": "t3",
+      "path": "media/Shows/h.mkv",
+      "text": "edited directly on t3"
+    },
+    {
+      "do": "write",
+      "disk": "t2",
+      "path": "media/Films/g.mkv",
+      "text": "edited directly on t2"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.size FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE '%.mkv' AND c.state IN ('ok', 'surplus') ORDER BY 1, 3",
+      "rows": [
+        [
+          "Films/g.mkv",
+          "ok",
+          "t1",
+          21
+        ],
+        [
+          "Films/g.mkv",
+          "ok",
+          "t2",
+          21
+        ],
+        [
+          "Films/g.mkv",
+          "ok",
+          "t3",
+          21
+        ],
+        [
+          "Shows/h.mkv",
+          "conflict",
+          "t1",
+          22
+        ],
+        [
+          "Shows/h.mkv",
+          "conflict",
+          "t2",
+          20
+        ],
+        [
+          "Shows/h.mkv",
+          "conflict",
+          "t3",
+          21
+        ]
+      ]
+    }
+  ]
+}

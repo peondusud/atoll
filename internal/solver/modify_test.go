@@ -14,6 +14,7 @@ type modVector struct {
 		Size    *int64  `json:"size"`
 		Hash    *string `json:"hash"`
 		Running bool    `json:"running"`
+		Beside  bool    `json:"saved_beside"`
 	} `json:"file"`
 	Copies []struct {
 		Disk     *string      `json:"disk"`
@@ -57,7 +58,7 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 	if v.File == nil || v.File.State == nil || v.File.Size == nil || v.Copies == nil || (v.Decision == nil) == !v.Error {
 		t.Fatalf("vector %d: a file with a state and a size, copies, and a decision or an error", i)
 	}
-	in := &ModInput{State: *v.File.State, Size: *v.File.Size, Hash: hashOf(v.File.Hash), Running: v.File.Running}
+	in := &ModInput{State: *v.File.State, Size: *v.File.Size, Hash: hashOf(v.File.Hash), Running: v.File.Running, SavedBeside: v.File.Beside}
 	for _, c := range v.Copies {
 		if c.Disk == nil || c.Position == nil || c.Verdict == nil || c.State == nil || c.Size == nil {
 			t.Fatalf("vector %d: a copy needs a disk, a position, a verdict, a state and a size", i)

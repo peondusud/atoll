@@ -27,6 +27,7 @@ func TestAReplacementLeftPlannedWhileItsSourceIsSavedOnTheOtherDiskSettles(t *te
 				b.write(id, "Films/b.mkv", "the other film")
 			}
 			b.scan(true)
+			b.lookedOnItsClock()
 			disk := b.presented("Films/a.mkv")
 			if got := b.presented("Films/b.mkv"); got != disk {
 				t.Fatalf("a.mkv presented from %s, b.mkv from %s", disk, got)
@@ -105,6 +106,7 @@ func TestAReplacementOfASourceSavedDirectlyFinishedByTheViewsRepriseSettles(t *t
 				b.write(id, "Films/b.mkv", "the other film")
 			}
 			b.scan(true)
+			b.lookedOnItsClock()
 			disk := b.presented("Films/a.mkv")
 			if got := b.presented("Films/b.mkv"); got != disk {
 				t.Fatalf("a.mkv presented from %s, b.mkv from %s", disk, got)
@@ -173,6 +175,7 @@ func TestASourceSavedOnTheOtherDiskWhileTheViewsDiskIsLostAfterItsReplacementSet
 				b.write(id, "Films/b.mkv", "the other film")
 			}
 			b.scan(true)
+			b.lookedOnItsClock()
 			disk := b.presented("Films/a.mkv")
 			other := map[string]string{"t1": "t2", "t2": "t1"}[disk]
 			b.write(other, "Films/a.mkv.part", "a new version")

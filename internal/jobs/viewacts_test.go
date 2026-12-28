@@ -189,6 +189,7 @@ func TestAFileDeletedInAFolderTheViewRenamedIsDeleted(t *testing.T) {
 			for copies, bench := range map[string]func(*testing.T, string) *bench{"a user's copies": actsBench, "Atoll's copies": atollsBench} {
 				t.Run(direct+", "+tc.name+", "+copies, func(t *testing.T) {
 					b := bench(t, direct)
+					b.lookedOnItsClock()
 					actThroughView(t, b, tc.acts...)
 					settlesThroughView(t, b, tc.left...)
 					for _, id := range b.ids() {
@@ -208,6 +209,7 @@ func TestAFileDeletedInAFolderTheViewRenamedIsDeleted(t *testing.T) {
 // none and nothing else may: without it, its other copies stayed until the next event or rescan.
 func TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext(t *testing.T) {
 	b := actsBench(t, "propagate")
+	b.lookedOnItsClock()
 	actThroughView(t, b, viewAct{"B", "C"}, viewAct{"C/g.mkv", ""})
 	b.realClock()
 	b.now += settleNS + 60_000_000_000
@@ -234,6 +236,7 @@ func TestThePassThatRenamesAFileTheViewDeletedAsksForTheNext(t *testing.T) {
 func TestThePassThatFreesANameAnotherFileWaitsForAsksForTheNext(t *testing.T) {
 	for _, away := range []bool{false, true} {
 		b := actsBench(t, "propagate")
+		b.lookedOnItsClock()
 		actThroughView(t, b, viewAct{"A/g.mkv", "B/g.mkv"})
 		if away {
 			b.gone[b.dirs["t3"]] = true
@@ -528,6 +531,7 @@ func TestADeletionThroughTheViewReachesADiskThatWasAway(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := actsBench(t, "restore")
+			b.lookedOnItsClock()
 			b.gone[b.dirs["t3"]] = true
 			actThroughView(t, b, tc.acts...)
 			for range 3 {

@@ -165,6 +165,12 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 		if decided {
 			continue
 		}
+		if beside, err := p.changedBesideView(ctx, f, v); err != nil || beside {
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if out == nil {
 			out = map[int64][]*viewVersion{}
 		}
@@ -504,4 +510,9 @@ func (p *pass) takenElsewhere(disk, fileKey, target string) bool {
 	return fileKey != "" && slices.ContainsFunc(p.replaced, func(l *viewVersion) bool {
 		return l.disk == disk && l.key == fileKey && l.name != target
 	})
+}
+
+func (p *pass) sentByInode(disk, fileKey string) bool {
+	_, sent := p.throughView[disk+"\x00"+fileKey]
+	return sent && fileKey != ""
 }

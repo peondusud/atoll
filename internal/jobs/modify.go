@@ -288,6 +288,15 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		looks[mc.Disk] = look
 	}
+	beside, since, err := p.savedBeside(ctx, f, in, looks)
+	if err != nil || since {
+		p.unsettle(in)
+		if since {
+			p.asksNext()
+		}
+		return err
+	}
+	in.SavedBeside = beside
 	if touched, err := p.recordViewTouched(ctx, f, in, looks); err != nil || touched {
 		if touched {
 			p.decidedFile(f.ID)
@@ -1170,7 +1179,7 @@ func (p *pass) lookAtFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	left, err := replacementsOf(ctx, p.db, open, p.takenOut)
+	left, err := replacementsOf(ctx, p.db, open, p.takenOut, p.takenOut)
 	if err != nil {
 		return err
 	}

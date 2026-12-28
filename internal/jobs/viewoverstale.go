@@ -177,16 +177,20 @@ func (p *pass) leftThereBefore(ctx context.Context, i int, name string, id int64
 // save through the view that landed on a copy a pass had just made stale read as a version of its own, and its file a
 // conflict, though its user saved it twice through the view alone.
 func (p *pass) replacedByView(f *catalog.FileRow, c *catalog.CopyRow, key string) bool {
+	return p.replacementOf(f, c, key) != nil
+}
+
+func (p *pass) replacementOf(f *catalog.FileRow, c *catalog.CopyRow, key string) *catalog.ViewOp {
 	place := c.Place(f)
 	open := standingOps(p.viewOps, p.replacements)
 	for i := range open {
 		v := &open[i]
 		if v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Disk == c.Disk && v.Path2 == place &&
 			v.FileKey == key && p.replacedFile(v, f.ID, f.Path) {
-			return true
+			return v
 		}
 	}
-	return false
+	return nil
 }
 
 // replacedSince says that the view's journal holds, journaled since this pass read it, a replacement of the view on a
@@ -249,6 +253,12 @@ func (p *pass) savedSince(ctx context.Context, disk string, names []watch.Named)
 			return nil, fmt.Errorf("catalog: %w", err)
 		}
 		if decided {
+			continue
+		}
+		if beside, err := p.changedBesideView(ctx, f, v); err != nil || beside {
+			if err != nil {
+				return nil, err
+			}
 			continue
 		}
 		out = append(out, catalog.SavedCopy{FileID: f.ID, AtNS: v.AtNS})

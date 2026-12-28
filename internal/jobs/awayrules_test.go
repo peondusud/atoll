@@ -72,7 +72,7 @@ func TestAReplacementGoesWithTheLostOneOnlyOnceItsVersionWentToTheTrash(t *testi
 		if c.kind != "" {
 			b.exec("INSERT INTO ops(disk_id, kind, path, path2, file_key, started_ns, state) VALUES (?, ?, x'79', x'7a', ?, ?, 'done')", c.first.Disk, c.kind, c.first.FileKey, c.at)
 		}
-		left, err := replacementsOf(t.Context(), b.db, append([]catalog.ViewOp{c.first}, c.since...), func(disk string) bool { return disk == "t2" })
+		left, err := replacementsOf(t.Context(), b.db, append([]catalog.ViewOp{c.first}, c.since...), func(disk string) bool { return disk == "t2" }, func(disk string) bool { return disk == "t2" })
 		if err != nil {
 			t.Fatal(err)
 		}
