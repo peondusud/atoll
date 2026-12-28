@@ -2233,10 +2233,26 @@ func (p *pass) mootViewOps(ctx context.Context, open []catalog.ViewOp) (moot, ap
 		}
 		if undone {
 			moot[v.ID] = true
-			apart[v.ID] = gone
+			if gone {
+				apart[v.ID] = true
+			}
 			if looks {
 				looked = append(looked, v.ID)
 			}
+		}
+	}
+	for i := len(open) - 1; i >= 0; i-- {
+		v := &open[i]
+		if moot[v.ID] || !p.replacedByMoot(v, open, moot, apart) {
+			continue
+		}
+		gone, err := p.leftNothing(ctx, v)
+		if err != nil {
+			return nil, nil, err
+		}
+		if gone {
+			moot[v.ID] = true
+			looked = append(looked, v.ID)
 		}
 	}
 	if len(looked) > 0 {
@@ -2429,6 +2445,10 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 	if p.replacedOf(v) != nil {
 		return false, nil
 	}
+	return p.leftPlaces(ctx, v, trail)
+}
+
+func (p *pass) leftPlaces(ctx context.Context, v *catalog.ViewOp, trail []string) (bool, error) {
 	for _, place := range trail {
 		st, found, looked, err := p.statLooked(ctx, v.Disk, place)
 		if err != nil || !looked {
@@ -2439,6 +2459,27 @@ func (p *pass) fileUndone(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		}
 	}
 	return true, nil
+}
+
+func (p *pass) replacedByMoot(v *catalog.ViewOp, open []catalog.ViewOp, moot, apart map[int64]bool) bool {
+	if v.State != catalog.OpDone || v.Folder || v.FileKey == "" || (v.Kind != catalog.ViewReplace && v.Kind != catalog.ViewRename) || p.takenOut(v.Disk) {
+		return false
+	}
+	trail := trailIn(p.viewNow, v.Path2, v.Disk, v.ID, false)
+	return slices.ContainsFunc(open, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.Kind == catalog.ViewReplace && moot[w.ID] && !apart[w.ID] && slices.Contains(trail, w.Path2)
+	})
+}
+
+func (p *pass) leftNothing(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	known, err := catalog.KnownCopiesByKey(ctx, p.db, v.Disk, []string{v.FileKey})
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if len(known) > 0 {
+		return false, nil
+	}
+	return p.leftPlaces(ctx, v, trailIn(p.viewNow, v.Path2, v.Disk, v.ID, false))
 }
 
 // leftAtOldName says that a disk holds at the old name of a folder's rename of the view the folder its catalog entry

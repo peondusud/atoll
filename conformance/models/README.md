@@ -1520,17 +1520,35 @@ What tells such an edit: the look that gave its row its change time began after 
 
 The seed itself had a second cause: a save at the name another film had been renamed to waited for that film for good, once a pass had dropped the renamed copy's row, the film edited at its old name. It waits only while the catalog holds that copy, or while the disk of the rename is lost (`savedForAnother`, a gap in the remedy of flaw 160).
 
-Of 1,279 random sequences of up to six acts through the view with one or two direct edits, a disk unplugged in half of them, 66 ended wrong on `main` and 4 do with the remedy: observation 44.
+Three forms more, the same day, by 8,787 random sequences of up to six acts through the view with one or two direct edits, a disk unplugged in about half of them:
 
-Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 20 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
+6. **Two saves on two disks**, the copy of the first edited after the second: the edit read as the first save, which the second replaced (`landedAt`, `editedAfterAnother`).
+7. **Two saves, then another film renamed onto that name**, the disk of the rename unplugged for a pass: the copy of the last save, edited since, went as a version the rename replaced.
+8. **A film renamed, then saved at its new name**, its copy that waits for the rename edited at the old name: the rename's job sent it to the trash for the save. It is a file of its own at that name now (`editedBehind`).
 
-### Observation 44, 2026-12-28: direct edits and acts through the view that still end wrong, open
+Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the remedy: observation 44.
 
-Four of the 1,279 sequences of flaw 228, each of five acts or more, but the third.
+Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
-1. Two copies of one film edited directly at two names, the view having renamed it, then saved it: the edit at the old name goes to the trash, the other and the save are a `conflict`. One sequence.
-2. A film saved, renamed, saved again on t3, then edited directly at its old name on t2 and on t3: the later edit replaces the other, which goes to the trash. One sequence.
-3. A film saved on t1, another renamed onto it, the other edited directly at its old name on t3, t1 unplugged for a pass: the passes do not come to rest until the view's operations are let go of, a day later. The files are right, and `v0.1.1` ends the same. Two sequences.
+### Flaw 229, 2026-12-28: the view shows no file where a rename that reads as undone had replaced a save, fixed
+
+Found by the same sequences, first told as passes that do not come to rest for a day; never released, as `v0.1.1` ends right. No byte is lost, and mergerfs shows the file. A film is saved through the view on t1, then another is renamed onto it there; the one renamed is edited directly on t3, and t1 is unplugged for a pass, which takes the edit in. Once t1 is back, that pass's changes make the rename read as undone, and it is taken in as moot. The save it had replaced is not: what it left is in no place of the disk, which reads as a file the user moved or deleted, and it waited for a decision nobody makes. An operation still open hides its name in the catalog, so the view gave no file there until the operation was let go of, a day later ("the net", flaw 143).
+
+An operation that a later replacement took the place of is now moot with that one, once the catalog knows no copy with the inode it left and none of the places it may have gone to holds it (`replacedByMoot`, `leftNothing`, in `internal/jobs/viewops.go`); and the view does not lay a moot replacement over the catalog when it compares the ones before it (`view.Taken`).
+
+Corrected without asking, as a regression never released (`CONFIRM.md`). The forms of `viewsavedbeside_test.go` ask that the view show the edit; `view-rename-undone-shows-the-edit.json`, which `main` fails at the view's listing. The models are confirmed unchanged, as for flaw 228.
+
+### Observation 45, 2026-12-28: a film moved directly onto the temporary name of a save under way, open
+
+Seed 1114809 of the random test, on `main` too. Through the view, a program writes a new version of a film under a temporary name, `x.mkv.save`, and renames it onto the film. In between, a user moves another film, directly on a disk, onto that temporary name; the disk of the save is then retired. The view answers an error at the name of the film saved, until the film moved is moved again. To put to the maintainer as a limit.
+
+### Observation 44, 2026-12-28: two edits of one film made directly on two disks, one of them sent to the trash, open
+
+Three of the 8,787 sequences of flaw 228. In each, the view renamed or saved the film between passes, and a user edited its copies directly on two disks, at one name or two: the edits contradict each other, one stays, alone or in `conflict` with a save, and the other goes to the trash of its disk, for 30 days by default, with nothing said.
+
+1. A film saved on t1, renamed, saved again on t1, then edited at its old name on t3 and on t1.
+2. A film edited on t3, renamed through the view, saved twice at its new name, on t1 and t3, then edited at its old name on t1, t3 unplugged.
+3. A film saved on t3, renamed, saved again on t3, then edited at its old name on t2 and on t3.
 
 To put to the maintainer.
 

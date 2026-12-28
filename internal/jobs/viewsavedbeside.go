@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -17,9 +19,16 @@ func (p *pass) savedBeside(ctx context.Context, f *catalog.FileRow, in *solver.M
 		if !isChanged(mc) {
 			continue
 		}
+		if v := p.landedAt(f.Path, mc.Disk, looks[mc.Disk]); v != nil {
+			if p.editedAfterAnother(f, v, looks[mc.Disk]) {
+				return true, false, nil
+			}
+			if beside, err := p.changedBesideView(ctx, f, v); err != nil || beside {
+				return beside, false, err
+			}
+		}
 		if mc.ViewReplaced {
-			v := p.replacementOf(f, copyOn(f, mc.Disk), looks[mc.Disk].FileKey)
-			return v != nil && p.besides[v.ID] == f.ID, false, nil
+			return false, false, nil
 		}
 		if p.wroteThroughView(mc.Disk, copyOn(f, mc.Disk).Place(f)) {
 			return false, false, nil
@@ -40,6 +49,76 @@ func (p *pass) savedBeside(ctx context.Context, f *catalog.FileRow, in *solver.M
 	}
 	save := p.lastSavedAt(f.Path)
 	return save != nil && !p.takenOut(save.Disk) && !slices.Contains(changed, save.Disk), false, nil
+}
+
+func (p *pass) landedAt(name, disk string, look *watch.FoundFile) *catalog.ViewOp {
+	var landed *catalog.ViewOp
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		v := &open[i]
+		if landsAt(v, name) && v.Disk == disk && v.FileKey == look.FileKey {
+			landed = v
+		}
+	}
+	return landed
+}
+
+func landsAt(v *catalog.ViewOp, name string) bool {
+	return !v.Folder && v.State == catalog.OpDone && v.FileKey != "" && v.Path2 == name && (v.Kind == catalog.ViewReplace || v.Kind == catalog.ViewRename)
+}
+
+func (p *pass) editedAfterAnother(f *catalog.FileRow, v *catalog.ViewOp, look *watch.FoundFile) bool {
+	var last *catalog.ViewOp
+	open := standingOps(p.viewOps, p.replacements)
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		if landsAt(w, v.Path2) {
+			last = nil
+			if id := p.keyFiles[w.Disk+"\x00"+w.FileKey]; id == 0 || id == f.ID {
+				last = w
+			}
+			continue
+		}
+		if _, moved := carriedBy(w, v.Path2, ""); moved || w.Kind == catalog.ViewUnlink && w.Path == v.Path2 {
+			last = nil
+		}
+	}
+	return last != nil && look.CtimeNS > last.AtNS
+}
+
+func (p *pass) editedBehind(ctx context.Context, disk string, r *catalog.RenameRow, source *fsx.Stat, v *catalog.ViewOp) (bool, error) {
+	if source.Ctime.Sec*1_000_000_000+source.Ctime.Nsec <= v.AtNS {
+		return false, nil
+	}
+	f, err := catalog.FileByID(ctx, p.db, r.FileID)
+	if err != nil || f == nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	c := copyOn(f, disk)
+	edited := source.Ctime.Sec*1_000_000_000+source.Ctime.Nsec > r.CtimeNS.Int64
+	if !edited && c.LookedNS.Int64 > v.AtNS {
+		if edited, err = catalog.ChangedDirectlySince(ctx, p.db, f, c, v.AtNS); err != nil {
+			return false, fmt.Errorf("catalog: %w", err)
+		}
+	}
+	if !edited || !p.apply {
+		return edited, nil
+	}
+	forgot, err := catalog.ForgetCopyBehind(ctx, p.db, r.FileID, disk, r.Place)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	if forgot {
+		slog.Warn("a copy edited at the name its file left, which was saved since at its new one, is a file of its own",
+			"disk", disk, "path", r.Place, "file", r.Target)
+		p.session.MarkChanged()
+		p.renamedFile(r.FileID)
+		p.asksNext()
+	}
+	return true, nil
 }
 
 func (p *pass) wroteThroughView(disk, name string) bool {

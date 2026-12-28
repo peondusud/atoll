@@ -55,7 +55,7 @@ func (b *bench) actsOfForm(t *testing.T, acts string) {
 		case "delete":
 			view(b.gatedView().Unlink(t.Context(), f[1], viewer))
 		case "edit":
-			b.write(f[1], f[2], "edited on "+f[1])
+			b.write(f[1], f[2], "edited on "+f[1]+" at "+f[2])
 		case "away":
 			b.gone = map[string]bool{b.dirs[f[1]]: true}
 			for range 2 {
@@ -98,6 +98,16 @@ func TestAnEditMadeDirectlyStaysBesideWhatTheViewDid(t *testing.T) {
 			map[string][]string{film: {"t2", "t3"}, other: {"t1", "t3"}}, other, ""},
 		{"another renamed there, its disk away", "rename A/z.mkv F/h.mkv; edit t3 F/h.mkv; away t1; back", 0, map[string][]string{film: all, other: all}, film, ""},
 		{"saved again where it was renamed from", "save A/z.mkv t2; rename A/z.mkv A/h.mkv; save A/z.mkv t2; edit t1 A/z.mkv", 0, map[string][]string{other: all}, other, other},
+		{"saved twice, the first one's disk away", "save A/z.mkv t2; save A/z.mkv t1; edit t2 A/z.mkv; away t2; back", 0, map[string][]string{other: all}, other, other},
+		{"saved where another was renamed, a third disk away", "rename A/z.mkv F/h.mkv; save F/h.mkv t1; edit t3 F/h.mkv; away t2; back", 0,
+			map[string][]string{other: {"t1", "t2"}, film: {"t2", "t3"}}, film, film},
+		{"edited at both names after a rename and a save", "rename F/h.mkv A/z.mkv; save A/z.mkv t3; edit t3 F/h.mkv; edit t1 A/z.mkv", 0,
+			map[string][]string{film: all, other: all}, other, other},
+		{"renamed onto a save, its disk away", "save F/h.mkv t1; rename A/z.mkv F/h.mkv; edit t3 A/z.mkv; away t1; back", 0, map[string][]string{film: all, other: all}, film, ""},
+		{"renamed onto two saves, its disk away", "save F/h.mkv t2; save F/h.mkv t3; rename A/z.mkv F/h.mkv; edit t2 A/z.mkv; away t1; back", 0,
+			map[string][]string{film: all, other: all}, film, ""},
+		{"renamed onto two saves, both names edited", "save A/z.mkv t3; save A/z.mkv t1; rename F/h.mkv A/z.mkv; edit t3 A/z.mkv; edit t3 F/h.mkv; away t2; back", 1,
+			map[string][]string{film: {"t2", "t3"}, other: {"t1", "t3"}}, other, ""},
 	} {
 		for _, direct := range []string{"propagate", "restore"} {
 			t.Run(c.name+" "+direct, func(t *testing.T) {
@@ -125,8 +135,16 @@ func TestAnEditMadeDirectlyStaysBesideWhatTheViewDid(t *testing.T) {
 				if two := c.saved == c.edited || held(c.edited, "film ") > 0; two != (state == "conflict") {
 					t.Errorf("%s is %s: %s", c.edited, state, b.filesLine())
 				}
+				for _, act := range strings.Split(c.acts, "; ") {
+					if f := strings.Fields(act); f[0] == "edit" && held(film, "edited on "+f[1]+" at "+f[2])+held(other, "edited on "+f[1]+" at "+f[2]) == 0 {
+						t.Errorf("nothing holds what %q wrote: %s", act, b.filesLine())
+					}
+				}
 				if state != "conflict" {
 					b.allTakenIn()
+					if n, err := b.treeOf().Lookup(t.Context(), c.edited); err != nil || n == nil || !strings.HasPrefix(b.readMedia(n.Disk, c.edited), "edited on ") {
+						t.Errorf("the view shows %v at %s (%v): %s", n, c.edited, err, b.filesLine())
+					}
 				}
 			})
 		}
