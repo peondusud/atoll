@@ -1564,11 +1564,11 @@ An operation that a later replacement took the place of is now moot with that on
 
 Corrected without asking, as a regression never released (`CONFIRM.md`). The forms of `viewsavedbeside_test.go` ask that the view show the edit; `view-rename-undone-shows-the-edit.json`, which `main` fails at the view's listing. The models are confirmed unchanged, as for flaw 228.
 
-### Observation 46, 2026-12-28: with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, leave a name the view hides for a day, open
+### Flaw 232 (observation 46), 2026-12-28: with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, leave a name the view hides for a day, fixed
 
 Found by 577 random sequences of acts through the view with one direct move; in `v0.1.1` too. No byte is lost, and mergerfs shows every file. A film `h` is on t1 and t2, `g` on t2 and t3, and a third film at `x` on t1 and t2. On t2, a user moves `h` directly over `g`. Through the view, which still presents `g` there, `g` is renamed over `x`, then `h` to `g`, all before a pass. The disks end right: `x` holds the film `h`, and `g` its own film, copied again as `restore` asks. But the job that brought t1's copy of `h` to `x` took it from the name the view's last rename had given it, and nothing says that this rename is moot: it stays open, with the one before, and hides `g` in the view until the net lets go of both (flaw 143), a day later. With `propagate`, the default, the same acts end right.
 
-To put to the maintainer, to fix or to leave to the net.
+The remedy: the rename undone was read as moot, but the operation before it, compared with that rename still laid over the catalog, waited for a name no disk held any more, and the rename waited behind it. As a moot replacement since flaw 229, a moot rename of a file is laid over nothing (`view.TakenIn`). Of 145 sequences of this family, 4 left operations open before and none does; no other changes. `internal/jobs/viewundonerename_test.go`; `view-moved-over-then-renamed-twice.json`. The models are confirmed unchanged: `ViewNames.tla` has no file moved directly onto another's name.
 
 ### Observation 45, 2026-12-28: a film moved directly onto the temporary name of a save under way, open
 
