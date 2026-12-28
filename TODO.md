@@ -13,8 +13,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1272799; 12,800 more run from 1272800 on the next pull request's code; the next start is 1285600.
-- **Flaw 234**, open (`conformance/models/README.md`), in `v0.1.1` too: through the view, a folder renamed, a film saved in it, then renamed onto another there, the disk of the save unplugged before a pass, for two passes: once it is back, the save stays in one copy, for good, and the view shows nothing at that name after a day. No byte is lost. To fix after `v0.1.2`, as "the last replaces" (flaw 117) says.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1387999, the last 6,400 on the fix of flaw 234; the next start is 1388000.
 - **Observations 43 to 45** (`conformance/models/README.md`), to put to the maintainer, each to fix or to write as a limit: a disk lost for good after renames and saves through the view, 37 of 7,784 random sequences; two edits of one film made directly on two disks, 3 of 8,787; and a film moved directly onto the temporary name of a save under way, one seed of 51,200.
 - **A random scenario that ends right, but late** (seed 1063619): a folder renamed on one disk by a whole pass, then renamed back, for nothing. Nothing is lost. To put to the maintainer with them.
 - **Observation 47** (`conformance/models/README.md`), to put to the maintainer with them: with `replicas = 0`, three direct moves and a disk retired, a film hidden from Atoll's view until its user renames it (seed 1261365).

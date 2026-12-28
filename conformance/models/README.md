@@ -1530,9 +1530,15 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
-### Flaw 234, 2026-12-28: a save renamed onto another film in a folder just renamed stays in one copy once its disk was away, open
+### Flaw 234, 2026-12-28: a save renamed onto another film in a folder just renamed stays in one copy once its disk was away, fixed
 
 Found by the random test of the passes, seed 1343986, one of 38,400, which fails or passes by the time its passes take; on `main` too, and `v0.1.1` ends the same. No byte is lost, and mergerfs shows a file at that name. Films `g` and `h` are in A, on every disk. Through the view, A is renamed to B, then B/g is saved, on t2, then B/g is renamed onto B/h, which sends `h` to the trash of t2. Before a pass, t2 is unplugged, for two passes at least, then it comes back. The passes give `g` its new name with t2 away, and `h`, whose other copies followed the folder, waits for that name, `path-taken`. With t2 back, no pass decides `h` replaced, as `g` makes no move any more: `h` waits, the copies of `g` on t1 and t3 wait for it, and the save, on t2 alone, is copied nowhere, at each pass, for good. The view shows the save for a day, then nothing at that name, once the net let go of its operations. Without the folder's rename, or with t2 away for one pass, it ends right.
+
+When t2 is lost for good instead, after those two passes, both films wait for each other's name for good, and the view shows neither once the net let go of the operations.
+
+The remedy, in two parts. A file whose copies the view alone moved, its folder's rename bringing them to the name it waits for, and one of whose copies a later replacement of the view sent to the trash, is deleted there, as "the last replaces" (flaw 117) says, instead of waiting `path-taken` (`replacedThroughView`, in `solver.Decide`). And where the replacement went with its disk, the film it had renamed, whose only copies left are behind, takes its old name back, as for a new file at its name (flaw 167; `movedOntoBehindAlone`).
+
+Corrected without asking, as gaps in the remedies of flaws 117 and 132 (`CONFIRM.md`, line 416). `internal/jobs/viewsavewaited_test.go`, eight forms that all fail before; `view-save-renamed-over-then-disk-back.json` and `view-save-renamed-over-then-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, where no copy that followed the folder waits on a third.
 
 ### Flaw 233, 2026-12-28: a file saved through the view goes to the trash of every disk once a disk it was copied to is lost, fixed
 
