@@ -1546,6 +1546,12 @@ An operation that a later replacement took the place of is now moot with that on
 
 Corrected without asking, as a regression never released (`CONFIRM.md`). The forms of `viewsavedbeside_test.go` ask that the view show the edit; `view-rename-undone-shows-the-edit.json`, which `main` fails at the view's listing. The models are confirmed unchanged, as for flaw 228.
 
+### Observation 46, 2026-12-28: with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, leave a name the view hides for a day, open
+
+Found by 577 random sequences of acts through the view with one direct move; in `v0.1.1` too. No byte is lost, and mergerfs shows every file. A film `h` is on t1 and t2, `g` on t2 and t3, and a third film at `x` on t1 and t2. On t2, a user moves `h` directly over `g`. Through the view, which still presents `g` there, `g` is renamed over `x`, then `h` to `g`, all before a pass. The disks end right: `x` holds the film `h`, and `g` its own film, copied again as `restore` asks. But the job that brought t1's copy of `h` to `x` took it from the name the view's last rename had given it, and nothing says that this rename is moot: it stays open, with the one before, and hides `g` in the view until the net lets go of both (flaw 143), a day later. With `propagate`, the default, the same acts end right.
+
+To put to the maintainer, to fix or to leave to the net.
+
 ### Observation 45, 2026-12-28: a film moved directly onto the temporary name of a save under way, open
 
 Seed 1114809 of the random test, on `main` too. Through the view, a program writes a new version of a film under a temporary name, `x.mkv.save`, and renames it onto the film. In between, a user moves another film, directly on a disk, onto that temporary name; the disk of the save is then retired. The view answers an error at the name of the film saved, until the film moved is moved again. To put to the maintainer as a limit.
