@@ -2,18 +2,18 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-28, about 17:55 UTC)
+## Where things stand (2026-12-28, about 18:55 UTC)
 
-- **`main`** is `712a4d50`, pull request #49, its CI green, 26 jobs of 26. It holds flaws 226 to 230, so `v0.1.2` waits for their fixes.
-- **`beta`** is pull request #50, ready, its CI running: the fixes of flaws 226 to 229 (the maintainer, 2026-12-28: all four in the same pull request, before `v0.1.2`), that of flaw 230, found since, and `DONE.md` made short. The full check of the first four is green, race included (`f446760f`), and 51,199 of 51,200 random scenarios from seed 1164000 passed on them, the last one being flaw 230. With its fix (`d1620e8f`), 12,800 more from seed 1215200 all pass, and the full check is green, race included.
-- **Next**: its merge once its CI is whole and green, then the tag `v0.1.2` once `main`'s is, both on the maintainer's word (2026-12-28); they publish the drafted release. Beside them, once pull request #50 is green, what waits for the tag, below, and the background work.
+- **`main`** is `8afc7a96`: pull request #50, merged on 2026-12-28 at 18:53 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 226 to 230. 44,800 random scenarios from seed 1215200 pass on that code.
+- **`v0.1.2`**: the tag goes on `8afc7a96` once `main`'s CI is whole and green there, pushed by Claude on the maintainer's word (2026-12-28); they publish the drafted release.
+- **The next pull request**, small, once the tag is pushed: what waits on a disk `failed` leaves the report of a pass, the view refuses the name of a symbolic link whose disk is away, the test of a claimed Plex and `docs/first-try.md`. Its checks run.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped; the maintainer wants no other.
 - **What `v0.1.2` mends**: flaws 109 to 230 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
 - **Waiting for the maintainer**: nothing now. The register is empty (`CONFIRM.md`), its next line 413.
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1247199; the next start is 1247200.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1259999; 12,800 more run from 1260000 on the next pull request's code; the next start is 1272800.
 - **Observations 43 to 46** (`conformance/models/README.md`), to put to the maintainer, each to fix or to write as a limit: a disk lost for good after renames and saves through the view, 37 of 7,784 random sequences; two edits of one film made directly on two disks, 3 of 8,787; a film moved directly onto the temporary name of a save under way, one seed of 51,200; and, with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, one name hidden there for up to a day, 1 of 577.
 - **Two random scenarios that end right, but late**, in the 51,200 above (seeds 1063619 and 1076617): a conflict said only at the next whole pass, and a folder renamed, then renamed back, for nothing. Nothing is lost. To put to the maintainer with them.
 - **A symbolic link on a disk away keeps its name** (the maintainer, 2026-12-27, "refuse"), in the pull request after `v0.1.2`: while the disk that holds a link made through the view is missing, the view answers `EROFS` to what would write at its name, as for a film (flaw 162), until the disk comes back, is `failed` or taken out. `catalog.HeldOnMissing`; tried, the five forms of observation 41 with a link end well. `specs.md` §21.2 to say it, with a test and a scenario.

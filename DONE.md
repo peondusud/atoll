@@ -70,7 +70,7 @@ Each on 200,000 files a disk, in qemu without KVM, held to the 200 MB (190.7 MiB
 
 ## Flaws
 
-A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 225 are fixed on `main`, 226 to 230 on `beta`.
+A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 230 are fixed on `main`.
 
 | Flaws | When, 2026 | Found by, and about |
 |---|---|---|
