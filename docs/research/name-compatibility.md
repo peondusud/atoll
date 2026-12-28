@@ -127,6 +127,20 @@ Measured on Windows 11, build 26300, with `LongPathsEnabled` = 1, in a temporary
 
 So 259 is exact, and `LongPathsEnabled` does not lift the limit for programs that do not declare long-path support. Not measured: Explorer, a mapped network drive, and a machine with the setting off.
 
+Reserved names, measured on Windows 11, build 26300, on 2026-12-28, by `CreateFileW` in a folder of the system disk, each name then looked for through `\\?\`:
+
+| Name | Given with its folder's full path | Given alone, in the current folder |
+|---|---|---|
+| `NUL`, whatever its case | the device, no file made | the device, no file made |
+| `CON`, `PRN`, `AUX`, `CONIN$`, `CONOUT$`, `COM1`, `COM9`, `LPT1`, `LPT9`, `COM¹`, `COM²`, `COM³`, `LPT¹` | an ordinary file | the device, or error 2 where the machine has none |
+| `COM0`, `LPT0`, `CLOCK$` | an ordinary file | an ordinary file |
+| one of them with an extension: `CON.txt`, `NUL.txt`, `NUL.tar.gz`, `COM¹.txt`, `CON .txt`, `con.mkv` | an ordinary file | an ordinary file |
+| `Film.`, `Film ` and `Film. .` | a file named `Film` | a file named `Film` |
+| a name with one of `" * < > ? \|` or a character 1 to 31 | error 123 | error 123 |
+| `a:b` | the file `a`, with a stream `b` | error 3, as `a:` is a drive |
+
+So a program that gives full paths, as Windows 11 reads them, is refused `NUL` alone among the reserved names. Atoll keeps the rule of Windows 10, the strictest, on every NTFS disk: the disk may be read by an older Windows, and a name given alone is still a device. Not measured: Explorer, the SMB client, and `Film.mkv` beside `film.mkv`, which needs a volume written under Linux.
+
 ## The trash and long or refused names
 
 Measured on ext4, ntfs3 (Linux 6.12.115 and 7.3.1) and ntfs-3g, with `windows_names` on NTFS:

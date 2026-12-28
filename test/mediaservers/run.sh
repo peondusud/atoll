@@ -12,12 +12,13 @@
 # host, allowedNetworks or not, but takes its own host's requests, so the test runs in Plex's
 # network namespace and reaches it at 127.0.0.1 (Plex 1.43.5, measured on 2026-11-20). With
 # PLEX_CLAIM set in the environment, a claim token from https://plex.tv/claim valid for 4 minutes,
-# the server is claimed by that account instead, where it stays listed until removed there: the test
-# then reaches it by name with its token, which it reads from a volume of its own, and once without
-# it from an allowed network. Plex's image talks to plex.tv on its own, claimed or not. Jellyfin and
-# Emby go through their first-run wizard, with an account and an API key made for the run. No token,
-# key or password is printed. The three images take about 4.4 GB. --keep leaves the servers
-# running, and prints how to remove them.
+# the server gets its library the same way, then is claimed by that account, where it stays listed
+# until removed there: the test then reaches it by name with its token, which it reads from a volume
+# of its own, and once without it from an allowed network. Claimed from its start, Plex 1.43.6
+# answered 403 to that token as the test changed its settings (measured on 2026-12-28). Plex's image
+# talks to plex.tv on its own, claimed or not. Jellyfin and Emby go through their first-run wizard,
+# with an account and an API key made for the run. No token, key or password is printed. The three
+# images take about 4.4 GB. --keep leaves the servers running, and prints how to remove them.
 set -u
 # Git Bash on Windows rewrites what looks like a path, /src included, into a Windows one.
 export MSYS_NO_PATHCONV=1
@@ -31,7 +32,7 @@ for a in "$@"; do
 	--keep) keep=1 ;;
 	plex | jellyfin | emby) servers="$servers $a" ;;
 	-h | --help)
-		sed -n '2,20p' "$0"
+		sed -n '2,21p' "$0"
 		exit 0
 		;;
 	-*)
@@ -85,9 +86,7 @@ for s in $servers; do
 	case $s in
 	plex)
 		if [ -n "${PLEX_CLAIM:-}" ]; then
-			# -e PLEX_CLAIM with no value passes the environment's, so the claim is on no command line.
-			set -- -e TZ=UTC -e ALLOWED_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -e PLEX_CLAIM \
-				plexinc/pms-docker:latest
+			set -- -e TZ=UTC -e ALLOWED_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 plexinc/pms-docker:latest
 			env+=(-e "ATOLL_PLEX_URL=http://$name:32400")
 		else
 			# The test shares Plex's network namespace, which is on the run's network, so it still
@@ -110,12 +109,25 @@ for s in $servers; do
 	names="$names $name"
 done
 
+try() {
+	local on=$1
+	shift
+	docker run --rm --name "$run-test" --network "$on" -v "$run:/pool" -v "$run-src:/src:ro" -v "$run-secret:/secret:ro" \
+		-v atoll-ci-gomod:/go/pkg/mod "$@" "$image" \
+		bash -c "cp -r /src /w && cd /w && go test -count=1 -tags mediaservers -v ./test/mediaservers"
+}
+
 # A claimed Plex writes its token in its preferences: it goes, through a pipe, to a volume only the
-# test reads.
+# test reads. -e PLEX_CLAIM with no value passes the environment's, so the claim is on no command line
+# of the host.
 if [ -n "${PLEX_CLAIM:-}" ] && [ "${servers#*plex}" != "$servers" ]; then
+	try "container:$run-plex" -e ATOLL_PLEX_URL=http://127.0.0.1:32400 -e ATOLL_PLEX_LIBRARY_ONLY=1 || exit 1
+	# shellcheck disable=SC2016
+	docker exec -e PLEX_CLAIM "$run-plex" sh -c \
+		'curl -s -o /dev/null -w "Plex answers %{http_code} to its claim\n" -X POST "http://127.0.0.1:32400/myplex/claim?token=$PLEX_CLAIM"'
 	prefs="/config/Library/Application Support/Plex Media Server/Preferences.xml"
-	for _ in $(seq 60); do
-		docker exec "$run-plex" grep -q 'PlexOnlineToken="' "$prefs" 2>/dev/null && break
+	for _ in $(seq 30); do
+		docker exec "$run-plex" grep -q 'PlexOnlineToken="[^"]' "$prefs" 2>/dev/null && break
 		sleep 2
 	done
 	docker exec "$run-plex" sed -nE 's/.*PlexOnlineToken="([^"]+)".*/\1/p' "$prefs" |
@@ -126,6 +138,4 @@ if [ -n "${PLEX_CLAIM:-}" ] && [ "${servers#*plex}" != "$servers" ]; then
 	env+=(-e ATOLL_PLEX_TOKEN_FILE=/secret/plex.token)
 fi
 
-docker run --rm --name "$run-test" --network "$net" -v "$run:/pool" -v "$run-src:/src:ro" -v "$run-secret:/secret:ro" \
-	-v atoll-ci-gomod:/go/pkg/mod "${env[@]}" "$image" \
-	bash -c "cp -r /src /w && cd /w && go test -count=1 -tags mediaservers -v ./test/mediaservers"
+try "$net" "${env[@]}"

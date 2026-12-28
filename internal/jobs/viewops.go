@@ -1135,7 +1135,7 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 		if v.Disk != c.Disk {
 			key, lost := p.replacedLost[v.ID][c.Disk]
 			if v.Kind == catalog.ViewReplace && v.Path2 == place &&
-				(lost && !p.cameAfter(v, place, c, key) || v.OpDisk == c.Disk && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v))) {
+				(lost && !changedAfter(v, c, key) && !p.cameAfter(v, place, c, key) || v.OpDisk == c.Disk && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v))) {
 				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 			}
 			continue
@@ -1161,6 +1161,10 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 
 func (p *pass) cameAfter(v *catalog.ViewOp, place string, c *catalog.CopyRow, acted string) bool {
 	return broughtAfter(p.viewOps, v, c.Disk, place, c.FileKey.String, acted)
+}
+
+func changedAfter(v *catalog.ViewOp, c *catalog.CopyRow, key string) bool {
+	return c.FileKey.String != key && c.CtimeNS.Valid && c.CtimeNS.Int64 > v.AtNS
 }
 
 func broughtAfter(ops []catalog.ViewOp, v *catalog.ViewOp, disk, place, key, acted string) bool {

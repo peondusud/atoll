@@ -42,8 +42,8 @@ const (
 
 // TestPlex tries the notifications on Plex (specs.md §21.5). By default run.sh leaves it unclaimed, in no account, and
 // runs the test in its network namespace, with no token: Plex 1.43.5 unclaimed answers 401 to every other host, an
-// allowed network's included, but takes its own host's requests (measured on 2026-11-20). With PLEX_CLAIM, run.sh has
-// it claimed, and the test sends its token as notify.plex.token_file does.
+// allowed network's included, but takes its own host's requests (measured on 2026-11-20). With PLEX_CLAIM, run.sh runs
+// it so first, for the library alone, then has Plex claimed, and the test sends its token as notify.plex.token_file does.
 func TestPlex(t *testing.T) {
 	t.Parallel()
 	base := need(t, "ATOLL_PLEX_URL")
@@ -69,18 +69,23 @@ func TestPlex(t *testing.T) {
 	})
 	t.Logf("Plex %s, claimed: %v", identity.MediaContainer.Version, identity.MediaContainer.Claimed)
 	ctx := context.Background()
-	if err := c.do(ctx, http.MethodGet, "/library/sections", nil, nil); err != nil {
-		if tokenFile == "" {
-			t.Fatalf("Plex takes no request without a token from %s, which run.sh makes its own host: %v", base, err)
-		}
-		t.Fatal(err)
+	claimed := tokenFile != ""
+	if claimed {
+		waitFor(t, "Plex takes its token", time.Minute, func(ctx context.Context) (bool, error) {
+			err := c.do(ctx, http.MethodGet, "/library/sections", nil, nil)
+			return err == nil, err
+		})
+	} else if err := c.do(ctx, http.MethodGet, "/library/sections", nil, nil); err != nil {
+		t.Fatalf("Plex takes no request without a token from %s, which run.sh makes its own host: %v", base, err)
 	}
-	// Plex must not scan on its own, or the test could not tell what a notification does.
-	must(t, c.do(ctx, http.MethodPut, "/:/prefs?FSEventLibraryUpdatesEnabled=0&FSEventLibraryPartialScanEnabled=0&ScheduledLibraryUpdatesEnabled=0", nil, nil))
-	plant(t, "plex")
-	q := url.Values{"name": {"Atoll Movies"}, "type": {"movie"}, "agent": {"tv.plex.agents.none"}, "scanner": {"Plex Movie"},
-		"language": {"xn"}, "location": {serverRoot + "/plex/Movies"}}
-	must(t, c.do(ctx, http.MethodPost, "/library/sections?"+q.Encode(), nil, nil))
+	if !claimed {
+		// Plex must not scan on its own, or the test could not tell what a notification does.
+		must(t, c.do(ctx, http.MethodPut, "/:/prefs?FSEventLibraryUpdatesEnabled=0&FSEventLibraryPartialScanEnabled=0&ScheduledLibraryUpdatesEnabled=0", nil, nil))
+		plant(t, "plex")
+		q := url.Values{"name": {"Atoll Movies"}, "type": {"movie"}, "agent": {"tv.plex.agents.none"}, "scanner": {"Plex Movie"},
+			"language": {"xn"}, "location": {serverRoot + "/plex/Movies"}}
+		must(t, c.do(ctx, http.MethodPost, "/library/sections?"+q.Encode(), nil, nil))
+	}
 	var sections struct {
 		MediaContainer struct {
 			Directory []struct {
@@ -126,20 +131,22 @@ func TestPlex(t *testing.T) {
 	}
 	// The library is scanned once from the server itself, as Scan Library Files does, before Atoll's partial scans
 	// count: Plex ignores one in a library none of whose scans found a file yet (specs.md §21.5).
-	must(t, c.do(ctx, http.MethodGet, "/library/sections/"+key+"/refresh", nil, nil))
+	if !claimed {
+		must(t, c.do(ctx, http.MethodGet, "/library/sections/"+key+"/refresh", nil, nil))
+	}
 	waitFor(t, "the library lists its seed", settle, func(ctx context.Context) (bool, error) {
 		files, err := list(ctx)
 		return slices.Contains(files, notify.Seen(viewMount, seed("plex"), pathMap)), err
 	})
+	if os.Getenv("ATOLL_PLEX_LIBRARY_ONLY") != "" {
+		return
+	}
 	scenario(t, "plex", &notify.Plex{URL: base, TokenFile: tokenFile, ViewMount: viewMount, PathMap: pathMap}, list)
-	if tokenFile != "" {
-		// Without token_file, Plex must take this host's requests without a token, as its allowedNetworks says,
-		// which run.sh sets to the private ranges.
-		t.Run("allowed-network", func(t *testing.T) {
-			if err := (&notify.Plex{URL: base}).Check(ctx); err != nil {
-				t.Errorf("atoll notify test without a token, from an allowed network: %v", err)
-			}
-		})
+	if claimed {
+		t.Logf("a change of Plex's settings with its token: %v", c.do(ctx, http.MethodPut, "/:/prefs?FSEventLibraryUpdatesEnabled=0", nil, nil))
+		// Without token_file, Plex must take this host's requests without a token. A claimed Plex 1.43.6 answered 401
+		// from an allowed network, which run.sh sets to the private ranges (measured on 2026-12-28).
+		t.Logf("atoll notify test without a token, from an allowed network: %v", (&notify.Plex{URL: base}).Check(ctx))
 	}
 }
 

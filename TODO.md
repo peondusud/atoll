@@ -2,18 +2,18 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-28, about 17:15 UTC)
+## Where things stand (2026-12-28, about 21:20 UTC)
 
-- **`main`** is `712a4d50`, pull request #49, its CI green, 26 jobs of 26. It holds flaws 226 to 230, so `v0.1.2` waits for their fixes.
-- **`beta`** is pull request #50, a draft: the fixes of flaws 226 to 229 (the maintainer, 2026-12-28: all four in the same pull request, before `v0.1.2`), that of flaw 230, found since, and `DONE.md` made short. The full check of the first four is green, race included (`f446760f`), and 51,199 of 51,200 random scenarios from seed 1164000 passed on them, the last one being flaw 230. With its fix (`d1620e8f`), 12,800 more from seed 1215200 all pass, and the full check is green, race included.
-- **Next**: that pull request's CI; its merge, then the tag `v0.1.2` once `main`'s CI is green, each on the maintainer's word; then what waits for the tag, below.
+- **`main`** is `8afc7a96`: pull request #50, merged on 2026-12-28 at 18:53 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 226 to 230. 44,800 random scenarios from seed 1215200 pass on that code.
+- **`v0.1.2`** waits for the fix of flaw 233, on the maintainer's word (2026-12-28, about 20:55 UTC): a file saved through Atoll's view sent to the trash of every disk when one is lost just after, on `main`, not in `v0.1.1`. The pull request that holds it is merged once its CI is whole and green, then the tag goes on `main` once its CI is green there, both by Claude; the maintainer publishes the drafted release.
+- **The next pull request**, small, once the tag is pushed: what waits on a disk `failed` leaves the report of a pass, the view refuses the name of a symbolic link whose disk is away, the test of a claimed Plex and `docs/first-try.md`. Its checks run.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped; the maintainer wants no other.
-- **What `v0.1.2` mends**: flaws 109 to 230 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
-- **Waiting for the maintainer**: nothing now. The register is empty (`CONFIRM.md`), its next line 413.
+- **What `v0.1.2` mends**: flaws 109 to 230, and 233 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
+- **Waiting for the maintainer**: line 413 of the register (`CONFIRM.md`).
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1227999; the next start is 1228000.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1259999; 12,800 more run from 1260000 on the next pull request's code; the next start is 1272800.
 - **Observations 43 to 46** (`conformance/models/README.md`), to put to the maintainer, each to fix or to write as a limit: a disk lost for good after renames and saves through the view, 37 of 7,784 random sequences; two edits of one film made directly on two disks, 3 of 8,787; a film moved directly onto the temporary name of a save under way, one seed of 51,200; and, with `deletes.direct = "restore"`, a film moved directly over another, then both renamed through the view, one name hidden there for up to a day, 1 of 577.
 - **Two random scenarios that end right, but late**, in the 51,200 above (seeds 1063619 and 1076617): a conflict said only at the next whole pass, and a folder renamed, then renamed back, for nothing. Nothing is lost. To put to the maintainer with them.
 - **A symbolic link on a disk away keeps its name** (the maintainer, 2026-12-27, "refuse"), in the pull request after `v0.1.2`: while the disk that holds a link made through the view is missing, the view answers `EROFS` to what would write at its name, as for a film (flaw 162), until the disk comes back, is `failed` or taken out. `catalog.HeldOnMissing`; tried, the five forms of observation 41 with a link end well. `specs.md` §21.2 to say it, with a test and a scenario.
@@ -48,14 +48,15 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 Each needs the maintainer, his machine or his go-ahead.
 
+- **A first try on real disks**, on the maintainer's PC started on Debian 13 from a USB stick (the maintainer, 2026-12-28): `docs/first-try.md`, once `v0.1.2` is released, on two old disks or two more sticks. Never on their four hard disks, whose data has no other copy.
 - **A soak** before each release, on its code (the maintainer, 2026-12-18: 24 hours). For `v0.1.2`, 8 hours (2026-12-25), as the one of 24 passed on 25 December, before the fix of the first pass and on the test build (DONE.md).
-- **Plex**: a claimed Plex, and `make test-mediaservers`' `allowed-network` case, with his claim token; the notifications once its libraries read the merged view; the read-only view (`atoll mount`) at `view.readonly_mount` under it.
+- **Plex**: the notifications once the libraries of the maintainer's own server read the merged view (a claimed Plex, in a container, follows them with its token since 2026-12-28); the read-only view (`atoll mount`) at `view.readonly_mount` under it.
 - **openmediavault**: the form of `atoll mergerfs-config --omv` in the plugin itself, in a browser, on real disks, and on openmediavault 7, whose plugin differs (`docs/research/omv-mergerfs.md`).
-- **Which disk spins behind each of his USB bridges**: the standby readings of 2026-12-11 are a first look (DONE.md).
+- **Which disk spins behind each of his USB bridges**: under Windows, two SATA disks were read in standby without waking, and the two USB ones never seen asleep, asked every 5 minutes on 2026-11-19 and 2026-12-11, then every 30 on 2026-12-12. Under Linux, still to do.
 - **The remount of a USB disk that resets**, and the remount through systemd 252 (Debian 12, openmediavault 7), where the polkit rule is checked and the remount itself is not.
 - **The SSD cache on a real SSD**, and copies at once on his SSD and HDDs.
 - **The UPS through NUT** on his own UPS.
-- **Windows** (a VHD): which reserved names Windows 11 still refuses, and what it does with `Film.mkv` beside `film.mkv` on NTFS; what Windows writes in `$LogFile` at Fast Startup and at a full shutdown, and what ntfs3 then does with a journal it can replay.
+- **Windows** (a VHD): what it does with `Film.mkv` beside `film.mkv` on NTFS; what Windows writes in `$LogFile` at Fast Startup and at a full shutdown, and what ntfs3 then does with a journal it can replay.
 - **The kernel's type `ntfs`**: booting Debian sid's 7.3.3, the kernel with no ntfs3 (`docs/research/ntfs-driver.md`, its last section's decisions); until then a disk mounted with it is `readonly`.
 
 ## Documents
