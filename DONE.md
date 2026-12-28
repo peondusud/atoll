@@ -2,6 +2,10 @@
 
 Finished work, newest first. Each item names its commits; unless it says otherwise, they are on `claude/funny-allen-jyq7pa` (pull request #2). Open tasks are in [TODO.md](TODO.md), the work ahead in [ROADMAP.md](ROADMAP.md), lessons in [LESSONS.md](LESSONS.md).
 
+## Flaw 225, 2026-12-28
+
+A regression of 27 December, in `main` and never released, found by one of 25,600 random scenarios on the fixes of flaws 221 to 224, and corrected without asking: a film saved through the view, then renamed directly to the very name the save's temporary file had, went back to its old name once its other copies were gone, and the save waited for the next whole pass in one copy. No byte lost. One condition in `viewPathBy`; `internal/jobs/viewsavename_test.go`, `view-film-renamed-to-its-save-name.json`; line 407 of `CONFIRM.md`, to confirm.
+
 ## Flaws 221 to 224, 2026-12-28
 
 Four flaws of `v0.1.1` too, none losing a byte, found by random scenarios of the passes and mended before `v0.1.2`, the first three on the maintainer's word of 28 December, at about 00:05 UTC, the remedies those proposed:

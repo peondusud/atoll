@@ -1,0 +1,381 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12, §21.2",
+  "description": "A film with a copy on each of three disks is saved through the view, by a program that writes the save under a name of its own beside it, and the save lands on one disk. On another, a user renames the film directly to that very name, and the passes follow; then the user deletes that disk's copy and the first disk's. The view's operation is the save, which replaced the film: it did not move the film from the name it now has, so the film keeps that name, the save is its version, and it has its replica at once (flaw 225).",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Films/kt1.txt",
+          "text": "kept on t1"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Films/kt2.txt",
+          "text": "kept on t2"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+      "fs": "ext4",
+      "capacity": 300000000,
+      "tree": [
+        {
+          "path": "media/Films/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/Rest/0.mkv",
+          "text": "rest 0"
+        },
+        {
+          "path": "media/Rest/1.mkv",
+          "text": "rest 1"
+        },
+        {
+          "path": "media/Rest/2.mkv",
+          "text": "rest 2"
+        },
+        {
+          "path": "media/Rest/3.mkv",
+          "text": "rest 3"
+        },
+        {
+          "path": "media/Rest/4.mkv",
+          "text": "rest 4"
+        },
+        {
+          "path": "media/Rest/5.mkv",
+          "text": "rest 5"
+        },
+        {
+          "path": "media/Rest/6.mkv",
+          "text": "rest 6"
+        },
+        {
+          "path": "media/Rest/7.mkv",
+          "text": "rest 7"
+        },
+        {
+          "path": "media/Rest/8.mkv",
+          "text": "rest 8"
+        },
+        {
+          "path": "media/Rest/9.mkv",
+          "text": "rest 9"
+        },
+        {
+          "path": "media/Rest/10.mkv",
+          "text": "rest 10"
+        },
+        {
+          "path": "media/Rest/11.mkv",
+          "text": "rest 11"
+        },
+        {
+          "path": "media/Rest/12.mkv",
+          "text": "rest 12"
+        },
+        {
+          "path": "media/Rest/13.mkv",
+          "text": "rest 13"
+        },
+        {
+          "path": "media/Rest/14.mkv",
+          "text": "rest 14"
+        },
+        {
+          "path": "media/Rest/15.mkv",
+          "text": "rest 15"
+        },
+        {
+          "path": "media/Films/kt3.txt",
+          "text": "kept on t3"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[placement]\ncolocate = \"folder\"\n[deletes]\ndirect = \"propagate\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "Films/g.mkv.save",
+      "text": "saved"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "Films/g.mkv.save",
+      "to": "Films/g.mkv"
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/Films/g.mkv",
+      "to": "media/Films/g.mkv.save"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "delete",
+      "disk": "t1",
+      "path": "media/Films/g.mkv.save"
+    },
+    {
+      "do": "delete",
+      "disk": "t2",
+      "path": "media/Films/g.mkv.save"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "20m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.state, c.size, CAST(c.old_lpath AS TEXT) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE 'Films/g%' ORDER BY 1, 3",
+      "rows": [
+        [
+          "Films/g.mkv.save",
+          "ok",
+          "t1",
+          "ok",
+          5,
+          null
+        ],
+        [
+          "Films/g.mkv.save",
+          "ok",
+          "t3",
+          "ok",
+          5,
+          null
+        ]
+      ]
+    }
+  ]
+}

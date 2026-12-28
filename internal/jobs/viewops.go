@@ -1629,7 +1629,7 @@ func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
 	path = f.Path
 	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
-		if p.replacements[v.ID].lost {
+		if p.replacements[v.ID].lost || v.Kind == catalog.ViewReplace && v.Presented.Valid && v.Presented.Int64 == f.ID {
 			continue
 		}
 		if !v.Folder && v.FileKey != "" {
