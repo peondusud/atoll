@@ -1530,9 +1530,9 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
-### The text of §15.12 and §21.2, 2026-12-28
+### The text of §9, §15.4, §15.10, §15.12 and §21.2, 2026-12-28
 
-Both sections were cut into points, and the history in their sentences, who decided a clause, when, and what happened before, went to `docs/specs-history.md`, as numbered notes. No word of a rule changed: with the notes put back in their places and the titles of the points left out, the text is the one before, a script checked. The models that cite them are confirmed unchanged.
+These sections were cut into points, and the history in their sentences, who decided a clause, when, and what happened before, went to `docs/specs-history.md`, as numbered notes, but for §9, whose history stays in place. No word of a rule changed: with the notes put back in their places and the titles of the points left out, the text is the one before, a script checked. The models that cite them are confirmed unchanged.
 
 ### Flaw 230, 2026-12-28: a film a user moved away reads as the one the view sent to the trash from its name, fixed
 

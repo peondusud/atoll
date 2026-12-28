@@ -1,6 +1,72 @@
-# The history behind two sections of the specification
+# The history behind four sections of the specification
 
-`specs.md` states the rules. These notes, which its §15.12 and §21.2 name by number, say where a clause comes from: who decided it and when, the flaw of `conformance/models/README.md` it mends, and what happened before. Nothing here is a rule.
+`specs.md` states the rules. These notes, which its §15.4, §15.10, §15.12 and §21.2 name by number, say where a clause comes from: who decided it and when, the flaw of `conformance/models/README.md` it mends, and what happened before. Nothing here is a rule.
+
+## §15.4 Modifications
+
+1. The maintainer, 2026-12-19, "record the real sizes", flaw 125 of `conformance/models/README.md`: before, each row kept the size and the times from before the change, and a program read such a version through the view cut short, until the conflict was resolved
+2. The maintainer, 2026-12-19, flaw 130: before, the copy was made of both versions, recorded in sync and verified, with the file's hash where it had none
+3. The maintainer, 2026-12-23, "gone from the disk", flaw 166 of `conformance/models/README.md`: before, the file waited for as long as the folder or the link stood there, its new version in one copy, while the catalog counted each copy as good
+4. Flaw 94 of `conformance/models/README.md`, the maintainer's remedy "the look's time", 2026-12-15
+5. The maintainer, 2026-12-19, "the change stays", flaw 131 of `conformance/models/README.md`: before, the change was decided first, the copy changed then read as in sync, and the next pass sent the file to the trash with it
+6. 2026-12-27, flaw 208 of `conformance/models/README.md`: before, a film moved and edited on one disk, another having been renamed over its old name through the view on a disk lost since, kept its edit in one copy for a day, until the net let go of the view's operation
+7. The maintainer, 2026-12-09 for a change of its metadata alone, 2026-12-10 for every change: every version stays where it is, and nothing goes to a trash before the user chose, §15.7
+8. The maintainer, 2026-12-10
+9. The maintainer, 2026-12-10
+10. The maintainer, 2026-12-02 and 2026-12-08
+11. The maintainer, 2026-12-17, flaw 104 of `conformance/models/README.md`, restore-decided
+12. The maintainer, 2026-12-17, its first pass
+13. The maintainer, 2026-12-18, "unread-looked", observation 24 of `conformance/models/README.md`
+14. 2026-12-27, a gap in this rule, flaw 214 of `conformance/models/README.md`, never released: before, a file saved twice through the view with the same bytes, the second save landing during a pass, kept a `stale` row for the one copy left, and no replica was made until the next whole pass
+15. The maintainer, 2026-12-20, "the last counts", flaw 144 of `conformance/models/README.md`: before, the file was a `conflict` when one user saved it twice through the view, the second save landing, during the pass that took the first in, on a disk whose copy that pass made stale
+16. 2026-12-28, a gap in this rule, flaw 228 of `conformance/models/README.md`, never released: before, a film saved through the view on one disk and edited directly on another, the first disk unplugged for a pass, ended in the save alone, the edit in the trash, `overwritten`, with nothing said
+17. 2026-12-28, flaw 228 too
+18. The random test of the passes, seed 119798, a gap of that remedy: before, a save through the view that landed while the look ran, on a disk walked after it, read as a version of its own, and the file was a `conflict`
+19. The maintainer, 2026-12-10
+20. `conformance/models/README.md`, flaw 59
+21. The maintainer, 2026-12-19, "a version of its own", flaw 126 of `conformance/models/README.md`: before, it stayed `stale`, and once `atoll conflicts resolve --keep` kept it, the file's only copy, the view presented nothing and nothing was copied again, for good
+22. `conformance/models/README.md`, flaw 61
+23. The maintainer, 2026-12-19, "kept is in sync", flaw 126 of `conformance/models/README.md`; that the other versions deleted count as that choice too is the reading built, confirmed since
+24. The maintainer, 2026-12-21, "the old one comes back" and "the old one stays", flaws 153 and 154 of `conformance/models/README.md`
+25. Before, an older version of the file's size that a disk added brought went to the trash, `overwritten`, with nothing said of it
+26. Before, the stale copy stayed at its name, which Atoll's own view never presents, for good, or went to the trash for a refresh nothing could make
+
+## §15.10 `atoll scan`
+
+1. §21.2; the maintainer, 2026-12-05
+2. §17.5; the maintainer, 2026-12-24, flaw 170 of `conformance/models/README.md`
+3. The maintainer, 2026-12-08, made-again-replaces; `conformance/models/README.md`, flaw 68
+4. §21.2; the maintainer, 2026-12-18, "the view's journal", flaw 107
+5. 2026-12-25, a gap in that remedy: before, a file saved so was a `conflict` with the film replaced, or, of the same size, a copy in sync of it, and the view's operations were never taken in; found by the random test of the passes, seed 498443
+6. 2026-12-25, a gap in the remedy that follows, never released: that version went to the trash, with no conflict
+7. The maintainer, 2026-12-19, "as on one disk", flaw 133: before, it was a copy not yet in the catalog, of another size a conflict, of the same size a copy in sync of the version it replaced, which the view presented again, the older by creation
+8. The maintainer, 2026-12-21, "follow the save", flaw 149 of `conformance/models/README.md`: before, a copy of another size at the file's path, a conflict with the version the save replaced; found by the random test of the passes, seed 62710
+9. The maintainer, 2026-12-20, "the version saved follows the rename", flaw 140: before, the row took the time its walk had found, against which the change read as a copy of before put back, and a file saved, then renamed, through the view ended in conflict with its own version before
+10. The maintainer, 2026-12-21, "two files"; `conformance/models/README.md`, flaw 150
+11. 2026-12-26, flaw 178, a gap in "two files", never released: before, a new file saved twice at the old name of a film held by one disk, unplugged then, was taken for a new version of that film, which went to the trash at its disk's return
+12. The random test of the passes, seed 105499
+13. Seed 456657
+14. Seed 424843, 2026-12-23: before, what the view saved at that name on another disk waited with no row for good, in one copy
+15. The maintainer, 2026-12-22, "in order"; `conformance/models/README.md`, flaw 160
+16. The random test of the passes, seed 105894; in v0.1.1 too
+17. A regression of this remedy and of flaw 156's "by the inode", never released; `TestANewFileSavedAtTheOldNameOfAFilmTheViewRenamedIsAnotherFile`
+18. The random test of the passes, seeds 118715, 119160, 120424 and 122119: before, it waited with no row for good, Atoll's own view hiding it, once a rename a user made directly took that file elsewhere
+19. Seeds 144835 and 147677: before, it waited with no row for good, Atoll's own view hiding it, and the view's operations were never taken in; regressions of this branch, never released
+20. 2026-12-26, flaw 191: before, with another file there, the version saved stayed in one copy, in no row, until the net let the view's operations go a day later; it joins that file now, a `conflict` where the two differ
+21. 2026-12-26, flaw 182 of `conformance/models/README.md`: before, with a new file saved at the old name of the file that had replaced it, the copy joined the file still to go, a `conflict` of files one person had saved one over the other through the view
+22. Seed 114984; in v0.1.1 too
+23. The maintainer, 2026-12-02
+24. 2026-12-27, flaw 215 of `conformance/models/README.md`, never released: before, a film renamed through the view, its old name saved there as a pass ran, read as a new file at its new one, and its other copies ended in `conflict` with what was saved
+25. §15.4; the maintainer, 2026-12-23, flaw 169 of `conformance/models/README.md`
+26. §16; the maintainer, 2026-12-09 and 2026-12-10; invariant 4
+27. The maintainer, 2026-12-13, observation 22 of `conformance/models/README.md`, a limit written
+28. Before flaw 107's remedy, the copy was one not yet in the catalog: of another size a conflict with the version the user had deleted, which the disk the trash job waited for, away or failed, still held, until the user chose; of the same size a copy of the file, and with that disk back Atoll's own view presented the version deleted, the older by creation (§7)
+29. Before, it joined the file renamed away as one of its copies: of another size a conflict, which the user had to resolve, and the copy of that file on a disk behind stayed at the old name
+30. Before, it waited with no row for the rename to be taken in, which waited for the catalog to present that copy at that name, and a copy of the other file there ended `conflict` at each pass, for good (note 12)
+31. Before, the copy took the name first, and the file the view had replaced or deleted there followed its folder's rename on the other disks instead of going to the trash, then waited for that name, `path-taken`, at each pass, for good, mergerfs presenting it there rather than the new copy (note 16)
+32. Before, a third save through the view at the old name of a film the view had renamed waited, the film's copies the saves replaced read as the film deleted through the view, and the film went to the trash on its last disk too (note 17)
+33. Before, it joined the file the view had replaced there first, which the passes took there first, and the file it was a version of waited for that name, `path-taken`, for good (note 22)
+34. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
 
 ## §15.12 The propagation pass
 
@@ -103,6 +169,9 @@
 97. §13.4, §18; the maintainer, 2026-12-23, "wake on time", flaw 168 of `conformance/models/README.md`
 98. The maintainer, 2026-12-26: before, each pass listed it `disk-unavailable`, with this exit code, for as long as the disk was in the pool
 99. Flaw 100 of `conformance/models/README.md`, the maintainer's remedy of 2026-12-16, "what a pass reads too"
+100. Before, its rename found that copy there, `path-taken`, at each pass, and the copy waited for the rename, for good
+101. Before, such a file waited for the next event there, or for the rescan: the other copies of a file that took another's name kept their old name, and those of a file edited then renamed before a pass kept the version before the edit, said `ok`
+102. Before, nothing brought that pass: the replicas waited for the next one, whatever its reason, up to the rescan
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
@@ -302,3 +371,6 @@
 194. §9, flaw 35
 195. §9; the maintainer, 2026-12-10
 196. Before, `ENOSPC` either way
+197. Before, it was given the node of what had left that name: a file renamed back within a second over what had taken its name stayed where it was, the kernel answering success for two names of one node; and a program that still had the old file open shared the new one's cached pages, and truncated the new one on its disk, or changed its mode, through its own descriptor
+198. Before, no row said that the file had that version there, and the file came back in its version before, from its copies on the other disks, at the name its user had taken it from ("Saved over something else, then deleted" in `conformance/models/README.md`)
+199. Before, the versions made a `conflict`, the view's operations there left open until the user resolved it, and a deletion through the view brought back the version before the last

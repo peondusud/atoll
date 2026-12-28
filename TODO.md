@@ -59,4 +59,4 @@ Each needs the maintainer, his machine or his go-ahead.
 
 ## Documents
 
-- `specs.md` as a text: §15.12 and §21.2 now hold their rules alone, cut into points, their history in `docs/specs-history.md`. The same is to do for the other sections of rules, §15.4, §15.10, §15.13, §9 and §16 first, and §26 and §27 are logs of measures.
+- `specs.md` as a text: §15.4, §15.10, §15.12 and §21.2 now hold their rules alone, cut into points, their history in `docs/specs-history.md`, and §9's two longest paragraphs are cut too. The other sections hold little history; §26 and §27 are logs of measures.
