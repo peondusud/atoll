@@ -1506,6 +1506,34 @@ Of 7,784 random sequences that end with a disk lost, 335 ended wrong before the 
 
 Corrected without asking, a gap in the remedy of flaw 132 (`CONFIRM.md`). `internal/jobs/viewsavesenton_test.go`, 28 forms, 12 of the first 24 failing before; `view-film-saved-renamed-then-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
+### Flaw 228, 2026-12-28: an edit made directly on a disk goes to the trash for what the view did on another, fixed
+
+Found while reducing seed 1087675 of the random test, whose save through the view never got its row in the catalog. The edit stays in the trash of its disk for 30 days by default, but nothing says so, against invariant 10. The simplest form: a film is on t1, t2 and t3; it is saved through the view on t1, then edited directly on t3; t1 is unplugged for a pass, then back. `v0.1.1` ends in `conflict`, both versions kept; `main` ended in the save alone. Each form came with the remedy of another flaw since `v0.1.1`, but the fifth, which `v0.1.1` has too.
+
+1. **A save the pass has not taken in**, its disk away or waiting for the film renamed onto that name: the pass took the edit in as a modification, and the save, taken in later, read as the next one ("the last counts", flaw 144). The file is now a `conflict` as soon as either is taken in (`savedBeside`, `solver.ModInput.SavedBeside`).
+2. **A save, then a deletion or a rename of it**, its disk away: the walk that followed gave the save its row, then found it gone, a deletion of the file (`savedSince`).
+3. **A save, then another film renamed onto it**: the edited copy read as one of the versions that rename replaced (`replacedElsewhere`).
+4. **A save, a rename of it, then another save at the old name**, with the edit there: the first save hid the second.
+5. **A film renamed onto another**, whose copy is then edited on another disk, the disk of the rename unplugged for a pass: the film replaced was deleted, edit included.
+
+What tells such an edit: the look that gave its row its change time began after the view's operation (`copies.looked_ns`), its file changed in the catalog since, and no operation of the view open then put that inode, or wrote, at that place (`catalog.ChangedDirectlySince`).
+
+The seed itself had a second cause: a save at the name another film had been renamed to waited for that film for good, once a pass had dropped the renamed copy's row, the film edited at its old name. It waits only while the catalog holds that copy, or while the disk of the rename is lost (`savedForAnother`, a gap in the remedy of flaw 160).
+
+Of 1,279 random sequences of up to six acts through the view with one or two direct edits, a disk unplugged in half of them, 66 ended wrong on `main` and 4 do with the remedy: observation 44.
+
+Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 20 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
+
+### Observation 44, 2026-12-28: direct edits and acts through the view that still end wrong, open
+
+Four of the 1,279 sequences of flaw 228, each of five acts or more, but the third.
+
+1. Two copies of one film edited directly at two names, the view having renamed it, then saved it: the edit at the old name goes to the trash, the other and the save are a `conflict`. One sequence.
+2. A film saved, renamed, saved again on t3, then edited directly at its old name on t2 and on t3: the later edit replaces the other, which goes to the trash. One sequence.
+3. A film saved on t1, another renamed onto it, the other edited directly at its old name on t3, t1 unplugged for a pass: the passes do not come to rest until the view's operations are let go of, a day later. The files are right, and `v0.1.1` ends the same. Two sequences.
+
+To put to the maintainer.
+
 ### Observation 43, 2026-12-28: what still ends wrong once a disk is lost for good, open
 
 On `main` too. 37 of 7,784 random sequences of four to six acts through the view, a disk `failed` or `retired` at their end. No byte that a disk still read holds is lost. Three families:

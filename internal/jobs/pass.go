@@ -233,6 +233,7 @@ type pass struct {
 	// trashedOwner holds, by their id, the replacements of the view whose copy sent to the trash the catalog holds as a
 	// file's, at the name each landed on (trashedOwnerOf).
 	trashedOwner map[int64]int64
+	besides      map[int64]int64
 	viewSince    int64
 	// replaced holds the versions the view replaced on other disks than its replacements', and replacedOps what the pass
 	// did of them before its walks (sendReplaced).
@@ -1280,7 +1281,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
 			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
-			Unreplaced:  left || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
+			Unreplaced:  left || p.besides[viewGoneOp] == f.ID || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && (sentOn || p.viewMoved(f, c, s.Target)),
 			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
 			DiskLost: p.takenOut(c.Disk),

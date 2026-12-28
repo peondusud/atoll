@@ -165,6 +165,12 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 		if decided {
 			continue
 		}
+		if beside, err := p.changedBesideView(ctx, f, v); err != nil || beside {
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if out == nil {
 			out = map[int64][]*viewVersion{}
 		}

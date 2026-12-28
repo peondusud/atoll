@@ -797,6 +797,7 @@ func TestReplacedElsewhereReadsNoVersionThatCameSince(t *testing.T) {
 	b.write("t3", name, "film w")
 	b.scan(true)
 	b.exec("INSERT INTO copies(file_id, disk_id, state, created_by, first_seen_ns) SELECT id, 't2', 'pending', 'atoll', 1 FROM files WHERE lpath = CAST(? AS BLOB)", name)
+	b.exec("UPDATE files SET updated_ns = 1")
 	id := int64(b.count("SELECT id FROM files WHERE lpath = CAST(? AS BLOB)", name))
 	key := func(disk string) string {
 		return b.text("SELECT file_key FROM copies WHERE disk_id = ? AND file_id = ?", disk, id)

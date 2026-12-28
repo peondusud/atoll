@@ -58,6 +58,8 @@ type ModInput struct {
 	Hash    []byte
 	Running bool
 	Copies  []ModCopy
+
+	SavedBeside bool
 }
 
 // ModKind says what a modification decides.
@@ -191,6 +193,10 @@ func Modify(in *ModInput) (ModDecision, error) {
 // hash, where nothing says what its version before was. One on a disk away keeps its row, set aside still: the read
 // that comes compares it with the file's new version. One atoll trash restore put back in place was judged before.
 func modified(in *ModInput, d ModDecision, others []*ModCopy, content []byte) ModDecision {
+	if in.SavedBeside {
+		d.Kind = ModConflict
+		return d
+	}
 	var read, stale []*ModCopy
 	for _, c := range others {
 		if c.Aside && rowHolds(c.State) && !c.Restored {

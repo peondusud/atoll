@@ -104,6 +104,7 @@ func TestARenameThroughTheViewOfASourceSavedDirectlySettles(t *testing.T) {
 				}
 			}
 			b.scan(true)
+			b.lookedOnItsClock()
 			disk := b.presented("Films/b.mkv")
 			other := map[string]string{"t1": "t2", "t2": "t1"}[disk]
 			b.write(disk, "Films/b.mkv.part", "a new version of the other film")

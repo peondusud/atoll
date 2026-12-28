@@ -43,6 +43,9 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	if p.replacements, err = replacementsOf(ctx, p.db, open, p.takenOut, p.takenOut); err != nil {
 		return err
 	}
+	if err = p.readBeside(ctx); err != nil {
+		return err
+	}
 	p.throughView, p.trashedAt = throughViewOf(standingOps(open, p.replacements))
 	p.throughViewOp, p.trashedAtOp = throughViewOpsOf(standingOps(open, p.replacements))
 	p.unreplacedAt = unreplacedOf(open, p.replacements)
@@ -1891,7 +1894,8 @@ func (p *pass) deletedThroughView(f *catalog.FileRow) bool {
 func (p *pass) deletedByView(path string, file int64) *catalog.ViewOp {
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if sentToTrash(v) != "" && v.Path2OrPath() == path && !p.replacements[v.ID].leaves(file) {
+		beside := p.besides[v.ID]
+		if sentToTrash(v) != "" && v.Path2OrPath() == path && !p.replacements[v.ID].leaves(file) && (beside == 0 || file != 0 && beside != file) {
 			return v
 		}
 		if to, ok := carriedBy(v, path, ""); ok && v.State == catalog.OpDone {
