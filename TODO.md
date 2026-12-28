@@ -2,13 +2,13 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, past decisions and accepted limits are in [DONE.md](DONE.md), lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-28, about 00:45 UTC)
+## Where things stand (2026-12-28, about 04:15 UTC)
 
-- **Branches.** `origin/main` is `8f05b7fc`, pull request #48, merged on 27 December at 22:31 UTC; its CI is whole and green. `beta` adds `69f8587e`, the fixes of flaws 221 to 224, which the maintainer wants in `v0.1.2` (28 December, about 00:05 UTC), and documents; not pushed yet. Pull request #49, `beta` to `main`, a draft, takes them.
-- **Being checked, on `69f8587e`**: the full check, race included, and 12,800 random scenarios from seed 882400. Before the commit, the four instances of `ViewNames.tla` the change touches and the seeds that found the four flaws passed, and so did every test of the passes, on a form with one look more, since removed as needless.
+- **Branches.** `origin/main` is `8f05b7fc`, pull request #48, merged on 27 December at 22:31 UTC; its CI is whole and green. `beta` adds the fixes of flaws 221 to 224 (`69f8587e`), which the maintainer wants in `v0.1.2` (28 December, about 00:05 UTC), tests and documents. Pull request #49, `beta` to `main`, takes them, ready, its CI running.
+- **Their checks**, all green: lint and the race detector's run on `f5c158ba`, the 828 scenarios on `b636fa39`, the integration tests and 12,800 random scenarios from seed 882400 on `69f8587e`; the program is the same in the three. About 35,700 plays of random sequences of acts through the view, one act of each put at another moment of a pass each time, before their limit of an hour cut them: none ended wrong.
 - **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped (DONE.md); the maintainer wants no other.
 - **The checks before it**, on the code of pull request #48: the full check whole and green; 64,000 random scenarios from seeds 792800 and 805600, three of which found flaws 221 to 223; 12,800 from seed 856800, on the fixes of those three, one of which found flaw 224 and two a fault of the first form of flaw 221's fix.
-- **Next**: push `beta`, pull request #49 ready, its CI, the merge and then the tag `v0.1.2`, each to ask for. Then, on `beta`, what waits for the tag (below).
+- **Next**: the merge of pull request #49 once its CI is green, then the tag `v0.1.2` once `main`'s is, each to ask for. Then, on `beta`, what waits for the tag (below), ready and tested apart on `f5c158ba`.
 - **What `v0.1.2` mends**: of flaws 109 to 224, all fixed (`conformance/models/README.md`), many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open (112 to 122, 126, 130, 133 to 141, 144 to 147, 150 to 155, 157, 158, 160 to 162, 164 to 172, 174 to 176, 188 to 190, 192, 194, 195, 202, 204 to 207, 211, 217 to 219, 221 to 224).
 - **Waiting for the maintainer**: lines 404 to 406 of `CONFIRM.md`; later, the merge of pull request #49, then the tag `v0.1.2`.
 
