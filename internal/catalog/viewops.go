@@ -1002,6 +1002,16 @@ func ViewPutAt(ctx context.Context, db *sql.DB, disk, path, fileKey string) (boo
 	return put, nil
 }
 
+func ViewPutBefore(ctx context.Context, db *sql.DB, disk, path, fileKey string, beforeNS int64) (sql.NullInt64, error) {
+	var at sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT max(at_ns) FROM view_ops WHERE disk_id = ? AND file_key = ? AND lpath2 = ? AND at_ns < ?
+		AND state = 'done' AND folder = 0 AND kind IN ('rename', 'replace')`, disk, fileKey, []byte(path), beforeNS).Scan(&at)
+	if err != nil {
+		return at, fmt.Errorf("view journal: %w", err)
+	}
+	return at, nil
+}
+
 // ViewOpsOnSince gives every operation of the view on a disk journaled at or after a time in Unix nanoseconds UTC, in
 // the order of their ids, taken in or not, undone or not (jobs.viewTouchedOnly).
 func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) ([]ViewOp, error) {

@@ -1588,9 +1588,13 @@ The remedy, two gaps in rules the maintainer confirmed (flaws 98 and 236), corre
 
 Two orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`, and `view-save-renamed-over-old-name-taken-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on, and the others that cite specs.md §15.12 hold no rename of the view on a disk lost.
 
-### Observation 57, 2026-12-29: acts left open once the disk of a save is lost, a film deleted at its name before, to look at
+### Flaw 261 (observation 57), 2026-12-29: a film deleted comes back once the disk of the save given its name is lost, fixed
 
-In `v0.1.2` too. `h` is deleted through the view on t2, `g` renamed `x` on t1, saved there and given `h`'s old name; after a pass, `g` is renamed over `k`, and t1 goes away for two passes, then is taken out of the pool. With `deletes.direct = "restore"`, `h` is kept, its deletion undone, and `g` waits for its name: four operations stay open for a day, and each whole pass says so again. Nothing is lost.
+In `v0.1.2` too. Through the view, `h` is deleted on t2, `g` saved on t1 and given `h`'s old name; one pass comes, before the deletion is due, then t1 is lost for good. The pass read what it found on t1 at `h`'s name as `h` made again, which undid the deletion: `h` came back on the disks left, copied up to its level, and `g` waited for the name, or stayed at its old one, 24 of 72 variants. Four operations stayed open for a day. With t1 still there, the passes ended right.
+
+The remedy, a gap in the rule "in order" the maintainer chose for flaw 160, corrected without asking (`CONFIRM.md`, line 447): what the view had put in the place of another film, then renamed to the name of one it had deleted, is that other film's. It waits with no row until the view's operations are taken in (`broughtOnceDeleted`), as one a replacement put there does already. Nothing waits for a film no disk of the pool holds any more.
+
+Two orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`, and `view-save-given-the-name-of-a-film-deleted-disk-lost.json`. The models that cite specs.md §15.10 are confirmed unchanged: `ViewNames.tla` alone holds what the view deletes and renames, and has two disks: the film deleted is in the trash of the one, and the other, lost, leaves no copy of it to come back.
 
 ### Flaw 253, 2026-12-29: a film copied over another with its dates through mergerfs is a conflict, fixed
 
@@ -1666,9 +1670,15 @@ Found by sequences of acts, on `main` since pull request #53; in `v0.1.2` the fi
 
 A chain of renames that brought the file back to its name ends there: a later rename of another file from that name, told by the inode it journaled, is no part of it. Corrected without asking, a gap in flaw 236's rules (`CONFIRM.md`). `internal/jobs/viewdisklost_test.go`; `view-film-renamed-there-and-back-save-over-it-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
-### Observation 54, 2026-12-29: a film's name wavers once the disk of its last save is lost, to look at
+### Flaw 260 (observation 54), 2026-12-29: a film under two names once the disk of its last save is lost, fixed
 
-In `v0.1.2` too. `g` is on three disks and `h` on t2 and t3. Through the view, `h` is saved on t2, `g` renamed `x` on t1 and deleted there, `h` saved again, on t1, and renamed `x`; t1 is then taken out of the pool. The pass that carries this out takes the save lost in before its rename, which the next pass reads as the film's: `h` goes to `x` on every disk, a copy of it stays at its old name as a file of its own, and the rescan sends `x` to the trash, as the deletion of `g` names it. `h` ends at its old name with the version before, as it should, only later.
+In `v0.1.2` too. Through the view, a film `h` is saved on t2, saved again on t1, then renamed `x` there, and t1 is lost for good before a pass. The save on t2 is the film again, and the rename stands, as what the user did after a save does (specs.md §21.2, note 187): the film goes to `x`. But the catalog first sees the copy of t2 after that rename, so that it read as a file made at the old name since: the film ended under both names, on each disk, 32 of 48 variants. Where the view had deleted another film at `x` on t1 before, that deletion was then read as the film's own, and the passes never came to rest. Nothing was lost.
+
+The remedy, two gaps in rules the maintainer confirmed (flaws 98 and 236), corrected without asking (`CONFIRM.md`, line 446). A copy the view put at the old name before the rename follows, as the view's journal has it, however late the catalog first saw it (`putBeforeItLeft`). And what the view deleted or replaced at a name before it put a save of the film there took no copy of that film (`itsSaveCameAfter`), neither for what the lost disk held nor for what that operation waits for.
+
+The note first written here said that the film should end at its old name: wrong, a film saved once then renamed goes to the new one, and has since flaw 132's remedy.
+
+Two orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`, and `view-film-saved-on-two-disks-then-renamed-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on, and the others that cite specs.md §15.12 hold no rename of the view on a disk lost.
 
 ### Observation 55, 2026-12-29: a film replaced on a disk lost waits for the rescan, closed
 

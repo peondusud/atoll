@@ -1988,6 +1988,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 	rows := make(map[string]*catalog.FileRow, len(queue))
 	for _, f := range queue {
 		file := p.propFile(f, p.onward[f.ID], positions)
+		if err := p.putBeforeItLeft(ctx, f, &file); err != nil {
+			return err
+		}
 		// A file with a job running waits for its decisions: what that job makes may be at its target, and only the
 		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned,
 		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
@@ -2022,6 +2025,33 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		return fmt.Errorf("%w", err)
 	}
 	return p.applyDecisions(ctx, decisions, rows)
+}
+
+func (p *pass) putBeforeItLeft(ctx context.Context, f *catalog.FileRow, file *solver.PropFile) error {
+	left := int64(0)
+	for i := range file.Copies {
+		if c := &file.Copies[i]; c.DiskLost && c.ViewMoved && c.OldPath == nil && c.GoneNS != 0 && (left == 0 || c.GoneNS < left) {
+			left = c.GoneNS
+		}
+	}
+	for i := range file.Copies {
+		c := &file.Copies[i]
+		if left == 0 || c.Verdict != solver.VerdictThere || c.OldPath != nil || c.FirstSeenNS < left {
+			continue
+		}
+		row := &f.Copies[slices.IndexFunc(f.Copies, func(r catalog.CopyRow) bool { return r.Disk == c.Disk })]
+		if !row.FileKey.Valid {
+			continue
+		}
+		put, err := catalog.ViewPutBefore(ctx, p.db, c.Disk, f.Path, row.FileKey.String, left)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if put.Valid {
+			c.FirstSeenNS = put.Int64
+		}
+	}
+	return nil
 }
 
 func (p *pass) movedOnALostDisk(f *catalog.FileRow, name string) bool {

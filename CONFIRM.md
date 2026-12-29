@@ -65,3 +65,7 @@ The lines go on from 442: entries of `DONE.md` name the lines that were here bef
 - **444.** Observation 58's first shape: a film replaced while a disk is away is a replacement also when the copy away waits for a rename that disk missed; a gap in the maintainer's remedy, which left that case a `conflict`. No alternative was found.
 
 - **445.** **[data]** Flaw 259, in Atoll's own view: a film saved, renamed over another, its old name given to a third, then the disk of the save lost for good. The film saved goes on to the name the save had, with its version before, and the film it replaced goes to the trash of the other disks, for `retention`, as the view had shown; two rules confirmed already, lines 418 and 421, met there. Before, the replaced film kept its name, and the first and the third ended in `conflict`. The alternative was to keep that conflict.
+
+- **446.** **[data]** Flaw 260, in Atoll's own view: a film saved on two disks in turn, then renamed, the disk of the last save lost for good. The film takes its new name with the save before the last, as one saved once and renamed does already. Before, it ended under both names, each copied up to its level. The alternative was to keep the old name, and lose the rename.
+
+- **447.** **[data]** Flaw 261, in Atoll's own view: a film deleted, its name given to another just saved, one pass, then the disk of that save lost for good. The film deleted stays deleted, its copies in the trash for `retention`, and the other takes the name with its version before. Before, the film deleted came back.

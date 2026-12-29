@@ -444,10 +444,15 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			}
 			// What the view saved there for another file than the one there waits for that file (flaw 160, "in order"),
 			// even once the deletion of the one there is decided.
-			if out != nil && journal.replaced[c.Path] {
+			if out != nil && (journal.replaced[c.Path] || journal.unlinked[c.Path]) {
 				another, err := savedForAnother(ctx, tx, c.Path, id, c.FileKey)
 				if err != nil {
 					return fmt.Errorf("%q: %w", c.Path, err)
+				}
+				if !another && journal.unlinked[c.Path] {
+					if another, err = broughtOnceDeleted(ctx, tx, disk, c.Path, id, c.FileKey); err != nil {
+						return fmt.Errorf("%q: %w", c.Path, err)
+					}
 				}
 				if another {
 					out.NoRow = append(out.NoRow, c.Path)
@@ -725,6 +730,25 @@ func savedForAnother(ctx context.Context, tx *sql.Tx, path string, fileID int64,
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	return waits, nil
+}
+
+func broughtOnceDeleted(ctx context.Context, tx *sql.Tx, disk, path string, fileID int64, fileKey string) (bool, error) {
+	if fileKey == "" {
+		return false, nil
+	}
+	var brought bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM view_ops u JOIN view_ops m ON m.id > u.id
+			JOIN view_ops s ON s.id < m.id AND s.disk_id = m.disk_id AND s.file_key = m.file_key
+			JOIN files p ON p.id = s.presented_id
+		WHERE u.kind = 'unlink' AND u.lpath = ?1 AND u.state = 'done' AND u.taken_ns IS NULL AND NOT u.folder
+			AND m.kind = 'rename' AND m.lpath2 = ?1 AND m.disk_id = ?2 AND m.file_key = ?4 AND m.state = 'done' AND m.taken_ns IS NULL AND NOT m.folder
+			AND s.kind = 'replace' AND s.state = 'done' AND s.taken_ns IS NULL AND s.presented_id <> ?3 AND p.lpath <> ?1
+			AND EXISTS (SELECT 1 FROM copies c JOIN disks d ON d.id = c.disk_id WHERE c.file_id = p.id
+				AND c.state <> 'pending' AND d.state NOT IN ('failed', 'retired')))`, []byte(path), disk, fileID, fileKey).Scan(&brought)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return brought, nil
 }
 
 func replacedThenMade(ctx context.Context, tx *sql.Tx, disk string, fileID int64, path, key string) (bool, error) {

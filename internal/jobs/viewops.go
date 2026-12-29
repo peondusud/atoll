@@ -1136,6 +1136,9 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 			}
 			continue
 		}
+		if v.Disk == c.Disk && v.Path2OrPath() == place && p.itsSaveCameAfter(v, f.ID) {
+			continue
+		}
 		if v.Disk != c.Disk {
 			key, lost := p.replacedLost[v.ID][c.Disk]
 			if v.Kind == catalog.ViewReplace && v.Path2 == place &&
@@ -1164,6 +1167,13 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	}
 	return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictMoved, Target: place, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64,
 		SameDate: true}
+}
+
+func (p *pass) itsSaveCameAfter(v *catalog.ViewOp, fileID int64) bool {
+	return sentToTrash(v) != "" && slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.Disk == v.Disk && w.Path2 == v.Path2OrPath() && w.State == catalog.OpDone && !w.Folder &&
+			(w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && p.savedKeys[w.Disk+"\x00"+w.FileKey] == fileID
+	})
 }
 
 func (p *pass) sentOnItsWay(f *catalog.FileRow, c *catalog.CopyRow) bool {

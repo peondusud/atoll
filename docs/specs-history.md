@@ -72,6 +72,7 @@
 34. Before, it joined the file the view had replaced there first, which the passes took there first, and the file it was a version of waited for that name, `path-taken`, for good (note 22)
 35. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
 36. The maintainer's remedy of 2026-12-29 for the first shape of observation 58 of `conformance/models/README.md`. Before, the new film was a `conflict` with the copy on the disk away, by its size at once or by its content at the next read, until its user resolved it.
+37. 2026-12-29, flaw 261 of `conformance/models/README.md`, in `v0.1.2` too: before, the copy read as the film deleted, made again, and that film came back once the disk of the copy was lost.
 
 ## §15.12 The propagation pass
 
@@ -181,6 +182,7 @@
 104. 2026-12-29, flaw 244 of `conformance/models/README.md`: before, a film saved, then saved again on another disk and renamed to the name of one deleted between, waited for that name, and the two ended in `conflict`
 105. 2026-12-29, with the remedy of observation 58: before, the hash went with the copies gone, and a new film of the same size waited, in one copy, for the disk away to come back and be read.
 106. 2026-12-29, flaw 254 of `conformance/models/README.md`, in `v0.1.3` alone: before, another file was renamed to that path in the same pass, which failed, and every pass after it.
+107. 2026-12-29, flaw 260 of `conformance/models/README.md`, in `v0.1.2` too: before, that copy was a file of its own at the old name, beside the film renamed.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
@@ -403,3 +405,4 @@
 217. 2026-12-29, flaw 256 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film took its old name back for good, the film before having only still to follow
 218. 2026-12-29, flaw 257 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film replaced came back once the disk of the replacement was lost
 219. 2026-12-29, flaw 259 of `conformance/models/README.md`: before, the film the save had replaced kept that name, and the film saved ended in `conflict` with the one given its old name.
+220. 2026-12-29, flaw 260 of `conformance/models/README.md`: before, the deletion of the other film was read as the film's own, one pass after it had taken its new name.

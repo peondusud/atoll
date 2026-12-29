@@ -475,7 +475,8 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		}
 		held = slices.DeleteFunc(held, func(k catalog.KnownCopy) bool {
 			return !went(v, slices.ContainsFunc(moved, func(m catalog.KnownCopy) bool { return m.FileID == k.FileID }), k.FileKey, k.CtimeNS) ||
-				broughtAfter(p.viewNow, v, disk, place, k.FileKey.String, key) || k.FileKey.String != key && !slices.Contains(folders, place)
+				broughtAfter(p.viewNow, v, disk, place, k.FileKey.String, key) || k.FileKey.String != key && !slices.Contains(folders, place) ||
+				place == v.Path2OrPath() && p.itsSaveCameAfter(v, k.FileID)
 		})
 		if len(held) == 0 {
 			continue
