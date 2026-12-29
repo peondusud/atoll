@@ -38,7 +38,7 @@
     {
       "section": "9",
       "title": "## 9. Data model (SQLite)",
-      "sha256": "86baf6d49b85212ee3e9304844c05f8a1ce7c3fd3134534c76dda0a86471e7d0"
+      "sha256": "5aa7c4ea0e043cf7fb51d4989f2d020c6c4ac30f12868575b100ea87865c704f"
     },
     {
       "section": "10",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "e925968cbd433e105497ecf9ab04c8cde6e7ddf18fb502c30c8c8a76b7807fa9"
+      "sha256": "ba4fd6d1ffd0272138f47afe894d0b4da889121cf8dd1367e0b30a32783aeff7"
     },
     {
       "section": "15.5",
@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "89a4cde4ec2164406ec4e6764190c943cabceb36d3ed8f33c8c0313625c73188"
+      "sha256": "ffccceeb441dd07605247471380f5a1367b581e9841c9e7169982fa9fb04d933"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "cd1bc4e7b08389280ff04b05fa41b6be88fa8376c0ee4c07a24d71e09fff5a69"
+      "sha256": "b654141dbfbeecad49b01440d4ca5b55e9832cff361f1323b30455d4747475fb"
     },
     {
       "section": "15.13",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "f5a6dd3081d7f41d33983351ec5bfde84638acbde536d20918b4479912a69329"
+      "sha256": "858a11ee324b7bc7c073652bb64886145cfabcf855783413285d84670bcd9ada"
     },
     {
       "section": "22",

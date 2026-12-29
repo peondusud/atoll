@@ -1260,7 +1260,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			verdict, due = solver.VerdictUncertain, false
 		}
 		// One behind that the view sent to the trash from its file's path went from there, whatever its row says.
-		if oldPath != nil && verdict == solver.VerdictGone && p.goneFromItsPath(f.ID, f.Path, c.Disk, key) {
+		if oldPath != nil && verdict == solver.VerdictGone && (p.goneFromItsPath(f.ID, f.Path, c.Disk, key) || p.deletedOnItsWay(f, c)) {
 			oldPath = nil
 		}
 		viewGone, throughView := p.viewGone(c.Disk, key, c.Place(f))
@@ -1379,6 +1379,9 @@ func (p *pass) decide(ctx context.Context) error {
 		return err
 	}
 	p.indexMoves()
+	if err := p.movedOntoBehindAlone(ctx); err != nil {
+		return err
+	}
 	if !p.apply {
 		if err := p.decideUnwritten(ctx, positions); err != nil {
 			return err
@@ -1928,6 +1931,50 @@ func (p *pass) indexMoves() {
 	for _, ids := range p.movedTo {
 		slices.Sort(ids)
 	}
+}
+
+func (p *pass) movedOntoBehindAlone(ctx context.Context) error {
+	for _, id := range slices.Sorted(maps.Keys(p.seen)) {
+		for i := range p.seen[id] {
+			s := &p.seen[id][i]
+			if s.Verdict != solver.VerdictMoved {
+				continue
+			}
+			f, err := catalog.FileAt(ctx, p.db, s.Target)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if f == nil || f.ID == s.FileID || slices.Contains(p.newAt[f.Path], id) || !p.replacementLostAt(f.Path) || !p.behindAlone(f, id) {
+				continue
+			}
+			if p.newAt == nil {
+				p.newAt = map[string][]string{}
+			}
+			p.newAt[f.Path] = append(p.newAt[f.Path], id)
+		}
+	}
+	return nil
+}
+
+func (p *pass) replacementLostAt(name string) bool {
+	return slices.ContainsFunc(p.viewOps, func(v catalog.ViewOp) bool {
+		return v.Kind == catalog.ViewReplace && !v.Folder && v.Path2 == name && p.replacements[v.ID].lost
+	})
+}
+
+func (p *pass) behindAlone(f *catalog.FileRow, disk string) bool {
+	behind := false
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.State == string(solver.CopyPending) || c.State == string(solver.CopyStale) || p.takenOut(c.Disk) {
+			continue
+		}
+		if c.OldPath == nil {
+			return false
+		}
+		behind = behind || c.Disk == disk
+	}
+	return behind
 }
 
 func targetsOf(p *pass, f *catalog.FileRow) []string {

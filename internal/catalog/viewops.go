@@ -1156,6 +1156,14 @@ func readHolders(ctx context.Context, db *sql.DB, list []ViewOp) error {
 	return nil
 }
 
+const dropLinksTakenAwaySQL = `
+	DELETE FROM entries WHERE kind = 'symlink' AND EXISTS(SELECT 1 FROM view_ops v JOIN disks d ON d.id = v.disk_id
+		WHERE v.disk_id = entries.disk_id AND v.lpath = entries.lpath AND d.state = 'missing' AND v.state = 'done' AND NOT v.folder
+			AND v.kind IN ('unlink', 'rename', 'replace')
+			AND NOT EXISTS(SELECT 1 FROM view_ops w WHERE w.id > v.id AND w.disk_id = v.disk_id AND w.state <> 'undone'
+				AND (w.lpath = v.lpath OR w.lpath2 = v.lpath))
+			AND v.id IN `
+
 // TakeViewOps says that a pass took operations of the view in (specs.md §21.2).
 func TakeViewOps(ctx context.Context, db *sql.DB, ids []int64, nowNS int64) error {
 	if len(ids) == 0 {
@@ -1167,9 +1175,12 @@ func TakeViewOps(ctx context.Context, db *sql.DB, ids []int64, nowNS int64) erro
 			for _, id := range chunk {
 				args = append(args, id)
 			}
-			query := "UPDATE view_ops SET taken_ns = ? WHERE taken_ns IS NULL AND id IN (?" + strings.Repeat(", ?", len(chunk)-1) + ")"
-			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			list := "(?" + strings.Repeat(", ?", len(chunk)-1) + ")"
+			if _, err := tx.ExecContext(ctx, "UPDATE view_ops SET taken_ns = ? WHERE taken_ns IS NULL AND id IN "+list, args...); err != nil {
 				return fmt.Errorf("view journal: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, dropLinksTakenAwaySQL+list+")", args[1:]...); err != nil {
+				return fmt.Errorf("entries: %w", err)
 			}
 		}
 		return nil

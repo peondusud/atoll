@@ -301,7 +301,11 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 			continue
 		}
 		if isRenameCandidate(f) {
-			out = append(out, decideRename(f, targets))
+			d := decideRename(f, targets)
+			if d.Kind == PropPathTaken && replacedThroughView(f) && (slices.Contains(in.Taken, d.Target) || holds(files, d.Target)) {
+				d = decideReplaced(f, in.Direct, d)
+			}
+			out = append(out, d)
 			continue
 		}
 		d := decideRest(f, in.Direct)
@@ -311,6 +315,36 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+func holds(files []PropFile, name string) bool {
+	return slices.ContainsFunc(files, func(f PropFile) bool { return f.Path == name })
+}
+
+func replacedThroughView(f *PropFile) bool {
+	gone := false
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Verdict == VerdictMoved && !c.ViewMoved {
+			return false
+		}
+		gone = gone || c.Verdict == VerdictGone && c.ThroughView && !c.Unreplaced
+	}
+	return gone
+}
+
+func decideReplaced(f *PropFile, direct string, waits PropDecision) PropDecision {
+	at := *f
+	at.Copies = slices.Clone(f.Copies)
+	for i := range at.Copies {
+		if c := &at.Copies[i]; c.Verdict == VerdictMoved {
+			c.Verdict = VerdictThere
+		}
+	}
+	if d := decideRest(&at, direct); d.Kind == PropDeletion {
+		return d
+	}
+	return waits
 }
 
 // keepNames has a file keep its name when the view took it to another on disks never read again alone, or took there its

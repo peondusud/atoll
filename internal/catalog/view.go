@@ -46,8 +46,8 @@ func ViewDisks(ctx context.Context, db *sql.DB) ([]ViewDisk, error) {
 	return out, nil
 }
 
-// HeldOnMissing says that the catalog holds a file at a path with a copy on a disk held missing, which Atoll's own view
-// cannot present: a missing disk is never empty, and the name is that file's (invariant 4; specs.md §21.2; flaw 162 of
+// HeldOnMissing says that the catalog holds a file at a path with a copy on a disk held missing, or a symbolic link
+// there, which Atoll's own view cannot present: a missing disk is never empty, and the name is that file's (invariant 4; specs.md §21.2; flaw 162 of
 // conformance/models/README.md, the maintainer's remedy of 2026-12-22, "refuse"). A copy still to make holds nothing,
 // nor does one its last look did not find there; nor a file whose deletion is decided, which waits for its trash on
 // that disk, nor one the view took from that name itself, by an operation it did there that no pass took in yet, a
@@ -59,6 +59,11 @@ func HeldOnMissing(ctx context.Context, db *sql.DB, path string) (bool, error) {
 		WHERE f.lpath = ?1 AND d.state = 'missing' AND c.state <> 'pending' AND c.gone_kind IS NULL
 			AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted'
 				AND j.state IN ('queued', 'running'))
+			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.taken_ns IS NULL AND v.state IN ('planned', 'done')
+				AND v.kind IN ('unlink', 'rename', 'replace')
+				AND (NOT v.folder AND v.lpath = ?1 OR v.folder AND substr(?1, 1, length(v.lpath) + 1) = CAST(v.lpath || x'2f' AS BLOB))))
+		OR EXISTS(SELECT 1 FROM entries e JOIN disks d ON d.id = e.disk_id
+			WHERE e.lpath = ?1 AND e.kind = 'symlink' AND d.state = 'missing'
 			AND NOT EXISTS(SELECT 1 FROM view_ops v WHERE v.taken_ns IS NULL AND v.state IN ('planned', 'done')
 				AND v.kind IN ('unlink', 'rename', 'replace')
 				AND (NOT v.folder AND v.lpath = ?1 OR v.folder AND substr(?1, 1, length(v.lpath) + 1) = CAST(v.lpath || x'2f' AS BLOB))))`,

@@ -1886,6 +1886,20 @@ func (p *pass) goneFromItsPath(id int64, path, disk, fileKey string) bool {
 	})
 }
 
+func (p *pass) deletedOnItsWay(f *catalog.FileRow, c *catalog.CopyRow) bool {
+	path, deleted := c.Place(f), false
+	for _, v := range standingOps(p.viewOps, p.replacements) {
+		if v.State != catalog.OpDone {
+			continue
+		}
+		deleted = deleted || v.Kind == catalog.ViewUnlink && v.Path == path
+		if to, ok := carriedBy(&v, path, ""); ok {
+			path = to
+		}
+	}
+	return deleted && path == f.Path
+}
+
 // deletedThroughView says whether the view deleted the file at a path, or replaced it, which no pass has taken in yet:
 // its deletion stands whatever deletes.direct says (specs.md §21.2). The file is followed from its path along the
 // view's renames of it and of its folders, in the order of their ids, to the name that deletion names (flaw 114, the

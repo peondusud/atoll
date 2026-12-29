@@ -12,7 +12,7 @@ For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b (the maintaine
 
 | Milestone | Phase | What it brings | What remains |
 |---|---|---|---|
-| **beta** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | `v0.1.2`, then the core proven, below |
+| **beta** | 1a — Safe core | a pool used through mergerfs, whose copies Atoll makes, verifies and keeps in step, safe to stop or uninstall | the core proven, below |
 | **beta** | 1b — Complete Linux MVP | every replication mode, repair, SMART, notifications, `balance` and `capacity` | the tries on the maintainer's own hardware |
 | **beta** | 2a — Own view | Atoll's FUSE view in place of mergerfs, on contracts frozen at format version 1 | experimental: rare orders of acts through it to settle, then the tries on the hardware |
 | **beta** | 2b — Disk sleep | SSD cache, UPS through NUT, the `ordered` and `colocate` strategies, Prometheus | experimental: to try on real hardware, then to turn on by default once the core is proven |
@@ -24,12 +24,12 @@ For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b (the maintaine
 
 What stands between the code as it is and a core the maintainer can call rock solid. Each part is a list of tasks in TODO.md.
 
-- **`v0.1.2`, the next release.** The tag, on `main`'s CI green. After it, in a small pull request: what waits on a disk `failed` leaves the report of a pass, and the view refuses the name of a symbolic link whose disk is away.
-- **Atoll's own view, the last orders of acts.** A few long sequences through the view, a disk unplugged or lost among them, or two edits of one film that contradict each other, still end in a needless conflict, a late one, or an edit in the trash (TODO.md, observations 41 and 43 to 46). Each is to fix or to write as a limit, the maintainer's choice.
+- **The next release, `v0.1.3`.** What a small pull request brings: a save, or a deletion, made through the view on a disk unplugged before a pass is followed everywhere once it is back; what waits on a disk `failed` leaves the report of a pass; and the view refuses the name of a symbolic link whose disk is away.
+- **Atoll's own view, the last orders of acts.** Once a disk is lost for good just after acts through the view, some sequences still end in a needless conflict, a version before beside the new one, or a film in the trash alone (TODO.md, observations 41 and 43): to fix, one family at a time. Two edits of one film that contradict each other are to end in a conflict, never in the trash with nothing said (observation 44).
 - **The random test of the passes.** New seeds each night, and new sequences of acts through the view and directly on the disks, until long series find nothing.
 - **The models (TLA+).** What `ViewNames.tla` leaves out: a power cut, a crash of the view in the middle of an operation, a third disk, the contents of a file. Then the gaps TODO.md names in the other modules. Every flaw a model finds is recorded and put to the maintainer, then fixed with the remedy they choose, a failing test first.
 - **The mutation gates.** The weekly run seen to pass on every package that acts on the disks, `jobs` first, cut in parts since its last run; the floors of `test/ci/gates.txt` raised as the mutants that live are killed.
-- **Soaks.** One on the code of each release, its peak under the 200 MB of §26: 24 hours, or what the maintainer says. The one of `v0.1.2` has passed.
+- **Soaks.** One on the code of each release, its peak under the 200 MB of §26: 24 hours, or what the maintainer says.
 - **The maintainer's own hardware.** The notifications on his claimed Plex, its libraries on the merged view; the openmediavault plugin's form, in a browser and on openmediavault 7; which disk spins behind each of his USB bridges; the remount of a USB disk that resets; the SSD cache on a real SSD and copies at once on his disks; the UPS through NUT; the NTFS measures that need Windows.
 - **The series of releases.** `v0.Y.Z`, each tagged by the maintainer once its CI passes, its contracts frozen in `conformance/frozen/`, then `v1.0.0` once the core is declared solid.
 - **The specification as a text.** §15.12 and §21.2 made readable: the rule apart from its history (TODO.md, Documents).
@@ -42,7 +42,7 @@ Built in Go and off by default (specs.md §28): Atoll's own view that writes and
 
 A drop-in replacement for the Go version on Linux, with feature parity with phase 2 and no new feature, switched to without migrating data (specs.md §29.2). It keeps the contracts frozen at format version 1 and passes the same conformance suite: the vectors, the scenarios and the loop-device tests, which drive the binary alone, with the TLA+ models as the reference of the rules.
 
-When it starts is the maintainer's to say. The order proposed: `v0.1.2` out and tried on real hardware first.
+When it starts is the maintainer's to say. The order proposed: the Go version tried on real hardware first.
 
 ## Phase 4: Windows
 
