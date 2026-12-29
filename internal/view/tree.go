@@ -144,6 +144,47 @@ func (t *Tree) fileAt(ctx context.Context, disks []Disk, rows []catalog.ViewOp, 
 	return n.FileID, nil
 }
 
+func (t *Tree) ReplacedCopyAt(ctx context.Context, disk, path string, replacing int64) (*catalog.KnownCopy, error) {
+	id, err := t.fileByKey(ctx, disk, path)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	f, err := catalog.FileByID(ctx, t.db, id)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if f == nil || f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) || f.ConflictHeld {
+		return nil, nil
+	}
+	rows, err := catalog.OpenViewOps(ctx, t.db)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	by := -1
+	for i := range rows {
+		v := &rows[i]
+		if v.State != catalog.OpDone || v.Folder {
+			continue
+		}
+		if v.Kind == catalog.ViewReplace && v.Path2 == path && v.Presented.Valid && v.Presented.Int64 == id {
+			by = i
+		} else if by >= 0 && v.Disk == disk && (v.Path == path || v.Path2 == path) {
+			by = -1
+		}
+	}
+	if id != replacing && (by < 0 || slices.ContainsFunc(rows[by+1:], func(v catalog.ViewOp) bool { return v.Folder })) {
+		return nil, nil
+	}
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Disk != disk || !c.FileKey.Valid || c.State != string(solver.CopyOK) && c.State != string(solver.CopySurplus) || id != replacing && c.CtimeNS.Int64 > rows[by].AtNS {
+			continue
+		}
+		return &catalog.KnownCopy{Path: path, FilePath: f.Path, FileID: id, Size: c.Size, MtimeNS: c.MtimeNS, CtimeNS: c.CtimeNS, FileKey: c.FileKey}, nil
+	}
+	return nil, nil
+}
+
 func (t *Tree) NameOfCopy(ctx context.Context, disk, path string) (string, error) {
 	id, err := t.fileByKey(ctx, disk, path)
 	if err != nil || id == 0 {
