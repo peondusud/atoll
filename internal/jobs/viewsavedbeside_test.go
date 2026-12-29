@@ -69,6 +69,8 @@ func (b *bench) actsOfForm(t *testing.T, acts string) {
 			b.gone = map[string]bool{}
 		case "pass":
 			b.pass()
+		case "later":
+			b.passesLater(1)
 		default:
 			t.Fatalf("no act %q", act)
 		}

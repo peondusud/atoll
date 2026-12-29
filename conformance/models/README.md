@@ -1563,11 +1563,21 @@ Observation 51, found by the random test of the passes, seed 1524297, 2 or 3 tim
 
 A file a pass decides to leave at its name is on its way to none: its replica is made by that very pass. Corrected without asking, a gap in "plan at once", observation 35 (`CONFIRM.md`). `internal/jobs/viewtakenback_test.go`; `view-film-taken-back-replica-once-disk-removed.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
+### Observation 53, 2026-12-29: a needless conflict once the disk of two saves is lost, to look at
+
+Another of those three, in `v0.1.2` too. Films `g` and `h` are on three disks, in A. Through the view, A is renamed B, `B/g` saved on t1, renamed onto `B/h`, `B/g` saved again on t1, then on t2, and renamed `B/x`. t1 is then taken out of the pool: `B/x` ends in `conflict` between the last save, on t2, and the first version of `g`, on t3. Nothing is lost, and `atoll conflicts resolve` ends it.
+
+### Flaw 248, 2026-12-29: the version a save replaced stays at a name between, once the disk of the save is back, fixed
+
+Found by sequences of acts chosen at random, one of the three that ended wrong among 9,241 played, on `main` since pull request #53, in no release: `v0.1.2` ends right. A film is saved through the view on t1, renamed, then renamed again onto another film; t1 goes away before a pass. The passes that run meanwhile rename the film's older copy on t2 to the first of these names, where the view had taken the save. Once t1 is back, the save is at the second name, and the older version was looked for at the name of the save alone, where it no longer is: it was kept at the first name as a film of its own, and replicated. Nothing was lost.
+
+It is looked for at each name the save took on its disk, and the pass's own rename of it, in `ops` since the save, is no change of its user's: it goes to the trash, `overwritten`. One edited directly since stays, as before. A first try, a film that never follows the renames of a save made on a disk away, broke the rule of a save renamed there and back (`TestAFilmGoesThroughEveryRenameOfItsSaveWhoseDiskIsAway`) and was dropped. Corrected without asking, a regression never released (`CONFIRM.md`). `internal/jobs/viewbelowafolder_test.go`; `view-save-renamed-twice-over-another-disk-away.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
+
 ### Observation 52, 2026-12-29: a second save in the very tick of a pass's look, in conflict, the limit already written
 
 Found by sequences whose last act comes at each moment of a pass, in `v0.1.2` too. Film `h` is saved through the view, then saved again on the same disk right after the look by which a pass takes the first save in, in the same tick of the kernel's clock, a few milliseconds: `h` ends in `conflict` with its one version left, to resolve with `atoll conflicts resolve`. Nothing is lost.
 
-It is no flaw of its own: specs.md §15.4 says of a change stamped at the very time the look began that it is a conflict, both versions kept, as nothing tells it from an older copy put back (flaw 94, the maintainer's remedy of 2026-12-15). Its time equals the one the look recorded in `copies.looked_ns` in each run that ends so, about one in three where the save is placed at that moment, none elsewhere.
+It is no flaw of its own: specs.md §15.4 says of a change stamped at the very time the look began that it is a conflict, both versions kept, as nothing tells it from an older copy put back (flaw 94, the maintainer's remedy of 2026-12-15). Its time equals the one the look recorded in `copies.looked_ns` in each run that ends so, about one in three where the save is placed at that moment, none elsewhere. Of 5,592 plays of 300 sequences whose last act comes at one moment or another of a pass, one ended wrong, and it was this one.
 
 ### Flaws 244, 245 and 246, 2026-12-29: needless conflicts and a late copy left below a folder just renamed, fixed
 

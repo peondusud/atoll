@@ -84,3 +84,5 @@ The lines go on from 428: entries of `DONE.md` name the lines that were here bef
 - **430.** **Flaw 246, a gap in flaw 235's rules, corrected without asking.** A film renamed through the view out of a folder just renamed, then replaced there, on a disk then away, goes to the trash on the other disks and on that one when it comes back. Before, it came back on every disk at its name in the folder.
 
 - **431.** **Flaw 247, a gap in "plan at once", corrected without asking.** A film its user moved back to its old name, while the view had given that new name to a save, has its replica in the very pass that finds another disk taken out of the pool. Before, it stayed in one copy until the rescan.
+
+- **432.** **Flaw 248, a regression never released, corrected without asking.** A film saved through the view, then renamed twice, the second time onto another film, its disk away meanwhile: once the disk is back, the older version goes to the trash, wherever a pass took it since. Before, it stayed at the name between, and was replicated. One you edited directly since stays.

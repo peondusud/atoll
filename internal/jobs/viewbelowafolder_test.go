@@ -148,3 +148,45 @@ func TestTheNextPassLooksWhereTheViewSentACopyAwayAtANameAFilmCameTo(t *testing.
 		}
 	}
 }
+
+func TestTheVersionASaveReplacedGoesWhereverThePassTookItSince(t *testing.T) {
+	all := []string{"t1", "t2", "t3"}
+	for name, c := range map[string]struct {
+		acts string
+		want map[string]string
+	}{
+		"renamed once more, then onto another": {
+			"rename A C; save C/h.mkv t1; rename C/h.mkv C/x.mkv; rename C/x.mkv C/g.mkv; away t1; later; later; back",
+			map[string]string{"C/g.mkv": "saved on t1", "C/h.mkv": "absent", "C/x.mkv": "absent"},
+		},
+		"renamed twice more, then onto another": {
+			"rename A C; save C/h.mkv t1; rename C/h.mkv C/x.mkv; rename C/x.mkv C/y.mkv; rename C/y.mkv C/g.mkv; away t1; later; later; back",
+			map[string]string{"C/g.mkv": "saved on t1", "C/h.mkv": "absent", "C/x.mkv": "absent", "C/y.mkv": "absent"},
+		},
+		"edited directly since": {
+			"rename A C; save C/h.mkv t1; rename C/h.mkv C/x.mkv; rename C/x.mkv C/g.mkv; away t1; later; later; edit t2 C/x.mkv; later; back",
+			map[string]string{"C/g.mkv": "saved on t1", "C/h.mkv": "absent", "C/x.mkv": "edited on t2 at C/x.mkv"},
+		},
+	} {
+		for _, direct := range []string{"propagate", "restore"} {
+			t.Run(name+", "+direct, func(t *testing.T) {
+				b := benchOnTheKernelsClock(t, direct, 1, map[string][]string{"A/g.mkv": {"t2", "t3"}, "A/h.mkv": {"t1", "t2"}, "A/k.mkv": all})
+				b.actsOfForm(t, c.acts)
+				for _, id := range all {
+					for at, want := range c.want {
+						if got := b.readMedia(id, at); got != want && got != "absent" {
+							t.Errorf("%s holds %q at %s, want %q", id, got, at, want)
+						}
+					}
+				}
+				for at, want := range c.want {
+					held := slices.DeleteFunc(slices.Clone(all), func(id string) bool { return b.readMedia(id, at) == "absent" })
+					if want != "absent" && len(held) != 2 {
+						t.Errorf("%s is on %v, want two disks", at, held)
+					}
+				}
+				b.settledView()
+			})
+		}
+	}
+}
