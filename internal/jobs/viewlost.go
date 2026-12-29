@@ -129,15 +129,6 @@ func replacedByAnother(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v
 	if !v.Presented.Valid || v.Presented.Int64 == 0 {
 		return false, nil
 	}
-	if key := sentToTrash(v); key != "" {
-		sent, err := catalog.KnownCopiesByKey(ctx, db, v.TrashDisk(), []string{key})
-		if err != nil {
-			return false, fmt.Errorf("catalog: %w", err)
-		}
-		if slices.ContainsFunc(sent, func(k catalog.KnownCopy) bool { return k.FileID != v.Presented.Int64 }) {
-			return false, nil
-		}
-	}
 	place := v.Path2
 	for i := range open {
 		w := &open[i]

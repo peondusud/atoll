@@ -356,6 +356,24 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				b.rename("t2", "B/h.mkv", "B/z.mkv")
 				saveThroughView(t, b, "t1", "B/h.mkv", again)
 			}},
+		{"a save over a film renamed onto another's name, renamed, then a film renamed over it", "restore", "t2", 1,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": {"t2", "t3"}, "A/k.mkv": all}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "absent", "A/k.mkv": "absent", "A/x.mkv": "film A/h.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A/g.mkv", "A/k.mkv")
+				saveThroughView(t, b, "t2", "A/k.mkv", saved)
+				renamedInView(t, b, "A/k.mkv", "A/x.mkv")
+				renamedInView(t, b, "A/h.mkv", "A/x.mkv")
+			}},
+		{"in a folder just renamed, a film renamed over another and back, saved, that save renamed onto a third", "propagate", "t1", 0,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": all, "A/k.mkv": all}, map[string]string{"B/g.mkv": "absent", "B/h.mkv": "absent", "B/k.mkv": saved, "B/x.mkv": "absent"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				renamedInView(t, b, "B/h.mkv", "B/g.mkv")
+				renamedInView(t, b, "B/g.mkv", "B/h.mkv")
+				saveThroughView(t, b, "t3", "B/h.mkv", saved)
+				renamedInView(t, b, "B/h.mkv", "B/x.mkv")
+				renamedInView(t, b, "B/x.mkv", "B/k.mkv")
+			}},
 	} {
 		for _, state := range []string{"failed", "retired"} {
 			for _, away := range []bool{true, false} {

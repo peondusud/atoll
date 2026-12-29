@@ -352,6 +352,7 @@ type pass struct {
 	ownUnread    map[string][]watch.Named
 	setApart     map[string][]string
 	renamedTo    map[string]bool
+	cameTo       map[string]bool
 	// notFiles holds, by disk, the files whose copy this pass's walk found replaced by what is no regular file, and
 	// nowhere else, kept once the walks' findings go for the plan (forgetReplacedSource).
 	notFiles map[string]map[int64]bool
@@ -508,7 +509,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, apart: map[broughtKey]int64{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{}, done: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, ownUnread: map[string][]watch.Named{}, setApart: map[string][]string{}, renamedTo: map[string]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, onward: map[int64]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, ownUnread: map[string][]watch.Named{}, setApart: map[string][]string{}, renamedTo: map[string]bool{}, cameTo: map[string]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, onward: map[int64]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -2327,6 +2328,9 @@ func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	}
 	p.moved = true
 	p.decidedNow[f.ID] = true
+	if d.Kind == solver.PropRename {
+		p.cameTo[d.Target] = true
+	}
 }
 
 func (p *pass) noteApart(ctx context.Context, d *solver.PropDecision, f *catalog.FileRow) error {
@@ -3312,6 +3316,7 @@ func (p *pass) findWaits(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		apart = append(apart, p.cameWhereTheViewActed(id)...)
 		if !p.walked[id] {
 			if len(apart) > 0 {
 				p.waits = true
@@ -3371,6 +3376,17 @@ func (p *pass) findWaits(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (p *pass) cameWhereTheViewActed(id string) []watch.Named {
+	var out []watch.Named
+	for _, v := range standingOps(p.viewOps, p.replacements) {
+		name := watch.Named{Path: v.Path2OrPath(), Deleted: true}
+		if v.State == catalog.OpDone && sentToTrash(&v) != "" && v.TrashDisk() == id && p.cameTo[name.Path] && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // leftChanged says that a look of this pass found a copy changed, on a disk, of a file this pass decided something else

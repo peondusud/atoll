@@ -274,7 +274,7 @@ func TestAReplacementLostIsFollowedByAnotherFilmsAlone(t *testing.T) {
 		"by a film held beside":               {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t2", "z.mkv")}, true},
 		"on a disk still read":                {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t1", "z.mkv")}, false},
 		"by a film that went with its disk":   {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t2", "alone.mkv")}, false},
-		"another film's copy sent away there": {[]catalog.ViewOp{save(id("y.mkv"), key("w.mkv", "t2")), onto("t2", "z.mkv")}, false},
+		"another film's copy sent away there": {[]catalog.ViewOp{save(id("y.mkv"), key("w.mkv", "t2")), onto("t2", "z.mkv")}, true},
 		"by its own film":                     {[]catalog.ViewOp{save(id("z.mkv"), ""), onto("t2", "z.mkv")}, false},
 	} {
 		left, err := replacementsOf(t.Context(), b.db, c.open, lost, lost)

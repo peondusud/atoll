@@ -1654,7 +1654,7 @@ func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
 	path = f.Path
 	for i := p.cameBy(f); i < len(p.viewOps); i++ {
 		v := &p.viewOps[i]
-		if p.replacements[v.ID].lost || p.away[v.ID].lost || v.Kind == catalog.ViewReplace && v.Presented.Valid && v.Presented.Int64 == f.ID {
+		if v.Kind == catalog.ViewReplace && (p.replacements[v.ID].lost || p.away[v.ID].lost || v.Presented.Valid && v.Presented.Int64 == f.ID) {
 			continue
 		}
 		if !v.Folder && v.FileKey != "" {
@@ -1963,6 +1963,9 @@ func (p *pass) deletedOnItsWay(f *catalog.FileRow, c *catalog.CopyRow) bool {
 		by, moved := p.keyFiles[v.Disk+"\x00"+v.FileKey]
 		deleted = deleted || v.Kind == catalog.ViewUnlink && v.Path == path ||
 			v.Kind == catalog.ViewReplace && v.Path2 == path && moved && by != f.ID && p.replacedFile(&v, f.ID, path)
+		if deleted && path == f.Path {
+			return true
+		}
 		if to, ok := carriedBy(&v, path, ""); ok {
 			path = to
 		}

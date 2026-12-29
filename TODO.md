@@ -2,16 +2,16 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-29, about 04:45 UTC)
+## Where things stand (2026-12-29, about 07:50 UTC)
 
 - **`main`** is `9da4c9b8`: pull request #52, merged on 2026-12-29 at 04:37 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 231, 232, 234 and 235, and what waited for the release: what waits on a disk `failed` leaves the report of a pass, and the view refuses the name of a symbolic link whose disk is away.
 - **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped.
-- **The next pull request**: flaws 236, several acts through the view with their disk lost, 237, two edits of one film made directly on two disks, 238, a film deleted through the view that came back with `deletes.direct = "restore"`, 239, a new file sent to the trash on every disk once one is lost, and 240, a needless conflict below a folder just renamed. The maintainer said to merge it once its whole CI is green.
-- **Waiting for the maintainer**: lines 417 to 424 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
+- **The next pull request**: flaws 236, several acts through the view with their disk lost, 237, two edits of one film made directly on two disks, 238, a film deleted through the view that came back with `deletes.direct = "restore"`, 239, a new file sent to the trash on every disk once one is lost, 240, a needless conflict below a folder just renamed, 241, two more orders with their disk lost, 242, a film below a folder just renamed whose last rename was undone, and 243, the daemon asleep on a film that came back. The maintainer said to merge it once its whole CI is green.
+- **Waiting for the maintainer**: lines 417 to 427 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1493599, the last 12,800 on the fixes of flaws 236 to 240; the next start is 1493600.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1506399, the last 12,800 on the fixes of flaws 236 to 240; the next start is 1506400.
 - **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer's to decide, a remedy or a written limit.
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 
