@@ -81,3 +81,5 @@ The lines go on from 442: entries of `DONE.md` name the lines that were here bef
 - **452.** Flaw 266: a file with no copy left leaves the catalog though its folder was renamed, as specs.md §15.12 says; a conformance vector that said the contrary is corrected.
 
 - **453.** **[data]** Observation 58's second shape, a detail of the maintainer's remedy, "the deletion stands": a copy that Atoll was renaming itself when it was stopped, by a power cut say, is left where it is by the next deletion, and its file kept, as before, for that copy may hold an edit no pass saw. The alternative was to send it to the trash for `retention`, as one its user renamed. A copy renamed before migration `0040` counts so once it is read again.
+
+- **454.** A limit, through mergerfs: a film renamed or saved in the seconds between a disk's return and the pass that follows may end in `conflict`, every version kept, for `atoll conflicts resolve` to end. 2 of 3,200 or so sequences drawn to be hard. The random test played each night leaves it out. The alternative is a rule that asks when a disk came back, in the solver, for a window of seconds.
