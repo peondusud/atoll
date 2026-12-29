@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "ba4fd6d1ffd0272138f47afe894d0b4da889121cf8dd1367e0b30a32783aeff7"
+      "sha256": "ec3a1e45fa1e67d11e8e92a8d1042a15836dd846d117d698594ffd6217e2002c"
     },
     {
       "section": "15.5",
@@ -128,17 +128,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "ffccceeb441dd07605247471380f5a1367b581e9841c9e7169982fa9fb04d933"
+      "sha256": "1cc45b987ae0ecc9eda3cc67ba4bfecff8eee23268bba63d6c8ad868859ae305"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "b654141dbfbeecad49b01440d4ca5b55e9832cff361f1323b30455d4747475fb"
+      "sha256": "f1cf9b0be563a6271500f9967e80f071a91565f8e02e77d2c27a38cd37bb5107"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "37a756268b11afa2341ff536c7f89a4357b216e642ce1c42ae1733cb7ddfa398"
+      "sha256": "4e395c116636fe06b5bd880cddae4a091dbaa5ea6e9833d6b7a1a3f4e2bc9f88"
     },
     {
       "section": "16",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "858a11ee324b7bc7c073652bb64886145cfabcf855783413285d84670bcd9ada"
+      "sha256": "491565ede1c4c38281c514f39e70432e869bd96bc1d0be31268537d712e8bec0"
     },
     {
       "section": "22",

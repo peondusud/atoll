@@ -180,14 +180,17 @@ func PlacesOfCopy(ctx context.Context, db *sql.DB, id int64, disk string) (path 
 	return string(file), places, nil
 }
 
+const copiesPlacedAtSQL = `
+		SELECT COALESCE(c.old_lpath, f.lpath), ` + knownColumns + `, f.lpath
+		FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.file_id IN (SELECT file_id FROM copies WHERE disk_id = ?1 AND old_lpath = ?2 UNION SELECT id FROM files WHERE lpath = ?2)
+			AND (c.old_lpath = ?2 OR c.old_lpath IS NULL AND f.lpath = ?2) AND c.state <> 'pending'
+		ORDER BY f.id`
+
 // CopiesPlacedAt gives the copies of a disk the catalog places at a path (CopyPlacedOn), but for one to be made there.
 func CopiesPlacedAt(ctx context.Context, db *sql.DB, disk, path string) ([]KnownCopy, error) {
 	var out []KnownCopy
-	err := eachKnown(ctx, db, true, &out, `
-		SELECT COALESCE(c.old_lpath, f.lpath), `+knownColumns+`, f.lpath
-		FROM copies c JOIN files f ON f.id = c.file_id
-		WHERE c.disk_id = ?1 AND (c.old_lpath = ?2 OR c.old_lpath IS NULL AND f.lpath = ?2) AND c.state <> 'pending'
-		ORDER BY f.id`, disk, []byte(path))
+	err := eachKnown(ctx, db, true, &out, copiesPlacedAtSQL, disk, []byte(path))
 	if err != nil {
 		return nil, fmt.Errorf("copies of %q: %w", disk, err)
 	}

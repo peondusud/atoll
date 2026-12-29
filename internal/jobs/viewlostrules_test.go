@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -239,5 +240,101 @@ func TestAReplacementLostDeletedNothing(t *testing.T) {
 	v.AtNS = 100
 	if !wentForFile(&v, f, &f.Copies[0]) {
 		t.Error("a copy recorded before the replacement, of another file than the one that came, did not go")
+	}
+}
+
+func TestAReplacementLostIsFollowedByAnotherFilmsAlone(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, disk := range []string{"t1", "t2"} {
+		b.write(disk, "w.mkv", "film w")
+		b.write(disk, "y.mkv", "film y")
+		b.write(disk, "z.mkv", "film z")
+	}
+	b.write("t2", "alone.mkv", "film alone")
+	b.scan(true)
+	id := func(name string) sql.NullInt64 {
+		return sql.NullInt64{Int64: int64(b.count("SELECT id FROM files WHERE lpath = ?", []byte(name))), Valid: true}
+	}
+	key := func(name, disk string) string {
+		return b.text("SELECT c.file_key FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = ? AND c.disk_id = ?", []byte(name), disk)
+	}
+	save := func(presented sql.NullInt64, sent string) catalog.ViewOp {
+		return catalog.ViewOp{ID: 5, Kind: catalog.ViewReplace, Path: "y.save", Path2: "y.mkv", State: catalog.OpDone, Disk: "t2", FileKey: "999999",
+			Presented: presented, OpID: 1, OpKind: catalog.OpTrash, OpDisk: "t2", OpFileKey: sent}
+	}
+	onto := func(disk, name string) catalog.ViewOp {
+		return catalog.ViewOp{ID: 6, Kind: catalog.ViewReplace, Path: name, Path2: "y.mkv", State: catalog.OpDone, Disk: disk, FileKey: key(name, disk),
+			Presented: id("y.mkv"), OpID: 2, OpKind: catalog.OpTrash, OpDisk: disk, OpFileKey: "999999"}
+	}
+	lost := func(disk string) bool { return disk == "t2" }
+	for name, c := range map[string]struct {
+		open    []catalog.ViewOp
+		deleted bool
+	}{
+		"by a film held beside":               {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t2", "z.mkv")}, true},
+		"on a disk still read":                {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t1", "z.mkv")}, false},
+		"by a film that went with its disk":   {[]catalog.ViewOp{save(id("y.mkv"), key("y.mkv", "t2")), onto("t2", "alone.mkv")}, false},
+		"another film's copy sent away there": {[]catalog.ViewOp{save(id("y.mkv"), key("w.mkv", "t2")), onto("t2", "z.mkv")}, true},
+		"by its own film":                     {[]catalog.ViewOp{save(id("z.mkv"), ""), onto("t2", "z.mkv")}, false},
+	} {
+		left, err := replacementsOf(t.Context(), b.db, c.open, lost, lost)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left[5].deleted != c.deleted {
+			t.Errorf("%s: deleted %v, want %v", name, left[5].deleted, c.deleted)
+		}
+	}
+}
+
+func TestASaveIsForTheFilmItsFirstNameLedTo(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	b.write("t1", "x.mkv", "film x")
+	b.write("t2", "x.mkv", "film x")
+	b.scan(true)
+	b.exec("UPDATE copies SET old_lpath = CAST('late.mkv' AS BLOB) WHERE disk_id = 't1'")
+	op := func(from string) catalog.ViewOp {
+		return catalog.ViewOp{ID: 5, Kind: catalog.ViewReplace, Path: from, Path2: "y.mkv", State: catalog.OpDone, Disk: "t1", FileKey: "999999", Presented: sql.NullInt64{Int64: 7, Valid: true}}
+	}
+	for from, want := range map[string]int64{"y.save": 7, "x.mkv": 0, "late.mkv": 0} {
+		saved, err := savedKeysOf(t.Context(), b.db, []catalog.ViewOp{op(from)}, nil, func(string) bool { return false })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := saved["t1\x00999999"]; got != want {
+			t.Errorf("a file renamed from %s is a save for %d, want %d", from, got, want)
+		}
+	}
+}
+
+func TestAVersionLeftGivesWayWhereTheViewPutAnotherFileSince(t *testing.T) {
+	op := func(id int64, kind, disk, from, to, state string) catalog.ViewOp {
+		return catalog.ViewOp{ID: id, Kind: kind, Disk: disk, Path: from, Path2: to, State: state}
+	}
+	folder := op(7, catalog.ViewRename, "t1", "x", "y", catalog.OpDone)
+	folder.Folder = true
+	for name, c := range map[string]struct {
+		disk string
+		lost bool
+		ops  []catalog.ViewOp
+		want bool
+	}{
+		"renamed there":               {"t1", true, []catalog.ViewOp{op(7, catalog.ViewRename, "t3", "x", "y", catalog.OpDone)}, true},
+		"made there":                  {"t1", true, []catalog.ViewOp{op(7, catalog.ViewCreate, "t3", "y", "", catalog.OpDone)}, true},
+		"nothing since":               {"t1", true, nil, false},
+		"before it":                   {"t1", true, []catalog.ViewOp{op(4, catalog.ViewRename, "t3", "x", "y", catalog.OpDone)}, false},
+		"at another name":             {"t1", true, []catalog.ViewOp{op(7, catalog.ViewRename, "t3", "y", "x", catalog.OpDone), op(8, catalog.ViewCreate, "t3", "x", "", catalog.OpDone)}, false},
+		"undone":                      {"t1", true, []catalog.ViewOp{op(7, catalog.ViewRename, "t3", "x", "y", catalog.OpUndone)}, false},
+		"a folder":                    {"t1", true, []catalog.ViewOp{folder}, false},
+		"on a disk lost":              {"t1", true, []catalog.ViewOp{op(7, catalog.ViewRename, "t2", "x", "y", catalog.OpDone)}, false},
+		"a replacement on that disk":  {"t2", true, []catalog.ViewOp{op(7, catalog.ViewRename, "t3", "x", "y", catalog.OpDone)}, false},
+		"a replacement that is there": {"t1", false, []catalog.ViewOp{op(7, catalog.ViewRename, "t3", "x", "y", catalog.OpDone)}, false},
+	} {
+		v := op(5, catalog.ViewReplace, c.disk, "y.save", "y", catalog.OpDone)
+		p := &pass{config: &config.Config{Disks: []config.Disk{{ID: "t1"}, {ID: "t2", State: config.DiskFailed}, {ID: "t3"}}},
+			viewOps: append([]catalog.ViewOp{v}, c.ops...), replacements: map[int64]replacement{5: {lost: c.lost}}}
+		if got := p.retakenBeside(&v); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
