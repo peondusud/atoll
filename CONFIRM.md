@@ -71,3 +71,11 @@ The lines go on from 442: entries of `DONE.md` name the lines that were here bef
 - **447.** **[data]** Flaw 261, in Atoll's own view: a film deleted, its name given to another just saved, one pass, then the disk of that save lost for good. The film deleted stays deleted, its copies in the trash for `retention`, and the other takes the name with its version before. Before, the film deleted came back.
 
 - **448.** **[data]** Flaw 262, in Atoll's own view: a film saved, renamed, a new file saved at its old name on the same disk, then on another, the first disk lost for good. The film keeps its new name with its version before, and the new file its own name. Before, the new file took the film's new name, and the film was in the trash alone, for `retention`.
+
+- **449.** **[data]** Flaw 263, in Atoll's own view: a film saved, given another's name, its old name saved on another disk, the disk of the first save lost for good. The film takes the other's name with its version before, the film replaced goes to the trash for `retention`, and the new file keeps its own. Before, the new file and the film were in conflict.
+
+- **450.** **[data]** Flaw 264, in Atoll's own view: a film renamed twice on a disk away, the second time over another, that name saved since on another disk, the first disk lost for good. The version before of the film goes to the trash, as the save replaced it. Before, it came back at its old name.
+
+- **451.** **[data]** Flaw 265: as 449, in a folder renamed before, passes having run with the disk away.
+
+- **452.** Flaw 266: a file with no copy left leaves the catalog though its folder was renamed, as specs.md §15.12 says; a conformance vector that said the contrary is corrected.

@@ -1694,6 +1694,21 @@ The remedy, a gap in flaw 145's, "two files", corrected without asking (`CONFIRM
 
 An order of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`, and `view-film-saved-renamed-name-saved-twice-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on.
 
+### Flaws 263 to 266, 2026-12-29: a film whose last save is lost with its disk keeps the other's name from it, fixed
+
+The sequences noted wrong while flaws 254 to 262 were corrected, played again on that code. All four are in `v0.1.3` too, in Atoll's own view alone; no content is lost, but in the trash for `retention`.
+
+- **Flaw 263.** `A/h`, on t1 and t2, is saved on t1 and renamed over `A/g`, on t2 and t3; a new file is saved at `A/h` on t3, and t1 is lost for good. No look finds `h`'s copy of t2 changed, and nothing said that its copy of t1 had gone on: no pass decided `h`, the new file joined it at `A/h`, and `replicate` ended `conflict` at every pass. The copy of the lost disk now counts as moved for it (`goesOnward`, `internal/jobs/viewops.go`), and the film replaced as gone when a pass had already put the save at its name on that disk (`carriedOut`).
+- **Flaw 264.** `A/h` is renamed `A/x`, then over `F/k`, on t1; meanwhile a save on t2 took the name `A/h` and left it, and `F/k` is saved on t2. A pass runs with t1 away. The first rename had each of its names taken by a later operation, so it was taken in, with nothing done, while the catalog still held t1's copy at `A/h`. Once t1 was lost, nothing led from there to `F/k` any more: the version before of the film came back at `A/h`. It now waits as the rename that carried it on does (`movedOnAway`).
+- **Flaw 265.** As flaw 263, in a folder the view renamed before, and two passes with t1 away: they take the folder's rename in for `g` alone, and `h`, which waits, is still below the old folder. What leads the replacement to `h` read its path as the catalog has it, not as the folder's rename had made it (`nameRetaken`, `internal/jobs/viewlost.go`).
+- **Flaw 266.** The same, `g`'s only copy being the one the view sent to the trash. It followed its folder, its one row going: a file with no copy, which no pass decides again, held the name for good. specs.md §15.12 already said that a file with every copy gone goes (`isRenameCandidate`, `internal/solver/propagate.go`). The vector of `propagation.json` that said the contrary was written for a mutant, from what the code did.
+
+Gaps in the remedies of flaws 132 and 145, and in a rule already written, corrected without asking (`CONFIRM.md`, lines 449 to 452).
+
+Five orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`; `view-film-saved-renamed-over-another-name-saved-disk-lost.json`, `view-film-renamed-twice-disk-away-name-saved-disk-lost.json` and `view-folder-renamed-film-saved-renamed-over-another-name-saved-disk-lost.json`; the vector above. 576 variants, 162 of them played, end right. Three sequences of that list are left, all of observation 53's needless conflict.
+
+The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on, and none of its instances journals more than four operations of the view, where flaw 264 asks for eight; `Folders.tla` has a file follow its folder only where a disk holds a copy of it, as the code does now.
+
 ### Observation 53, 2026-12-29: a needless conflict once the disk of two saves is lost, to look at
 
 Another of those three, in `v0.1.2` too. Films `g` and `h` are on three disks, in A. Through the view, A is renamed B, `B/g` saved on t1, renamed onto `B/h`, `B/g` saved again on t1, then on t2, and renamed `B/x`. t1 is then taken out of the pool: `B/x` ends in `conflict` between the last save, on t2, and the first version of `g`, on t3. Nothing is lost, and `atoll conflicts resolve` ends it.

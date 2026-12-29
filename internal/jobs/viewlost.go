@@ -172,6 +172,9 @@ func stillThere(open []catalog.ViewOp, film *catalog.FileRow, takenOut func(disk
 func nameRetaken(ctx context.Context, db *sql.DB, until, open []catalog.ViewOp, fileKey, name string, takenOut func(disk string) bool) (bool, error) {
 	for i := range until {
 		u := &until[i]
+		if to, ok := carriedBy(u, name, ""); ok && u.Folder && u.State == catalog.OpDone {
+			name = to
+		}
 		if u.State != catalog.OpDone || u.FileKey != fileKey || u.Path != name || u.Kind != catalog.ViewRename && u.Kind != catalog.ViewReplace {
 			continue
 		}

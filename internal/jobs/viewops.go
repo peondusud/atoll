@@ -875,8 +875,10 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 		if clocked[key] || c.GoneNS.Valid {
 			return
 		}
-		s := p.carriedOut(f, c)
-		if s == nil {
+		kind := string(solver.VerdictMoved)
+		if s := p.carriedOut(f, c); s != nil {
+			kind = string(s.Verdict)
+		} else if !p.goesOnward(f, c) {
 			return
 		}
 		clocked[key] = true
@@ -884,7 +886,7 @@ func (p *pass) startTakenOut(ctx context.Context) error {
 			p.carried = map[int64]bool{}
 		}
 		p.carried[f.ID] = true
-		clocks[disk] = append(clocks[disk], catalog.CopyClock{FileID: f.ID, Kind: string(s.Verdict)})
+		clocks[disk] = append(clocks[disk], catalog.CopyClock{FileID: f.ID, Kind: kind})
 	}
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
@@ -1126,6 +1128,10 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 		if v.State != catalog.OpDone || p.replacements[v.ID].leaves(f.ID) {
 			continue
 		}
+		if r := p.replacements[v.ID]; r.onward && r.of == f.ID && v.Disk == c.Disk && v.Path2 == place && c.FirstSeenNS >= v.AtNS &&
+			(!c.FileKey.Valid || c.FileKey.String == v.FileKey) {
+			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
+		}
 		if v.Folder {
 			// A folder's rename of the view, done on every disk that held the folder, this one among them, failed since,
 			// carried the copy below it along (carryFolders; flaw 81, "carried out, folders too"). On a disk taken out of
@@ -1174,6 +1180,20 @@ func (p *pass) itsSaveCameAfter(v *catalog.ViewOp, fileID int64) bool {
 		return w.ID > v.ID && w.Disk == v.Disk && w.Path2 == v.Path2OrPath() && w.State == catalog.OpDone && !w.Folder &&
 			(w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && p.savedKeys[w.Disk+"\x00"+w.FileKey] == fileID
 	})
+}
+
+func (p *pass) goesOnward(f *catalog.FileRow, c *catalog.CopyRow) bool {
+	place := c.Place(f)
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if p.replacements[v.ID].onward && v.Disk == c.Disk && v.Path == place {
+			return true
+		}
+		if v.Folder && v.Kind == catalog.ViewRename && v.State == catalog.OpDone && v.HeldOn(c.Disk) && strings.HasPrefix(place, v.Path+"/") {
+			place = v.Path2 + place[len(v.Path):]
+		}
+	}
+	return false
 }
 
 func (p *pass) sentOnItsWay(f *catalog.FileRow, c *catalog.CopyRow) bool {
@@ -2111,11 +2131,15 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		away, err := p.movedOnAway(ctx, &open[i])
+		if err != nil {
+			return err
+		}
 		unread, err := p.changeWaits(ctx, &open[i])
 		if err != nil {
 			return err
 		}
-		if trashed || onward || undecided[open[i].ID] || unread || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
+		if trashed || onward || away || undecided[open[i].ID] || unread || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
 		if trashed {
@@ -3089,6 +3113,25 @@ func (p *pass) lostReadsGone(ctx context.Context, w *catalog.ViewOp, disk, place
 			if s := p.carriedOut(f, &f.Copies[i]); f.Copies[i].Disk == disk && s != nil && s.Verdict == solver.VerdictGone {
 				return true, nil
 			}
+		}
+	}
+	return false, nil
+}
+
+func (p *pass) movedOnAway(ctx context.Context, v *catalog.ViewOp) (bool, error) {
+	if v.State != catalog.OpDone || v.Folder || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace || p.takenOut(v.Disk) || p.session.Readable(v.Disk) ||
+		!slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+			return w.ID > v.ID && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path == v.Path2 && w.State == catalog.OpDone && !w.Folder
+		}) {
+		return false, nil
+	}
+	at, err := catalog.CopiesPlacedAt(ctx, p.db, v.Disk, v.Path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	for _, k := range at {
+		if k.FileKey.String == v.FileKey {
+			return true, nil
 		}
 	}
 	return false, nil

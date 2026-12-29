@@ -483,7 +483,8 @@ func isRenameCandidate(f *PropFile) bool {
 	}
 	// A file that only follows waits for what the guard holds: with a new path that row would leave the guard's
 	// count, and the hold would end with nobody answering (specs.md §15.12).
-	return moved || (f.Follow != "" && !slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
+	return moved || (f.Follow != "" && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return !goneLike(c.Verdict) }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
 }
 
 // wanted gives the targets of a file: where a copy a user moved past the view went, by its position; else where the
