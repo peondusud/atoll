@@ -1546,7 +1546,7 @@ The remedy: a rename on a disk lost moves neither a copy whose inode is not the 
 
 Found by the sequences that found flaw 238, on `main` and in `v0.1.2` too. No content is lost. A folder is renamed through the view; a film saved in it on t3 is renamed onto `h`, then onto `x`, which `g` had just taken; the name `h` is saved again; t3 is then lost. Outside a folder just renamed, `h` goes on to `x`, the name the view gave the save lost, and the second save keeps the name `h`. Below one, `h` stopped at the name the folder gave it, and the two ended there in `conflict`, both kept.
 
-The remedies: a file goes on to that name from the one its folder's rename gives it, in the same decision (`markOnward`); and `g`, which no disk of the pool holds any more, takes the name its copy on the disk lost has, and leaves `x` to `h` (`leaveNames`). Corrected without asking, as a gap in flaw 236's rules (`CONFIRM.md`, line 424). An order of `internal/jobs/viewdisklost_test.go`; two vectors of `propagation.json`; `view-folder-renamed-save-renamed-over-two-disk-lost.json`.
+The remedies: a file goes on to that name from the one its folder's rename gives it, in the same decision (`markOnward`); and `g`, which no disk of the pool holds any more, takes the name its copy on the disk lost has, and leaves `x` to `h` (`leaveNames`). Corrected without asking, as a gap in flaw 236's rules (`CONFIRM.md`, line 424). An order of `internal/jobs/viewdisklost_test.go`; three vectors of `propagation.json`; `view-folder-renamed-save-renamed-over-two-disk-lost.json`.
 
 The models are confirmed unchanged by both: `ViewNames.tla` loses no disk after a pass made a replica at a name taken again, and has no folder renamed above a name saved twice.
 

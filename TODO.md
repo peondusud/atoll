@@ -11,7 +11,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1461599, the last 6,400 on the fixes of flaws 236 and 237; the next start is 1461600.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1493599, the last 12,800 on the fixes of flaws 236 to 240; the next start is 1493600.
 - **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer's to decide, a remedy or a written limit.
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 

@@ -1613,8 +1613,6 @@ func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
 	at := f.Path
 	if byFolder {
 		at = name
-	} else if hasMoved(p, f) {
-		return nil
 	}
 	left := false
 	for i := range f.Copies {
@@ -1626,10 +1624,10 @@ func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
 			left = left || p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f))
 			continue
 		}
-		switch s := p.verdictOf(f, c); {
-		case isGoneLike(s.Verdict) && p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f)):
+		switch v := p.verdictOf(f, c).Verdict; {
+		case isGoneLike(v) && p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f)):
 			left = true
-		case s.Verdict != solver.VerdictThere && (s.Verdict != solver.VerdictMoved || s.Target != at):
+		case v != solver.VerdictThere && v != solver.VerdictMoved:
 			return nil
 		}
 	}
