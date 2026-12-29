@@ -70,6 +70,7 @@
 33. Before, a third save through the view at the old name of a film the view had renamed waited, the film's copies the saves replaced read as the film deleted through the view, and the film went to the trash on its last disk too (note 17)
 34. Before, it joined the file the view had replaced there first, which the passes took there first, and the file it was a version of waited for that name, `path-taken`, for good (note 22)
 35. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
+36. The maintainer's remedy of 2026-12-29 for the first shape of observation 58 of `conformance/models/README.md`. Before, the new film was a `conflict` with the copy on the disk away, by its size at once or by its content at the next read, until its user resolved it.
 
 ## §15.12 The propagation pass
 
@@ -177,6 +178,8 @@
 102. Before, nothing brought that pass: the replicas waited for the next one, whatever its reason, up to the rescan
 103. 2026-12-28, flaw 231 of `conformance/models/README.md`: before, a copy edited on a disk away, its file decided deleted meanwhile, kept its edit in one copy until the next whole pass
 104. 2026-12-29, flaw 244 of `conformance/models/README.md`: before, a film saved, then saved again on another disk and renamed to the name of one deleted between, waited for that name, and the two ended in `conflict`
+105. 2026-12-29, with the remedy of observation 58: before, the hash went with the copies gone, and a new film of the same size waited, in one copy, for the disk away to come back and be read.
+106. 2026-12-29, flaw 254 of `conformance/models/README.md`, in `v0.1.3` alone: before, another file was renamed to that path in the same pass, which failed, and every pass after it.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
@@ -394,3 +397,4 @@
 212. 2026-12-29, flaw 250 of `conformance/models/README.md`: before, the film took the name its folder's rename alone gave it, where a new file was, and went to the trash once the disk of its renames was lost
 213. 2026-12-29, flaw 252 of `conformance/models/README.md`: before, the version left at the name of the first save came back once the disk of that save was lost, and the last save was hidden
 214. 2026-12-29, flaw 251 of `conformance/models/README.md`: before, none of these operations was taken in for a day
+215. The maintainer, 2026-12-29, observation 48 of `conformance/models/README.md`, in `v0.1.2` too: before, the late copy went to the trash, and where the disk of its file's rename was lost before a pass, a film was left in that trash alone

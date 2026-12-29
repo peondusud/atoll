@@ -203,7 +203,8 @@
       "args": [
         "daemon",
         "--until-idle"
-      ]
+      ],
+      "exit": 4
     },
     {
       "do": "advance",
@@ -214,7 +215,8 @@
       "args": [
         "daemon",
         "--until-idle"
-      ]
+      ],
+      "exit": 4
     },
     {
       "do": "advance",
@@ -225,7 +227,8 @@
       "args": [
         "daemon",
         "--until-idle"
-      ]
+      ],
+      "exit": 4
     },
     {
       "do": "expect_catalog",

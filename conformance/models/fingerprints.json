@@ -28,7 +28,7 @@
     {
       "section": "6.1",
       "title": "### 6.1 Writes under `media/`",
-      "sha256": "e2d60655958246f8c51759c9763845820ac385709c819d25577a922a549fdd3b"
+      "sha256": "483e675da4d4c36e2d942994c46e13fd3e3e2b6120416c0461d78f206bf9835e"
     },
     {
       "section": "7",
@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "1cc45b987ae0ecc9eda3cc67ba4bfecff8eee23268bba63d6c8ad868859ae305"
+      "sha256": "c990697422deca7ab0bc34eb427481d26770bdbf75a21d387880a8ee21f8152f"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "e7baadfd0e5b63186ad84eb031bc7f3651d4f18542cd36247b4b4c5bfc82459a"
+      "sha256": "800123e1be474048429f6426388924171451b337d9fc2217b6e723cfe7d289ed"
     },
     {
       "section": "15.13",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "90cd0df1f0eb6ba2eaace618effd49975a040be795267d9d039fbfbbe9d852b7"
+      "sha256": "d6f4213fd094c919e6d9823333f8a6ebaa66c280917d086346a978d3655aa1e7"
     },
     {
       "section": "22",

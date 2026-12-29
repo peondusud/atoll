@@ -754,7 +754,8 @@ WalkCommit(d) ==
                                          seen |-> tick + 1]
               ELSE [cfile[f] EXCEPT !.conflict = @ \/ Size(objs[s[f].obj].ver) # cfile[f].size]]
        /\ look' = [f \in Files |-> [e \in Disks |->
-              IF e = d /\ ((HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"}) \/ again(f)) THEN s[f] ELSE look[f][e]]]
+              IF e = d /\ ((HoldsFile(f, d) /\ v(f) \in {"edited", "replaced"}) \/ again(f)
+                          \/ (isNew(f) /\ cfile[f].on /\ ~cfile[f].conflict)) THEN s[f] ELSE look[f][e]]]
        /\ tick' = IF anyNew THEN tick + 1 ELSE tick
 
 (* A conflict the walk of disk d records that no user made: the file's deletion is decided, each of its other copies
@@ -780,11 +781,28 @@ WalkEnd ==
     /\ pc' = [ph |-> "walk", d |-> NextIn(pc.d, {e \in Disks : cdisk[e] = "online"})]
     /\ UNCHANGED <<phys, ops, nextOp, rjob, tjob, cnt, nver>>
 
+Beside(f, d) ==
+    /\ look[f][d] # NoLook /\ crow[f][d].obj # 0
+    /\ crow[f][d].obj = look[f][d].obj /\ crow[f][d].gen = look[f][d].gen /\ crow[f][d].cg = look[f][d].cg
+
+ReplacedWhileAway(f, d) ==
+    /\ Beside(f, d)
+    /\ LET E == Copies(f) \ {d}
+           gone == {e \in E : cdisk[e] = "online"}
+       IN /\ gone # {} /\ E \ gone # {}
+          /\ \A e \in gone : crow[f][e].gone = "gone" /\ look[f][e] = NoLook
+          /\ \E e \in gone : crow[f][e].st = "ok"
+          /\ \A e \in E \ gone : crow[f][e].gone = "no"
+
 WalkDone ==
     /\ pc.ph = "walk" /\ pc.d > NDisks
+    /\ crow' = [f \in Files |-> [d \in Disks |->
+           IF ReplacedWhileAway(f, d) THEN [crow[f][d] EXCEPT !.obj = 0, !.gen = 0, !.cg = 0, !.gver = cfile[f].ver] ELSE crow[f][d]]]
+    /\ cfile' = [f \in Files |-> IF \E d \in Disks : ReplacedWhileAway(f, d) THEN [cfile[f] EXCEPT !.conflict = FALSE] ELSE cfile[f]]
+    /\ look' = [f \in Files |-> [d \in Disks |->
+           IF Beside(f, d) /\ ~ReplacedWhileAway(f, d) THEN NoLook ELSE look[f][d]]]
     /\ pc' = [ph |-> "decide", f |-> 1]
-    /\ UNCHANGED <<phys, cat, sess, look, cnt, nver>>
-    /\ UNCHANGED ghost
+    /\ UNCHANGED <<phys, cdisk, ops, nextOp, rjob, tjob, tick, sess, cnt, nver, ghost>>
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, The decision about a file (no rename: one path a file). A copy may be peer of those gone; a stale
@@ -827,7 +845,10 @@ DecideFile ==
                        /\ \A e \in L : look[f][e] = NoLook
                                          /\ (Peer(f, e, G) \/ DeletedWith(f, e, G))
            minSeen == Min({crow[f][g].seen : g \in G \cup O})
-           dropHash == (HeldCurrent(f, G \cup O) /\ \A e \in L : crow[f][e].seen > minSeen) \/ (\A e \in L : ~crow[f][e].verified)
+           peerLeft == /\ \E e \in L : look[f][e] # NoLook /\ crow[f][e].obj # look[f][e].obj
+                       /\ \E e \in L : look[f][e] = NoLook /\ crow[f][e].verified /\ crow[f][e].st # "stale"
+           dropHash == \/ HeldCurrent(f, G \cup O) /\ (\A e \in L : crow[f][e].seen > minSeen) /\ ~peerLeft
+                       \/ \A e \in L : ~crow[f][e].verified
        IN /\ cfile[f].on /\ G \cup O # {}
           \* §14.1, §15.12: a file waits while a job of it is running, as §15.4 has its modifications wait (flaw 2 of
           \* README.md, fixed).
