@@ -378,4 +378,5 @@
 200. 2026-12-28, flaw 232 of `conformance/models/README.md`: before, such an operation waited for a name that the one undone still gave from a disk that no longer held it, and that one waited for it, so that the view hid what the other disks held there until the net let go of both, a day later
 201. 2026-12-28, flaw 233 of `conformance/models/README.md`, never released: before, the disk lost just after, the save went to the trash of every other disk as deleted
 202. 2026-12-28, flaw 234 of `conformance/models/README.md`: before, the film replaced waited for that name, and the one renamed there waited for it, so that a save stayed in one copy for good
-203. 2026-12-28, flaw 234 of `conformance/models/README.md`: before, each of the two waited for the other's name for good, and the view showed neither
+203. 2026-12-29, flaw 234 of `conformance/models/README.md`: before, the version replaced came back at that name before a day later, on every disk
+204. 2026-12-28, flaw 234 of `conformance/models/README.md`: before, each of the two waited for the other's name for good, and the view showed neither

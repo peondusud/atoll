@@ -302,7 +302,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		}
 		if isRenameCandidate(f) {
 			d := decideRename(f, targets)
-			if d.Kind == PropPathTaken && replacedThroughView(f) {
+			if d.Kind == PropPathTaken && replacedThroughView(f) && (slices.Contains(in.Taken, d.Target) || holds(files, d.Target)) {
 				d = decideReplaced(f, in.Direct, d)
 			}
 			out = append(out, d)
@@ -317,11 +317,15 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	return out, nil
 }
 
+func holds(files []PropFile, name string) bool {
+	return slices.ContainsFunc(files, func(f PropFile) bool { return f.Path == name })
+}
+
 func replacedThroughView(f *PropFile) bool {
 	gone := false
 	for i := range f.Copies {
 		c := &f.Copies[i]
-		if c.Verdict == VerdictMoved && (!c.ViewMoved || c.Target != f.ViewPath) {
+		if c.Verdict == VerdictMoved && !c.ViewMoved {
 			return false
 		}
 		gone = gone || c.Verdict == VerdictGone && c.ThroughView && !c.Unreplaced

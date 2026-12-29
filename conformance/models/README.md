@@ -1536,9 +1536,11 @@ Found by the random test of the passes, seed 1343986, one of 38,400, which fails
 
 When t2 is lost for good instead, after those two passes, both films wait for each other's name for good, and the view shows neither once the net let go of the operations.
 
-The remedy, in two parts. A file whose copies the view alone moved, its folder's rename bringing them to the name it waits for, and one of whose copies a later replacement of the view sent to the trash, is deleted there, as "the last replaces" (flaw 117) says, instead of waiting `path-taken` (`replacedThroughView`, in `solver.Decide`). And where the replacement went with its disk, the film it had renamed, whose only copies left are behind, takes its old name back, as for a new file at its name (flaw 167; `movedOntoBehindAlone`).
+A third form, milder: after the folder's rename, B/h is deleted, B/g renamed there, then saved there on t2, and t1, which held what the view did, is away for two passes. The save is copied as it should, but the film g, which it replaced, waited for B/h at B/g on t2 and t3, and came back there on every disk a day later, once the net let go.
 
-Corrected without asking, as gaps in the remedies of flaws 117 and 132 (`CONFIRM.md`, line 416). `internal/jobs/viewsavewaited_test.go`, eight forms that all fail before; `view-save-renamed-over-then-disk-back.json` and `view-save-renamed-over-then-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, where no copy that followed the folder waits on a third.
+The remedy, in two parts. A file whose copies the view alone moved, and one of whose copies a later replacement of the view sent to the trash, is deleted, as "the last replaces" (flaw 117) says, instead of waiting `path-taken` for a name another file holds (`replacedThroughView`, in `solver.Decide`). Where that name is only taken by another file on its way there in the same pass, the order of the journal goes on deciding (flaw 160). And where the replacement went with its disk, the film it had renamed, whose only copies left are behind, takes its old name back, as for a new file at its name (flaw 167; `movedOntoBehindAlone`).
+
+Corrected without asking, as gaps in the remedies of flaws 117 and 132 (`CONFIRM.md`, line 416). `internal/jobs/viewsavewaited_test.go`, twelve forms that all fail before; three cases of `conformance/vectors/propagation.json`; `view-save-renamed-over-then-disk-back.json` and `view-save-renamed-over-then-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, where no copy that followed the folder waits on a third.
 
 ### Flaw 233, 2026-12-28: a file saved through the view goes to the trash of every disk once a disk it was copied to is lost, fixed
 
