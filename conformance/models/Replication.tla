@@ -927,8 +927,16 @@ Versions(f) ==
 
 ModifyFile ==
     /\ pc.ph = "modify" /\ pc.f <= NFiles
-    /\ LET f == pc.f
-           C == Changed(f)
+    /\ \E alike \in BOOLEAN :
+       LET f == pc.f
+           All == Changed(f)
+           \* The stale copies whose metadata alone moved, as a copy in sync changed beside them shares it: a write or a
+           \* chmod through mergerfs, which gives every copy its times or its mode (jobs.markOnlyTouched; flaw 258 of
+           \* README.md). They hold no version, and stay on their way to the trash; alike says that the metadata is shared.
+           behind == {d \in All : /\ alike /\ crow[f][d].st = "stale" /\ look[f][d].obj = crow[f][d].obj
+                                  /\ objs[look[f][d].obj].ver = crow[f][d].gver
+                                  /\ \E o \in All : crow[f][o].st # "stale"}
+           C == All \ behind
            \* The changed copies that are the same file still, with the file's content: their metadata alone moved, and
            \* beside another content they hold the version before, as a copy that did not change does (solver.Modify,
            \* setTouchedApart; flaw 253 of README.md). W is what was written.
@@ -954,16 +962,19 @@ ModifyFile ==
              THEN \* conflict: every version stays; the row of each changed copy says what its disk holds, and a stale
                   \* one loses its trash job, as it is a version like the others.
                   /\ cfile' = [cfile EXCEPT ![f].conflict = TRUE]
-                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN Version(f, d) ELSE crow[f][d]]]
-                  /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |-> IF d \in C /\ crow[f][d].st = "stale" THEN NoTJob ELSE tjob[f][d]]]
-                  /\ rjob' = [rjob EXCEPT ![f] = FromNothing(f, C)]
+                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in All THEN Version(f, d) ELSE crow[f][d]]]
+                  /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |-> IF d \in All /\ crow[f][d].st = "stale" THEN NoTJob ELSE tjob[f][d]]]
+                  /\ rjob' = [rjob EXCEPT ![f] = FromNothing(f, All)]
                   /\ UNCHANGED tick
              ELSE IF vs = {cfile[f].ver}
              THEN \* metadata: the same content; the rows take what the look found. A copy replaced, a change and
                   \* never a deletion, drops the file's queued trash jobs, as a deletion decided before no longer
                   \* stands; a stale copy's comes back once the decisions are made (flaw 59 of README.md, the
                   \* maintainer's remedy of 2026-12-08, metadata-drops).
-                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |-> IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by] ELSE crow[f][d]]]
+                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
+                         IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by]
+                         ELSE IF d \in behind THEN [Taken(f, d) EXCEPT !.verified = FALSE]
+                         ELSE crow[f][d]]]
                   /\ tjob' = IF \E d \in C : look[f][d].obj # crow[f][d].obj
                              THEN [tjob EXCEPT ![f] = [d \in Disks |-> NoTJob]] ELSE tjob
                   /\ tick' = tick + 1
@@ -977,7 +988,7 @@ ModifyFile ==
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
                          IF d \in W THEN [taken(d) EXCEPT !.by = "user"]
-                         ELSE IF HoldsFile(f, d) THEN [(IF d \in C THEN Taken(f, d) ELSE crow[f][d]) EXCEPT !.st = "stale", !.verified = FALSE]
+                         ELSE IF HoldsFile(f, d) THEN [(IF d \in All THEN Taken(f, d) ELSE crow[f][d]) EXCEPT !.st = "stale", !.verified = FALSE]
                          ELSE IF crow[f][d].st = "pending" /\ ~rjob[f][d].on THEN NoRow
                          ELSE crow[f][d]]]
                   /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |->

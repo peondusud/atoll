@@ -95,3 +95,73 @@ func TestARejectOfTheModifyGuardKeepsATouchedCopy(t *testing.T) {
 		t.Errorf("%d rows took what their look found, want 2", n)
 	}
 }
+
+func benchWithAnOlderVersionBack(t *testing.T) *bench {
+	t.Helper()
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
+	b.write("t1", "x.mkv", "the old film")
+	for _, name := range []string{"a.mkv", "b.mkv", "c.mkv"} {
+		b.write("t2", name, name)
+	}
+	b.scan(true)
+	b.passesLater(2)
+	b.gone[b.dirs["t3"]] = true
+	b.write("t1", "x.mkv", "a newer film")
+	b.passesLater(2)
+	delete(b.gone, b.dirs["t3"])
+	return b
+}
+
+func TestAnOlderVersionThatOnlyTookTheMetadataIsNoVersion(t *testing.T) {
+	everywhere := []string{"t1", "t2", "t3"}
+	for _, c := range []struct {
+		name, want string
+		act        func(b *bench)
+	}{
+		{"written with its dates, another size", "a film newer still", func(b *bench) { b.copyWithItsDates("x.mkv", "a film newer still", everywhere...) }},
+		{"written with its dates, the same size", "newest film!", func(b *bench) { b.copyWithItsDates("x.mkv", "newest film!", everywhere...) }},
+		{"its dates alone", "a newer film", func(b *bench) { b.copyWithItsDates("x.mkv", "a newer film", everywhere...) }},
+		{"its mode alone", "a newer film", func(b *bench) {
+			for _, id := range everywhere {
+				if err := os.Chmod(filepath.Join(b.dirs[id], "media", "x.mkv"), 0o600); err != nil {
+					b.t.Fatal(err)
+				}
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := benchWithAnOlderVersionBack(t)
+			c.act(b)
+			b.passesLater(3)
+			if got := b.text("SELECT state FROM files WHERE lpath = CAST('x.mkv' AS BLOB)"); got != "ok" {
+				t.Errorf("the file is %s", got)
+			}
+			b.wantOnEach(everywhere, map[string]string{"x.mkv": c.want})
+			if n := b.count("SELECT count(*) FROM copies WHERE state = 'ok'"); n != 12 {
+				t.Errorf("%d copies in sync, want 12", n)
+			}
+			if n := b.count("SELECT count(*) FROM trash WHERE disk_id = 't3' AND reason = 'overwritten'"); n != 1 {
+				t.Errorf("%d versions in the trash of t3, want the older one", n)
+			}
+		})
+	}
+}
+
+func TestAnOlderVersionWrittenIntoIsAConflict(t *testing.T) {
+	b := benchWithAnOlderVersionBack(t)
+	b.write("t1", "x.mkv", "newest film!")
+	b.write("t3", "x.mkv", "edited here.")
+	at := time.Unix(1_650_000_000, 0)
+	if err := os.Chtimes(filepath.Join(b.dirs["t3"], "media", "x.mkv"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	b.passesLater(3)
+	if got := b.text("SELECT state FROM files WHERE lpath = CAST('x.mkv' AS BLOB)"); got != "conflict" {
+		t.Errorf("the file is %s", got)
+	}
+	for id, want := range map[string]string{"t1": "newest film!", "t3": "edited here."} {
+		if got := b.readMedia(id, "x.mkv"); got != want {
+			t.Errorf("%s holds %q, want %q", id, got, want)
+		}
+	}
+}

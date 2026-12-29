@@ -45,6 +45,7 @@ type ModCopy struct {
 	// of its own, though its row was stale (specs.md §15.4, §21.2; flaw 144 of conformance/models/README.md, the
 	// maintainer's remedy of 2026-12-20, "the last counts"). It says nothing of a copy that did not change.
 	ViewReplaced bool
+	OnlyTouched  bool
 	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
 	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
@@ -100,6 +101,42 @@ func Modify(in *ModInput) (ModDecision, error) {
 	if err != nil || g.kind != "" {
 		return ModDecision{Kind: g.kind}, err
 	}
+	all := g.changed
+	behind := g.setTouchedBehindApart()
+	d, err := modify(in, &g)
+	switch d.Kind {
+	case ModConflict:
+		d.Changed = disksOf(all)
+	case ModModified, ModMetadata:
+		touched := slices.Concat(d.Touched, behind)
+		d.Touched = disksOf(slices.DeleteFunc(slices.Clone(g.copies), func(c *ModCopy) bool { return !slices.Contains(touched, c.Disk) }))
+	case ModNone, ModWait, ModRead:
+	}
+	return d, err
+}
+
+func (g *gated) setTouchedBehindApart() []string {
+	behind := func(c *ModCopy) bool { return c.OnlyTouched }
+	if !slices.ContainsFunc(g.changed, behind) || !slices.ContainsFunc(g.changed, func(c *ModCopy) bool { return !behind(c) }) {
+		return nil
+	}
+	var apart, left, others []*ModCopy
+	for _, c := range g.copies {
+		switch {
+		case c.Other:
+		case behind(c):
+			apart, others = append(apart, c), append(others, c)
+		case slices.Contains(g.changed, c):
+			left = append(left, c)
+		default:
+			others = append(others, c)
+		}
+	}
+	g.changed, g.others = left, others
+	return disksOf(apart)
+}
+
+func modify(in *ModInput, g *gated) (ModDecision, error) {
 	copies, changed, others := g.copies, g.changed, g.others
 	d := ModDecision{Changed: disksOf(changed), Gone: disksOf(g.gone)}
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
@@ -126,7 +163,7 @@ func Modify(in *ModInput) (ModDecision, error) {
 	case ModNone, ModModified, ModMetadata:
 	}
 	if len(touched) > 0 {
-		decided, err := modifyWritten(in, &g, written, touched)
+		decided, err := modifyWritten(in, g, written, touched)
 		if decided.Kind == ModConflict || decided.Kind == ModMetadata {
 			decided.Changed, decided.Touched = d.Changed, nil
 		}
@@ -467,6 +504,9 @@ func checkMod(in *ModInput) error {
 		}
 		if (c.CtimeNotLater || c.Unreadable || c.ViewReplaced) && (c.Other || (c.Verdict != VerdictEdited && c.Verdict != VerdictReplaced)) {
 			return fmt.Errorf("modification: %q has a change time to compare, or a read that failed, and is not changed", c.Disk)
+		}
+		if c.OnlyTouched && (c.Verdict != VerdictEdited || c.State != CopyStale || c.ViewReplaced) {
+			return fmt.Errorf("modification: %q is %s and %s, not an older version only touched", c.Disk, c.State, c.Verdict)
 		}
 		switch c.State {
 		case CopyOK, CopySurplus, CopyStale, CopyCorrupt, CopyUnavailable:

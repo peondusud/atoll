@@ -347,6 +347,11 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 			return fmt.Errorf("copy on %q: %w", m.Changed[i].Disk, err)
 		}
 	}
+	for i := range m.Touched {
+		if err := takeLookUnread(ctx, tx, nowNS, m.FileID, &m.Touched[i]); err != nil {
+			return err
+		}
+	}
 	// A copy replaced, even by the same content, is a change, never a deletion: a deletion decided before its read no
 	// longer stands, and its trash job would send the file found there to the trash (specs.md §15.4; flaw 59 of
 	// conformance/models/README.md, metadata-drops). A stale copy's own job comes back in the pass (StaleWithoutJob).
