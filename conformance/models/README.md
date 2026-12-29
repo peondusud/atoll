@@ -1551,7 +1551,9 @@ Observation 43, below, and what was left of observation 41, on `main` and in `v0
 
 The remedies, one rule each in specs.md §21.2 (Several acts in a row):
 
-- a deletion or a replacement on the disk lost, and the renames that brought its copy along, stay open until the file it took is decided (`goneUndecided`); so does a rename whose copy later ones carried away and back (`carriedOnward`);
+- a deletion or a replacement on the disk lost, or whose trash is on it, and the renames that brought its copy along, stay open until the file it took is decided (`goneUndecided`); so does a rename whose copy later ones carried away and back (`carriedOnward`), but one whose file already has the name its copy ended at: it waited for good;
+- the renames that brought a copy to the name where the view sent it to the trash stay open while that trash waits, its disk away: taken in alone, they left nothing to tell that the film was deleted, and it came back;
+- a save lost, renamed onto a name, back, and there again, is lost there the second time too (`replacementsOf`);
 - a copy of such a disk that ends back at its file's name reads as unknown, not as moved there;
 - a save sent to its trash by a later one, lost, replaced what it did all the same where its film has another copy (`replacementsOf`, `lastWentWithADisk`);
 - a film replaced by a save lost, itself replaced there by a file the pool still holds, is deleted (`replacedByAnother`);
@@ -1561,7 +1563,7 @@ The remedies, one rule each in specs.md §21.2 (Several acts in a row):
 
 One more form has its disk back: a film renamed onto another, saved there, then renamed back to the first name ended in `conflict` with the film replaced. The version a later act of the view replaced is moot with it, unless it is apart on another disk (`replacedByMoot`).
 
-`internal/jobs/viewdisklost_test.go`, twenty-two orders of acts, each with its disk `failed` or `retired`, after passes with it away or not; eleven scenarios, from `view-film-replaced-third-disk-lost.json` to `view-film-brought-back-over-a-save-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on.
+`internal/jobs/viewdisklost_test.go`, twenty-six orders of acts, each with its disk `failed` or `retired`, after passes with it away or not; thirteen scenarios, from `view-film-replaced-third-disk-lost.json` to `view-film-brought-back-over-a-save-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on.
 
 ### Flaw 235, 2026-12-29: a film deleted through the view comes back once the disk of its deletion is back, fixed
 

@@ -260,6 +260,40 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				renamedInView(t, b, "A/g.mkv", "A/x.mkv")
 				saveThroughView(t, b, "t3", "A/g.mkv", "a new film saved there")
 			}},
+		{"a film renamed, saved on a disk with no copy, renamed back, deleted", "restore", "t1", 0,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "absent"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A/g.mkv", "A/h.mkv")
+				saveThroughView(t, b, "t2", "A/h.mkv", saved)
+				renamedInView(t, b, "A/h.mkv", "A/g.mkv")
+				unlinkedInView(t, b, "A/g.mkv")
+			}},
+		{"a folder renamed, a film in it saved on a disk with no copy, then deleted", "propagate", "t1", 0,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}}, map[string]string{"A/g.mkv": "absent", "B/g.mkv": "absent"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				saveThroughView(t, b, "t2", "B/g.mkv", saved)
+				unlinkedInView(t, b, "B/g.mkv")
+			}},
+		{"a film saved twice, the last save renamed over another, back, and there again", "propagate", "t1", 2,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}, "A/k.mkv": all}, map[string]string{"A/g.mkv": saved, "A/k.mkv": "film A/k.mkv"},
+			func(t *testing.T, b *bench) {
+				saveThroughView(t, b, "t2", "A/g.mkv", saved)
+				saveThroughView(t, b, "t1", "A/g.mkv", again)
+				renamedInView(t, b, "A/g.mkv", "A/k.mkv")
+				renamedInView(t, b, "A/k.mkv", "A/g.mkv")
+				renamedInView(t, b, "A/g.mkv", "A/k.mkv")
+			}},
+		{"two films renamed in a row, the last name saved, the first renamed there and back", "restore", "t1", 2,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}, "A/h.mkv": all}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": saved, "A/x.mkv": "film A/h.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A/h.mkv", "A/x.mkv")
+				renamedInView(t, b, "A/g.mkv", "A/h.mkv")
+				b.passesLater(1)
+				saveThroughView(t, b, "t2", "A/h.mkv", saved)
+				renamedInView(t, b, "A/x.mkv", "A/g.mkv")
+				renamedInView(t, b, "A/g.mkv", "A/x.mkv")
+			}},
 	} {
 		for _, state := range []string{"failed", "retired"} {
 			for _, away := range []bool{true, false} {

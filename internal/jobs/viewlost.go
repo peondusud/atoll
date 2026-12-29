@@ -68,6 +68,14 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		}
 		out[v.ID] = left
 	}
+	for i := range open {
+		v := &open[i]
+		if v.Kind == catalog.ViewRename && v.State == catalog.OpDone && v.FileKey != "" && slices.ContainsFunc(open[:i], func(w catalog.ViewOp) bool {
+			return out[w.ID].lost && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path2 == v.Path2
+		}) {
+			out[v.ID] = replacement{lost: true}
+		}
+	}
 	for i := len(open) - 1; i >= 0 && len(out) > 0; i-- {
 		v := &open[i]
 		if v.Kind != catalog.ViewReplace || v.State != catalog.OpDone || v.FileKey == "" || takenOut(v.Disk) || !replacedByLost(open, v, out) {

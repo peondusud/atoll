@@ -2041,6 +2041,13 @@ func (p *pass) takeInViewOps(ctx context.Context) error {
 		if trashed || onward || undecided[open[i].ID] || unread || waiting[open[i].ID] || missed[open[i].ID] || p.foundWaits(&open[i]) || p.leftWaits(&open[i]) || p.replacedWaits(&open[i]) || p.carriedUnread(&open[i]) {
 			open[i].State = catalog.OpPlanned
 		}
+		if trashed {
+			for j := range open[:i] {
+				if w := &open[j]; !w.Folder && w.Disk == open[i].TrashDisk() && w.FileKey == sentToTrash(&open[i]) {
+					w.State = catalog.OpPlanned
+				}
+			}
+		}
 	}
 	moot, apart, err := p.mootViewOps(ctx, open)
 	if err != nil {
@@ -2921,13 +2928,16 @@ type viewNames struct {
 func (p *pass) goneUndecided(ctx context.Context) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	for i := range p.viewOps {
-		w := &p.viewOps[i]
-		if w.State != catalog.OpDone || w.Folder || w.Kind != catalog.ViewUnlink && w.Kind != catalog.ViewReplace || !p.takenOut(w.Disk) || p.replacements[w.ID].lost {
+		w, disk := &p.viewOps[i], p.viewOps[i].Disk
+		if !p.takenOut(disk) {
+			disk = p.viewOps[i].TrashDisk()
+		}
+		if w.State != catalog.OpDone || w.Folder || w.Kind != catalog.ViewUnlink && w.Kind != catalog.ViewReplace || !p.takenOut(disk) || p.replacements[w.ID].lost {
 			continue
 		}
 		at, along := w.Path2OrPath(), []int64{w.ID}
 		for j := i; ; {
-			waits, err := p.lostReadsGone(ctx, w, at)
+			waits, err := p.lostReadsGone(ctx, w, disk, at)
 			if err != nil {
 				return nil, err
 			}
@@ -2938,7 +2948,7 @@ func (p *pass) goneUndecided(ctx context.Context) (map[int64]bool, error) {
 			}
 			for j--; j >= 0; j-- {
 				u := &p.viewOps[j]
-				if from, ok := carriedFrom(u, at); ok && u.State == catalog.OpDone && (u.Folder && u.HeldOn(w.Disk) || !u.Folder && u.Disk == w.Disk) {
+				if from, ok := carriedFrom(u, at); ok && u.State == catalog.OpDone && (u.Folder && u.HeldOn(disk) || !u.Folder && u.Disk == disk) {
 					at, along = from, append(along, u.ID)
 					break
 				}
@@ -2951,8 +2961,8 @@ func (p *pass) goneUndecided(ctx context.Context) (map[int64]bool, error) {
 	return out, nil
 }
 
-func (p *pass) lostReadsGone(ctx context.Context, w *catalog.ViewOp, place string) (bool, error) {
-	at, err := catalog.CopiesPlacedAt(ctx, p.db, w.Disk, place)
+func (p *pass) lostReadsGone(ctx context.Context, w *catalog.ViewOp, disk, place string) (bool, error) {
+	at, err := catalog.CopiesPlacedAt(ctx, p.db, disk, place)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
@@ -2968,7 +2978,7 @@ func (p *pass) lostReadsGone(ctx context.Context, w *catalog.ViewOp, place strin
 			continue
 		}
 		for i := range f.Copies {
-			if s := p.carriedOut(f, &f.Copies[i]); f.Copies[i].Disk == w.Disk && s != nil && s.Verdict == solver.VerdictGone {
+			if s := p.carriedOut(f, &f.Copies[i]); f.Copies[i].Disk == disk && s != nil && s.Verdict == solver.VerdictGone {
 				return true, nil
 			}
 		}
@@ -2997,9 +3007,9 @@ func (p *pass) carriedOnward(ctx context.Context, v *catalog.ViewOp) (bool, erro
 			continue
 		}
 		s := p.carriedOut(f, &f.Copies[i])
-		if s == nil || s.Verdict == solver.VerdictMoved && s.Target == v.Path2 && !slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		if s == nil || s.Verdict == solver.VerdictMoved && (s.Target == f.Path || s.Target == v.Path2 && !slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
 			return w.ID > v.ID && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path == v.Path2 && w.State == catalog.OpDone && !w.Folder
-		}) {
+		})) {
 			continue
 		}
 		if s.Verdict == solver.VerdictGone {
