@@ -1695,7 +1695,7 @@ func (w *Writer) Rename(ctx context.Context, from, to string, noReplace bool, wh
 		}
 		if t.Disk != n.Disk {
 			if t.Kind == view.NodeFile {
-				if err := w.sendOnward(ctx, a, n.Disk, from, to); err != nil {
+				if err := w.sendOnward(ctx, a, n.Disk, from, to, presented); err != nil {
 					return err
 				}
 			}
@@ -1731,7 +1731,7 @@ func (w *Writer) replacedOn(ctx context.Context, a *asker, disk, to string, t *v
 	return t.Disk, nil
 }
 
-func (w *Writer) sendOnward(ctx context.Context, a *asker, disk, from, to string) error {
+func (w *Writer) sendOnward(ctx context.Context, a *asker, disk, from, to string, replacing int64) error {
 	c := a.checked(disk)
 	if at := c[to]; !at.Found || at.Kind != fsx.KindFile || at.Ino == c[from].Ino {
 		return nil
@@ -1744,6 +1744,9 @@ func (w *Writer) sendOnward(ctx context.Context, a *asker, disk, from, to string
 		return nil
 	}
 	return a.use(w.handles, disk, func(d *ops.Disk) error {
+		if err := w.makeRoomAt(ctx, d, name, replacing); err != nil {
+			return err
+		}
 		op, err := catalog.BeginRename(ctx, w.db, disk, to, name, fmt.Sprintf("%d", c[to].Ino), w.now())
 		if err != nil {
 			return fmt.Errorf("%w", err)
@@ -1771,6 +1774,36 @@ func (w *Writer) sendOnward(ctx context.Context, a *asker, disk, from, to string
 		a.saw(disk, to, &fsx.Stat{}, false)
 		return nil
 	})
+}
+
+func (w *Writer) makeRoomAt(ctx context.Context, d *ops.Disk, name string, replacing int64) error {
+	row, err := w.tree.ReplacedCopyAt(ctx, d.ID, name, replacing)
+	if err != nil || row == nil {
+		return err //nolint:wrapcheck // the tree says what failed
+	}
+	now := w.now()
+	op, err := catalog.BeginTrash(ctx, w.db, &catalog.TrashStart{
+		Disk: d.ID, Path: name, FileKey: row.FileKey.String, Size: row.Size, MtimeNS: row.MtimeNS, Reason: catalog.ReasonOverwritten,
+		NowNS: now, ExpiresNS: expires(now, w.retention),
+	})
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	moved, err := d.ToTrash(op, row)
+	if err == nil {
+		if err := catalog.FinishTrash(ctx, w.db, op, nil, moved.Links()); err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		return nil
+	}
+	if errors.Is(err, ops.ErrDiskLost) || errors.Is(err, ops.ErrOtherMount) {
+		return err //nolint:wrapcheck // ops says what failed
+	}
+	w.log.Warn("a copy the view replaced stays at a name", "disk", d.ID, "path", name, "error", err)
+	if _, err := d.ResolveNow(ctx, w.db, op, w.now(), w.retention); err != nil {
+		return err //nolint:wrapcheck // ops says what failed
+	}
+	return nil
 }
 
 // gate holds a folder's rename back (specs.md §21.2, the gate; the maintainer, 2026-12-09, "garder l'actuelle et
