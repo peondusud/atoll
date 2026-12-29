@@ -1,0 +1,292 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "A folder is renamed through the view, one of its films saved, another renamed out of it, and the first renamed onto that one. The disk of the save is away for two passes, then comes back, holding the film replaced at the name the folder's rename gave it: that copy goes to the trash there too.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 300000000,
+      "tree": [
+        {
+          "path": "media/Films/kt1.txt",
+          "text": "kept in Films on t1"
+        },
+        {
+          "path": "media/On1/k.txt",
+          "text": "kept in On1"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 200000000,
+      "tree": [
+        {
+          "path": "media/Films/kt2.txt",
+          "text": "kept in Films on t2"
+        },
+        {
+          "path": "media/On2/k.txt",
+          "text": "kept in On2"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/A/h.mkv",
+          "text": "the film h, longer"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt3.txt",
+          "text": "kept in Films on t3"
+        },
+        {
+          "path": "media/On3/k.txt",
+          "text": "kept in On3"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/A/h.mkv",
+          "text": "the film h, longer"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[placement]\ncolocate = \"folder\"\n[[rule]]\nlabel = \"single\"\npath = \"On*/**\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "A",
+      "to": "C"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "On3/new.save",
+      "text": "saved first through the view, on t3"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "On3/new.save",
+      "to": "C/g.mkv"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "C/h.mkv",
+      "to": "F/h.mkv"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "C/g.mkv",
+      "to": "F/h.mkv"
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "unmount",
+      "disk": "t3"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "mount",
+      "disk": "t3"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.size, c.state, CAST(c.old_lpath AS TEXT) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE '%/_.mkv' ORDER BY 1, 2",
+      "rows": [
+        [
+          "F/h.mkv",
+          "t1",
+          35,
+          "ok",
+          null
+        ],
+        [
+          "F/h.mkv",
+          "t3",
+          35,
+          "ok",
+          null
+        ],
+        [
+          "F/k.mkv",
+          "t1",
+          17,
+          "ok",
+          null
+        ],
+        [
+          "F/k.mkv",
+          "t2",
+          17,
+          "ok",
+          null
+        ],
+        [
+          "F/k.mkv",
+          "t3",
+          17,
+          "surplus",
+          null
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM files WHERE state = 'conflict'",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

@@ -1328,6 +1328,16 @@ func TrashFolderListed(ctx context.Context, db *sql.DB, disk, folder string) (bo
 	return listed, nil
 }
 
+func RenamedByAtoll(ctx context.Context, db *sql.DB, disk, fileKey, name string, sinceNS int64) (bool, error) {
+	var renamed bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ops o WHERE o.kind = 'rename' AND o.state = 'done' AND o.disk_id = ? AND o.file_key = ? AND o.path2 = ?
+		AND o.started_ns >= ? AND NOT EXISTS (SELECT 1 FROM view_ops v WHERE v.rename_op_id = o.id))`, disk, fileKey, []byte(name), sinceNS).Scan(&renamed)
+	if err != nil {
+		return false, fmt.Errorf("operations: %w", err)
+	}
+	return renamed, nil
+}
+
 func LastSentToTrash(ctx context.Context, db *sql.DB, disk, fileKey string, sinceNS int64) (bool, error) {
 	var kind string
 	err := db.QueryRowContext(ctx, "SELECT kind FROM ops WHERE disk_id = ? AND file_key = ? AND state = 'done' AND started_ns >= ? ORDER BY id DESC LIMIT 1", disk, fileKey, sinceNS).Scan(&kind)

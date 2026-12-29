@@ -1274,6 +1274,9 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		if throughView && p.sentAnother(f, c) {
 			viewGone, throughView, viewGoneOp = 0, false, 0
 		}
+		if oldPath != nil && verdict == solver.VerdictGone && throughView && p.wentWhereShown(viewGoneOp, f) {
+			oldPath = nil
+		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := key != "" && p.leftFor[c.Disk+"\x00"+key]
 		throughView = throughView && !left && (verdict != solver.VerdictMoved || p.sentByInode(c.Disk, key) && !p.takenElsewhere(c.Disk, key, s.Target))
@@ -1308,6 +1311,10 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.ViewPath = p.viewPathOf(f)
 		if follow != "" {
 			file.ViewPath = follow
+		}
+		for i := range file.Copies {
+			c := &file.Copies[i]
+			c.ViewGoneThere = c.Verdict == solver.VerdictGone && c.ThroughView && p.wentThere(c.ViewGoneOp, file.ViewPath)
 		}
 	}
 	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
@@ -1604,6 +1611,19 @@ func (p *pass) wentOnFrom(f *catalog.FileRow, at string) string {
 		}
 	}
 	return place
+}
+
+func (p *pass) sentFurther(ctx context.Context, f *catalog.FileRow) (string, error) {
+	name, byFolder := p.viewPathBy(f)
+	if !byFolder || name == f.Path || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		return c.State != string(solver.CopyPending) && c.OldPath != nil && slices.Contains(p.viewTrail(f.Path, "", 0), *c.OldPath) && !p.takenOut(c.Disk)
+	}) {
+		return "", nil
+	}
+	if freed, err := p.freedByView(ctx, name, f.ID); err != nil || !freed {
+		return "", err
+	}
+	return name, nil
 }
 
 func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
@@ -2330,6 +2350,9 @@ func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	p.decidedNow[f.ID] = true
 	if d.Kind == solver.PropRename {
 		p.cameTo[d.Target] = true
+		if d.Target == f.Path {
+			maps.DeleteFunc(p.brought, func(k broughtKey, _ string) bool { return k.file == f.ID })
+		}
 	}
 }
 
@@ -2991,6 +3014,11 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 			continue
 		}
 		target := move.To + strings.TrimPrefix(f.Path, move.From)
+		if on, err := p.sentFurther(ctx, f); err != nil {
+			return nil, nil, false, err
+		} else if on != "" {
+			target = on
+		}
 		held := slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 			if c.Disk != disk {
 				return false
