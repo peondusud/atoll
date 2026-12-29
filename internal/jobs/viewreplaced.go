@@ -264,7 +264,7 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 				p.replacedNames[l.disk] = append(p.replacedNames[l.disk], l.name)
 				return false, nil
 			}
-			stands = there != nil
+			stands = there != nil || p.lastWentWithADisk(l.by)
 		}
 		since, err := p.touchedNow(ctx, l.name, last.name)
 		if err != nil {
@@ -350,7 +350,7 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 			l.waits = true
 			return false, nil
 		}
-		if there == nil {
+		if there == nil && !p.lastWentWithADisk(l.by) {
 			return true, nil
 		}
 	}
@@ -363,6 +363,11 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 	p.replacedLost[l.by][l.disk] = l.key
 	p.wentReplaced(l)
 	return false, nil
+}
+
+func (p *pass) lastWentWithADisk(by int64) bool {
+	i := slices.IndexFunc(p.viewOps, func(v catalog.ViewOp) bool { return v.ID == by })
+	return i >= 0 && !p.replacements[by].lost && replacedByLost(p.viewOps, &p.viewOps[i], p.replacements)
 }
 
 // wentReplaced records that a version went through the view, as what its replacement sent to the trash itself.

@@ -1069,13 +1069,38 @@ func CopySeenSince(ctx context.Context, db *sql.DB, fileID int64, disk string) (
 func ChangedDirectlySince(ctx context.Context, db *sql.DB, f *FileRow, c *CopyRow, sinceNS int64) (bool, error) {
 	var changed bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM files WHERE id = ?5 AND updated_ns > ?4) AND NOT EXISTS(SELECT 1 FROM view_ops
-		WHERE disk_id = ?1 AND folder = 0 AND state <> 'undone' AND (taken_ns IS NULL OR taken_ns > ?4)
+		WHERE disk_id = ?1 AND folder = 0 AND state <> 'undone' AND (taken_ns IS NULL OR taken_ns > ?4) AND (at_ns > ?4 OR ?6 <= ?4)
 		AND (file_key = ?3 AND kind IN ('replace', 'rename', 'link') OR lpath = ?2 AND kind IN ('create', 'write', 'move')))`,
-		c.Disk, []byte(c.Place(f)), c.FileKey.String, sinceNS, f.ID).Scan(&changed)
+		c.Disk, []byte(c.Place(f)), c.FileKey.String, sinceNS, f.ID, c.CtimeNS.Int64).Scan(&changed)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	return changed, nil
+}
+
+func SavedFor(ctx context.Context, db *sql.DB, v *ViewOp) (int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT lpath, lpath2, COALESCE(presented_id, 0) FROM view_ops WHERE disk_id = ? AND file_key = ? AND id < ?
+		AND state = 'done' AND folder = 0 AND kind IN ('rename', 'replace') ORDER BY id DESC`, v.Disk, v.FileKey, v.ID)
+	if err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	place, saved := v.Path, int64(0)
+	for rows.Next() {
+		var from, to []byte
+		var presented int64
+		if err := rows.Scan(&from, &to, &presented); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+		if string(to) != place {
+			break
+		}
+		place, saved = string(from), presented
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	return saved, nil
 }
 
 func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {

@@ -1530,6 +1530,32 @@ Of a first set of 1,279, 66 ended wrong on `main`; of the 8,787, 3 do with the r
 
 Corrected without asking, as regressions never released and, for the fifth form, a gap in a rule already written (`CONFIRM.md`). `internal/jobs/viewsavedbeside_test.go`, 32 forms that all fail before; five scenarios, `view-save-edited-directly-disk-away.json` and those named `*-edited-directly*`. The models are confirmed unchanged: `ViewNames.tla` has no edit made directly.
 
+### Flaw 237, 2026-12-29: two edits of one film made directly on two disks, one of them in the trash with nothing said, fixed
+
+Observation 44, below, whose first and third forms and second one had two causes. The maintainer's choice of 2026-12-29: a conflict, both edits kept.
+
+1. A film is saved through the view, renamed onto another and saved again there; then its user writes at its old name on two disks. The look that found what was written on the disk of the first save took it for that save, by the journal, which put a file at that name there once: it was "made again" and replaced the other edit. A replacement whose file the view renamed away since no longer counts so (`internal/catalog/scan.go`).
+2. A film's old name is saved twice, on t1 then on t3, then edited on t1, and t3 is away for a pass. Once it is back, that edit was no change made since the last save: the view's first save on t1, of the same inode, hid it. An operation older than the last save hides nothing that changed after it (`catalog.ChangedDirectlySince`).
+
+`internal/jobs/viewtwoedits_test.go`, three forms; `view-save-renamed-both-old-copies-edited.json` and `view-saved-twice-first-save-edited.json`. 75 of the 80 shapes of two contradictory edits played keep both. The five others are one, a written limit (specs.md §21.2): a copy edited directly, which no pass looked at, lags behind a rename of the view, and a save lands on it while the film's new name is taken on that disk; it goes to the trash there, as what a save replaces does. The models are confirmed unchanged: `ViewNames.tla` holds no file's contents.
+
+### Flaw 236, 2026-12-29: names wrong once a disk is lost for good after several acts in a row, fixed
+
+Observation 43, below, and what was left of observation 41, on `main` and in `v0.1.1` too. Through the view, a film is saved, renamed, another renamed onto it, its old name saved anew, in any order; then a disk of those acts is `failed` or taken out before a pass took them in. A pass carried out each act alone, as if the others had left nothing: a film came back at the name it had left, waited `path-taken` for good, ended in `conflict` with a save of the same user, or was left in the trash alone. No byte a disk still read holds was lost.
+
+The remedies, one rule each in specs.md §21.2 (Several acts in a row):
+
+- a deletion or a replacement on the disk lost, and the renames that brought its copy along, stay open until the file it took is decided (`goneUndecided`); so does a rename whose copy later ones carried away and back (`carriedOnward`);
+- a copy of such a disk that ends back at its file's name reads as unknown, not as moved there;
+- a save sent to its trash by a later one, lost, replaced what it did all the same where its film has another copy (`replacementsOf`, `lastWentWithADisk`);
+- a film replaced by a save lost, itself replaced there by a file the pool still holds, is deleted (`replacedByAnother`);
+- the film a save is for is read in the whole journal, the operations taken in too (`catalog.SavedFor`, `savedKeysOf`);
+- a film sent to the trash by a save lost goes on to the name that save took only where another file took its own name since (`markOnward`): else it keeps it, the maintainer's limit of 2026-12-20 (observation 31).
+
+One more form has its disk back: a film renamed onto another, saved there, then renamed back to the first name ended in `conflict` with the film replaced. The version a later act of the view replaced is moot with it, unless it is apart on another disk (`replacedByMoot`).
+
+`internal/jobs/viewdisklost_test.go`, twenty orders of acts, each with its disk `failed` or `retired`, after passes with it away or not; ten scenarios, from `view-film-replaced-third-disk-lost.json` to `view-film-brought-back-over-a-save-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on.
+
 ### Flaw 235, 2026-12-29: a film deleted through the view comes back once the disk of its deletion is back, fixed
 
 Found by playing 495 sequences near flaw 234, on `main` and in `v0.1.1` too. No content is lost. Films `g` and `h` are in A, on every disk. Through the view, A is renamed to B, B/g is saved on t2, renamed onto B/h, then deleted. Before a pass, t2 is unplugged, for two passes at least. Those give `g` the name B/h, the last the view's journal gives it, its copies on t1 and t3 still at B/g, behind. With t2 back, its copy went through the view, but its row said it was behind too: such a copy that goes is no deletion of its file (§15.12), so `g` was kept, and made again at B/h on every disk.
@@ -1604,7 +1630,7 @@ The remedy: the rename undone was read as moot, but the operation before it, com
 
 Seed 1114809 of the random test, on `main` too. Through the view, a program writes a new version of a film under a temporary name, `x.mkv.save`, and renames it onto the film. In between, a user moves another film, directly on a disk, onto that temporary name; the disk of the save is then retired. The view answers an error at the name of the film saved, until the film moved is moved again. A limit, the maintainer's choice of 2026-12-29 (§21.2).
 
-### Observation 44, 2026-12-28: two edits of one film made directly on two disks, one of them sent to the trash, to fix
+### Observation 44, 2026-12-28: two edits of one film made directly on two disks, one of them sent to the trash, fixed as flaw 237
 
 Three of the 8,787 sequences of flaw 228. In each, the view renamed or saved the film between passes, and a user edited its copies directly on two disks, at one name or two: the edits contradict each other, one stays, alone or in `conflict` with a save, and the other goes to the trash of its disk, for 30 days by default, with nothing said.
 
@@ -1614,7 +1640,7 @@ Three of the 8,787 sequences of flaw 228. In each, the view renamed or saved the
 
 The maintainer's choice of 2026-12-29: a conflict, both edits kept.
 
-### Observation 43, 2026-12-28: what still ends wrong once a disk is lost for good, to fix
+### Observation 43, 2026-12-28: what still ends wrong once a disk is lost for good, fixed as flaw 236
 
 On `main` too. 37 of 7,784 random sequences of four to six acts through the view, a disk `failed` or `retired` at their end. No byte that a disk still read holds is lost. Three families:
 
