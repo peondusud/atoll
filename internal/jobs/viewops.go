@@ -1124,6 +1124,9 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 	place, moved := c.Place(f), false
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
+		if r := p.replacements[v.ID]; r.onward && r.of != f.ID && v.Disk == c.Disk && v.Path == place {
+			return nil
+		}
 		// A replacement whose version went with its disk replaced nothing (flaw 132, "the version before stays").
 		if v.State != catalog.OpDone || p.replacements[v.ID].leaves(f.ID) {
 			continue
@@ -1711,6 +1714,8 @@ func (p *pass) movesAnother(v *catalog.ViewOp, fileID int64) bool {
 	return id != fileID && (known || id != 0)
 }
 
+const noFile = -1
+
 func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known map[string]int64, takenOut func(disk string) bool) (map[string]int64, error) {
 	saved := map[string]int64{}
 	for i := range open {
@@ -1755,6 +1760,9 @@ func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known m
 		}
 		if !film {
 			saved[k] = cmp.Or(presentedSince(open, v), v.Presented.Int64)
+			if saved[k] == 0 && v.Kind == catalog.ViewReplace {
+				saved[k] = noFile
+			}
 		}
 	}
 	return saved, nil

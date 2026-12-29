@@ -482,6 +482,35 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				renamedInView(t, b, "A/h.mkv", "A/g.mkv")
 				saveThroughView(t, b, "t2", "F/k.mkv", again)
 			}},
+		{"a film saved, renamed over another, its old name saved twice", "propagate", "t1", 2,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": all}, map[string]string{"A/g.mkv": again, "A/h.mkv": "film A/g.mkv"},
+			func(t *testing.T, b *bench) {
+				saveThroughView(t, b, "t1", "A/g.mkv", saved)
+				renamedInView(t, b, "A/g.mkv", "A/h.mkv")
+				saveThroughView(t, b, "t1", "A/g.mkv", saved)
+				saveThroughView(t, b, "t2", "A/g.mkv", again)
+			}},
+		{"a film saved, renamed over another, its old name saved twice then renamed, below a folder renamed", "propagate", "t1", 2,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": all}, map[string]string{"B/g.mkv": "absent", "B/h.mkv": "film A/g.mkv", "B/x.mkv": again},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				saveThroughView(t, b, "t1", "B/g.mkv", saved)
+				renamedInView(t, b, "B/g.mkv", "B/h.mkv")
+				saveThroughView(t, b, "t1", "B/g.mkv", saved)
+				saveThroughView(t, b, "t2", "B/g.mkv", again)
+				renamedInView(t, b, "B/g.mkv", "B/x.mkv")
+			}},
+		{"a film saved, renamed over another, its old name taken by a film then by a save", "propagate", "t1", 0,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": all, "F/k.mkv": all},
+			map[string]string{"C/g.mkv": "absent", "C/h.mkv": again, "C/x.mkv": "absent", "F/k.mkv": "film A/h.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "C")
+				saveThroughView(t, b, "t1", "C/h.mkv", saved)
+				renamedInView(t, b, "C/h.mkv", "F/k.mkv")
+				saveThroughView(t, b, "t3", "C/x.mkv", again)
+				renamedInView(t, b, "C/g.mkv", "C/h.mkv")
+				renamedInView(t, b, "C/x.mkv", "C/h.mkv")
+			}},
 		{"a save given the name of a film deleted, then a pass", "restore", "t1", 1,
 			map[string][]string{"A/g.mkv": all, "A/h.mkv": {"t2", "t3"}}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "film A/g.mkv"},
 			func(t *testing.T, b *bench) {

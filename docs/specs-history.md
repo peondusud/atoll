@@ -413,3 +413,4 @@
 222. 2026-12-29, flaw 263 of `conformance/models/README.md`, in `v0.1.3` too: before, such a film was never decided, and the new file joined it, in conflict, or was never replicated.
 223. 2026-12-29, flaw 265 of `conformance/models/README.md`, in `v0.1.3` too: before, the film replaced was renamed with its folder and kept its name, the new file in conflict with the film saved.
 224. 2026-12-29, flaw 264 of `conformance/models/README.md`, in `v0.1.3` too: before, the first rename was taken in with nothing done, and the film came back to its old name once that disk was lost.
+225. 2026-12-29, flaw 267 of `conformance/models/README.md`, in `v0.1.2` too: before, the film's version before went to the trash and the film replaced kept its name, or the last save and that version ended in `conflict`.
