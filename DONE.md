@@ -29,6 +29,7 @@ A mention elsewhere of `DONE.md` with a title or a date names an entry of that t
 | `v0.1.0` | 2026-11-23, on `e7b90a9` | the first: the core through mergerfs, everything past it experimental; a `.deb` and an archive for amd64 and arm64, their SBOMs, checksums and attestations |
 | `v0.1.1` | 2026-12-13, on `f0a8740` | flaws 18 to 78 fixed, the holes of a copy kept, the catalog's age and the clock watched |
 | `v0.1.2` | 2026-12-29, on `a3b34cba` | flaws 79 to 230 and 233 fixed, most of them in orders of acts through Atoll's own view |
+| `v0.1.3` | 2026-12-29, on `b863b98a` | flaws 231, 232 and 234 to 253 fixed; through mergerfs, a film copied over another with its dates is a modification |
 
 `conformance/frozen/` pins what each shipped of the contracts. Pull requests #1 to #52 are merged, #52 on 2026-12-29.
 
@@ -68,6 +69,7 @@ Each on 200,000 files a disk, in qemu without KVM, held to the 200 MB (190.7 MiB
 | 2026-12-18 | 21 h 46, cut by Docker | `cd844f5e` | 1,547 | not read |
 | 2026-12-24 | 24 h | `466ce2be` | 1,365 | 184.3 MiB; showed a first pass ten times too slow, fixed |
 | 2026-12-26 | 8 h | `5426a204`, for `v0.1.2` | 413 | 178.2 MiB |
+| 2026-12-29 | 2 h | `fff1f352`, the tree of `v0.1.3` | 81 | 178.9 MiB |
 
 ## Flaws
 
