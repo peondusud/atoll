@@ -44,6 +44,11 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		}
 		held := heldBeside(file, "", takenOut)
 		stays, deleted := sinceReplaced(open, v)
+		if !deleted {
+			if deleted, err = replacedByAnother(ctx, db, open, v, takenOut); err != nil {
+				return nil, err
+			}
+		}
 		if out == nil {
 			out = map[int64]replacement{}
 		}
@@ -61,7 +66,24 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 				left.lost, left.of = false, v.Presented.Int64
 			}
 		}
+		if left.lost && v.Presented.Int64 != 0 {
+			film, err := savedOver(ctx, db, v)
+			if err != nil {
+				return nil, err
+			}
+			if film != nil && film.Path == v.Path2 && film.ID != v.Presented.Int64 && heldBeside(film, "", takenOut) {
+				left.lost, left.of = false, v.Presented.Int64
+			}
+		}
 		out[v.ID] = left
+	}
+	for i := range open {
+		v := &open[i]
+		if v.Kind == catalog.ViewRename && v.State == catalog.OpDone && v.FileKey != "" && slices.ContainsFunc(open[:i], func(w catalog.ViewOp) bool {
+			return out[w.ID].lost && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path2 == v.Path2
+		}) {
+			out[v.ID] = replacement{lost: true}
+		}
 	}
 	for i := len(open) - 1; i >= 0 && len(out) > 0; i-- {
 		v := &open[i]
@@ -79,7 +101,18 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 		if err != nil {
 			return nil, err
 		}
-		if !leftSince(open, v) || !heldBeside(file, v.Disk, takenOut) {
+		if file == nil {
+			if file, err = savedOver(ctx, db, v); err != nil {
+				return nil, err
+			}
+		}
+		gone := leftSince(open, v)
+		if !gone {
+			if gone, err = retakenSince(ctx, db, open, v, takenOut); err != nil {
+				return nil, err
+			}
+		}
+		if !gone || !heldBeside(file, v.Disk, takenOut) {
 			out[v.ID] = replacement{lost: true}
 		}
 	}
@@ -90,6 +123,68 @@ func heldBeside(file *catalog.FileRow, disk string, takenOut func(disk string) b
 	return file != nil && slices.ContainsFunc(file.Copies, func(c catalog.CopyRow) bool {
 		return c.Disk != disk && !takenOut(c.Disk) && c.State != string(solver.CopyPending)
 	})
+}
+
+func replacedByAnother(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.ViewOp, takenOut func(disk string) bool) (bool, error) {
+	if !v.Presented.Valid || v.Presented.Int64 == 0 {
+		return false, nil
+	}
+	place := v.Path2
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		if w.Kind == catalog.ViewReplace && w.Path2 == place && takenOut(w.Disk) {
+			file, err := movedBy(ctx, db, open, w)
+			if err != nil {
+				return false, err
+			}
+			if file != nil && file.ID != v.Presented.Int64 && heldBeside(file, "", takenOut) {
+				return true, nil
+			}
+		}
+		if to, ok := carriedBy(w, place, ""); ok {
+			place = to
+		}
+	}
+	return false, nil
+}
+
+func retakenSince(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.ViewOp, takenOut func(disk string) bool) (bool, error) {
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.Folder || w.State != catalog.OpDone ||
+			(w.Kind != catalog.ViewRename || w.Path2 != v.Path) && (w.Kind != catalog.ViewCreate || w.Path != v.Path) {
+			continue
+		}
+		if !takenOut(w.Disk) {
+			return true, nil
+		}
+		file, err := movedBy(ctx, db, open, w)
+		if err != nil {
+			return false, err
+		}
+		if heldBeside(file, "", takenOut) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func savedOver(ctx context.Context, db *sql.DB, v *catalog.ViewOp) (*catalog.FileRow, error) {
+	id, err := catalog.SavedFor(ctx, db, v)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if id == 0 {
+		return nil, nil
+	}
+	f, err := catalog.FileByID(ctx, db, id)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	return f, nil
 }
 
 func leftSince(open []catalog.ViewOp, v *catalog.ViewOp) bool {
@@ -362,9 +457,10 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		return false, fmt.Errorf("catalog: %w", err)
 	}
 	before := slices.DeleteFunc(slices.Clone(p.viewNow), func(w catalog.ViewOp) bool { return w.ID >= v.ID })
+	since := trailIn(p.viewNow, v.Path2OrPath(), "", v.ID, false)[1:]
 	for _, k := range known {
 		if slices.ContainsFunc(moved, func(m catalog.KnownCopy) bool { return m.FileID == k.FileID }) ||
-			!slices.Contains(trailIn(before, k.Path, disk, 0, false)[1:], v.Path2OrPath()) {
+			!slices.Contains(trailIn(before, k.Path, disk, 0, false)[1:], v.Path2OrPath()) && !slices.Contains(since, k.Path) {
 			continue
 		}
 		st, found, _, err := p.statLooked(ctx, disk, k.Path)

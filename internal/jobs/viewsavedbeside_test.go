@@ -55,7 +55,7 @@ func (b *bench) actsOfForm(t *testing.T, acts string) {
 		case "delete":
 			view(b.gatedView().Unlink(t.Context(), f[1], viewer))
 		case "edit":
-			b.write(f[1], f[2], "edited on "+f[1]+" at "+f[2])
+			b.write(f[1], f[2], strings.Join(append([]string{"edited on", f[1], "at", f[2]}, f[3:]...), " "))
 		case "move":
 			b.rename(f[1], f[2], f[3])
 		case "away":

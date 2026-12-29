@@ -1069,13 +1069,38 @@ func CopySeenSince(ctx context.Context, db *sql.DB, fileID int64, disk string) (
 func ChangedDirectlySince(ctx context.Context, db *sql.DB, f *FileRow, c *CopyRow, sinceNS int64) (bool, error) {
 	var changed bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM files WHERE id = ?5 AND updated_ns > ?4) AND NOT EXISTS(SELECT 1 FROM view_ops
-		WHERE disk_id = ?1 AND folder = 0 AND state <> 'undone' AND (taken_ns IS NULL OR taken_ns > ?4)
+		WHERE disk_id = ?1 AND folder = 0 AND state <> 'undone' AND (taken_ns IS NULL OR taken_ns > ?4) AND (at_ns > ?4 OR ?6 <= ?4)
 		AND (file_key = ?3 AND kind IN ('replace', 'rename', 'link') OR lpath = ?2 AND kind IN ('create', 'write', 'move')))`,
-		c.Disk, []byte(c.Place(f)), c.FileKey.String, sinceNS, f.ID).Scan(&changed)
+		c.Disk, []byte(c.Place(f)), c.FileKey.String, sinceNS, f.ID, c.CtimeNS.Int64).Scan(&changed)
 	if err != nil {
 		return false, fmt.Errorf("view journal: %w", err)
 	}
 	return changed, nil
+}
+
+func SavedFor(ctx context.Context, db *sql.DB, v *ViewOp) (int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT lpath, lpath2, COALESCE(presented_id, 0) FROM view_ops WHERE disk_id = ? AND file_key = ? AND id < ?
+		AND state = 'done' AND folder = 0 AND kind IN ('rename', 'replace') ORDER BY id DESC`, v.Disk, v.FileKey, v.ID)
+	if err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	place, saved := v.Path, int64(0)
+	for rows.Next() {
+		var from, to []byte
+		var presented int64
+		if err := rows.Scan(&from, &to, &presented); err != nil {
+			return 0, fmt.Errorf("view journal: %w", err)
+		}
+		if string(to) != place {
+			break
+		}
+		place, saved = string(from), presented
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("view journal: %w", err)
+	}
+	return saved, nil
 }
 
 func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {
@@ -1248,12 +1273,15 @@ func FolderDisks(ctx context.Context, db *sql.DB, path string) ([]string, error)
 	return out, nil
 }
 
+const copyPlacedOnSQL = `SELECT EXISTS (SELECT 1 FROM copies AS c JOIN files AS f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.file_id IN (SELECT file_id FROM copies WHERE disk_id = ?1 AND old_lpath = ?2 UNION SELECT id FROM files WHERE lpath = ?2)
+			AND (c.old_lpath = ?2 OR (c.old_lpath IS NULL AND f.lpath = ?2)))`
+
 // CopyPlacedOn says whether a copy on a disk sits at a path by the catalog: its old path while it has not followed its
 // file's rename, its file's path otherwise.
 func CopyPlacedOn(ctx context.Context, db *sql.DB, disk, path string) (bool, error) {
 	var there bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM copies AS c JOIN files AS f ON f.id = c.file_id
-		WHERE c.disk_id = ?1 AND (c.old_lpath = ?2 OR (c.old_lpath IS NULL AND f.lpath = ?2)))`, disk, []byte(path)).Scan(&there)
+	err := db.QueryRowContext(ctx, copyPlacedOnSQL, disk, []byte(path)).Scan(&there)
 	if err != nil {
 		return false, fmt.Errorf("copies: %w", err)
 	}

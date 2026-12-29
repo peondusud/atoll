@@ -193,7 +193,7 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 // the view replaced it, by its change time, stays, and the two are a conflict, as before. One whose disk cannot send it
 // now counts as gone, as it would be, the view's operations at its name being taken in once it is.
 func (p *pass) sendReplaced(ctx context.Context) error {
-	open := standingOps(p.viewOps, p.replacements)
+	open := slices.DeleteFunc(slices.Clone(p.viewOps), func(v catalog.ViewOp) bool { return p.replacements[v.ID].lost && !p.retakenBeside(&v) })
 	elsewhere, err := p.replacedElsewhere(ctx, open)
 	if err != nil {
 		return err
@@ -264,7 +264,7 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 				p.replacedNames[l.disk] = append(p.replacedNames[l.disk], l.name)
 				return false, nil
 			}
-			stands = there != nil
+			stands = there != nil || p.lastWentWithADisk(l.by)
 		}
 		since, err := p.touchedNow(ctx, l.name, last.name)
 		if err != nil {
@@ -350,7 +350,7 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 			l.waits = true
 			return false, nil
 		}
-		if there == nil {
+		if there == nil && !p.lastWentWithADisk(l.by) {
 			return true, nil
 		}
 	}
@@ -363,6 +363,18 @@ func (p *pass) lostReplaced(ctx context.Context, l *viewVersion) (bool, error) {
 	p.replacedLost[l.by][l.disk] = l.key
 	p.wentReplaced(l)
 	return false, nil
+}
+
+func (p *pass) lastWentWithADisk(by int64) bool {
+	i := slices.IndexFunc(p.viewOps, func(v catalog.ViewOp) bool { return v.ID == by })
+	return i >= 0 && !p.replacements[by].lost && replacedByLost(p.viewOps, &p.viewOps[i], p.replacements)
+}
+
+func (p *pass) retakenBeside(v *catalog.ViewOp) bool {
+	return p.replacements[v.ID].lost && !p.takenOut(v.Disk) && slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.State == catalog.OpDone && !w.Folder && !p.takenOut(w.Disk) &&
+			(w.Kind == catalog.ViewRename && w.Path2 == v.Path2 || w.Kind == catalog.ViewCreate && w.Path == v.Path2)
+	})
 }
 
 // wentReplaced records that a version went through the view, as what its replacement sent to the trash itself.

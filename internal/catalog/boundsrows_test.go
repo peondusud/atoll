@@ -248,6 +248,29 @@ func TestACopyRenamedToItsFilesNameIsBehindNoMore(t *testing.T) {
 	}
 }
 
+func TestACopyRenamedFromANameNoRowSaysIsPlacedByItsInodeAlone(t *testing.T) {
+	b := newPropagationDB(t)
+	b.file(2, "A/n")
+	b.file(3, "A/l")
+	b.file(4, "A/m")
+	for id, key := range map[int]string{2: "2", 3: "7", 4: "7"} {
+		b.copyAt(id, "u1", "")
+		b.exec("UPDATE copies SET file_key = ? WHERE file_id = ?", key, id)
+	}
+	b.copyAt(2, "u2", "")
+	b.exec("UPDATE copies SET file_key = '2' WHERE file_id = 2")
+	for i, key := range []string{"2", "7", "9"} {
+		op := b.op(60+i, OpRename, "B/n", "B/x")
+		op.FileKey = key
+		if err := FinishRename(t.Context(), b.sql(), op, &RenameDone{Nlink: 1}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.text("SELECT group_concat(file_id || disk_id || coalesce(CAST(old_lpath AS TEXT), '-'), ' ') FROM (SELECT * FROM copies WHERE file_id > 1 ORDER BY file_id, disk_id)"); got != "2u1B/x 2u2- 3u1- 4u1-" {
+		t.Errorf("%s", got)
+	}
+}
+
 func TestTheGuardCountsTheCopiesGoneWithinItsWindow(t *testing.T) {
 	b := newPropagationDB(t)
 	for i, ts := range []int64{899, 900, 901, 950, 1050} {

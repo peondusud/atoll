@@ -584,6 +584,11 @@ func markOp(ctx context.Context, tx *sql.Tx, id int64, state string) error {
 	return nil
 }
 
+var dropCopySQL = [2]string{
+	"DELETE FROM copies WHERE disk_id = ?1 AND old_lpath IS NULL AND file_id = (SELECT id FROM files WHERE lpath = ?2)",
+	"DELETE FROM copies WHERE disk_id = ?1 AND old_lpath = ?2",
+}
+
 // dropCopyRow removes what a row left from before says of a path that was found free. A row that still
 // sits elsewhere is not at this path, whatever its file's path is. A file that sat behind at this path goes if
 // that was its last copy, as it would otherwise hold its own path for good.
@@ -598,9 +603,10 @@ func dropCopyRow(ctx context.Context, tx *sql.Tx, disk, path string) error {
 	if err != nil {
 		return fmt.Errorf("copy: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM copies WHERE disk_id = ?1 AND ((old_lpath IS NULL AND file_id = (SELECT id FROM files WHERE lpath = ?2)) OR old_lpath = ?2)", disk, []byte(path))
-	if err != nil {
-		return fmt.Errorf("copy: %w", err)
+	for _, query := range dropCopySQL {
+		if _, err := tx.ExecContext(ctx, query, disk, []byte(path)); err != nil {
+			return fmt.Errorf("copy: %w", err)
+		}
 	}
 	for _, id := range behind {
 		if err := dropFileIfEmpty(ctx, tx, id); err != nil {

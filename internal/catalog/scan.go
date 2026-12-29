@@ -25,14 +25,15 @@ type KnownCopy struct {
 	GoneKind sql.NullString
 	// Mode is NULL for a row recorded before modes were, and UID and GID for one recorded before owners were (specs.md
 	// §9).
-	Mode     sql.NullInt64
-	UID, GID sql.NullInt64
+	Mode        sql.NullInt64
+	UID, GID    sql.NullInt64
+	FirstSeenNS int64
 }
 
-const knownColumns = "f.id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.file_key, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid"
+const knownColumns = "f.id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.file_key, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.first_seen_ns"
 
 func scanKnown(rows *sql.Rows, k *KnownCopy, path *[]byte, more ...any) error {
-	dest := append([]any{path, &k.FileID, &k.Size, &k.MtimeNS, &k.CtimeNS, &k.BtimeNS, &k.FileKey, &k.GoneNS, &k.GoneKind, &k.Mode, &k.UID, &k.GID}, more...)
+	dest := append([]any{path, &k.FileID, &k.Size, &k.MtimeNS, &k.CtimeNS, &k.BtimeNS, &k.FileKey, &k.GoneNS, &k.GoneKind, &k.Mode, &k.UID, &k.GID, &k.FirstSeenNS}, more...)
 	if err := rows.Scan(dest...); err != nil {
 		return fmt.Errorf("read: %w", err)
 	}
@@ -348,7 +349,8 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL
-			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)))
+			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)) AND NOT EXISTS (SELECT 1 FROM view_ops m WHERE m.id > c.id
+				AND m.disk_id = c.disk_id AND m.file_key = c.file_key AND m.lpath = c.lpath2 AND m.kind IN ('rename', 'replace') AND m.state = 'done' AND NOT m.folder))
 		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
 			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'replace', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL

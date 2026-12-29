@@ -1543,11 +1543,17 @@ func FinishRename(ctx context.Context, db *sql.DB, op *Op, done *RenameDone, lin
 	return nil
 }
 
+const onlyRowOfKeySQL = `SELECT f.id, f.lpath FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = ?1 AND c.file_key = ?2
+	AND NOT EXISTS(SELECT 1 FROM copies o WHERE o.disk_id = ?1 AND o.file_key = ?2 AND o.file_id <> c.file_id)`
+
 func renameRow(ctx context.Context, tx *sql.Tx, disk, place, target, fileKey string, done *RenameDone) error {
 	var fileID int64
 	var path []byte
 	// At its place as the row says, whichever way: a rename back while this was planned clears old_lpath.
 	err := tx.QueryRowContext(ctx, renameRowSQL, disk, []byte(place), fileKey).Scan(&fileID, &path)
+	if isNoRows(err) {
+		err = tx.QueryRowContext(ctx, onlyRowOfKeySQL, disk, fileKey).Scan(&fileID, &path)
+	}
 	switch {
 	case isNoRows(err):
 		return nil
