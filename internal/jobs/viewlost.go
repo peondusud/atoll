@@ -66,6 +66,15 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 				left.lost, left.of = false, v.Presented.Int64
 			}
 		}
+		if left.lost && v.Presented.Int64 != 0 {
+			film, err := savedOver(ctx, db, v)
+			if err != nil {
+				return nil, err
+			}
+			if film != nil && film.Path == v.Path2 && film.ID != v.Presented.Int64 && heldBeside(film, "", takenOut) {
+				left.lost, left.of = false, v.Presented.Int64
+			}
+		}
 		out[v.ID] = left
 	}
 	for i := range open {

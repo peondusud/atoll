@@ -7,7 +7,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **`main`** is `9da4c9b8`: pull request #52, merged on 2026-12-29 at 04:37 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 231, 232, 234 and 235, and what waited for the release: what waits on a disk `failed` leaves the report of a pass, and the view refuses the name of a symbolic link whose disk is away.
 - **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped.
 - **The next pull request**: flaws 236, several acts through the view with their disk lost, and 237, two edits of one film made directly on two disks. The maintainer said to merge it once its whole CI is green.
-- **Waiting for the maintainer**: lines 417 to 420 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
+- **Waiting for the maintainer**: lines 417 to 421 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
 
 ## Flaws to fix
 

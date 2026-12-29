@@ -275,6 +275,47 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				saveThroughView(t, b, "t2", "B/g.mkv", saved)
 				unlinkedInView(t, b, "B/g.mkv")
 			}},
+		{"a folder renamed, a film taken out of it, saved on another disk, renamed again, deleted", "propagate", "t1", 1,
+			map[string][]string{"A/g.mkv": all, "F/k.mkv": all}, map[string]string{"A/g.mkv": "absent", "C/g.mkv": "absent", "F/k.mkv": "film F/k.mkv", "F/x.mkv": "absent", "F/h.mkv": "absent"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "C")
+				renamedInView(t, b, "C/g.mkv", "F/x.mkv")
+				saveThroughView(t, b, "t2", "F/x.mkv", saved)
+				renamedInView(t, b, "F/x.mkv", "F/h.mkv")
+				unlinkedInView(t, b, "F/h.mkv")
+			}},
+		{"a folder renamed, a film in it renamed over another, saved on another disk, renamed again, deleted", "restore", "t1", 1,
+			map[string][]string{"A/g.mkv": all, "F/k.mkv": all}, map[string]string{"A/g.mkv": "absent", "C/g.mkv": "absent", "F/k.mkv": "absent", "F/h.mkv": "absent"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "C")
+				renamedInView(t, b, "C/g.mkv", "F/k.mkv")
+				saveThroughView(t, b, "t2", "F/k.mkv", saved)
+				renamedInView(t, b, "F/k.mkv", "F/h.mkv")
+				unlinkedInView(t, b, "F/h.mkv")
+			}},
+		{"a save in a folder renamed, renamed over another film there, a pass between", "restore", "t1", 1,
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": {"t1", "t3"}}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "absent", "B/g.mkv": "absent", "B/h.mkv": "film A/g.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				saveThroughView(t, b, "t1", "B/g.mkv", saved)
+				renamedInView(t, b, "B/g.mkv", "B/h.mkv")
+				b.passesLater(2)
+			}},
+		{"a save in a folder renamed, renamed again, another film there renamed over it", "propagate", "t2", 1,
+			map[string][]string{"A/g.mkv": {"t2", "t3"}, "A/h.mkv": {"t2", "t3"}}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "absent", "B/g.mkv": "absent", "B/h.mkv": "absent", "B/x.mkv": "film A/h.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				saveThroughView(t, b, "t1", "B/g.mkv", saved)
+				renamedInView(t, b, "B/g.mkv", "B/x.mkv")
+				renamedInView(t, b, "B/h.mkv", "B/x.mkv")
+			}},
+		{"a film in a folder renamed, renamed over another, then again", "restore", "t1", 1,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}, "F/k.mkv": all}, map[string]string{"A/g.mkv": "absent", "B/g.mkv": "absent", "F/k.mkv": "absent", "F/h.mkv": "film A/g.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				renamedInView(t, b, "B/g.mkv", "F/k.mkv")
+				renamedInView(t, b, "F/k.mkv", "F/h.mkv")
+			}},
 		{"a film saved twice, the last save renamed over another, back, and there again", "propagate", "t1", 2,
 			map[string][]string{"A/g.mkv": {"t1", "t3"}, "A/k.mkv": all}, map[string]string{"A/g.mkv": saved, "A/k.mkv": "film A/k.mkv"},
 			func(t *testing.T, b *bench) {
