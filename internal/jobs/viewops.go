@@ -1138,7 +1138,7 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 		if v.Disk != c.Disk {
 			key, lost := p.replacedLost[v.ID][c.Disk]
 			if v.Kind == catalog.ViewReplace && v.Path2 == place &&
-				(lost && !changedAfter(v, c, key) && !p.cameAfter(v, place, c, key) || v.OpDisk == c.Disk && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v))) {
+				(lost && !changedAfter(v, key, c.FileKey.String, c.CtimeNS, c.FirstSeenNS) && !p.cameAfter(v, place, c, key) || v.OpDisk == c.Disk && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v))) {
 				return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 			}
 			continue
@@ -1149,7 +1149,7 @@ func (p *pass) carriedOut(f *catalog.FileRow, c *catalog.CopyRow) *watch.CopySee
 		case v.Kind == catalog.ViewUnlink && v.Path == place && wentForFile(v, f, c) && !p.cameAfter(v, place, c, sentToTrash(v)):
 			return &watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictGone}
 		case (v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) && v.Path == place && !p.cameAfter(v, place, c, v.FileKey) &&
-			!p.movedAnother(v, f.ID, c.FileKey.String):
+			!p.movedAnother(v, f.ID, c.FileKey.String) && !changedAfter(v, v.FileKey, c.FileKey.String, c.CtimeNS, c.FirstSeenNS):
 			place, moved = v.Path2, true
 		}
 	}
@@ -1181,8 +1181,8 @@ func (p *pass) cameAfter(v *catalog.ViewOp, place string, c *catalog.CopyRow, ac
 	return broughtAfter(p.viewOps, v, c.Disk, place, c.FileKey.String, acted)
 }
 
-func changedAfter(v *catalog.ViewOp, c *catalog.CopyRow, key string) bool {
-	return c.FileKey.String != key && c.CtimeNS.Valid && c.CtimeNS.Int64 > v.AtNS
+func changedAfter(v *catalog.ViewOp, acted, key string, ctime sql.NullInt64, firstSeen int64) bool {
+	return key != acted && (ctime.Valid && ctime.Int64 > v.AtNS || firstSeen > v.AtNS)
 }
 
 func broughtAfter(ops []catalog.ViewOp, v *catalog.ViewOp, disk, place, key, acted string) bool {
@@ -2480,7 +2480,8 @@ func (p *pass) carriedOutAll(ctx context.Context, v *catalog.ViewOp) (bool, erro
 	}
 	own := slices.DeleteFunc(at, func(k catalog.KnownCopy) bool { return k.FilePath != v.Path })
 	return len(own) > 0 && !slices.ContainsFunc(own, func(k catalog.KnownCopy) bool {
-		return !broughtAfter(p.viewOps, v, v.Disk, v.Path, k.FileKey.String, v.FileKey) && !p.movedAnother(v, k.FileID, k.FileKey.String)
+		return !broughtAfter(p.viewOps, v, v.Disk, v.Path, k.FileKey.String, v.FileKey) && !p.movedAnother(v, k.FileID, k.FileKey.String) &&
+			!changedAfter(v, v.FileKey, k.FileKey.String, k.CtimeNS, k.FirstSeenNS)
 	}), nil
 }
 

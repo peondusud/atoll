@@ -273,6 +273,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		slices.SortFunc(files[i].Copies, func(a, b PropCopy) int { return cmp.Compare(a.Position, b.Position) })
 	}
 	slices.SortFunc(files, func(a, b PropFile) int { return cmp.Compare(a.Path, b.Path) })
+	leaveNames(files, in.Taken)
 	room := makeRoom(files)
 	kept := keepNames(files)
 	handed := handovers(files, in.Taken, in.Direct)
@@ -315,6 +316,28 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+func leaveNames(files []PropFile, taken []string) {
+	for i := range files {
+		f := &files[i]
+		if !heldNowhere(f) || f.ViewPath == "" || slices.Contains(movedTargets(f), f.ViewPath) {
+			continue
+		}
+		wants := func(o PropFile) bool {
+			return o.Path != f.Path && !heldNowhere(&o) && isRenameCandidate(&o) && slices.Contains(wanted(&o), f.ViewPath)
+		}
+		at := slices.IndexFunc(f.Copies, func(c PropCopy) bool { return c.Verdict == VerdictMoved })
+		if at < 0 || slices.Contains(taken, f.Copies[at].Target) || holds(files, f.Copies[at].Target) || !slices.ContainsFunc(files, wants) {
+			continue
+		}
+		f.short = f.Copies[at].Target
+	}
+}
+
+func heldNowhere(f *PropFile) bool {
+	return slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.DiskLost }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return !c.DiskLost && !goneLike(c.Verdict) })
 }
 
 func holds(files []PropFile, name string) bool {

@@ -18,6 +18,16 @@ import (
 // onto its name.
 func saveThroughView(t *testing.T, b *bench, disk, name, text string) {
 	t.Helper()
+	tmp := name + ".save"
+	madeInView(t, b, disk, tmp, text)
+	if err := b.gatedView().Rename(t.Context(), tmp, name, false, viewer); err != nil {
+		t.Fatal(err)
+	}
+	pastTick()
+}
+
+func madeInView(t *testing.T, b *bench, disk, name, text string) {
+	t.Helper()
 	if b.spaces == nil {
 		b.spaces = map[string][2]int64{}
 	}
@@ -26,8 +36,7 @@ func saveThroughView(t *testing.T, b *bench, disk, name, text string) {
 	}
 	b.spaces[b.dirs[disk]] = [2]int64{1 << 41, 1 << 40}
 	b.realClock()
-	w, tmp := b.gatedView(), name+".save"
-	f, _, err := w.Create(t.Context(), tmp, 0o644, viewer)
+	f, _, err := b.gatedView().Create(t.Context(), name, 0o644, viewer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,15 +46,11 @@ func saveThroughView(t *testing.T, b *bench, disk, name, text string) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if !b.exists(disk, "media/"+tmp) {
-		t.Fatalf("%s was not made on %s", tmp, disk)
+	if !b.exists(disk, "media/"+name) {
+		t.Fatalf("%s was not made on %s", name, disk)
 	}
 	pastTick()
 	b.realClock()
-	if err := b.gatedView().Rename(t.Context(), tmp, name, false, viewer); err != nil {
-		t.Fatal(err)
-	}
-	pastTick()
 }
 
 // writeInPlaceThroughView writes into a file through the view, over all it held, and gives the disk whose copy it wrote.

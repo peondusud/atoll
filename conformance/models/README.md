@@ -1536,6 +1536,20 @@ What is left of observation 43's third family, on `main` and in `v0.1.2` too. Fi
 
 The candidates: (a) the view sends the copy of `h` to the trash first, as the pass would, then renames `g`'s: one more write of the view on that disk (specs.md §6.1), with its journal and its reprise after a stop; (b) a written limit.
 
+### Flaw 239, 2026-12-29: a new file at a name the view had renamed from, on every disk to the trash once the disk of that rename is lost, fixed
+
+Found by a random scenario out of 12,800 (seed 1469154), on `main` and in `v0.1.2` too. Film `h` is on every disk. Through the view it is saved on t1, as programs do: a temporary file made there, then renamed onto `h`; `h` is then deleted, and a file made on t2 at the name of the temporary file. A pass replicates that file, on t1 among others. If t1 is then `failed` or taken out before the pass that decides the deletion of `h`, the passes read the first rename as having moved the replica made since on t1, and the deletion as having taken it: the new file was deleted on every disk, its copies in their trash, 30 days by default, with nothing said.
+
+The remedy: a rename on a disk lost moves neither a copy whose inode is not the one it journaled and whose change time is later than it, nor one whose row the catalog first saw after it (`changedAfter`, in `carriedOut`), as a replacement there already did for flaw 233; and such a copy holds that operation open no more (`carriedOutAll`). Corrected without asking, as a gap in "carried out on the other disks" (`CONFIRM.md`, line 423). `internal/jobs/viewmadeagainlost_test.go`; `view-name-made-again-replica-made-disk-lost.json`; the seed is in `test/ci/passes-seeds.txt`.
+
+### Flaw 240, 2026-12-29: a needless conflict below a folder just renamed, once a disk is lost, fixed
+
+Found by the sequences that found flaw 238, on `main` and in `v0.1.2` too. No content is lost. A folder is renamed through the view; a film saved in it on t3 is renamed onto `h`, then onto `x`, which `g` had just taken; the name `h` is saved again; t3 is then lost. Outside a folder just renamed, `h` goes on to `x`, the name the view gave the save lost, and the second save keeps the name `h`. Below one, `h` stopped at the name the folder gave it, and the two ended there in `conflict`, both kept.
+
+The remedies: a file goes on to that name from the one its folder's rename gives it, in the same decision (`markOnward`); and `g`, which no disk of the pool holds any more, takes the name its copy on the disk lost has, and leaves `x` to `h` (`leaveNames`). Corrected without asking, as a gap in flaw 236's rules (`CONFIRM.md`, line 424). An order of `internal/jobs/viewdisklost_test.go`; two vectors of `propagation.json`; `view-folder-renamed-save-renamed-over-two-disk-lost.json`.
+
+The models are confirmed unchanged by both: `ViewNames.tla` loses no disk after a pass made a replica at a name taken again, and has no folder renamed above a name saved twice.
+
 ### Flaw 238, 2026-12-29: with `deletes.direct = "restore"`, a film deleted through the view comes back at the last name of its save, fixed
 
 Found by 1,350 sequences that rename a folder first, on `main` and in `v0.1.2` too, with no disk lost. No content is lost. Film `g` is in A, on every disk. Through the view, A is renamed to B, B/g to B/h, on t1; B/h is saved on t3, which sends `g`'s copy on t1 to the trash; the save is renamed to B/x, then deleted; all before a pass. The passes give `g` the name B/x, the last the view's journal gives it, then find its copy on t1 gone. By then the save's own operation, which said that the copy went through the view, was taken in: it waited for that copy at the names its disk's own renames gave, and the save's rename is on another disk. The copy read as deleted directly, and `restore` made it again on every disk.

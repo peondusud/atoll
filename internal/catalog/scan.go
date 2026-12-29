@@ -25,14 +25,15 @@ type KnownCopy struct {
 	GoneKind sql.NullString
 	// Mode is NULL for a row recorded before modes were, and UID and GID for one recorded before owners were (specs.md
 	// §9).
-	Mode     sql.NullInt64
-	UID, GID sql.NullInt64
+	Mode        sql.NullInt64
+	UID, GID    sql.NullInt64
+	FirstSeenNS int64
 }
 
-const knownColumns = "f.id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.file_key, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid"
+const knownColumns = "f.id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.file_key, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.first_seen_ns"
 
 func scanKnown(rows *sql.Rows, k *KnownCopy, path *[]byte, more ...any) error {
-	dest := append([]any{path, &k.FileID, &k.Size, &k.MtimeNS, &k.CtimeNS, &k.BtimeNS, &k.FileKey, &k.GoneNS, &k.GoneKind, &k.Mode, &k.UID, &k.GID}, more...)
+	dest := append([]any{path, &k.FileID, &k.Size, &k.MtimeNS, &k.CtimeNS, &k.BtimeNS, &k.FileKey, &k.GoneNS, &k.GoneKind, &k.Mode, &k.UID, &k.GID, &k.FirstSeenNS}, more...)
 	if err := rows.Scan(dest...); err != nil {
 		return fmt.Errorf("read: %w", err)
 	}

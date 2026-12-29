@@ -335,6 +335,16 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				renamedInView(t, b, "A/x.mkv", "A/g.mkv")
 				renamedInView(t, b, "A/g.mkv", "A/x.mkv")
 			}},
+		{"a save renamed over two films of a folder just renamed, the first one's name saved again", "restore", "t3", 1,
+			map[string][]string{"A/g.mkv": {"t1", "t3"}, "A/h.mkv": {"t1", "t2"}, "A/k.mkv": all}, map[string]string{"B/g.mkv": "absent", "B/h.mkv": again, "B/x.mkv": "film A/h.mkv"},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				saveThroughView(t, b, "t3", "B/x.mkv", saved)
+				renamedInView(t, b, "B/x.mkv", "B/h.mkv")
+				renamedInView(t, b, "B/g.mkv", "B/x.mkv")
+				renamedInView(t, b, "B/h.mkv", "B/x.mkv")
+				saveThroughView(t, b, "t1", "B/h.mkv", again)
+			}},
 	} {
 		for _, state := range []string{"failed", "retired"} {
 			for _, away := range []bool{true, false} {

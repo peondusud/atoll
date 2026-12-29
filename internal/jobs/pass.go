@@ -1305,6 +1305,9 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 	// A copy the view moved takes its file where the view presents it (flaws 36 and 37, "follow").
 	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ViewMoved }) {
 		file.ViewPath = p.viewPathOf(f)
+		if follow != "" {
+			file.ViewPath = follow
+		}
 	}
 	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
 		p.takenAwayByTheView(f) && !p.deletedThroughView(f)
@@ -1581,20 +1584,20 @@ func (p *pass) markSentOn(ctx context.Context, f *catalog.FileRow) error {
 	return nil
 }
 
-func (p *pass) wentOnFrom(f *catalog.FileRow) string {
-	place, replaced := f.Path, false
+func (p *pass) wentOnFrom(f *catalog.FileRow, at string) string {
+	place, replaced := at, false
 	for i := range p.viewOps {
 		w := &p.viewOps[i]
 		if w.State != catalog.OpDone {
 			continue
 		}
-		if w.Kind == catalog.ViewReplace && p.replacements[w.ID].lost && w.Path2 == f.Path && w.Presented.Int64 == f.ID {
-			place, replaced = f.Path, true
+		if w.Kind == catalog.ViewReplace && p.replacements[w.ID].lost && w.Path2 == at && w.Presented.Int64 == f.ID {
+			place, replaced = at, true
 			continue
 		}
 		if to, ok := carriedBy(w, place, ""); replaced && ok {
 			if w.Folder {
-				return f.Path
+				return at
 			}
 			place = to
 		}
@@ -1603,7 +1606,14 @@ func (p *pass) wentOnFrom(f *catalog.FileRow) string {
 }
 
 func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
-	if len(p.viewOps) == 0 || hasMoved(p, f) || f.State == string(solver.StateCorrupt) || f.ConflictHeld {
+	if len(p.viewOps) == 0 || f.State == string(solver.StateCorrupt) || f.ConflictHeld {
+		return nil
+	}
+	name, byFolder := p.viewPathBy(f)
+	at := f.Path
+	if byFolder {
+		at = name
+	} else if hasMoved(p, f) {
 		return nil
 	}
 	left := false
@@ -1616,27 +1626,26 @@ func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
 			left = left || p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f))
 			continue
 		}
-		switch v := p.verdictOf(f, c).Verdict; {
-		case isGoneLike(v) && p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f)):
+		switch s := p.verdictOf(f, c); {
+		case isGoneLike(s.Verdict) && p.unreplaced(c.Disk, p.keyOfCopy(f, c), c.Place(f)):
 			left = true
-		case v != solver.VerdictThere:
+		case s.Verdict != solver.VerdictThere && (s.Verdict != solver.VerdictMoved || s.Target != at):
 			return nil
 		}
 	}
 	if !left {
 		return nil
 	}
-	name, byFolder := p.viewPathBy(f)
-	if name == f.Path {
-		name = p.wentOnFrom(f)
+	if name == at {
+		name = p.wentOnFrom(f, at)
 	}
-	if name == f.Path || byFolder {
+	if name == at {
 		return nil
 	}
 	retaken := false
 	for i := range p.viewOps {
 		v := &p.viewOps[i]
-		if retaken || v.State != catalog.OpDone || v.Path != f.Path || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace {
+		if retaken || v.State != catalog.OpDone || v.Path != at || v.Kind != catalog.ViewRename && v.Kind != catalog.ViewReplace {
 			continue
 		}
 		var err error
