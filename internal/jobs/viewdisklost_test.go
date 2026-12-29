@@ -364,6 +364,15 @@ func TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost(t *testing.T) {
 				renamedInView(t, b, "A/k.mkv", "A/x.mkv")
 				renamedInView(t, b, "A/h.mkv", "A/x.mkv")
 			}},
+		{"a film of a folder renamed, renamed twice, over another, saved there, that save renamed on", "propagate", "t1", 2,
+			map[string][]string{"A/g.mkv": all, "F/k.mkv": all, "F/m.mkv": all}, map[string]string{"A/g.mkv": "absent", "B/g.mkv": "absent", "B/x.mkv": "absent", "F/k.mkv": "absent", "F/x.mkv": saved},
+			func(t *testing.T, b *bench) {
+				renamedInView(t, b, "A", "B")
+				renamedInView(t, b, "B/g.mkv", "B/x.mkv")
+				renamedInView(t, b, "B/x.mkv", "F/k.mkv")
+				saveThroughView(t, b, "t2", "F/k.mkv", saved)
+				renamedInView(t, b, "F/k.mkv", "F/x.mkv")
+			}},
 		{"another film saved, renamed to the name one left, then back and there again", "restore", "t1", 2,
 			map[string][]string{"A/g.mkv": {"t2", "t3"}, "A/h.mkv": all}, map[string]string{"A/g.mkv": "film A/g.mkv", "A/h.mkv": "absent", "A/x.mkv": "film A/h.mkv"},
 			func(t *testing.T, b *bench) {
@@ -440,5 +449,50 @@ func (b *bench) settledView() {
 	}
 	if out := b.pass(); len(out.Decisions)+len(out.Operations) > 0 {
 		b.t.Errorf("a pass after them does %v %v", out.Decisions, out.Operations)
+	}
+}
+
+func TestTheActsOfADiskLostThatCameBackToTheirNameAreTakenIn(t *testing.T) {
+	all := []string{"t1", "t2", "t3"}
+	for name, c := range map[string]struct {
+		films    map[string][]string
+		replicas int
+		acts     string
+		want     map[string]string
+	}{
+		"a film renamed there and back, a save renamed onto it": {
+			map[string][]string{"A/g.mkv": {"t2", "t3"}, "A/h.mkv": all}, 0,
+			"save A/h.mkv t2; rename A/g.mkv F/m.mkv; rename F/m.mkv A/g.mkv; rename A/h.mkv A/g.mkv; rename A/g.mkv A/x.mkv; save A/x.mkv t2; away t2",
+			map[string]string{"A/g.mkv": "film A/g.mkv", "A/h.mkv": "film A/h.mkv", "A/x.mkv": "absent"},
+		},
+		"a film renamed over another, saved on a third disk, renamed back by way of another name": {
+			map[string][]string{"A/g.mkv": all, "A/h.mkv": {"t1", "t2"}}, 1,
+			"rename A/h.mkv A/g.mkv; save A/g.mkv t3; rename A/g.mkv A/h.mkv; rename A/h.mkv F/m.mkv; rename F/m.mkv A/h.mkv",
+			map[string]string{"A/g.mkv": "absent", "A/h.mkv": "saved on t3", "F/m.mkv": "absent"},
+		},
+	} {
+		for _, state := range []string{"failed", "retired"} {
+			t.Run(name+", "+state, func(t *testing.T) {
+				c.films["A/k.mkv"], c.films["F/k.mkv"] = all, all
+				b := benchOnTheKernelsClock(t, "propagate", c.replicas, c.films)
+				b.playForm(t, c.acts)
+				b.gone = map[string]bool{}
+				b.neverReadAgain(state, "t2")
+				b.passesLater(6)
+				for _, id := range []string{"t1", "t3"} {
+					for at, want := range c.want {
+						if got := b.readMedia(id, at); got != want && got != "absent" {
+							t.Errorf("%s holds %q at %s, want %q", id, got, at, want)
+						}
+					}
+				}
+				for at, want := range c.want {
+					if want != "absent" && b.readMedia("t1", at) != want && b.readMedia("t3", at) != want {
+						t.Errorf("no disk left holds %s", at)
+					}
+				}
+				b.settledView()
+			})
+		}
 	}
 }

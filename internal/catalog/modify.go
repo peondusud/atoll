@@ -45,13 +45,15 @@ type ChangedCopy struct {
 
 // Modification is what a pass decided about a file a copy of which changed. Hash is what the file's hash becomes,
 // with its chunks, nil when nothing was read: every changed copy was read when it is not; Reference is the copy read beside, where the file had none; Src is the
-// first changed copy, which stale copies are refreshed from; Priority is the rule's; Gone lists the disks where nothing
+// first changed copy, which stale copies are refreshed from; Touched lists the stale ones whose metadata moved, whose
+// rows take what the look found, so that their trash jobs find them; Priority is the rule's; Gone lists the disks where nothing
 // is left of their copy.
 type Modification struct {
 	FileID    int64
 	Path      string
 	Kind      string
 	Changed   []ChangedCopy
+	Touched   []ChangedCopy
 	Stale     []string
 	Gone      []string
 	Src       string
@@ -118,6 +120,11 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 		// of conformance/models/README.md, the maintainer's remedy of 2026-12-20, "the last counts").
 		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale'", m.FileID, m.Changed[i].Disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", m.Changed[i].Disk, err)
+		}
+	}
+	for i := range m.Touched {
+		if err := takeLookUnread(ctx, tx, nowNS, m.FileID, &m.Touched[i]); err != nil {
+			return err
 		}
 	}
 	// Its size follows its original, which the end of the pass works out (specs.md §15.12, step 6).

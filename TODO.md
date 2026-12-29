@@ -2,19 +2,21 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-29, about 09:20 UTC)
+## Where things stand (2026-12-29, about 14:45 UTC)
 
-- **`main`** is `9da4c9b8`: pull request #52, merged on 2026-12-29 at 04:37 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 231, 232, 234 and 235, and what waited for the release: what waits on a disk `failed` leaves the report of a pass, and the view refuses the name of a symbolic link whose disk is away.
-- **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped.
-- **The next pull request**: flaws 236, several acts through the view with their disk lost, 237, two edits of one film made directly on two disks, 238, a film deleted through the view that came back with `deletes.direct = "restore"`, 239, a new file sent to the trash on every disk once one is lost, 240, a needless conflict below a folder just renamed, 241, two more orders with their disk lost, 242, a film below a folder just renamed whose last rename was undone, and 243, the daemon asleep on a film that came back. The maintainer said to merge it once its whole CI is green.
-- **Waiting for the maintainer**: lines 417 to 427 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
+- **`main`** is `763960f4`: pull request #53, merged on 2026-12-29 at 11:10 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 236 to 243: several acts through the view whose disk is then lost for good, two direct edits of one film, a deleted film that came back, and a daemon that slept on a film to make again.
+- **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped. None of the flaws found since, 231 to 253, loses the content of a disk still read, but some leave a film in the trash alone, or a version on one disk alone. Each asks for Atoll's own view, experimental and off by default, but for flaw 253, which mergerfs alone shows: a film copied over another with its dates is a conflict.
+- **The next pull request**: flaws 244, 245 and 246, needless conflicts and a late copy left below a folder just renamed, 247, a replica that waited for the rescan, 248, a regression of pull request #53, in no release, 249 and 251, acts left open for a day once their disk is lost, 250, a film in the trash alone, a second regression of that pull request, 252, a save hidden by an older version, and 253, through mergerfs alone, a needless conflict each time a film is copied over another with its dates. The maintainer asked on 2026-12-29 for `v0.1.3` on it by 19:00 UTC, a core that can be relied on with mergerfs: once its CI and `main`'s are green, the tag is pushed there, and the maintainer publishes the draft.
+- **Waiting for the maintainer**: lines 433 to 438 of the register (`CONFIRM.md`).
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1531999, the last 25,600 on the fixes of flaws 236 to 243, one failure among them, observation 51; the next start is 1532000.
-- **Observation 50, three orders below a folder just renamed** that end in a needless `conflict`, or leave a late copy at its old name (`conformance/models/README.md`): to fix one at a time.
-- **Observation 51, a replica made again only by the next whole pass** once a disk is retired (seed 1524297, 2 or 3 times out of 10), and **observation 52, a second save at one moment of a pass** that ends in a needless `conflict` (`conformance/models/README.md`): to fix.
-- **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer's to decide, a remedy or a written limit.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1621599: since 1583200, 38,400 on the code of the next pull request as it grew, one failure, seed 1620774, corrected since; the next start is 1621600.
+- **Three regressions of pull request #53**, on `main`, in no release, found by 8,000 sequences of acts, 6,789 played: a film that ends at the name before its last rename once a disk is back, a film that keeps its old name once the disk of its rename is lost, and a film replaced that comes back once the disk of its replacement is lost. To fix in a pull request after `v0.1.3`.
+- **Three more of these sequences** end wrong in `v0.1.2` too, with nothing lost: two needless conflicts, close to observation 56, and passes that never rest.
+- **Observation 58, through mergerfs** (`conformance/models/README.md`): about 1 hard sequence in 100 with a disk unplugged ends with a needless conflict or a deleted film that comes back, no content lost. To look at after `v0.1.3`, and the player of these sequences to bring into the tree.
+- **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer chose on 2026-12-29 that the view sends the copy that holds the name to the trash of its disk first, then takes the late one there (specs.md §6.1); to build, in a pull request of its own.
+- **Observations 53 to 57** (`conformance/models/README.md`), all in `v0.1.2` too, once the disk of the acts made through the view is lost: two needless conflicts (53, 56), a film whose name wavers until the rescan (54), one replaced that waits for it (55), and acts left open for a day (56, 57).
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 
 ## Models (TLA+)
@@ -35,6 +37,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 ## Mutation
 
 - **The weekly run** (`mutation-weekly.yml`): the one of 2026-12-27, on `44e1fe46`, failed in sixteen jobs, for causes dealt with since (DONE.md, "The weekly mutation run"). `view`, `trash`, `ops` and `watch`, measured again with the tests added, are back above their floors; `jobs`, whose parts stopped at `go test`'s limit of 10 minutes, is still to measure. To see pass on the next Sunday's run (2027-01-03), on `beta`.
+- **Three conditions no test tells apart**, of the rules of flaws 245 and 246: `f.ViewPath == ""` in `decideRename`, `v.Path2 != f.Path` in `wentWhereShown`, and the film's own save left out in `replacedBefore`. Each narrows its rule; 401 sequences end the same without it. To tell apart by a test, or to take out.
 - The floors of the packages that act on the disks, `ops`, `trash`, `watch`, `jobs`, `fsx`, `disks`, `catalog`, `daemon`, `view`, its writer and `cmd/atoll`, are judged on Sundays only, and a release waits for `ci.yml` alone.
 
 ## Soaks and the maintainer's hardware

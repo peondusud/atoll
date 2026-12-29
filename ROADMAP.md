@@ -24,8 +24,8 @@ For now, one milestone, the beta, covers phases 1a, 1b, 2a and 2b (the maintaine
 
 What stands between the code as it is and a core the maintainer can call rock solid. Each part is a list of tasks in TODO.md.
 
-- **The next release, `v0.1.3`.** What a small pull request brings: a save, or a deletion, made through the view on a disk unplugged before a pass is followed everywhere once it is back; what waits on a disk `failed` leaves the report of a pass; and the view refuses the name of a symbolic link whose disk is away.
-- **Atoll's own view, the last orders of acts.** Once a disk is lost for good just after several acts through the view, a few sequences in a thousand still end with a version before beside the new one: what the random sequences find is fixed one family at a time.
+- **The next release, `v0.1.3`.** For who uses Atoll's own view: what was done through it just before a disk is unplugged, or lost for good, is carried out on the other disks, in the order it was done, with no needless conflict; and the view refuses the name of a symbolic link whose disk is away. For everyone: what waits on a disk `failed` leaves the report of a pass.
+- **Atoll's own view, the last orders of acts.** About one sequence in three thousand, of acts chosen at random with a disk away or lost just after, still ends otherwise than it should, none with a byte lost: what the random sequences find is fixed one family at a time, or written as a limit.
 - **The random test of the passes.** New seeds each night, and new sequences of acts through the view and directly on the disks, until long series find nothing.
 - **The models (TLA+).** What `ViewNames.tla` leaves out: a power cut, a crash of the view in the middle of an operation, a third disk, the contents of a file. Then the gaps TODO.md names in the other modules. Every flaw a model finds is recorded and put to the maintainer, then fixed with the remedy they choose, a failing test first.
 - **The mutation gates.** The weekly run seen to pass on every package that acts on the disks, `jobs` first, cut in parts since its last run; the floors of `test/ci/gates.txt` raised as the mutants that live are killed.

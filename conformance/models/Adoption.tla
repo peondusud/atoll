@@ -333,7 +333,8 @@ Write(d) ==
    position that is there, ok or surplus, on a disk that answers; with neither, the file waits, unless every copy
    changed; a copy on a failed disk is none of those (Counted, flaw 85). A copy that is not set aside is the reference first (the maintainer, 2026-12-10, for observation 18 of
    README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
-   apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict. The
+   apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict, but for a
+   copy that has the file's hash still beside one of another content, which was only touched and goes stale. The
    reference's content: metadata, the changed copies verified, and the reference copy, the file given that hash.
    Another: modified, the changed copies the file's version, user copies, verified, and the others stale; but from
    copies set aside alone a conflict, whatever changed them, as no read ever verified one and nothing says that it held
@@ -365,12 +366,16 @@ Modify ==
     /\ ~conflict
     /\ Seen # {}
     /\ hash = 0 /\ Counted # {} => RefCopies # {}
-    /\ LET contents == {ver[d] : d \in Seen}
+    /\ LET \* The changed copies with the file's content still, only touched, hold the version before beside another
+           \* content (solver.setTouchedApart; flaw 253 of README.md): what was written alone decides.
+           touched == {d \in Seen : hash # 0 /\ ver[d] = hash /\ row[d] # "stale"}
+           written == IF touched = Seen THEN Seen ELSE Seen \ touched
+           contents == {ver[d] : d \in written}
            v == CHOOSE x \in contents : TRUE
            one == Cardinality(contents) = 1 /\ \A d \in Seen : row[d] # "stale"
            outcome == IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
-                      ELSE IF RefAside \/ \A d \in Seen : AsideOfAChange(d) THEN "conflict"
+                      ELSE IF RefAside \/ \A d \in written : AsideOfAChange(d) THEN "conflict"
                       ELSE IF \E d \in LookedAt : hash = 0 \/ ver[d] \notin {hash, v} THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
@@ -379,13 +384,13 @@ Modify ==
           /\ vfd' = [d \in Disks |->
                  CASE outcome = "conflict" -> vfd[d] /\ d \notin Seen
                    [] outcome = "metadata" -> vfd[d] \/ d \in Seen \cup read
-                   [] OTHER -> d \in Seen]
+                   [] OTHER -> d \in written]
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN FALSE ELSE chg[d]]
-          /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in Seen THEN "user" ELSE kind[d]]
-          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in Counted \ Unreached THEN "stale"
+          /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in written THEN "user" ELSE kind[d]]
+          /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in (Counted \ Unreached) \cup (Seen \ written) THEN "stale"
                                          ELSE IF outcome = "conflict" /\ d \in Seen /\ row[d] = "stale" THEN "ok" ELSE row[d]]
           /\ over' = over
-                 \cup (IF outcome = "modified" /\ v = Old /\ \E d \in Others : ver[d] = Cur THEN {"pool"} ELSE {})
+                 \cup (IF outcome = "modified" /\ v = Old /\ \E d \in Others \cup (Seen \ written) : ver[d] = Cur THEN {"pool"} ELSE {})
                  \cup (IF \E d \in Counted : Holds(d) /\ row'[d] = "stale" /\ AsideOfAChange(d) /\ ver[d] \notin {hash, v}
                        THEN {"unread"} ELSE {})
     /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite>>

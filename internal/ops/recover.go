@@ -575,7 +575,19 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 		if err := catalog.FinishFolderRename(ctx, db, op, 0); err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
-	} else if err := catalog.FinishRename(ctx, db, op, renameDone(&row, &st), linksOf(&st)); err != nil {
+		out.Finished = true
+		return nil
+	}
+	if !row.FileKey.Valid {
+		known, err := catalog.KnownCopiesByKey(ctx, db, op.Disk, []string{op.FileKey})
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if len(known) == 1 {
+			row = known[0]
+		}
+	}
+	if err := catalog.FinishRename(ctx, db, op, renameDone(&row, &st), linksOf(&st)); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	out.Finished = true

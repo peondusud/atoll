@@ -38,6 +38,7 @@ type modVector struct {
 		Kind      ModKind  `json:"kind"`
 		Read      []string `json:"read"`
 		Changed   []string `json:"changed"`
+		Touched   []string `json:"touched"`
 		Stale     []string `json:"stale"`
 		Gone      []string `json:"gone"`
 		Reference string   `json:"reference"`
@@ -87,7 +88,7 @@ func TestModificationVectors(t *testing.T) {
 			continue
 		}
 		want := v.Decision
-		if got.Kind != want.Kind || !slices.Equal(got.Read, want.Read) || !slices.Equal(got.Changed, want.Changed) ||
+		if got.Kind != want.Kind || !slices.Equal(got.Read, want.Read) || !slices.Equal(got.Changed, want.Changed) || !slices.Equal(got.Touched, want.Touched) ||
 			!slices.Equal(got.Stale, want.Stale) || !slices.Equal(got.Gone, want.Gone) || got.Reference != want.Reference || string(got.Hash) != string(hashOf(want.Hash)) ||
 			(got.Hash == nil) != (want.Hash == nil) {
 			t.Errorf("vector %d (%s):\n got %+v\nwant %+v", i, v.Note, got, *want)
@@ -111,7 +112,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 		x ^= x << 5
 		return int(x % uint32(n))
 	}
-	modified, unread := 0, 0
+	modified, unread, touched := 0, 0, 0
 	for range 200000 {
 		in := &ModInput{State: StateOK, Size: int64(next(3)), Hash: hashes[next(3)], Running: next(10) == 0}
 		for p := range next(4) + 1 {
@@ -129,7 +130,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d.Kind != ModModified {
-			if len(d.Stale) > 0 {
+			if len(d.Stale) > 0 || len(d.Touched) > 0 {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 			continue
@@ -173,6 +174,20 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 		}
+		for i := range in.Copies {
+			c := &in.Copies[i]
+			listed := slices.Contains(d.Touched, c.Disk)
+			if listed {
+				touched++
+			}
+			moved := (c.Verdict == VerdictEdited || c.Verdict == VerdictReplaced) && !c.Other
+			if listed != (moved && changed[c.Disk] == nil) || listed && !slices.Contains(d.Stale, c.Disk) {
+				t.Fatalf("each changed copy that is no version is a stale one, touched: %+v: %+v", in, d)
+			}
+			if listed && (c.Verdict != VerdictEdited || c.State == CopyStale || c.Size != in.Size || in.Hash == nil || string(c.Hash) != string(in.Hash)) {
+				t.Fatalf("a changed copy goes stale and nothing says that it holds the version before: %+v: %+v", in, d)
+			}
+		}
 		// A copy atoll trash restore put back in place that no pass took in, there, goes stale only of the content read,
 		// the version its user put back being the one the change wrote, set aside or verified (restore-decided).
 		for i := range in.Copies {
@@ -204,6 +219,9 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 	}
 	if unread == 0 {
 		t.Fatal("no modification of a file never read against a reference")
+	}
+	if touched == 0 {
+		t.Fatal("no modification beside a copy only touched")
 	}
 	if modified == 0 {
 		t.Fatal("no case was modified")

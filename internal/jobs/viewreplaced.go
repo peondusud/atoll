@@ -100,7 +100,10 @@ func replacedVersions(open []catalog.ViewOp, elsewhere map[int64][]*viewVersion)
 			l.name, l.key = v.Path2, v.FileKey
 			if v.Kind == catalog.ViewReplace {
 				for _, c := range elsewhere[v.ID] {
-					if held[c.name][c.disk] == nil {
+					if c.name != v.Path2 {
+						c.next, c.by, c.atNS = l, v.ID, v.AtNS
+						left = append(left, c)
+					} else if held[c.name][c.disk] == nil {
 						put(c)
 					}
 				}
@@ -127,6 +130,44 @@ func replacedVersions(open []catalog.ViewOp, elsewhere map[int64][]*viewVersion)
 	return left
 }
 
+func (p *pass) replacedWithItsSave(ctx context.Context, ops []catalog.ViewOp) (*catalog.FileRow, error) {
+	v := &ops[0]
+	names := []string{v.Path2}
+	for i := range ops[1:] {
+		w := &ops[1+i]
+		if !w.Folder && w.State == catalog.OpDone && v.FileKey != "" && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path == names[len(names)-1] {
+			names = append(names, w.Path2)
+		}
+	}
+	for i, name := range names {
+		if i > 0 && name == names[len(names)-1] {
+			continue
+		}
+		f, err := catalog.FileAt(ctx, p.db, name)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && p.replacedFile(v, f.ID, f.Path) {
+			return f, nil
+		}
+	}
+	if v.Presented.Int64 == 0 {
+		return nil, nil
+	}
+	f, err := catalog.FileByID(ctx, p.db, v.Presented.Int64)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if f != nil && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return leftWhereReplaced(v, &c) }) {
+		return f, nil
+	}
+	return nil, nil
+}
+
+func leftWhereReplaced(v *catalog.ViewOp, c *catalog.CopyRow) bool {
+	return c.OldPath != nil && *c.OldPath == v.Path2
+}
+
 func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (map[int64][]*viewVersion, error) {
 	var out map[int64][]*viewVersion
 	for i := range open {
@@ -134,11 +175,11 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 		if v.Kind != catalog.ViewReplace || v.TrashDisk() != v.Disk {
 			continue
 		}
-		f, err := catalog.FileAt(ctx, p.db, v.Path2)
+		f, err := p.replacedWithItsSave(ctx, open[i:])
 		if err != nil {
-			return nil, fmt.Errorf("catalog: %w", err)
+			return nil, err
 		}
-		if f == nil || f.State == string(solver.StateConflict) || f.ConflictHeld || !p.replacedFile(v, f.ID, f.Path) {
+		if f == nil || f.State == string(solver.StateConflict) || f.ConflictHeld {
 			continue
 		}
 		var left []*viewVersion
@@ -149,11 +190,27 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 		})
 		for j := range f.Copies {
 			c := &f.Copies[j]
-			if !c.FileKey.Valid || c.Place(f) != v.Path2 {
+			behind := leftWhereReplaced(v, c)
+			if !c.FileKey.Valid || c.Place(f) != f.Path && !behind {
 				continue
 			}
+			if behind && p.takenOut(c.Disk) {
+				continue
+			}
+			if f.Path != v.Path2 && !behind {
+				if p.takenOut(c.Disk) {
+					continue
+				}
+				ours, err := catalog.RenamedByAtoll(ctx, p.db, c.Disk, c.FileKey.String, f.Path, v.AtNS)
+				if err != nil {
+					return nil, fmt.Errorf("catalog: %w", err)
+				}
+				if !ours {
+					continue
+				}
+			}
 			held = held || c.Disk == v.Disk && c.State != "stale"
-			left = append(left, &viewVersion{disk: c.Disk, name: v.Path2, key: c.FileKey.String, row: c})
+			left = append(left, &viewVersion{disk: c.Disk, name: c.Place(f), key: c.FileKey.String, row: c})
 		}
 		if held || len(left) == 0 {
 			continue
@@ -279,7 +336,16 @@ func (p *pass) replacedStays(ctx context.Context, l *viewVersion) (bool, error) 
 			return true, nil
 		}
 		if st.Ctime.Sec*1_000_000_000+st.Ctime.Nsec > l.atNS {
-			return true, nil
+			if l.row == nil {
+				return true, nil
+			}
+			ours, err := catalog.RenamedByAtoll(ctx, p.db, l.disk, l.key, l.name, l.atNS)
+			if err != nil {
+				return false, fmt.Errorf("catalog: %w", err)
+			}
+			if !ours {
+				return true, nil
+			}
 		}
 		op := Operation{Disk: l.disk, Kind: KindTrash, Path: l.name, Reason: catalog.ReasonOverwritten, Outcome: OutcomeToTrash}
 		if p.apply {

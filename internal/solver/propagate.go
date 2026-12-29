@@ -126,9 +126,10 @@ type PropCopy struct {
 	// ThroughView says that the copy went through Atoll's own view, to the trash: the user deleted the file, which
 	// propagates whatever deletes.direct says (specs.md §21.2). ViewGoneNS is when the view journaled that deletion, and
 	// ViewGoneOp its place in the view's journal, the id of the first operation that sent it there, 0 when none is known.
-	ThroughView bool
-	ViewGoneNS  int64
-	ViewGoneOp  int64
+	ThroughView   bool
+	ViewGoneNS    int64
+	ViewGoneOp    int64
+	ViewGoneThere bool
 	// Overwritten says that the copy lost its name to an overwriting move, another file's copy renamed onto it: a
 	// replacement, a modification and never a deletion (invariant 10), which restore does not make again, as it makes
 	// again only what was deleted; its deletion propagates whatever deletes.direct says, and the rename is followed
@@ -303,7 +304,10 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		}
 		if isRenameCandidate(f) {
 			d := decideRename(f, targets)
-			if d.Kind == PropPathTaken && replacedThroughView(f) && (slices.Contains(in.Taken, d.Target) || holds(files, d.Target)) {
+			if d.Kind == PropPathTaken && replacedThroughView(f) && (slices.Contains(in.Taken, d.Target) || holds(files, d.Target) || leftTo(f, d.Target, targets)) {
+				d = decideReplaced(f, in.Direct, d)
+			}
+			if d.Kind == PropRename && replacedThroughView(f) && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.ViewGoneThere && c.DiskLost }) {
 				d = decideReplaced(f, in.Direct, d)
 			}
 			out = append(out, d)
@@ -337,6 +341,16 @@ func heldNowhere(f *PropFile) bool {
 
 func holds(files []PropFile, name string) bool {
 	return slices.ContainsFunc(files, func(f PropFile) bool { return f.Path == name })
+}
+
+func leftTo(f *PropFile, name string, targets targetChoice) bool {
+	went := slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.ViewGoneThere })
+	for path, target := range targets.main {
+		if went && target == name && path != f.Path {
+			return true
+		}
+	}
+	return false
 }
 
 func replacedThroughView(f *PropFile) bool {
@@ -746,7 +760,7 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 				action.Action = ActClear
 			}
 			left = append(left, c)
-		case c.Verdict == VerdictGone && deletedAt(f, target):
+		case c.Verdict == VerdictGone && (deletedAt(f, target) || c.ThroughView && f.ViewPath == "" && f.Follow == target && !heldNowhere(f)):
 			action.Action = ActStay
 		case goneLike(c.Verdict):
 			action.Action = ActDrop

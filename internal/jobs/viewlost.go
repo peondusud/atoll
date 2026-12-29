@@ -491,5 +491,5 @@ func went(v *catalog.ViewOp, mine bool, key sql.NullString, ctime sql.NullInt64)
 func wentForFile(v *catalog.ViewOp, f *catalog.FileRow, c *catalog.CopyRow) bool {
 	mine := v.Kind == catalog.ViewReplace && v.FileKey != "" &&
 		slices.ContainsFunc(f.Copies, func(m catalog.CopyRow) bool { return m.Disk == v.Disk && m.FileKey.String == v.FileKey })
-	return went(v, mine, c.FileKey, c.CtimeNS)
+	return went(v, mine, c.FileKey, c.CtimeNS) && (c.FileKey.String == sentToTrash(v) || c.FirstSeenNS <= v.AtNS)
 }
