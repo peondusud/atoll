@@ -1557,6 +1557,14 @@ A regression of the second fix of flaw 236, never released, was mended with them
 
 A second regression of this branch, never released, was found by 1 sequence of 3,100 and mended the same day. Film `h` is renamed `x` through the view, `g` is saved on t1, renamed onto `x`, back to `g`, and onto `x` again; t1 is then lost for good before a pass. The save went with t1, so `h` keeps its place under `x`; but its copy on t1 read as moved by the renames of the save, which the view had presented as `g`: `h` waited for the name `g` for good, or was deleted, its copies on the disks left in their trash. The film of a save is now the one the pass itself settled (`savedKeys`, in `movedAnother`), none once the save is lost. `internal/jobs/viewdisklost_test.go`; `view-save-renamed-there-and-back-disk-lost.json`.
 
+### Observation 51, 2026-12-29: a replica made again only by the next whole pass, once a disk is retired, open
+
+Found by the random test of the passes, seed 1524297, on `main` and in `v0.1.2` too, 2 or 3 times out of 10, on the bench's clock alone, where a save and a direct move fall in one tick of the kernel's clock. A folder is renamed through the view, `g` saved there on t1, its copy on t2 moved back directly to its old name; two passes later, t3 is retired. The daemon's last pass decides `path-taken` for the film moved back, whose copy on t3 the view had moved, and asks for no next pass; the next whole pass, the rescan at the latest, makes the replica that is missing. Nothing is lost. It is for the next pull request, a gap in "next pass at once".
+
+### Observation 52, 2026-12-29: a second save at one moment of a pass, in a needless conflict, open
+
+Found by sequences whose last act comes at each moment of a pass, in `v0.1.2` too. Film `h` is saved through the view, another film renamed, and `h` saved again on the same disk while a pass runs: at two of the pass's calls on that disk, of about forty, `h` ends in `conflict` with its one version left, to resolve with `atoll conflicts resolve`. Nothing is lost. It is for the next pull request.
+
 ### Observation 50, 2026-12-29: needless conflicts and a late copy left below a folder just renamed, open
 
 Found by 3 sequences of 3,100, in `v0.1.2` too, where they end the same or worse. Each starts by a folder renamed through the view, with more acts below it before a pass, every disk present or one away for a while. No content is lost: what is not presented is in a `conflict` or at its old name.

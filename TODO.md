@@ -2,7 +2,7 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-29, about 08:30 UTC)
+## Where things stand (2026-12-29, about 09:20 UTC)
 
 - **`main`** is `9da4c9b8`: pull request #52, merged on 2026-12-29 at 04:37 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 231, 232, 234 and 235, and what waited for the release: what waits on a disk `failed` leaves the report of a pass, and the view refuses the name of a symbolic link whose disk is away.
 - **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped.
@@ -11,8 +11,9 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1519199, the last 12,800 on the fixes of flaws 236 to 243; the next start is 1519200.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1531999, the last 25,600 on the fixes of flaws 236 to 243, one failure among them, observation 51; the next start is 1532000.
 - **Observation 50, three orders below a folder just renamed** that end in a needless `conflict`, or leave a late copy at its old name (`conformance/models/README.md`): to fix one at a time.
+- **Observation 51, a replica made again only by the next whole pass** once a disk is retired (seed 1524297, 2 or 3 times out of 10), and **observation 52, a second save at one moment of a pass** that ends in a needless `conflict` (`conformance/models/README.md`): to fix.
 - **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer's to decide, a remedy or a written limit.
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 
