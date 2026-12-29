@@ -389,3 +389,4 @@
 208. 2026-12-29, flaw 245 of `conformance/models/README.md`: before, of two films renamed one after the other onto a third, that name then saved on two disks, the first one's late copy was taken for one left for its rename, and the name ended in `conflict`
 209. 2026-12-29, flaw 247 of `conformance/models/README.md`: before, the replica waited for a rename that was not to come, until the rescan
 210. 2026-12-29, flaw 248 of `conformance/models/README.md`: before, the older version stayed at the name between, and was replicated there as a film of its own
+211. 2026-12-29, flaw 249 of `conformance/models/README.md`: before, the rename of a save lost with its disk, from the name the film had come back to, read as the film's own, and none of these operations was taken in for a day

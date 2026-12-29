@@ -5,15 +5,15 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 ## Where things stand (2026-12-29, about 11:15 UTC)
 
 - **`main`** is `763960f4`: pull request #53, merged on 2026-12-29 at 11:10 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fixes of flaws 236 to 243: several acts through the view whose disk is then lost for good, two direct edits of one film, a deleted film that came back, and a daemon that slept on a film to make again.
-- **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped. None of the flaws found since, 231 to 248, loses the content of a disk still read, but some leave a film in the trash alone, or a version on one disk alone. Each asks for Atoll's own view, experimental and off by default.
-- **The next pull request**: flaws 244, 245 and 246, needless conflicts and a late copy left below a folder just renamed, 247, a replica that waited for the rescan, and 248, a regression of pull request #53, in no release.
-- **Waiting for the maintainer**: observation 48, a remedy or a written limit; lines 417 to 432 of the register (`CONFIRM.md`); and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
+- **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped. None of the flaws found since, 231 to 249, loses the content of a disk still read, but some leave a film in the trash alone, or a version on one disk alone. Each asks for Atoll's own view, experimental and off by default.
+- **The next pull request**: flaws 244, 245 and 246, needless conflicts and a late copy left below a folder just renamed, 247, a replica that waited for the rescan, 248, a regression of pull request #53, in no release, and 249, acts left open for a day once their disk is lost.
+- **Waiting for the maintainer**: line 433 of the register (`CONFIRM.md`).
 
 ## Flaws to fix
 
 - **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1583199: 51,200 on the fixes of flaws 236 to 243, one failure among them, flaw 247, then 25,600 on its fix too, none; the next start is 1583200.
-- **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer's to decide, a remedy or a written limit.
-- **Observation 53, a needless conflict** once the disk of two saves made through the view is lost (`conformance/models/README.md`): to look at, in `v0.1.2` too.
+- **Observation 48, a film left in the trash alone once the disk of its rename is lost** (`conformance/models/README.md`): the maintainer chose on 2026-12-29 that the view sends the copy that holds the name to the trash of its disk first, then takes the late one there (specs.md §6.1); to build, in a pull request of its own.
+- **Observations 53, 54 and 55** (`conformance/models/README.md`), all three in `v0.1.2` too, once the disk of the acts made through the view is lost: a needless conflict, a film whose name wavers until the rescan, and one replaced that waits for it.
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 
 ## Models (TLA+)

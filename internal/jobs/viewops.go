@@ -1654,17 +1654,25 @@ func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
 		if v.Kind == catalog.ViewReplace && (p.replacements[v.ID].lost || p.away[v.ID].lost || v.Presented.Valid && v.Presented.Int64 == f.ID) {
 			continue
 		}
-		if !v.Folder && v.FileKey != "" {
-			id, known := p.keyFiles[v.Disk+"\x00"+v.FileKey]
-			if known && id != f.ID || !known && p.savedKeys[v.Disk+"\x00"+v.FileKey] != 0 && p.savedKeys[v.Disk+"\x00"+v.FileKey] != f.ID {
-				continue
-			}
+		if !v.Folder && p.movesAnother(v, f.ID) {
+			continue
 		}
 		if to, ok := carriedBy(v, path, ""); ok {
 			path, byFolder = to, byFolder || v.Folder
 		}
 	}
 	return path, byFolder
+}
+
+func (p *pass) movesAnother(v *catalog.ViewOp, fileID int64) bool {
+	if v.FileKey == "" {
+		return false
+	}
+	id, known := p.keyFiles[v.Disk+"\x00"+v.FileKey]
+	if !known {
+		id = p.savedKeys[v.Disk+"\x00"+v.FileKey]
+	}
+	return id != fileID && (known || id != 0)
 }
 
 func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known map[string]int64, takenOut func(disk string) bool) (map[string]int64, error) {
@@ -2523,6 +2531,7 @@ func (p *pass) cameBack(v *catalog.ViewOp) bool {
 		return false
 	}
 	place := v.Path2
+	moved, known := p.keyFiles[v.Disk+"\x00"+v.FileKey]
 	for i := range p.viewOps {
 		w := &p.viewOps[i]
 		// A replacement whose version went with its disk replaced nothing, as carriedOut reads it (flaw 132).
@@ -2532,7 +2541,7 @@ func (p *pass) cameBack(v *catalog.ViewOp) bool {
 		switch {
 		case w.Kind == catalog.ViewReplace && w.Path2 == place, w.Kind == catalog.ViewUnlink && w.Path == place:
 			return false
-		case (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && w.Path == place:
+		case (w.Kind == catalog.ViewRename || w.Kind == catalog.ViewReplace) && w.Path == place && (place != v.Path || !known || !p.movesAnother(w, moved)):
 			place = w.Path2
 		}
 	}

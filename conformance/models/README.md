@@ -1563,6 +1563,20 @@ Observation 51, found by the random test of the passes, seed 1524297, 2 or 3 tim
 
 A file a pass decides to leave at its name is on its way to none: its replica is made by that very pass. Corrected without asking, a gap in "plan at once", observation 35 (`CONFIRM.md`). `internal/jobs/viewtakenback_test.go`; `view-film-taken-back-replica-once-disk-removed.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
+### Flaw 249, 2026-12-29: the operations of a film renamed there and back stay open once their disk is lost, fixed
+
+Found by sequences of acts, on `main` since pull request #53; in `v0.1.2` the film wrongly took the name of the save instead. Through the view, `h` is saved on t2, `g` renamed to a third name and back there, `h` renamed onto `g`, then away, and saved again; t2 is then lost for good. Both films keep their names with the version another disk holds, as flaw 236's rules say, but the operations stayed open until the net let go of them, a day later: the rename of the save, from the name `g` had come back to, read as `g`'s own, as if `g` had left again. A rename through the view of the folder above answered `EXDEV` meanwhile. Nothing was lost.
+
+A chain of renames that brought the file back to its name ends there: a later rename of another file from that name, told by the inode it journaled, is no part of it. Corrected without asking, a gap in flaw 236's rules (`CONFIRM.md`). `internal/jobs/viewdisklost_test.go`; `view-film-renamed-there-and-back-save-over-it-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
+
+### Observation 54, 2026-12-29: a film's name wavers once the disk of its last save is lost, to look at
+
+In `v0.1.2` too. `g` is on three disks and `h` on t2 and t3. Through the view, `h` is saved on t2, `g` renamed `x` on t1 and deleted there, `h` saved again, on t1, and renamed `x`; t1 is then taken out of the pool. The pass that carries this out takes the save lost in before its rename, which the next pass reads as the film's: `h` goes to `x` on every disk, a copy of it stays at its old name as a file of its own, and the rescan sends `x` to the trash, as the deletion of `g` names it. `h` ends at its old name with the version before, as it should, only later.
+
+### Observation 55, 2026-12-29: a film replaced on a disk lost waits for the rescan, to look at
+
+In `v0.1.2` too, where it ends worse. `g` is on three disks, `h` on t1 and t3. Through the view, `h` is renamed `x` on t1, `g` saved on t2 and renamed to `h`'s old name, `h` renamed again to a third name on t1, `g` renamed back, and that third name saved on t2; t1 is then taken out of the pool. `h`, which that last save replaced, goes to the trash of the other disks at the next whole pass alone, where the next pass, at once, should send it: mergerfs shows it meanwhile, at its old name.
+
 ### Observation 53, 2026-12-29: a needless conflict once the disk of two saves is lost, to look at
 
 Another of those three, in `v0.1.2` too. Films `g` and `h` are on three disks, in A. Through the view, A is renamed B, `B/g` saved on t1, renamed onto `B/h`, `B/g` saved again on t1, then on t2, and renamed `B/x`. t1 is then taken out of the pool: `B/x` ends in `conflict` between the last save, on t2, and the first version of `g`, on t3. Nothing is lost, and `atoll conflicts resolve` ends it.
@@ -1571,7 +1585,7 @@ Another of those three, in `v0.1.2` too. Films `g` and `h` are on three disks, i
 
 Found by sequences of acts chosen at random, one of the three that ended wrong among 9,241 played, on `main` since pull request #53, in no release: `v0.1.2` ends right. A film is saved through the view on t1, renamed, then renamed again onto another film; t1 goes away before a pass. The passes that run meanwhile rename the film's older copy on t2 to the first of these names, where the view had taken the save. Once t1 is back, the save is at the second name, and the older version was looked for at the name of the save alone, where it no longer is: it was kept at the first name as a film of its own, and replicated. Nothing was lost.
 
-It is looked for at each name the save took on its disk, and the pass's own rename of it, in `ops` since the save, is no change of its user's: it goes to the trash, `overwritten`. One edited directly since stays, as before. A first try, a film that never follows the renames of a save made on a disk away, broke the rule of a save renamed there and back (`TestAFilmGoesThroughEveryRenameOfItsSaveWhoseDiskIsAway`) and was dropped. Corrected without asking, a regression never released (`CONFIRM.md`). `internal/jobs/viewbelowafolder_test.go`; `view-save-renamed-twice-over-another-disk-away.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
+It is looked for at each name the save took on its disk, and the pass's own rename of it, in `ops` since the save, is no change of its user's: it goes to the trash, `overwritten`. So for a name the save has left since, and a copy the pass renamed there alone: a first form of the remedy took the film's own name, which the save came back to by way of another, for one of these, and left its operations open once a third disk was lost (found by the next sequences, in no pull request). One edited directly since stays, as before. Another first try, a film that never follows the renames of a save made on a disk away, broke the rule of a save renamed there and back (`TestAFilmGoesThroughEveryRenameOfItsSaveWhoseDiskIsAway`) and was dropped. Corrected without asking, a regression never released (`CONFIRM.md`). `internal/jobs/viewbelowafolder_test.go`; `view-save-renamed-twice-over-another-disk-away.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
 ### Observation 52, 2026-12-29: a second save in the very tick of a pass's look, in conflict, the limit already written
 
@@ -1595,11 +1609,11 @@ The models are confirmed unchanged: each of these orders has a file saved throug
 
 Through the view, `h` is saved on t1, renamed onto `g`, and its name saved again on t3; t1 is then lost for good before a pass. The save that replaced `g` went with t1, so `g` stays and `h` keeps its name, as the maintainer confirmed for flaw 234 (line 416 of the register). The second save then finds `h` at that name, in its version before: both are kept, in `conflict`, to resolve with `atoll conflicts resolve`. Nothing is lost.
 
-### Observation 48, 2026-12-29: a film left in the trash alone once the disk of its rename is lost, the maintainer's to decide
+### Observation 48, 2026-12-29: a film left in the trash alone once the disk of its rename is lost, to fix, the maintainer's remedy of 2026-12-29
 
 What is left of observation 43's third family, on `main` and in `v0.1.2` too. Films `g` and `h` are in A. Through the view, `g` is renamed onto `h`, on t1; before a pass, its old name is saved twice, the second time on t2, where `g`'s other copy still waits for its rename. The view sends such a copy on to its film's new name (flaw 194), but that name is still held on t2 by the copy of `h`, which waits for its deletion: `g`'s copy goes to the trash there. If t1 is then lost for good before a pass, `g` is in the trash of t2 alone, 30 days by default, where `atoll trash restore` finds it.
 
-The candidates: (a) the view sends the copy of `h` to the trash first, as the pass would, then renames `g`'s: one more write of the view on that disk (specs.md §6.1), with its journal and its reprise after a stop; (b) a written limit.
+The candidates: (a) the view sends the copy of `h` to the trash first, as the pass would, then renames `g`'s: one more write of the view on that disk (specs.md §6.1), with its journal and its reprise after a stop; (b) a written limit. The maintainer chose (a) on 2026-12-29, at about 11:53 UTC; it is to build.
 
 ### Flaw 239, 2026-12-29: a new file at a name the view had renamed from, on every disk to the trash once the disk of that rename is lost, fixed
 

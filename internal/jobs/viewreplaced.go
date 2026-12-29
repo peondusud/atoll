@@ -131,14 +131,17 @@ func replacedVersions(open []catalog.ViewOp, elsewhere map[int64][]*viewVersion)
 }
 
 func (p *pass) replacedWithItsSave(ctx context.Context, ops []catalog.ViewOp) (*catalog.FileRow, error) {
-	v, name := &ops[0], ops[0].Path2
-	for i := range ops {
-		w := &ops[i]
-		if i > 0 {
-			if w.Folder || w.State != catalog.OpDone || v.FileKey == "" || w.Disk != v.Disk || w.FileKey != v.FileKey || w.Path != name {
-				continue
-			}
-			name = w.Path2
+	v := &ops[0]
+	names := []string{v.Path2}
+	for i := range ops[1:] {
+		w := &ops[1+i]
+		if !w.Folder && w.State == catalog.OpDone && v.FileKey != "" && w.Disk == v.Disk && w.FileKey == v.FileKey && w.Path == names[len(names)-1] {
+			names = append(names, w.Path2)
+		}
+	}
+	for i, name := range names {
+		if i > 0 && name == names[len(names)-1] {
+			continue
 		}
 		f, err := catalog.FileAt(ctx, p.db, name)
 		if err != nil {
@@ -175,6 +178,15 @@ func (p *pass) replacedElsewhere(ctx context.Context, open []catalog.ViewOp) (ma
 			c := &f.Copies[j]
 			if !c.FileKey.Valid || c.Place(f) != f.Path {
 				continue
+			}
+			if f.Path != v.Path2 {
+				ours, err := catalog.RenamedByAtoll(ctx, p.db, c.Disk, c.FileKey.String, f.Path, v.AtNS)
+				if err != nil {
+					return nil, fmt.Errorf("catalog: %w", err)
+				}
+				if !ours {
+					continue
+				}
 			}
 			held = held || c.Disk == v.Disk && c.State != "stale"
 			left = append(left, &viewVersion{disk: c.Disk, name: f.Path, key: c.FileKey.String, row: c})

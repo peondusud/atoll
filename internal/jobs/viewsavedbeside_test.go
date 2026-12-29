@@ -37,6 +37,12 @@ func (b *bench) lookedOnItsClock() {
 
 func (b *bench) actsOfForm(t *testing.T, acts string) {
 	t.Helper()
+	b.playForm(t, acts)
+	b.passesLater(6)
+}
+
+func (b *bench) playForm(t *testing.T, acts string) {
+	t.Helper()
 	view := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -77,7 +83,6 @@ func (b *bench) actsOfForm(t *testing.T, acts string) {
 	}
 	pastTick()
 	b.realClock()
-	b.passesLater(6)
 }
 
 func TestAnEditMadeDirectlyStaysBesideWhatTheViewDid(t *testing.T) {
