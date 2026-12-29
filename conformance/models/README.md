@@ -1686,13 +1686,19 @@ In `v0.1.2` too, where it ends worse. `g` is on three disks, `h` on t1 and t3. T
 
 Played again on 2026-12-29 on the code of flaw 259, in 24 variants: the passes the daemon makes on their own send it to the trash one debounce later, with no whole pass; the first pass only showed it waiting.
 
+### Flaw 262, 2026-12-29: the last save of a name taken again ends at the renamed film's name, once the disk of the first is lost, fixed
+
+A neighbour of observation 53, in `v0.1.2` too. Through the view, `A/g` is saved on t1 and renamed `A/x`, then a new file saved at `A/g`, on t1, then on t2; t1 is lost for good before a pass. The first pass reads `g`'s copy of t2 as gone, sent to the trash by a save of another file, as it should, and takes the lost save in. The next one asked the journal's open operations and the catalog alone whose file the view had renamed away from `A/g`: neither knew that inode any more. So the last save read as `g`'s own version: it went to `A/x`, nothing was left at `A/g`, and `g`'s version before was in the trash alone, for `retention`. With t1 still there, the passes ended right.
+
+The remedy, a gap in flaw 145's, "two files", corrected without asking (`CONFIRM.md`, line 448): what the view renamed away from a name was the file its first save replaced, as the whole journal says, taken in or not (`viewTookAwaySQL`).
+
+An order of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`, and `view-film-saved-renamed-name-saved-twice-disk-lost.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on.
+
 ### Observation 53, 2026-12-29: a needless conflict once the disk of two saves is lost, to look at
 
 Another of those three, in `v0.1.2` too. Films `g` and `h` are on three disks, in A. Through the view, A is renamed B, `B/g` saved on t1, renamed onto `B/h`, `B/g` saved again on t1, then on t2, and renamed `B/x`. t1 is then taken out of the pool: `B/x` ends in `conflict` between the last save, on t2, and the first version of `g`, on t3. Nothing is lost, and `atoll conflicts resolve` ends it.
 
-Its neighbours without the folder's rename end with no conflict, but not as flaw 236's rule says: `A/g` saved on t1, renamed onto `A/h` or to a free name, saved again on t1, then on t2, and t1 taken out. The last save is a file of its own, as `g` had left that name, and is read as a version of `g`: `g`'s version before goes to the trash of the other disks, for `retention`, where it should go on to the name the first save had. The journal tells it: that last save replaced a file the view itself had made (`presented_id` 0). To read it so in `savedKeysOf` and `retakenSince` is not enough: the film replaced then goes to the trash too, as the row the save takes is still that of `g`.
-
-Traced on 2026-12-29 on the code of flaw 261, `A/g` saved on t1, renamed `A/x`, saved on t1, then on t2: the first pass reads `g`'s copy of t2 as gone, unreplaced, as it should. It takes the save lost in, not the rename that follows it. The second pass then reads that copy as replaced through the view by the last save, and sends that save to `A/x` as the film's own version; nothing is left at `A/g`, and `g`'s version before is in the trash of the disks left. With t1 still there, the passes end right, the save at `A/g`. So the last save must stay a file of its own for as long as the rename waits, the lost save's row in the journal taken in or not.
+Its neighbour without the folder's rename, `A/g` saved on t1, renamed onto `A/h`, saved again on t1, then on t2, t1 taken out, ends with no conflict, but not as flaw 236's rule says: `g`'s version before goes to the trash of the other disks, for `retention`, and `h` keeps its name, where `g` should go on to it. Tried on 2026-12-29 and set aside: with the last save counted as taking `g`'s name (`retakenSince`), both films go to the trash, and with `g`'s copy on the disk lost left out as well (`carriedOut`), `g` ends at its old name against the last save, its replica changed at every pass. Flaw 262 is the one of these where the new name was free.
 
 ### Flaw 248, 2026-12-29: the version a save replaced stays at a name between, once the disk of the save is back, fixed
 

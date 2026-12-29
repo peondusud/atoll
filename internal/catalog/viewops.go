@@ -1021,7 +1021,9 @@ func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) (
 const viewTookAwaySQL = `
 	SELECT v.lpath FROM view_ops v
 	WHERE v.id < ?1 AND v.state = 'done' AND v.folder = 0 AND v.kind IN ('rename', 'replace') AND (v.lpath = ?2 OR v.lpath2 = ?2)
-		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
+		AND (EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
+			OR EXISTS (SELECT 1 FROM view_ops r WHERE r.disk_id = v.disk_id AND r.file_key = v.file_key AND r.id < v.id AND r.presented_id = ?3
+				AND r.kind = 'replace' AND r.state = 'done' AND r.folder = 0))
 	ORDER BY v.id DESC LIMIT 1`
 
 func MadeThroughView(ctx context.Context, db *sql.DB, open []ViewOp) (map[string]int64, error) {

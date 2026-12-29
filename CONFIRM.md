@@ -69,3 +69,5 @@ The lines go on from 442: entries of `DONE.md` name the lines that were here bef
 - **446.** **[data]** Flaw 260, in Atoll's own view: a film saved on two disks in turn, then renamed, the disk of the last save lost for good. The film takes its new name with the save before the last, as one saved once and renamed does already. Before, it ended under both names, each copied up to its level. The alternative was to keep the old name, and lose the rename.
 
 - **447.** **[data]** Flaw 261, in Atoll's own view: a film deleted, its name given to another just saved, one pass, then the disk of that save lost for good. The film deleted stays deleted, its copies in the trash for `retention`, and the other takes the name with its version before. Before, the film deleted came back.
+
+- **448.** **[data]** Flaw 262, in Atoll's own view: a film saved, renamed, a new file saved at its old name on the same disk, then on another, the first disk lost for good. The film keeps its new name with its version before, and the new file its own name. Before, the new file took the film's new name, and the film was in the trash alone, for `retention`.
