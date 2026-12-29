@@ -1613,6 +1613,19 @@ func (p *pass) wentOnFrom(f *catalog.FileRow, at string) string {
 	return place
 }
 
+func (p *pass) sentFurther(ctx context.Context, f *catalog.FileRow) (string, error) {
+	name, byFolder := p.viewPathBy(f)
+	if !byFolder || name == f.Path || !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		return c.State != string(solver.CopyPending) && c.OldPath != nil && slices.Contains(p.viewTrail(f.Path, "", 0), *c.OldPath) && !p.takenOut(c.Disk)
+	}) {
+		return "", nil
+	}
+	if freed, err := p.freedByView(ctx, name, f.ID); err != nil || !freed {
+		return "", err
+	}
+	return name, nil
+}
+
 func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
 	if len(p.viewOps) == 0 || f.State == string(solver.StateCorrupt) || f.ConflictHeld {
 		return nil
@@ -3001,6 +3014,11 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 			continue
 		}
 		target := move.To + strings.TrimPrefix(f.Path, move.From)
+		if on, err := p.sentFurther(ctx, f); err != nil {
+			return nil, nil, false, err
+		} else if on != "" {
+			target = on
+		}
 		held := slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
 			if c.Disk != disk {
 				return false

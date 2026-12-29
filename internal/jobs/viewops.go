@@ -1205,6 +1205,11 @@ func (p *pass) movedAnother(v *catalog.ViewOp, fileID int64, key string) bool {
 	if key == "" {
 		return false
 	}
+	if slices.ContainsFunc(p.viewOps, func(w catalog.ViewOp) bool {
+		return w.ID > v.ID && w.State == catalog.OpDone && !w.Folder && w.Disk == v.Disk && w.FileKey == key && w.Path != v.Path2
+	}) {
+		return true
+	}
 	at := ""
 	for i := range p.viewOps {
 		w := &p.viewOps[i]

@@ -390,3 +390,6 @@
 209. 2026-12-29, flaw 247 of `conformance/models/README.md`: before, the replica waited for a rename that was not to come, until the rescan
 210. 2026-12-29, flaw 248 of `conformance/models/README.md`: before, the older version stayed at the name between, and was replicated there as a film of its own
 211. 2026-12-29, flaw 249 of `conformance/models/README.md`: before, the rename of a save lost with its disk, from the name the film had come back to, read as the film's own, and none of these operations was taken in for a day
+212. 2026-12-29, flaw 250 of `conformance/models/README.md`: before, the film took the name its folder's rename alone gave it, where a new file was, and went to the trash once the disk of its renames was lost
+213. 2026-12-29, flaw 252 of `conformance/models/README.md`: before, the version left at the name of the first save came back once the disk of that save was lost, and the last save was hidden
+214. 2026-12-29, flaw 251 of `conformance/models/README.md`: before, none of these operations was taken in for a day
