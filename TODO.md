@@ -2,11 +2,11 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-29, about 20:55 UTC)
+## Where things stand (2026-12-29, about 22:15 UTC)
 
 - **`main`** is `33c33aa9`: pull request #55, merged on 2026-12-29 at 20:49 UTC, its CI green. It holds the fix of flaw 254, after which no pass went on, the regression of `v0.1.3`, and the maintainer's remedies for observation 48, a film left in the trash alone once the disk of its rename is lost, and for observation 58's first shape, a film replaced through mergerfs while a disk is away.
 - **`v0.1.3`** is out: the maintainer published it on 2026-12-29 at 18:25 UTC, on `b863b98a`, after a soak of two hours on its code; `conformance/frozen/v0.1.3.json` pins what it shipped. Its notes name what it leaves: observation 58 through mergerfs, and through Atoll's own view, experimental and off by default, three regressions of pull request #53 and flaw 254. All are fixed since, but observation 58's second shape.
-- **The next pull request**: flaws 255 to 266, eleven through Atoll's own view once a disk is back or lost, three of them the regressions of `v0.1.3`, and flaw 258, through mergerfs, a needless conflict for a film copied over with its dates just after a disk came back. Observation 58's second shape, a film renamed then deleted that comes back with its disk, waits for the maintainer's answer on its remedy, a migration.
+- **The next pull request**, #56, a draft until its full local check has passed: flaws 255 to 266, eleven through Atoll's own view once a disk is back or lost, three of them the regressions of `v0.1.3`, and flaw 258, through mergerfs, a needless conflict for a film copied over with its dates just after a disk came back. Observation 58's second shape, a film renamed then deleted that comes back with its disk, waits for the maintainer's answer on its remedy, a migration.
 
 ## Flaws to fix
 
