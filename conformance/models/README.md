@@ -1555,6 +1555,18 @@ The models are confirmed unchanged by the three: `ViewNames.tla` has no save sen
 
 A regression of the second fix of flaw 236, never released, was mended with them: with the disk of a save away, a film saved, renamed and renamed back below a folder just renamed took the name in between, and the save came back as a file of its own. A film goes through every rename of its save (`viewPathBy`). `view-folder-renamed-save-renamed-back-disk-away.json`.
 
+A second regression of this branch, never released, was found by 1 sequence of 3,100 and mended the same day. Film `h` is renamed `x` through the view, `g` is saved on t1, renamed onto `x`, back to `g`, and onto `x` again; t1 is then lost for good before a pass. The save went with t1, so `h` keeps its place under `x`; but its copy on t1 read as moved by the renames of the save, which the view had presented as `g`: `h` waited for the name `g` for good, or was deleted, its copies on the disks left in their trash. The film of a save is now the one the pass itself settled (`savedKeys`, in `movedAnother`), none once the save is lost. `internal/jobs/viewdisklost_test.go`; `view-save-renamed-there-and-back-disk-lost.json`.
+
+### Observation 50, 2026-12-29: needless conflicts and a late copy left below a folder just renamed, open
+
+Found by 3 sequences of 3,100, in `v0.1.2` too, where they end the same or worse. Each starts by a folder renamed through the view, with more acts below it before a pass, every disk present or one away for a while. No content is lost: what is not presented is in a `conflict` or at its old name.
+
+- `C/h` renamed onto `F/k`, `C/g` onto `F/k`, then `F/k` saved on t3 and on t2: `F/k` ends in `conflict`, with the first film's version on t3.
+- `B/h` saved on t3, `B/g` deleted, `B/h` saved on t2 and renamed `B/g`: `B/g` ends in `conflict`.
+- `C/g` saved on t3, `C/h` renamed onto `F/h`, `C/g` onto `F/h`, t3 away for a pass and back: the copy of the film replaced stays at `C/h` on t3, presented there as a film of its own.
+
+They are for the next pull request, one at a time, each with its test and its scenario.
+
 ### Observation 49, 2026-12-29: a film saved, renamed over another, its name saved again, in conflict once the first disk is lost, a limit
 
 Through the view, `h` is saved on t1, renamed onto `g`, and its name saved again on t3; t1 is then lost for good before a pass. The save that replaced `g` went with t1, so `g` stays and `h` keeps its name, as the maintainer confirmed for flaw 234 (line 416 of the register). The second save then finds `h` at that name, in its version before: both are kept, in `conflict`, to resolve with `atoll conflicts resolve`. Nothing is lost.

@@ -49,7 +49,7 @@ A mention elsewhere of `DONE.md` with a title or a date names an entry of that t
 
 Measured at `712a4d50`, 2026-12-28.
 
-- **The contracts' suite**: 5,939 cases in 91 files of vectors, and 867 scenarios played against the binary.
+- **The contracts' suite**: 5,939 cases in 91 files of vectors, and 868 scenarios played against the binary.
 - **The TLA+ models**: 40 modules and 446 instances, 123 of them a flaw shown to be found again with its remedy out; most run in the CI, the rest each week.
 - **The random test of the passes**: a user acts on the disks and through the view, disks go, come back and die, and the passes must come to rest with every file kept. New seeds each night, and long series before a merge. It found most of the flaws from 111 on.
 - **Loop devices**: ext4, XFS, btrfs and every NTFS driver as root in qemu, on two kernels, with power cuts, failing devices and lost writes; break glass on two and three disks.

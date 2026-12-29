@@ -1205,7 +1205,7 @@ func (p *pass) movedAnother(v *catalog.ViewOp, fileID int64, key string) bool {
 	if key == "" {
 		return false
 	}
-	at, owner := "", int64(0)
+	at := ""
 	for i := range p.viewOps {
 		w := &p.viewOps[i]
 		if w.ID >= v.ID {
@@ -1215,15 +1215,12 @@ func (p *pass) movedAnother(v *catalog.ViewOp, fileID int64, key string) bool {
 			continue
 		}
 		if !w.Folder && w.Disk == v.Disk && w.FileKey == v.FileKey {
-			if at == "" && w.Presented.Valid {
-				owner = w.Presented.Int64
-			}
 			at = w.Path2
 		} else if to, ok := carriedBy(w, at, v.Disk); ok && w.Folder && at != "" {
 			at = to
 		}
 	}
-	return at == v.Path && owner != fileID
+	return at == v.Path && p.savedKeys[v.Disk+"\x00"+v.FileKey] != fileID
 }
 
 // failed says whether a disk of the pool is failed: never read again, it holds nothing back.
