@@ -20,33 +20,41 @@ func TestAFilmCopiedOverAnotherThroughMergerfsReachesBothDisks(t *testing.T) {
 	passes, stop := runDaemon(t, b, filepath.Join(t.TempDir(), "fstab"))
 	waitPass(t, passes, becauseStart)
 
-	film := filepath.Join(pool, "Films", "film.mkv")
-	holds := func(dir, text string) bool {
-		got, err := os.ReadFile(filepath.Join(dir, "media", "Films", "film.mkv"))
+	over := map[string]string{"Films/longer.mkv": "the new film, longer", "Films/same.mkv": "the new film"}
+	names := []string{"Films/longer.mkv", "Films/same.mkv", "Films/1.mkv", "Films/2.mkv", "Films/3.mkv", "Films/4.mkv"}
+	const old = "the old film"
+	holds := func(dir, name, text string) bool {
+		got, err := os.ReadFile(filepath.Join(dir, "media", name))
 		return err == nil && string(got) == text
 	}
-	both := func(text string) bool { return holds(b.keep, text) && holds(at, text) }
-	mustDo(t, os.MkdirAll(filepath.Dir(film), 0o755))
-	mustDo(t, os.WriteFile(film, []byte("the old film"), 0o644))
-	waitFor(t, "a copy of the film on each disk", func() bool { return both("the old film") })
+	both := func(name, text string) bool { return holds(b.keep, name, text) && holds(at, name, text) }
+	mustDo(t, os.MkdirAll(filepath.Join(pool, "Films"), 0o755))
+	for _, name := range names {
+		mustDo(t, os.WriteFile(filepath.Join(pool, name), []byte(old), 0o644))
+	}
+	for _, name := range names {
+		waitFor(t, "a copy of "+name+" on each disk", func() bool { return both(name, old) })
+	}
 	time.Sleep(3 * time.Second)
 
-	for i, text := range []string{"the new film, longer", "the new film, edited"} {
-		mustDo(t, os.WriteFile(film, []byte(text), 0o644))
-		when := time.Unix(1_650_000_000+int64(i), 0)
-		mustDo(t, os.Chtimes(film, when, when))
-		if holds(b.keep, text) == holds(at, text) {
-			t.Fatalf("the write of %q did not go to one disk alone", text)
+	when := time.Unix(1_650_000_000, 0)
+	for _, name := range names[:2] {
+		text := over[name]
+		mustDo(t, os.WriteFile(filepath.Join(pool, name), []byte(text), 0o644))
+		mustDo(t, os.Chtimes(filepath.Join(pool, name), when, when))
+		if holds(b.keep, name, text) == holds(at, name, text) {
+			t.Fatalf("the write into %s did not go to one disk alone", name)
 		}
 		for _, dir := range []string{b.keep, at} {
-			info, err := os.Stat(filepath.Join(dir, "media", "Films", "film.mkv"))
+			info, err := os.Stat(filepath.Join(dir, "media", name))
 			mustDo(t, err)
 			if !info.ModTime().Equal(when) {
-				t.Fatalf("%s: the time did not reach the copy: %v", dir, info.ModTime())
+				t.Fatalf("%s: the time did not reach the copy of %s: %v", dir, name, info.ModTime())
 			}
 		}
-		waitFor(t, "the film copied over it on each disk", func() bool { return both(text) })
-		time.Sleep(3 * time.Second)
+	}
+	for _, name := range names[:2] {
+		waitFor(t, "the film copied over "+name+" on each disk", func() bool { return both(name, over[name]) })
 	}
 	stop()
 }
