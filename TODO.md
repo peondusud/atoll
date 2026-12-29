@@ -7,7 +7,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **`main`** is `b863b98a`: pull request #54, merged on 2026-12-29 at 16:19 UTC, its CI green, 26 jobs of 26. It holds the fixes of flaws 244 to 253: needless conflicts, a replica that waited for the rescan and films left in the trash alone, after acts through Atoll's own view, and flaw 253, through mergerfs alone, a film copied over another with its dates.
 - **`v0.1.3`** is out: the maintainer published it on 2026-12-29 at 18:25 UTC, on `b863b98a`, after a soak of two hours on its code; `conformance/frozen/v0.1.3.json` pins what it shipped. Its notes name what it leaves: observation 58 through mergerfs, and through Atoll's own view, experimental and off by default, three regressions of pull request #53 and flaw 254, after which no pass goes on.
 - **The next pull request**: the fix of flaw 254, the maintainer's remedies for observation 48, a film left in the trash alone once the disk of its rename is lost, and for observation 58's first shape, a film replaced while a disk is away; merged on green CI on their words of 13:48 and 17:37 UTC.
-- **Waiting for the maintainer**: lines 433 to 437 and 439 to 441 of the register (`CONFIRM.md`), and the sentence of `CLAUDE.md` that names the frozen files, `v0.1.3.json` to add.
 
 ## Flaws to fix
 
