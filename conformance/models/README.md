@@ -1598,6 +1598,16 @@ A copy the look finds changed that is the same file still, of the file's size, i
 
 Played again with it, the sequences where a write is followed by its times end wrong 2 times in 100 instead of 14, none of them without a disk unplugged, lost, or a pass under way. What is left is observation 58.
 
+### Flaw 254, 2026-12-29: every pass fails once a film took the name of one replaced on a disk lost, fixed
+
+Seed 1657119 of the random test of the passes, on the day `v0.1.3` was tagged. In `v0.1.3` alone: flaw 245's fix brought it (96a1b106), and `v0.1.2` ends right. It asks for Atoll's own view; through mergerfs nothing writes the journal the rule reads.
+
+`B/h` on three disks, `A/h` on t2 and t3. Through the view, `B` is renamed `C`, a rename t3 misses, and `C/h` is saved on t3. On t2, `A/h` is moved by hand to `B/h`. A pass runs, then t1 is lost for good. The file at `B/h` was due at `C/h`, so its name was given to `A/h`; then what the view did on t1 made its rename a deletion, its row staying until its copies are gone. Two files at one path: the catalog refused the decisions, the pass failed, and every pass after it, for the whole pool: nothing was replicated any more. No content was lost, and `A/h` moved back by hand let the passes go on.
+
+The names are given again once such a deletion is known, the path of its file held (`replacedWhereShown`, `internal/solver/propagate.go`): `A/h` waits, `path-taken`, for one pass, then takes `B/h`. `TestAFilmWaitsForANameItsFileKeepsOnceADiskIsLost`, a case of `propagation.json`, and the seed in `test/ci/passes-seeds.txt`.
+
+The models that cite specs.md §15.12 are confirmed unchanged: it asks for two disks left once one is lost, and for a film that takes another's name, where the models with names have two disks.
+
 ### Observation 58, 2026-12-29: through mergerfs, a needless conflict or a deleted film that comes back once a disk returns, its first shape fixed, the maintainer's remedy of 2026-12-29
 
 In every version. The player above ends wrong in 1 to 2 sequences in 100 where the passes had ended before the disk went, and in 3 in 100 where they had not, each sequence drawn to be hard: 36 and 67 of the last 2,000 of each, on the code of `v0.1.3`. Of these 103, 100 end wrong on the code before flaw 253's remedy too, and the other three end right on both when played again. No content was lost, and the passes always came to rest. Three shapes:
