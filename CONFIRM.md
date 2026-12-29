@@ -76,3 +76,11 @@ The lines go on from 428: entries of `DONE.md` name the lines that were here bef
 - **426.** **Flaw 242, a gap in flaw 194's remedy, corrected without asking.** Below a folder just renamed, the copy the view takes on to its film's new name is found in the catalog by its inode, when it alone has it on that disk. Before, it read as moved by its user, and the film's last rename through the view was undone on every disk.
 
 - **427.** **Flaw 243, a gap in "next pass at once", corrected without asking.** A pass that renames a file to a name leaves that name to the next pass on each disk where the view had sent a copy away there. Before, a film replaced through the view was made again once a disk came back, and stayed until the rescan.
+
+- **428.** **Flaw 244, a gap in "gone at the name the view gave", corrected without asking.** Below a folder just renamed, a film deleted through the view at the name another film then takes is deleted at once, on every disk. Before, the two ended in `conflict`.
+
+- **429.** **Flaw 245, a gap in flaw 145's remedy, corrected without asking.** Of two films renamed one after the other onto a third, that name then saved on two disks, the late copy of the first goes as replaced: the save alone is at that name. Before, the name ended in `conflict`. One scenario, `view-replaced-version-moved-directly.json`, has its replica on another disk, with the same contents.
+
+- **430.** **Flaw 246, a gap in flaw 235's rules, corrected without asking.** A film renamed through the view out of a folder just renamed, then replaced there, on a disk then away, goes to the trash on the other disks and on that one when it comes back. Before, it came back on every disk at its name in the folder.
+
+- **431.** **Flaw 247, a gap in "plan at once", corrected without asking.** A film its user moved back to its old name, while the view had given that new name to a save, has its replica in the very pass that finds another disk taken out of the pool. Before, it stayed in one copy until the rescan.

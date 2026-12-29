@@ -1274,6 +1274,9 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		if throughView && p.sentAnother(f, c) {
 			viewGone, throughView, viewGoneOp = 0, false, 0
 		}
+		if oldPath != nil && verdict == solver.VerdictGone && throughView && p.wentWhereShown(viewGoneOp, f) {
+			oldPath = nil
+		}
 		// A copy a replacement of the view sent to the trash for another file it replaced is none the user deleted.
 		left := key != "" && p.leftFor[c.Disk+"\x00"+key]
 		throughView = throughView && !left && (verdict != solver.VerdictMoved || p.sentByInode(c.Disk, key) && !p.takenElsewhere(c.Disk, key, s.Target))
@@ -1308,6 +1311,10 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		file.ViewPath = p.viewPathOf(f)
 		if follow != "" {
 			file.ViewPath = follow
+		}
+		for i := range file.Copies {
+			c := &file.Copies[i]
+			c.ViewGoneThere = c.Verdict == solver.VerdictGone && c.ThroughView && p.wentThere(c.ViewGoneOp, file.ViewPath)
 		}
 	}
 	file.MovedAway = slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return isGoneLike(c.Verdict) }) &&
@@ -2330,6 +2337,9 @@ func (p *pass) noteMoved(d *solver.PropDecision, f *catalog.FileRow) {
 	p.decidedNow[f.ID] = true
 	if d.Kind == solver.PropRename {
 		p.cameTo[d.Target] = true
+		if d.Target == f.Path {
+			maps.DeleteFunc(p.brought, func(k broughtKey, _ string) bool { return k.file == f.ID })
+		}
 	}
 }
 

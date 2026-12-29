@@ -1856,6 +1856,25 @@ func (p *pass) viewGoneOp(disk, fileKey, place string) int64 {
 	return out
 }
 
+func (p *pass) wentWhereShown(op int64, f *catalog.FileRow) bool {
+	return slices.ContainsFunc(p.viewOps, func(v catalog.ViewOp) bool {
+		return v.ID == op && v.Kind == catalog.ViewReplace && v.Path2 == p.presentedWhen(f.Path, v.ID) && v.Path2 != f.Path && p.replacedFile(&v, f.ID, f.Path)
+	})
+}
+
+func (p *pass) wentThere(op int64, viewPath string) bool {
+	place, found := "", false
+	for i := range p.viewOps {
+		v := &p.viewOps[i]
+		if v.ID == op {
+			place, found = v.Path2OrPath(), true
+		} else if to, ok := carriedBy(v, place, ""); found && ok && v.Folder && v.State == catalog.OpDone {
+			place = to
+		}
+	}
+	return found && place == viewPath
+}
+
 // wentThroughView says whether a copy went through the view to the trash: its inode is the one an operation of the
 // view no pass has taken in sent there, or its place is the name where such an operation, done, sent a copy there, on
 // its disk, whatever inode its row holds. A file a program saved at that name directly on the disk, which no pass

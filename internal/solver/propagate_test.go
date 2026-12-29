@@ -97,6 +97,7 @@ type propVector struct {
 			Through   bool         `json:"through_view"`
 			ViewGone  int64        `json:"view_gone_ns"`
 			ViewOp    int64        `json:"view_gone_op"`
+			ViewThere bool         `json:"view_gone_there"`
 			Overwrite bool         `json:"overwritten"`
 			Unreplace bool         `json:"unreplaced"`
 			Left      bool         `json:"left"`
@@ -144,7 +145,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 			file.Copies = append(file.Copies, PropCopy{
 				Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Target: c.Target, Due: *c.Due, GoneNS: c.GoneNS,
 				CreatedBy: *c.CreatedBy, FirstSeenNS: *c.FirstSeen, Verified: *c.Verified, OldPath: c.OldPath, GuardHeld: c.GuardHeld, Size: c.Size,
-				ThroughView: c.Through, ViewGoneNS: c.ViewGone, ViewGoneOp: c.ViewOp, Overwritten: c.Overwrite, Unreplaced: c.Unreplace, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale, Aside: c.Aside, DiskLost: c.DiskLost,
+				ThroughView: c.Through, ViewGoneNS: c.ViewGone, ViewGoneOp: c.ViewOp, ViewGoneThere: c.ViewThere, Overwritten: c.Overwrite, Unreplaced: c.Unreplace, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale, Aside: c.Aside, DiskLost: c.DiskLost,
 			})
 		}
 		in.Files = append(in.Files, file)

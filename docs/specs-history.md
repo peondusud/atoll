@@ -175,6 +175,7 @@
 101. Before, such a file waited for the next event there, or for the rescan: the other copies of a file that took another's name kept their old name, and those of a file edited then renamed before a pass kept the version before the edit, said `ok`
 102. Before, nothing brought that pass: the replicas waited for the next one, whatever its reason, up to the rescan
 103. 2026-12-28, flaw 231 of `conformance/models/README.md`: before, a copy edited on a disk away, its file decided deleted meanwhile, kept its edit in one copy until the next whole pass
+104. 2026-12-29, flaw 244 of `conformance/models/README.md`: before, a film saved, then saved again on another disk and renamed to the name of one deleted between, waited for that name, and the two ended in `conflict`
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
@@ -384,3 +385,6 @@
 204. 2026-12-29, flaw 234 of `conformance/models/README.md`: before, the version replaced came back at that name before a day later, on every disk
 205. 2026-12-29, flaw 235 of `conformance/models/README.md`: before, such a film was kept, and made again on the disk that came back; with a file saved at its name since, the two ended in `conflict`
 206. 2026-12-28, flaw 234 of `conformance/models/README.md`: before, each of the two waited for the other's name for good, and the view showed neither
+207. 2026-12-29, flaw 246 of `conformance/models/README.md`: before, the film came back at the name its folder's rename gave it, on every disk
+208. 2026-12-29, flaw 245 of `conformance/models/README.md`: before, of two films renamed one after the other onto a third, that name then saved on two disks, the first one's late copy was taken for one left for its rename, and the name ended in `conflict`
+209. 2026-12-29, flaw 247 of `conformance/models/README.md`: before, the replica waited for a rename that was not to come, until the rescan

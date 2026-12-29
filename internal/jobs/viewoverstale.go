@@ -295,7 +295,7 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 		}
 		for _, k := range known {
 			s := watch.SeenOf(p.seen[v.Disk], k.FileID)
-			if k.Path != v.Path2 || s == nil || p.replacedFile(v, k.FileID, k.FilePath) {
+			if k.Path != v.Path2 || s == nil || p.replacedFile(v, k.FileID, k.FilePath) || p.replacedBefore(open[:i], v.Path2, k.FileID, k.FilePath) && !p.changedBeside(v.Disk, k.FileID) {
 				continue
 			}
 			// Nothing may be left at the name either, as what the replacement put there went since: that copy is no more a
@@ -325,6 +325,23 @@ func (p *pass) leftForAnother(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (p *pass) changedBeside(disk string, id int64) bool {
+	for on, seen := range p.seen {
+		if s := watch.SeenOf(seen, id); on != disk && s != nil && (s.Verdict == solver.VerdictEdited || s.Verdict == solver.VerdictReplaced) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *pass) replacedBefore(ops []catalog.ViewOp, name string, id int64, path string) bool {
+	return slices.ContainsFunc(ops, func(v catalog.ViewOp) bool {
+		key := v.Disk + "\x00" + v.FileKey
+		return v.Kind == catalog.ViewReplace && !v.Folder && v.State == catalog.OpDone && v.Path2 == name &&
+			p.keyFiles[key] != id && p.savedKeys[key] != id && p.replacedFile(&v, id, path)
+	})
 }
 
 // goneThenTaken reads each copy that the view sent to the trash from the name it presented its file at then

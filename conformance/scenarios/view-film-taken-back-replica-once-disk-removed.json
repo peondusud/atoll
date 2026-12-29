@@ -1,0 +1,265 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §21.2",
+  "description": "A folder is renamed through the view, one of its films saved there, and the film's copy on another disk moved back to its old name directly, by its user. The third disk goes away, then is taken out of the pool. The film taken back has its replica again from the daemon's own passes, with no rescan.",
+  "clock": "real",
+  "fuse": true,
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 300000000,
+      "tree": [
+        {
+          "path": "media/Films/kt1.txt",
+          "text": "kept in Films on t1"
+        },
+        {
+          "path": "media/On1/k.txt",
+          "text": "kept in On1"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        },
+        {
+          "path": "media/A/k.mkv",
+          "text": "the film number a"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 200000000,
+      "tree": [
+        {
+          "path": "media/Films/kt2.txt",
+          "text": "kept in Films on t2"
+        },
+        {
+          "path": "media/On2/k.txt",
+          "text": "kept in On2"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        },
+        {
+          "path": "media/A/k.mkv",
+          "text": "the film number a"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+      "fs": "ext4",
+      "capacity": 100000000,
+      "tree": [
+        {
+          "path": "media/Films/kt3.txt",
+          "text": "kept in Films on t3"
+        },
+        {
+          "path": "media/On3/k.txt",
+          "text": "kept in On3"
+        },
+        {
+          "path": "media/A/g.mkv",
+          "text": "the film g"
+        },
+        {
+          "path": "media/F/k.mkv",
+          "text": "the film number k"
+        },
+        {
+          "path": "media/A/k.mkv",
+          "text": "the film number a"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 1\n[placement]\ncolocate = \"folder\"\n[[rule]]\nlabel = \"single\"\npath = \"On*/**\"\nreplicas = 0\n[deletes]\ndirect = \"restore\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "serve",
+      "at": "pool",
+      "args": [
+        "mount"
+      ]
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "A",
+      "to": "C"
+    },
+    {
+      "do": "write",
+      "at": "pool",
+      "path": "On1/new.save",
+      "text": "saved through the view on t1"
+    },
+    {
+      "do": "rename",
+      "at": "pool",
+      "path": "On1/new.save",
+      "to": "C/g.mkv"
+    },
+    {
+      "do": "mkdir",
+      "disk": "t2",
+      "path": "media/A"
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/C/g.mkv",
+      "to": "media/A/g.mkv"
+    },
+    {
+      "do": "unserve",
+      "at": "pool"
+    },
+    {
+      "do": "unmount",
+      "disk": "t3"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "fail",
+        "t3",
+        "--yes"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "disk",
+        "remove",
+        "t3",
+        "--yes"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.size, c.state FROM files f JOIN copies c ON c.file_id = f.id JOIN disks d ON d.id = c.disk_id WHERE d.state != 'retired' AND CAST(f.lpath AS TEXT) LIKE '%/g.mkv' ORDER BY 1, 2",
+      "rows": [
+        [
+          "A/g.mkv",
+          "t1",
+          10,
+          "ok"
+        ],
+        [
+          "A/g.mkv",
+          "t2",
+          10,
+          "ok"
+        ],
+        [
+          "C/g.mkv",
+          "t1",
+          28,
+          "ok"
+        ],
+        [
+          "C/g.mkv",
+          "t2",
+          28,
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM files WHERE state = 'conflict'",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM view_ops WHERE taken_ns IS NULL",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}
