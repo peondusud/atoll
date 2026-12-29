@@ -3001,6 +3001,13 @@ func (p *pass) goneUndecided(ctx context.Context) (map[int64]bool, error) {
 		if w.State != catalog.OpDone || w.Folder || w.Kind != catalog.ViewUnlink && w.Kind != catalog.ViewReplace || p.replacements[w.ID].lost {
 			continue
 		}
+		if p.replacements[w.ID].onward {
+			out[w.ID] = true
+			_, along := p.broughtBy(i, w.Path, w.Disk)
+			for _, id := range along {
+				out[id] = true
+			}
+		}
 		disks := append(slices.Collect(maps.Keys(p.replacedLost[w.ID])), w.Disk, w.TrashDisk())
 		slices.Sort(disks)
 		for _, disk := range slices.Compact(disks) {

@@ -402,3 +402,4 @@
 216. 2026-12-29, flaw 255 of `conformance/models/README.md`, a regression of `v0.1.3`: before, that film counted as a version of the one it had replaced, and the save ended at the name before its last rename once a disk was back
 217. 2026-12-29, flaw 256 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film took its old name back for good, the film before having only still to follow
 218. 2026-12-29, flaw 257 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film replaced came back once the disk of the replacement was lost
+219. 2026-12-29, flaw 259 of `conformance/models/README.md`: before, the film the save had replaced kept that name, and the film saved ended in `conflict` with the one given its old name.

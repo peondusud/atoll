@@ -21,8 +21,9 @@ type replacement struct {
 	deleted bool
 	// holds says that a file the catalog holds took the name there, on the disk whose copy went to the trash, and is there
 	// still: what a walk of that disk would read as an overwriting move.
-	holds bool
-	of    int64
+	holds  bool
+	of     int64
+	onward bool
 }
 
 func (r replacement) leaves(file int64) bool {
@@ -71,8 +72,17 @@ func replacementsOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, take
 			if err != nil {
 				return nil, err
 			}
-			if film != nil && film.Path == v.Path2 && film.ID != v.Presented.Int64 && heldBeside(film, "", takenOut) {
-				left.lost, left.of = false, v.Presented.Int64
+			if film != nil && film.ID != v.Presented.Int64 && heldBeside(film, "", takenOut) {
+				named := film.Path == v.Path2
+				if !named && settled(v.Disk) && stillThere(open, film, takenOut) {
+					if named, err = nameRetaken(ctx, db, open[:i+1], open, v.FileKey, film.Path, takenOut); err != nil {
+						return nil, err
+					}
+					left.onward = named
+				}
+				if named {
+					left.lost, left.of = false, v.Presented.Int64
+				}
 			}
 		}
 		out[v.ID] = left
@@ -146,6 +156,27 @@ func replacedByAnother(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v
 		}
 		if to, ok := carriedBy(w, place, ""); ok {
 			place = to
+		}
+	}
+	return false, nil
+}
+
+func stillThere(open []catalog.ViewOp, film *catalog.FileRow, takenOut func(disk string) bool) bool {
+	return slices.ContainsFunc(film.Copies, func(c catalog.CopyRow) bool {
+		return !takenOut(c.Disk) && c.State != string(solver.CopyPending) && c.FileKey.Valid && !slices.ContainsFunc(open, func(w catalog.ViewOp) bool {
+			return w.State == catalog.OpDone && w.TrashDisk() == c.Disk && sentToTrash(&w) == c.FileKey.String
+		})
+	})
+}
+
+func nameRetaken(ctx context.Context, db *sql.DB, until, open []catalog.ViewOp, fileKey, name string, takenOut func(disk string) bool) (bool, error) {
+	for i := range until {
+		u := &until[i]
+		if u.State != catalog.OpDone || u.FileKey != fileKey || u.Path != name || u.Kind != catalog.ViewRename && u.Kind != catalog.ViewReplace {
+			continue
+		}
+		if taken, err := retakenSince(ctx, db, open, u, takenOut); err != nil || taken {
+			return taken, err
 		}
 	}
 	return false, nil

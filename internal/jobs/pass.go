@@ -1919,7 +1919,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			}
 			// A holder with no copy on a disk where a copy moved to its name, or one behind there, may give way to it, and
 			// comes along, once in a pass (solver.Decide's rivals; flaw 99).
-			gives := !p.pulled[holder.ID] && !p.done[holder.ID] && givesWayTo(holder, p, queue[i], t)
+			gives := !p.pulled[holder.ID] && !p.done[holder.ID] && (givesWayTo(holder, p, queue[i], t) || p.movedOnALostDisk(queue[i], t))
 			if !p.pulled[holder.ID] && !p.done[holder.ID] {
 				if err := p.markOnward(ctx, holder); err != nil {
 					return err
@@ -2022,6 +2022,13 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		return fmt.Errorf("%w", err)
 	}
 	return p.applyDecisions(ctx, decisions, rows)
+}
+
+func (p *pass) movedOnALostDisk(f *catalog.FileRow, name string) bool {
+	return p.isLost(f) && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		s := p.verdictOf(f, &c)
+		return s.Verdict == solver.VerdictMoved && s.Target == name
+	})
 }
 
 // givesWayTo says that a file holding a name has, on a disk where a copy of another file moved to that name, no copy, a
