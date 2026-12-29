@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -1759,7 +1758,15 @@ func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known m
 			film = film || f != nil || len(placed) > 0
 		}
 		if !film {
-			saved[k] = cmp.Or(presentedSince(open, v), v.Presented.Int64)
+			if saved[k] = presentedSince(open, v); saved[k] == 0 {
+				made, err := catalog.CreatedThroughView(ctx, db, v)
+				if err != nil {
+					return nil, fmt.Errorf("catalog: %w", err)
+				}
+				if made {
+					saved[k] = v.Presented.Int64
+				}
+			}
 			if saved[k] == 0 && v.Kind == catalog.ViewReplace {
 				saved[k] = noFile
 			}

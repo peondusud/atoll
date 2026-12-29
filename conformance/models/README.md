@@ -1626,7 +1626,7 @@ Three regressions of pull request #53, in `v0.1.3` alone, in Atoll's own view, f
 
 `internal/jobs/viewnamegone_test.go`; `view-film-renamed-over-another-and-back-then-saved-disk-back.json`, `view-film-renamed-over-a-save-at-a-name-left-disk-lost.json` and `view-film-replaced-twice-folder-renamed-before-disk-lost.json`, each of which ends wrong without its fix.
 
-Left, found by hand beside the first: the film renamed over the other and back is deleted through the view rather than saved, then a new file is saved at the other's name: it ends at the name of the film deleted. Nothing in the journal tells that film from a version of the other.
+One more, found by hand beside the first, was left then and is flaw 268.
 
 The models that cite specs.md §21.2 are confirmed unchanged: each of these asks for three disks, or for two files at each of two names, more than their instances hold.
 
@@ -1712,6 +1712,12 @@ Gaps in the remedies of flaws 132 and 145, and in a rule already written, correc
 Five orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`; `view-film-saved-renamed-over-another-name-saved-disk-lost.json`, `view-film-renamed-twice-disk-away-name-saved-disk-lost.json` and `view-folder-renamed-film-saved-renamed-over-another-name-saved-disk-lost.json`; the vector above. 576 variants, 162 of them played, end right. Three sequences of that list are left, all of observation 53's needless conflict.
 
 The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on, and none of its instances journals more than four operations of the view, where flaw 264 asks for eight; `Folders.tla` has a file follow its folder only where a disk holds a copy of it, as the code does now.
+
+### Flaw 268, 2026-12-29: a new file at the name of a film deleted, once the disk of the film replaced is back, fixed
+
+A neighbour of flaw 255, found by hand, in Atoll's own view. Film `g` is on t2 alone, `h` on t1 and t3, in A. Through the view, A is renamed B, `B/h` over `B/g` and back to `B/h`, then `B/h` is deleted, and a new file is saved at `B/g`, on t3. t2 goes away before a pass, for two passes, and comes back. The new file ended at `B/h`, the name of the film deleted. Nothing was lost.
+
+Once the pass had taken `h`'s deletion in, no row held its inode, and the rename back was taken for one of `g`, whose folder's rename the pass took in with t2 back: `B/g` followed it. The journal does tell `h` from a save of `g`: a save's file was made through the view, by a `create` the journal holds before, taken in or not, and `h` was not. What the view moved over a film, with no such `create` and no file of the catalog, is now a file of its own (`savedKeysOf`, `internal/jobs/viewops.go`; `CreatedThroughView`, `internal/catalog/viewops.go`), as flaw 267 makes a save that replaced none. A first form read the operations not taken in alone, and took a save whose `create` a pass had taken in for a file of its own: eleven tests and five scenarios said so. Corrected without asking, a gap in flaw 159's rule, "by the inode" (`CONFIRM.md`). `TestANewFileKeepsItsNameOnceTheFilmReplacedThereIsBack` (`internal/jobs/viewnamegone_test.go`), and `view-film-renamed-over-another-and-back-deleted-name-saved-disk-back.json`. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view.
 
 ### Flaw 267, 2026-12-29 (observation 53): a film loses the name it was given once the disk of its save is lost, its old name saved twice, fixed
 
