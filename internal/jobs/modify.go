@@ -1003,6 +1003,9 @@ func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *so
 	for _, disk := range d.Changed {
 		m.Changed = append(m.Changed, changedCopy(disk, looks[disk], replacedOn(in, disk)))
 	}
+	for _, disk := range d.Touched {
+		m.Touched = append(m.Touched, changedCopy(disk, looks[disk], false))
+	}
 	if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}

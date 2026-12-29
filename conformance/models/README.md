@@ -1587,6 +1587,24 @@ In `v0.1.2` too, 54 of 72 variants. Through the view, `g` is saved on t3 and ren
 
 In `v0.1.2` too. `h` is deleted through the view on t2, `g` renamed `x` on t1, saved there and given `h`'s old name; after a pass, `g` is renamed over `k`, and t1 goes away for two passes, then is taken out of the pool. With `deletes.direct = "restore"`, `h` is kept, its deletion undone, and `g` waits for its name: four operations stay open for a day, and each whole pass says so again. Nothing is lost.
 
+### Flaw 253, 2026-12-29: a film copied over another with its dates through mergerfs is a conflict, fixed
+
+Found by a player of what a user does through mergerfs alone, renames, deletions, saves, writes in place and folders renamed, each made on every disk as mergerfs makes it, with a disk unplugged or lost, or a pass under way: about 10,000 sequences on this code, 1,200 of them on `v0.1.2` too. In every version. It needs no disk away, nor Atoll's own view.
+
+`cp -p` over a film writes into it, then sets its times. mergerfs gives the content to the first copy alone and the times to every copy, measured with mergerfs 2.40.2 (`utimens` follows `category.action`, `epall`), as for `rsync --inplace`, a Samba client that writes over a file, or a `chmod` after a write. The pass found every copy changed, of two contents, and made the film a `conflict`: nothing was lost, but its new version stayed in one copy until its user resolved it, each time. `specs.md` §15.4 said both that a copy has changed when its content is not the file's, and that several changed copies of two sizes are a conflict.
+
+A copy the look finds changed that is the same file still, of the file's size, is read first beside a changed copy of another content: with the file's hash, it was only touched. It holds the version before, goes `stale` with its row as the look found it, and is refreshed from the copy that was written. Of a file with no hash, nothing says so: a conflict, as before. Corrected without asking (line 438). `modification.json`, `TestModifyNeverOverwritesTheSame`, `TestAFilmCopiedOverWithItsDatesThroughMergerfsIsAModification`, `daemon-modify-written-beside-touched.json`, and on the real mergerfs `TestAFilmCopiedOverAnotherThroughMergerfsReachesBothDisks`. `Replication.tla` and `Adoption.tla`, where a user touches one copy and writes into another, set such a copy apart as the code does; the other models that cite §15.2 or §15.4 are confirmed unchanged: none has a user change the metadata alone of a copy.
+
+Played again with it, the sequences where a write is followed by its times end wrong 2 times in 100 instead of 14, none of them without a disk unplugged, lost, or a pass under way. What is left is observation 58.
+
+### Observation 58, 2026-12-29: through mergerfs, a needless conflict or a deleted film that comes back once a disk returns, to look at
+
+In every version. The player above ends wrong in about 1 sequence in 100 where the passes had ended before the disk went, and in 3 in 100 where they had not, each sequence drawn to be hard. No content was lost, and the passes always came to rest. Three shapes:
+
+- A film saved anew while a disk that holds it is unplugged, where the new file lands on a disk that had no copy of it: a `conflict` with the old copy when the disk returns. Landed on a disk that had one, or with the disk there, it is a modification.
+- A film renamed, then deleted, while the disk of its user's own copy is unplugged, or renamed onto another film's name and away again: that copy comes back at the film's name when the disk returns, and is made again on the others, as a copy its user made that no read verified since is kept (§15.12).
+- Several of these within one pass.
+
 ### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
 
 Found by the random test of the passes, on the next pull request alone. A film is renamed through the view over another, then saved there on t2, and the save replicated; t2 is taken out for good. The replicas went to the trash. The test's clock runs ahead of the kernel's, which dates the copies: a replica made after the save read as changed before it, so as what the save had sent to the trash. On the kernel's clock, the same acts end right, in every variant played.

@@ -908,7 +908,13 @@ ModifyFile ==
     /\ pc.ph = "modify" /\ pc.f <= NFiles
     /\ LET f == pc.f
            C == Changed(f)
-           vs == {objs[look[f][d].obj].ver : d \in C}
+           \* The changed copies that are the same file still, with the file's content: their metadata alone moved, and
+           \* beside another content they hold the version before, as a copy that did not change does (solver.Modify,
+           \* setTouchedApart; flaw 253 of README.md). W is what was written.
+           touched == {d \in C : /\ look[f][d].obj = crow[f][d].obj /\ crow[f][d].st # "stale"
+                                 /\ objs[look[f][d].obj].ver = cfile[f].ver}
+           W == IF touched = C THEN C ELSE C \ touched
+           vs == {objs[look[f][d].obj].ver : d \in W}
            v == CHOOSE x \in vs : TRUE
            \* Copies set aside, each one a disk added may have brought: whatever changed them, a chmod, a rewrite or
            \* another file in their place, of another content than the file's they are a conflict, of whatever size,
@@ -917,7 +923,7 @@ ModifyFile ==
            \* README.md, Scan and adoption). The file made again while its deletion waits, whose row records no
            \* object, is its user's own doing, and a modification as it was (made-again-replaces); the model has no
            \* restore, whose copy to another disk is the other one a write into which stays an edit.
-           asideAll == \A d \in C : Aside(f, d) /\ crow[f][d].obj # 0
+           asideAll == \A d \in W : Aside(f, d) /\ crow[f][d].obj # 0
            conflict == \/ \E d \in C : crow[f][d].st = "stale"
                        \/ Cardinality(vs) > 1
                        \/ vs # {cfile[f].ver} /\ asideAll
@@ -949,16 +955,16 @@ ModifyFile ==
                   \* start, RepriseTidy). A pending copy without a job goes.
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
-                         IF d \in C THEN [taken(d) EXCEPT !.by = "user"]
-                         ELSE IF HoldsFile(f, d) THEN [crow[f][d] EXCEPT !.st = "stale", !.verified = FALSE]
+                         IF d \in W THEN [taken(d) EXCEPT !.by = "user"]
+                         ELSE IF HoldsFile(f, d) THEN [(IF d \in C THEN Taken(f, d) ELSE crow[f][d]) EXCEPT !.st = "stale", !.verified = FALSE]
                          ELSE IF crow[f][d].st = "pending" /\ ~rjob[f][d].on THEN NoRow
                          ELSE crow[f][d]]]
                   /\ rjob' = [rjob EXCEPT ![f] = [d \in Disks |->
                          IF crow[f][d].st = "pending" /\ rjob[f][d].on
-                         THEN [NoRJob EXCEPT !.on = TRUE, !.src = Min(C), !.ref = rjob[f][d].ref]
+                         THEN [NoRJob EXCEPT !.on = TRUE, !.src = Min(W), !.ref = rjob[f][d].ref]
                          ELSE NoRJob]]
                   /\ tjob' = [tjob EXCEPT ![f] = [d \in Disks |->
-                         IF HoldsFile(f, d) /\ d \notin C THEN [on |-> TRUE, src |-> Min(C), reason |-> "overwritten"]
+                         IF HoldsFile(f, d) /\ d \notin W THEN [on |-> TRUE, src |-> Min(W), reason |-> "overwritten"]
                          ELSE NoTJob]]
                   /\ tick' = tick + 1
     /\ pc' = [ph |-> "modify", f |-> pc.f + 1]

@@ -31,6 +31,7 @@
 25. The maintainer, 2026-12-21, "the old one comes back" and "the old one stays", flaws 153 and 154 of `conformance/models/README.md`
 26. Before, an older version of the file's size that a disk added brought went to the trash, `overwritten`, with nothing said of it
 27. Before, the stale copy stayed at its name, which Atoll's own view never presents, for good, or went to the trash for a refresh nothing could make
+28. 2026-12-29, flaw 253 of `conformance/models/README.md`: before, a film copied over another with its dates through mergerfs, or by a Samba client, was a `conflict` each time, its new version in one copy until its user resolved it
 
 ## §15.10 `atoll scan`
 

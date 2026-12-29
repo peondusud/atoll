@@ -77,12 +77,14 @@ const (
 
 // ModDecision is what a modification decides, each list by position. Read lists what to read before asking again;
 // Gone lists the copies replaced by what is no regular file, which leave their disk's catalog with it (flaw 166);
+// Touched lists the changed copies whose metadata alone moved, in Stale too;
 // Reference is the copy read to compare with, where the file had no hash; Hash is what the file's hash becomes, nil
 // when nothing says.
 type ModDecision struct {
 	Kind      ModKind
 	Read      []string
 	Changed   []string
+	Touched   []string
 	Stale     []string
 	Gone      []string
 	Reference string
@@ -103,16 +105,48 @@ func Modify(in *ModInput) (ModDecision, error) {
 	// A version that came before was changed; a copy no user changed holds what nothing says is the file's, as a
 	// power cut that left it empty or short, or a disk put back from an older image; a changed copy cannot be read, on
 	// a disk that confirms, so that nothing can hash it, and it is not corrupt either, as its times moved (specs.md
-	// §15.4, §16; the maintainer, 2026-12-10); or the changed copies differ. A stale copy the view replaced held no
+	// §15.4, §16; the maintainer, 2026-12-10). A stale copy the view replaced held no
 	// version its user changed: the view never presents a stale copy, and its replacement replaced the one it did (flaw
 	// 144, "the last counts").
 	if slices.ContainsFunc(changed, func(c *ModCopy) bool {
 		return c.State == CopyStale && !c.ViewReplaced || c.CtimeNotLater || c.Unreadable
-	}) ||
-		slices.ContainsFunc(changed, func(c *ModCopy) bool { return c.Size != changed[0].Size }) {
+	}) {
 		d.Kind = ModConflict
 		return d, nil
 	}
+	written, touched, kind := setTouchedApart(in, copies, changed)
+	switch kind {
+	case ModConflict:
+		d.Kind = ModConflict
+		return d, nil
+	case ModRead:
+		return ModDecision{Kind: ModRead, Read: disksOf(written)}, nil
+	case ModWait:
+		return ModDecision{Kind: ModWait}, nil
+	case ModNone, ModModified, ModMetadata:
+	}
+	if len(touched) > 0 {
+		decided, err := modifyWritten(in, &g, written, touched)
+		if decided.Kind == ModConflict || decided.Kind == ModMetadata {
+			decided.Changed, decided.Touched = d.Changed, nil
+		}
+		return decided, err
+	}
+	return decideChanged(in, &d, copies, changed, others)
+}
+
+func modifyWritten(in *ModInput, g *gated, written, touched []*ModCopy) (ModDecision, error) {
+	var others []*ModCopy
+	for _, c := range g.copies {
+		if !c.Other && !slices.Contains(written, c) {
+			others = append(others, c)
+		}
+	}
+	return decideChanged(in, &ModDecision{Changed: disksOf(written), Touched: disksOf(touched), Gone: disksOf(g.gone)}, g.copies, written, others)
+}
+
+func decideChanged(in *ModInput, dec *ModDecision, copies, changed, others []*ModCopy) (ModDecision, error) {
+	d := *dec
 	// A copy set aside was never read, so nothing says that it held the file's version before its change (specs.md
 	// §7): an older version a disk added brought, touched or written into, holds another content than the file's, which
 	// no change of it makes the file's. Where each changed copy is one, what would be a modification is a conflict, every
@@ -183,6 +217,50 @@ func Modify(in *ModInput) (ModDecision, error) {
 		return d, nil
 	}
 	return modified(in, d, others, content), nil
+}
+
+func setTouchedApart(in *ModInput, copies, changed []*ModCopy) (written, touched []*ModCopy, kind ModKind) {
+	var may []*ModCopy
+	if in.Hash != nil && len(changed) > 1 {
+		for _, c := range changed {
+			if c.Size == in.Size && c.Verdict == VerdictEdited && c.State != CopyStale {
+				may = append(may, c)
+			}
+		}
+	}
+	for _, c := range changed {
+		if !slices.Contains(may, c) {
+			written = append(written, c)
+		}
+	}
+	if severalSizes(written) || len(may) == 0 && severalSizes(changed) {
+		return nil, nil, ModConflict
+	}
+	if read := toRead(copies, may, nil); len(read) > 0 {
+		if slices.ContainsFunc(read, func(c *ModCopy) bool { return !c.Readable }) {
+			return nil, nil, ModWait
+		}
+		return read, nil, ModRead
+	}
+	written = nil
+	for _, c := range changed {
+		if slices.Contains(may, c) && bytes.Equal(c.Hash, in.Hash) {
+			touched = append(touched, c)
+		} else {
+			written = append(written, c)
+		}
+	}
+	if len(written) == 0 {
+		return changed, nil, ModNone
+	}
+	if severalSizes(written) {
+		return nil, nil, ModConflict
+	}
+	return written, touched, ModNone
+}
+
+func severalSizes(list []*ModCopy) bool {
+	return slices.ContainsFunc(list, func(c *ModCopy) bool { return c.Size != list[0].Size })
 }
 
 // modified gives the decision of a change that is a modification, of which content is the hash, nil when nothing was

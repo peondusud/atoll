@@ -119,6 +119,7 @@ func (p *pass) guardModification(ctx context.Context, d *solver.ModDecision, cti
 	switch {
 	case g.read.Rejected(ctimeNS), p.answers(g, ctimeNS) && g.read.Answer == catalog.EventModifyGuardReject:
 		d.Kind, d.Stale, d.Hash = solver.ModConflict, nil, nil
+		d.Changed, d.Touched = append(d.Changed, d.Touched...), nil
 		return true, false, nil
 	case p.answers(g, ctimeNS):
 		return true, true, nil
