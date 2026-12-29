@@ -91,6 +91,7 @@ type propVector struct {
 			CreatedBy *string      `json:"created_by"`
 			FirstSeen *int64       `json:"first_seen"`
 			Verified  *bool        `json:"verified"`
+			Moved     bool         `json:"moved_since_verified"`
 			OldPath   *string      `json:"old_path"`
 			GuardHeld bool         `json:"guard_held"`
 			Size      int64        `json:"size"`
@@ -144,7 +145,7 @@ func propInputOf(t *testing.T, i int, v *propVector) *PropInput {
 			}
 			file.Copies = append(file.Copies, PropCopy{
 				Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Target: c.Target, Due: *c.Due, GoneNS: c.GoneNS,
-				CreatedBy: *c.CreatedBy, FirstSeenNS: *c.FirstSeen, Verified: *c.Verified, OldPath: c.OldPath, GuardHeld: c.GuardHeld, Size: c.Size,
+				CreatedBy: *c.CreatedBy, FirstSeenNS: *c.FirstSeen, Verified: *c.Verified, MovedSinceVerified: c.Moved, OldPath: c.OldPath, GuardHeld: c.GuardHeld, Size: c.Size,
 				ThroughView: c.Through, ViewGoneNS: c.ViewGone, ViewGoneOp: c.ViewOp, ViewGoneThere: c.ViewThere, Overwritten: c.Overwrite, Unreplaced: c.Unreplace, Left: c.Left, ViewMoved: c.ViewMoved, PastView: c.PastView, Stale: c.Stale, Aside: c.Aside, DiskLost: c.DiskLost,
 			})
 		}
@@ -244,6 +245,7 @@ func TestDecideNeverSendsAwayWhatMayBeTheFile(t *testing.T) {
 				Disk: fmt.Sprintf("d%d", p), Position: p, Verdict: verdicts[next(len(verdicts))], Due: next(5) != 0,
 				CreatedBy: by, FirstSeenNS: int64(next(3)), Verified: next(3) != 0, GoneNS: int64(next(3)), GuardHeld: next(6) == 0, Size: int64(next(2)),
 			}
+			c.MovedSinceVerified = !c.Verified && next(2) == 0
 			if c.Verdict == VerdictMoved {
 				c.Target = []string{"q", "r"}[next(2)]
 			}
@@ -304,7 +306,7 @@ func checkSent(t *testing.T, f *PropFile, d *PropDecision, direct string) {
 		if c.Verdict != VerdictThere && c.Verdict != VerdictUnknown {
 			t.Fatalf("%+v: %+v: %+v goes", f, d, *c)
 		}
-		if c.CreatedBy == CreatedByUser && (!c.Verified || c.FirstSeenNS > earliest) {
+		if c.CreatedBy == CreatedByUser && (!c.Verified && !c.MovedSinceVerified || c.FirstSeenNS > earliest) {
 			t.Fatalf("%+v: %+v: %+v may be where the file went", f, d, *c)
 		}
 	}

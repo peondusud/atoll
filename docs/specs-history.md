@@ -184,6 +184,7 @@
 106. 2026-12-29, flaw 254 of `conformance/models/README.md`, in `v0.1.3` alone: before, another file was renamed to that path in the same pass, which failed, and every pass after it.
 107. 2026-12-29, flaw 260 of `conformance/models/README.md`, in `v0.1.2` too: before, that copy was a file of its own at the old name, beside the film renamed.
 108. 2026-12-29, flaw 266 of `conformance/models/README.md`, in `v0.1.3` too: before, such a file followed its folder, its last row going: it held its new name with no copy, for good.
+109. The maintainer, 2026-12-29, "the deletion stands", observation 58 of `conformance/models/README.md`, in every version: before, a film renamed, then deleted while the disk of its user's own copy was unplugged, came back with that disk, and was made again on the others.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

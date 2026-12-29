@@ -26,6 +26,7 @@ func TestAFileInConflictKeepsItsCopyBehindFromAnotherAtItsName(t *testing.T) {
 				b.rename("t1", old, now)
 				b.rename("t2", third, old)
 				b.passesLater(3)
+				b.neverVerified()
 				b.rename("t2", old, now)
 				b.passesLater(3)
 				if n := b.count("SELECT count(*) FROM files WHERE state = 'conflict'"); n != 1 {

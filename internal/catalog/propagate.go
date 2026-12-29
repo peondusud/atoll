@@ -453,7 +453,7 @@ func applyFile(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange) erro
 			return fmt.Errorf("chunks: %w", err)
 		}
 		// What they were verified against is gone, and no later hash says anything of them (specs.md §15.5).
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL WHERE file_id = ?", c.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ?", c.ID); err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}
 	}
@@ -593,6 +593,7 @@ func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) erro
 		UPDATE copies SET old_lpath = ?7, old_lpath_key = ?8, gone_ns = NULL, gone_kind = NULL, nlink = ?1,
 			ctime_ns = CASE WHEN ?2 IS NULL THEN ctime_ns ELSE ?2 END,
 			verified_ns = CASE WHEN ?3 THEN NULL ELSE verified_ns END,
+			moved_ctime_ns = CASE WHEN ?2 IS NULL THEN moved_ctime_ns WHEN (?3 AND verified_ns IS NOT NULL) OR moved_ctime_ns = ctime_ns THEN ?2 END,
 			created_by = CASE WHEN ?4 THEN 'user' ELSE created_by END
 		WHERE file_id = ?5 AND disk_id = ?6`,
 		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk, behind, behindKey)
@@ -652,6 +653,7 @@ func applyOwn(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *Ow
 	for _, disk := range o.Disks {
 		// With no hash to its file, it has nothing it was verified against.
 		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			moved_ctime_ns = CASE WHEN ?2 THEN moved_ctime_ns ELSE NULL END,
 			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, o.WithHash, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
@@ -687,6 +689,7 @@ func joinRival(ctx context.Context, tx *sql.Tx, nowNS int64, c *FileChange, o *O
 			return fmt.Errorf("pending copy: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE copies SET file_id = ?1, verified_ns = CASE WHEN ?2 THEN verified_ns ELSE NULL END,
+			moved_ctime_ns = CASE WHEN ?2 THEN moved_ctime_ns ELSE NULL END,
 			verify_began_ns = CASE WHEN ?2 THEN verify_began_ns ELSE NULL END WHERE file_id = ?3 AND disk_id = ?4`, id, same, c.ID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
@@ -1032,8 +1035,9 @@ func DisksBelow(ctx context.Context, db rowsQuerier, folder, except string) ([]s
 // CatchUp says that a copy reached its file's path by itself: only the row follows.
 func CatchUp(ctx context.Context, db *sql.DB, disk string, fileID int64, done *RenameDone) error {
 	_, err := db.ExecContext(ctx, `
-		UPDATE copies SET old_lpath = NULL, old_lpath_key = NULL, gone_ns = NULL, gone_kind = NULL, nlink = ?, ctime_ns = COALESCE(?, ctime_ns), verified_ns = NULL
-		WHERE file_id = ? AND disk_id = ?`, done.Nlink, done.Ctime, fileID, disk)
+		UPDATE copies SET old_lpath = NULL, old_lpath_key = NULL, gone_ns = NULL, gone_kind = NULL, nlink = ?1, ctime_ns = COALESCE(?2, ctime_ns), verified_ns = NULL,
+			moved_ctime_ns = CASE WHEN ?2 IS NULL THEN moved_ctime_ns WHEN verified_ns IS NOT NULL OR moved_ctime_ns = ctime_ns THEN ?2 END
+		WHERE file_id = ?3 AND disk_id = ?4`, done.Nlink, done.Ctime, fileID, disk)
 	if err != nil {
 		return fmt.Errorf("copy: %w", err)
 	}
@@ -1566,7 +1570,8 @@ func renameRow(ctx context.Context, tx *sql.Tx, disk, place, target, fileKey str
 	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE copies SET old_lpath = ?1, old_lpath_key = ?2, gone_ns = NULL, gone_kind = NULL,
-			nlink = ?3, ctime_ns = COALESCE(?4, ctime_ns), verified_ns = CASE WHEN ?5 THEN NULL ELSE verified_ns END
+			nlink = ?3, ctime_ns = COALESCE(?4, ctime_ns), verified_ns = CASE WHEN ?5 THEN NULL ELSE verified_ns END,
+			moved_ctime_ns = CASE WHEN ?5 THEN NULL WHEN ?4 IS NULL THEN moved_ctime_ns WHEN moved_ctime_ns = ctime_ns THEN ?4 END
 		WHERE file_id = ?6 AND disk_id = ?7`,
 		old, key, done.Nlink, done.Ctime, done.Unverify, fileID, disk)
 	if err != nil {

@@ -929,8 +929,13 @@ type CopyRow struct {
 	GoneKind sql.NullString
 	// Mode is NULL for a row recorded before modes were, and UID and GID for one recorded before owners were (specs.md
 	// §9).
-	Mode     sql.NullInt64
-	UID, GID sql.NullInt64
+	Mode         sql.NullInt64
+	UID, GID     sql.NullInt64
+	MovedCtimeNS sql.NullInt64
+}
+
+func (c *CopyRow) MovedSinceVerified() bool {
+	return !c.VerifiedNS.Valid && c.MovedCtimeNS.Valid && c.MovedCtimeNS == c.CtimeNS
 }
 
 // Place says where a copy of a file sits.
@@ -1010,7 +1015,7 @@ func (r *FileReader) NextUnhashed(ctx context.Context) ([]FileRow, error) {
 // fileColumns are what readFiles scans.
 const fileColumns = `f.id, f.lpath, f.size, f.mtime_ns, f.blake3, f.replicas_target, f.rule, f.mode, f.state, f.original_disk, f.first_seen_ns, f.conflict_held,
 	c.disk_id, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.created_by, c.first_seen_ns, c.verified_ns, c.state, c.file_key,
-	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns, c.looked_ns, coalesce(c.restored, 0)`
+	c.nlink, c.old_lpath, c.gone_ns, c.gone_kind, c.mode, c.uid, c.gid, c.verify_began_ns, c.looked_ns, coalesce(c.restored, 0), c.moved_ctime_ns`
 
 func (r *FileReader) page(ctx context.Context, files string) ([]FileRow, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+fileColumns+" FROM ("+files+") f LEFT JOIN copies c ON c.file_id = f.id ORDER BY f.lpath, c.disk_id", r.after, filePageSize)
@@ -1053,7 +1058,7 @@ func (r *FileReader) readFiles(rows *sql.Rows, room int) ([]FileRow, error) {
 		f, c = FileRow{}, CopyRow{}
 		err := rows.Scan(&f.ID, &p, &f.Size, &f.MtimeNS, &f.Hash, &f.ReplicasTarget, &rule, &mode, &state, &original, &f.FirstSeenNS, &f.ConflictHeld,
 			&disk, &c.Size, &c.MtimeNS, &c.CtimeNS, &c.BtimeNS, &createdBy, &firstSeen, &c.VerifiedNS, &copyState, &c.FileKey,
-			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS, &c.LookedNS, &c.Restored)
+			&c.Nlink, &old, &c.GoneNS, &c.GoneKind, &c.Mode, &c.UID, &c.GID, &c.VerifyBeganNS, &c.LookedNS, &c.Restored, &c.MovedCtimeNS)
 		if err != nil {
 			return nil, fmt.Errorf("files: %w", err)
 		}
@@ -1335,7 +1340,7 @@ func writeHashes(ctx context.Context, tx *sql.Tx, nowNS int64, w *HashWrite) err
 		}
 	}
 	for _, disk := range w.Unverified {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ?", w.FileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ?", w.FileID, disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", disk, err)
 		}
 	}
@@ -1525,7 +1530,7 @@ func RecordSaved(ctx context.Context, db *sql.DB, disk string, copies []SavedCop
 				SELECT id, ?2, size, 'user', ?3, 'ok' FROM files WHERE id = ?1 AND state NOT IN ('conflict', 'corrupt')
 				ON CONFLICT(file_id, disk_id) DO UPDATE SET file_key = NULL, created_by = excluded.created_by,
 					first_seen_ns = excluded.first_seen_ns, state = excluded.state, nlink = NULL, size = excluded.size, mtime_ns = NULL,
-					ctime_ns = NULL, btime_ns = NULL, verified_ns = NULL, verify_began_ns = NULL, looked_ns = NULL, gone_ns = NULL,
+					ctime_ns = NULL, btime_ns = NULL, verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL, looked_ns = NULL, gone_ns = NULL,
 					gone_kind = NULL, mode = NULL, uid = NULL, gid = NULL
 				WHERE copies.state IN ('stale', 'pending') AND copies.old_lpath IS NULL`, c.FileID, disk, c.AtNS)
 			if err != nil {

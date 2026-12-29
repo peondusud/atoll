@@ -79,3 +79,5 @@ The lines go on from 442: entries of `DONE.md` name the lines that were here bef
 - **451.** **[data]** Flaw 265: as 449, in a folder renamed before, passes having run with the disk away.
 
 - **452.** Flaw 266: a file with no copy left leaves the catalog though its folder was renamed, as specs.md §15.12 says; a conformance vector that said the contrary is corrected.
+
+- **453.** **[data]** Observation 58's second shape, a detail of the maintainer's remedy, "the deletion stands": a copy that Atoll was renaming itself when it was stopped, by a power cut say, is left where it is by the next deletion, and its file kept, as before, for that copy may hold an edit no pass saw. The alternative was to send it to the trash for `retention`, as one its user renamed. A copy renamed before migration `0040` counts so once it is read again.

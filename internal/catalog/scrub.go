@@ -205,7 +205,7 @@ func MarkCopyCorrupt(ctx context.Context, db *sql.DB, fileID int64, disk, path s
 		if err := insertEvent(ctx, tx, nowNS, "warning", EventCorrupt, data); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'corrupt', verified_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'corrupt', verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, disk); err != nil {
 			return fmt.Errorf("copy of %d on %q: %w", fileID, disk, err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE files SET state = 'corrupt', conflict_held = (conflict_held OR state = 'conflict'), updated_ns = ?
