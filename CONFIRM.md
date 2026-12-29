@@ -63,3 +63,5 @@ The lines go on from 433: entries of `DONE.md` name the lines that were here bef
 - **435.** **Flaw 251, a gap in flaw 236's rules, corrected without asking.** Acts made one after the other on a disk lost since, the last of which gives a film the name another had, are taken in at once instead of a day later. No file was wrong.
 
 - **436.** **[data]** **Flaw 252, a gap in "the last replaces", corrected without asking.** A film saved through the view on one disk, renamed, then saved on another: once the first disk is lost, the last save is the film's version, and the older version left behind goes to the trash. Before, the older version came back, and Atoll's view hid the last save.
+
+- **437.** **A rule of a disk lost made stricter, without asking.** A copy the catalog first saw after an act of the view is never taken for what that act sent to the trash, even when the clock dates its last change before that act. Only the random test's own clock, ahead of the kernel's, showed it (seed 1620774): the replicas of a saved film went to the trash once the disk of these acts was lost. On the real clock, the same acts end right.

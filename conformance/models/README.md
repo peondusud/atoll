@@ -1587,6 +1587,12 @@ In `v0.1.2` too, 54 of 72 variants. Through the view, `g` is saved on t3 and ren
 
 In `v0.1.2` too. `h` is deleted through the view on t2, `g` renamed `x` on t1, saved there and given `h`'s old name; after a pass, `g` is renamed over `k`, and t1 goes away for two passes, then is taken out of the pool. With `deletes.direct = "restore"`, `h` is kept, its deletion undone, and `g` waits for its name: four operations stay open for a day, and each whole pass says so again. Nothing is lost.
 
+### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
+
+Found by the random test of the passes, on the next pull request alone. A film is renamed through the view over another, then saved there on t2, and the save replicated; t2 is taken out for good. The replicas went to the trash. The test's clock runs ahead of the kernel's, which dates the copies: a replica made after the save read as changed before it, so as what the save had sent to the trash. On the kernel's clock, the same acts end right, in every variant played.
+
+The rule asks for more now: a copy whose row the catalog first saw after an act of the view is never what that act sent to the trash, but by its inode (line 437). `TestAReplacementLostDeletedNothing`, and the seed, played each night. The models are confirmed unchanged: `ViewNames.tla` has no file saved through the view, and no other cites that rule.
+
 ### Flaw 249, 2026-12-29: the operations of a film renamed there and back stay open once their disk is lost, fixed
 
 Found by sequences of acts, on `main` since pull request #53; in `v0.1.2` the film wrongly took the name of the save instead. Through the view, `h` is saved on t2, `g` renamed to a third name and back there, `h` renamed onto `g`, then away, and saved again; t2 is then lost for good. Both films keep their names with the version another disk holds, as flaw 236's rules say, but the operations stayed open until the net let go of them, a day later: the rename of the save, from the name `g` had come back to, read as `g`'s own, as if `g` had left again. A rename through the view of the folder above answered `EXDEV` meanwhile. Nothing was lost.

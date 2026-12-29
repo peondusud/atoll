@@ -241,6 +241,13 @@ func TestAReplacementLostDeletedNothing(t *testing.T) {
 	if !wentForFile(&v, f, &f.Copies[0]) {
 		t.Error("a copy recorded before the replacement, of another file than the one that came, did not go")
 	}
+	f.Copies[0].FirstSeenNS = 150
+	if wentForFile(&v, f, &f.Copies[0]) {
+		t.Error("a copy first seen after the replacement, its change time before it, went to the trash there")
+	}
+	if v.OpFileKey = "70"; !wentForFile(&v, f, &f.Copies[0]) {
+		t.Error("the inode the replacement sent to the trash, first seen after it, did not go")
+	}
 }
 
 func TestAReplacementLostIsFollowedByAnotherFilmsAlone(t *testing.T) {
