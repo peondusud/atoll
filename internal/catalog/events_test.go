@@ -305,3 +305,15 @@ func TestTheDisksWithGoneCopiesAreReadThroughTheirIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCopyAtANameIsFoundThroughItsIndexes(t *testing.T) {
+	b := openForOps(t)
+	for name, query := range map[string]string{"copies placed at": copiesPlacedAtSQL, "copy placed on": copyPlacedOnSQL,
+		"a copy that went": dropCopySQL[0], "a copy behind that went": dropCopySQL[1]} {
+		for _, step := range planOf(t, b.sql(), name, query) {
+			if strings.HasPrefix(step, "SCAN") && step != "SCAN CONSTANT ROW" || strings.HasSuffix(step, "INDEX copies_by_disk (disk_id=?)") {
+				t.Errorf("%s: %q", name, step)
+			}
+		}
+	}
+}

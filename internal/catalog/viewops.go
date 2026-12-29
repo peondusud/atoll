@@ -1273,12 +1273,15 @@ func FolderDisks(ctx context.Context, db *sql.DB, path string) ([]string, error)
 	return out, nil
 }
 
+const copyPlacedOnSQL = `SELECT EXISTS (SELECT 1 FROM copies AS c JOIN files AS f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND c.file_id IN (SELECT file_id FROM copies WHERE disk_id = ?1 AND old_lpath = ?2 UNION SELECT id FROM files WHERE lpath = ?2)
+			AND (c.old_lpath = ?2 OR (c.old_lpath IS NULL AND f.lpath = ?2)))`
+
 // CopyPlacedOn says whether a copy on a disk sits at a path by the catalog: its old path while it has not followed its
 // file's rename, its file's path otherwise.
 func CopyPlacedOn(ctx context.Context, db *sql.DB, disk, path string) (bool, error) {
 	var there bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM copies AS c JOIN files AS f ON f.id = c.file_id
-		WHERE c.disk_id = ?1 AND (c.old_lpath = ?2 OR (c.old_lpath IS NULL AND f.lpath = ?2)))`, disk, []byte(path)).Scan(&there)
+	err := db.QueryRowContext(ctx, copyPlacedOnSQL, disk, []byte(path)).Scan(&there)
 	if err != nil {
 		return false, fmt.Errorf("copies: %w", err)
 	}

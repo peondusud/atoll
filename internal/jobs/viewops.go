@@ -40,7 +40,7 @@ func (p *pass) readViewOps(ctx context.Context) error {
 	if p.keyFiles, err = keyFilesOf(ctx, p.db, open, p.madeSince); err != nil {
 		return err
 	}
-	if p.savedKeys, err = savedKeysOf(ctx, p.db, open, p.keyFiles); err != nil {
+	if p.savedKeys, err = savedKeysOf(ctx, p.db, open, p.keyFiles, p.takenOut); err != nil {
 		return err
 	}
 	if p.replacements, err = replacementsOf(ctx, p.db, open, p.takenOut, p.takenOut); err != nil {
@@ -1655,7 +1655,7 @@ func (p *pass) viewPathBy(f *catalog.FileRow) (path string, byFolder bool) {
 	return path, byFolder
 }
 
-func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known map[string]int64) (map[string]int64, error) {
+func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known map[string]int64, takenOut func(disk string) bool) (map[string]int64, error) {
 	saved := map[string]int64{}
 	for i := range open {
 		v := &open[i]
@@ -1666,12 +1666,15 @@ func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known m
 		if _, ok := saved[k]; ok {
 			continue
 		}
-		before, err := catalog.SavedFor(ctx, db, v)
-		if err != nil {
-			return nil, fmt.Errorf("catalog: %w", err)
+		saved[k] = 0
+		if takenOut(v.Disk) {
+			before, err := catalog.SavedFor(ctx, db, v)
+			if err != nil {
+				return nil, fmt.Errorf("catalog: %w", err)
+			}
+			saved[k] = before
 		}
-		saved[k] = before
-		if before != 0 || !v.Presented.Valid {
+		if saved[k] != 0 || !v.Presented.Valid {
 			continue
 		}
 		film, at := false, v.Path
@@ -2949,13 +2952,12 @@ func (p *pass) goneUndecided(ctx context.Context) (map[int64]bool, error) {
 }
 
 func (p *pass) lostReadsGone(ctx context.Context, w *catalog.ViewOp, place string) (bool, error) {
-	sent := sentToTrash(w)
 	at, err := catalog.CopiesPlacedAt(ctx, p.db, w.Disk, place)
 	if err != nil {
 		return false, fmt.Errorf("catalog: %w", err)
 	}
 	for _, k := range at {
-		if sent != "" && k.FileKey.String != sent || w.Presented.Valid && w.Presented.Int64 != 0 && w.Presented.Int64 != k.FileID {
+		if w.Presented.Valid && w.Presented.Int64 != 0 && w.Presented.Int64 != k.FileID {
 			continue
 		}
 		f, err := catalog.FileByID(ctx, p.db, k.FileID)

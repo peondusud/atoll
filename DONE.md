@@ -49,7 +49,7 @@ A mention elsewhere of `DONE.md` with a title or a date names an entry of that t
 
 Measured at `712a4d50`, 2026-12-28.
 
-- **The contracts' suite**: 5,939 cases in 91 files of vectors, and 858 scenarios played against the binary.
+- **The contracts' suite**: 5,939 cases in 91 files of vectors, and 859 scenarios played against the binary.
 - **The TLA+ models**: 40 modules and 446 instances, 123 of them a flaw shown to be found again with its remedy out; most run in the CI, the rest each week.
 - **The random test of the passes**: a user acts on the disks and through the view, disks go, come back and die, and the passes must come to rest with every file kept. New seeds each night, and long series before a merge. It found most of the flaws from 111 on.
 - **Loop devices**: ext4, XFS, btrfs and every NTFS driver as root in qemu, on two kernels, with power cuts, failing devices and lost writes; break glass on two and three disks.
@@ -137,7 +137,7 @@ An ext4 without a journal is refused at `disk add`, and `readonly` when found la
 
 Each line holds the titles of one day, as `git show 09ec08a1:DONE.md` has them, without their date nor what follows it.
 
-- **2026-12-29** — Flaw 237, two direct edits kept · Flaw 236, several acts in a row, their disk lost · Flaw 235 · The release `v0.1.2` · The maintainer's answers of 2026-12-29
+- **2026-12-29** — The copy at a name found through the catalog's indexes: 124 ms to 0.07 ms on 200,000 films, for each file saved through the view or sent to the trash · Flaw 237, two direct edits kept · Flaw 236, several acts in a row, their disk lost · Flaw 235 · The release `v0.1.2` · The maintainer's answers of 2026-12-29
 - **2026-12-28** — Flaw 234 · Flaw 233 · Flaw 232 · Flaw 231 · The four longest sections of rules of `specs.md` made readable, their history apart · The name of a symbolic link on a disk away is refused · What waits for a disk `failed` leaves the report of a pass · The notifications on a claimed Plex · Reserved names measured on Windows 11 · The register emptied, lines 404 to 412 · Flaw 230 · DONE.md made short · Flaws 228 and 229 · Flaw 227 · Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
 - **2026-12-27** — Observation 42 · The random test's false alarm · The weekly mutation run · Flaw 220 · Six tests that failed by chance · Flaw 218 · Flaw 217 · Flaw 216 · Flaw 215 · Flaw 214 · Flaws 211 to 213 · Flaws 207 to 210 · Flaws 205 and 206 · Flaw 219 · Flaw 204 · Flaws 177, 184 and 196 to 203 · The maintainer's answers of 2026-12-27
 - **2026-12-26** — Flaws 194 and 195 and observations 38 and 39 · Flaw 193 · Flaws 189 to 192 · Flaws 178 to 183 and 185 to 188 · The soak of 8 hours before `v0.1.2` · The .md files gone over · The maintainer's answers of 2026-12-26

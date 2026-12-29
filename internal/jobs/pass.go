@@ -1623,11 +1623,14 @@ func (p *pass) markOnward(ctx context.Context, f *catalog.FileRow) error {
 			return nil
 		}
 	}
+	if !left {
+		return nil
+	}
 	name, byFolder := p.viewPathBy(f)
 	if name == f.Path {
 		name = p.wentOnFrom(f)
 	}
-	if !left || name == f.Path || byFolder {
+	if name == f.Path || byFolder {
 		return nil
 	}
 	retaken := false
