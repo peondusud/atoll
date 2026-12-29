@@ -209,7 +209,7 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 	out := &Written{}
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		// A transaction tried again starts over.
-		out.Again, out.NoRow, out.Behind = nil, nil, nil
+		out.Again, out.Beside, out.NoRow, out.Behind = nil, nil, nil, nil
 		looked, err := lookedTime(ctx, tx, nowNS, w.StampNS)
 		if err != nil {
 			return err
@@ -242,6 +242,7 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 // catalog, of another size a conflict.
 type Written struct {
 	Again  []MadeAgain
+	Beside []MadeAgain
 	NoRow  []string
 	Behind []string
 }
@@ -568,6 +569,9 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		}
 		if _, err := addCopy.ExecContext(ctx, id, disk, c.FileKey, c.Nlink, c.Size, c.MtimeNS, c.CtimeNS, c.BtimeNS, nowNS, c.Mode, c.UID, c.GID, looked); err != nil {
 			return fmt.Errorf("%q: copy: %w", c.Path, err)
+		}
+		if out != nil && settled {
+			out.Beside = append(out.Beside, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
 		}
 	}
 	return nil
@@ -1515,5 +1519,14 @@ func RecordSaved(ctx context.Context, db *sql.DB, disk string, copies []SavedCop
 			}
 		}
 		return nil
+	})
+}
+
+func TakeAsReplacement(ctx context.Context, db *sql.DB, nowNS, fileID int64, disk string) error {
+	return inTransaction(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET file_key = NULL, ctime_ns = NULL, looked_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, disk); err != nil {
+			return fmt.Errorf("copy: %w", err)
+		}
+		return applyFile(ctx, tx, nowNS, &FileChange{ID: fileID, ClearConflict: true})
 	})
 }

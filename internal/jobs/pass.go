@@ -337,6 +337,7 @@ type pass struct {
 	putOff map[string][]watch.FolderMove
 	// noRow holds, by disk, the names of the files a walk found and left with no row (watch.Report.NoRow).
 	noRow  map[string][]string
+	beside []besideCopy
 	newAt  map[string][]string
 	unread []int64
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
@@ -692,6 +693,9 @@ func (p *pass) look(ctx context.Context) error {
 			p.unfound[d.ID] = report.UnfoundFolders
 			p.putOff[d.ID] = report.PutOff
 			p.noRow[d.ID] = report.NoRow
+			for _, s := range report.Beside {
+				p.beside = append(p.beside, besideCopy{disk: d.ID, seen: s})
+			}
 			for _, name := range report.NewAt {
 				if p.newAt == nil {
 					p.newAt = map[string][]string{}
@@ -714,6 +718,9 @@ func (p *pass) look(ctx context.Context) error {
 		return err
 	}
 	if err := p.goneThenSavedOver(ctx); err != nil {
+		return err
+	}
+	if err := p.replacedWhileAway(ctx); err != nil {
 		return err
 	}
 	if err := p.readBackJobs(ctx); err != nil {

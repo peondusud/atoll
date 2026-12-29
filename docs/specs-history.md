@@ -70,6 +70,7 @@
 33. Before, a third save through the view at the old name of a film the view had renamed waited, the film's copies the saves replaced read as the film deleted through the view, and the film went to the trash on its last disk too (note 17)
 34. Before, it joined the file the view had replaced there first, which the passes took there first, and the file it was a version of waited for that name, `path-taken`, for good (note 22)
 35. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
+36. The maintainer's remedy of 2026-12-29 for the first shape of observation 58 of `conformance/models/README.md`. Before, the new film was a `conflict` with the copy on the disk away, by its size at once or by its content at the next read, until its user resolved it.
 
 ## §15.12 The propagation pass
 
@@ -177,6 +178,7 @@
 102. Before, nothing brought that pass: the replicas waited for the next one, whatever its reason, up to the rescan
 103. 2026-12-28, flaw 231 of `conformance/models/README.md`: before, a copy edited on a disk away, its file decided deleted meanwhile, kept its edit in one copy until the next whole pass
 104. 2026-12-29, flaw 244 of `conformance/models/README.md`: before, a film saved, then saved again on another disk and renamed to the name of one deleted between, waited for that name, and the two ended in `conflict`
+105. 2026-12-29, with the remedy of observation 58: before, the hash went with the copies gone, and a new film of the same size waited, in one copy, for the disk away to come back and be read.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
