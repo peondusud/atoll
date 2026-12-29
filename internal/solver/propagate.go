@@ -841,7 +841,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		}
 		return d
 	}
-	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: heldCurrent(gone) && laterThanWhatWent(gone, left) || noneVerified(left)}
+	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: heldCurrent(gone) && laterThanWhatWent(gone, left) && !replacedBesideAPeer(left) || noneVerified(left)}
 	// With restore, what a deletion would have sent to the trash stays, and what went is made again in its place, from
 	// the first copy found there by position (specs.md §15.5).
 	if direct == "restore" && len(taken) > 0 && !slices.ContainsFunc(taken, isOverwritten) && isDeletion(f, taken, left) {
@@ -1589,6 +1589,13 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		}
 	}
 	return true
+}
+
+func replacedBesideAPeer(left []*PropCopy) bool {
+	return slices.ContainsFunc(left, func(c *PropCopy) bool { return c.Verdict == VerdictReplaced }) &&
+		slices.ContainsFunc(left, func(c *PropCopy) bool {
+			return (c.Verdict == VerdictThere || c.Verdict == VerdictUnknown) && c.Verified && !c.Stale
+		})
 }
 
 // laterThanWhatWent says that every copy left came after what went, so that what a hash describes went
