@@ -1536,6 +1536,12 @@ What is left of observation 43's third family, on `main` and in `v0.1.2` too. Fi
 
 The candidates: (a) the view sends the copy of `h` to the trash first, as the pass would, then renames `g`'s: one more write of the view on that disk (specs.md §6.1), with its journal and its reprise after a stop; (b) a written limit.
 
+### Flaw 238, 2026-12-29: with `deletes.direct = "restore"`, a film deleted through the view comes back at the last name of its save, fixed
+
+Found by 1,350 sequences that rename a folder first, on `main` and in `v0.1.2` too, with no disk lost. No content is lost. Film `g` is in A, on every disk. Through the view, A is renamed to B, B/g to B/h, on t1; B/h is saved on t3, which sends `g`'s copy on t1 to the trash; the save is renamed to B/x, then deleted; all before a pass. The passes give `g` the name B/x, the last the view's journal gives it, then find its copy on t1 gone. By then the save's own operation, which said that the copy went through the view, was taken in: it waited for that copy at the names its disk's own renames gave, and the save's rename is on another disk. The copy read as deleted directly, and `restore` made it again on every disk.
+
+The remedy: such an operation waits too while the catalog holds the very copy it sent, by its file key, at a name the later renames of the view gave on any disk (`trashWaits`). Corrected without asking, as a gap in "the view's deletion stands" (flaw 112; `CONFIRM.md`, line 422). `internal/jobs/viewdeletedrestore_test.go`; `view-folder-renamed-film-saved-renamed-deleted-restore.json`. The models are confirmed unchanged: `ViewNames.tla` has two disks, and no file saved through the view at a name another of its renames left.
+
 ### Flaw 237, 2026-12-29: two edits of one film made directly on two disks, one of them in the trash with nothing said, fixed
 
 Observation 44, below, whose first and third forms and second one had two causes. The maintainer's choice of 2026-12-29: a conflict, both edits kept.

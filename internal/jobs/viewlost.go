@@ -466,9 +466,10 @@ func (p *pass) trashWaits(ctx context.Context, v *catalog.ViewOp) (bool, error) 
 		return false, fmt.Errorf("catalog: %w", err)
 	}
 	before := slices.DeleteFunc(slices.Clone(p.viewNow), func(w catalog.ViewOp) bool { return w.ID >= v.ID })
+	since := trailIn(p.viewNow, v.Path2OrPath(), "", v.ID, false)[1:]
 	for _, k := range known {
 		if slices.ContainsFunc(moved, func(m catalog.KnownCopy) bool { return m.FileID == k.FileID }) ||
-			!slices.Contains(trailIn(before, k.Path, disk, 0, false)[1:], v.Path2OrPath()) {
+			!slices.Contains(trailIn(before, k.Path, disk, 0, false)[1:], v.Path2OrPath()) && !slices.Contains(since, k.Path) {
 			continue
 		}
 		st, found, _, err := p.statLooked(ctx, disk, k.Path)
