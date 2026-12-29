@@ -2069,6 +2069,13 @@ func (p *pass) movedOntoBehindAlone(ctx context.Context) error {
 			if f == nil || f.ID == s.FileID || slices.Contains(p.newAt[f.Path], id) || !p.replacementLostAt(f.Path) || !p.behindAlone(f, id) {
 				continue
 			}
+			mover, err := catalog.FileByID(ctx, p.db, s.FileID)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if mover == nil || p.viewPathOf(mover) != s.Target {
+				continue
+			}
 			if p.newAt == nil {
 				p.newAt = map[string][]string{}
 			}

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -1723,10 +1724,27 @@ func savedKeysOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, known m
 			film = film || f != nil || len(placed) > 0
 		}
 		if !film {
-			saved[k] = v.Presented.Int64
+			saved[k] = cmp.Or(presentedSince(open, v), v.Presented.Int64)
 		}
 	}
 	return saved, nil
+}
+
+func presentedSince(open []catalog.ViewOp, v *catalog.ViewOp) int64 {
+	place := v.Path2
+	for i := range open {
+		w := &open[i]
+		if w.ID <= v.ID || w.State != catalog.OpDone {
+			continue
+		}
+		if w.Kind == catalog.ViewReplace && w.Path2 == place {
+			return w.Presented.Int64
+		}
+		if to, ok := carriedBy(w, place, ""); ok {
+			place = to
+		}
+	}
+	return 0
 }
 
 func (p *pass) takenAwayByTheView(f *catalog.FileRow) bool {

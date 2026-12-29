@@ -398,3 +398,6 @@
 213. 2026-12-29, flaw 252 of `conformance/models/README.md`: before, the version left at the name of the first save came back once the disk of that save was lost, and the last save was hidden
 214. 2026-12-29, flaw 251 of `conformance/models/README.md`: before, none of these operations was taken in for a day
 215. The maintainer, 2026-12-29, observation 48 of `conformance/models/README.md`, in `v0.1.2` too: before, the late copy went to the trash, and where the disk of its file's rename was lost before a pass, a film was left in that trash alone
+216. 2026-12-29, flaw 255 of `conformance/models/README.md`, a regression of `v0.1.3`: before, that film counted as a version of the one it had replaced, and the save ended at the name before its last rename once a disk was back
+217. 2026-12-29, flaw 256 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film took its old name back for good, the film before having only still to follow
+218. 2026-12-29, flaw 257 of `conformance/models/README.md`, a regression of `v0.1.3`: before, the film replaced came back once the disk of the replacement was lost

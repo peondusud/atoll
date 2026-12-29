@@ -1608,6 +1608,20 @@ The names are given again once such a deletion is known, the path of its file he
 
 The models that cite specs.md §15.12 are confirmed unchanged: it asks for two disks left once one is lost, and for a film that takes another's name, where the models with names have two disks.
 
+### Flaws 255 to 257, 2026-12-29: a film at a name before its last, and a film replaced that comes back, once a disk is back or lost, fixed
+
+Three regressions of pull request #53, in `v0.1.3` alone, in Atoll's own view, found by 8,000 sequences of acts on the day it was tagged. No content was lost in the first two; the third gave back a film its user had replaced. Each is a gap in flaw 236's rules, corrected without asking.
+
+- **Flaw 255.** Through the view, `A` is renamed `B`, `B/h` over `B/g`, then back to `B/h`; `B/h` is saved on t3 and renamed over `B/g`, while t2, which holds the old `g`, is away for two passes. No copy of `h` was left, so the rename back read as one of `g`: once t2 was back, the save took the name `B/h`. The file a later save over it presents, which the journal holds, says it was `h` (`presentedSince`, `internal/jobs/viewops.go`).
+- **Flaw 256.** Through the view, `A` is renamed `C`, `C/h` goes to `F/k`, a new file is saved at `C/h`, and `C/g` is renamed over it, all on t1, lost since. The old `h` still sat at `C/h` on the disks left for one pass, and `g`, whose copies waited behind it, took its old name back for good. It does so now only where the view presents the file found there at that very name (`movedOntoBehindAlone`, `internal/jobs/pass.go`).
+- **Flaw 257.** Through the view, `A` is renamed `C`, `C/g` is saved on t3 and renamed over `F/k`, then `C/h` is renamed over it on t1 and on to `F/g`; t1 is away for two passes, then lost. The rename of the folder was taken in before the rest, and the copy of `h` on t1 could no longer be followed from its old name: the replacement counted as lost with t1, and the old `F/k` came back. The film is found by the last name the view gave it too (`movedBy`, `internal/jobs/viewlost.go`).
+
+`internal/jobs/viewnamegone_test.go`; `view-film-renamed-over-another-and-back-then-saved-disk-back.json`, `view-film-renamed-over-a-save-at-a-name-left-disk-lost.json` and `view-film-replaced-twice-folder-renamed-before-disk-lost.json`, each of which ends wrong without its fix.
+
+Left, found by hand beside the first: the film renamed over the other and back is deleted through the view rather than saved, then a new file is saved at the other's name: it ends at the name of the film deleted. Nothing in the journal tells that film from a version of the other.
+
+The models that cite specs.md §21.2 are confirmed unchanged: each of these asks for three disks, or for two files at each of two names, more than their instances hold.
+
 ### Observation 58, 2026-12-29: through mergerfs, a needless conflict or a deleted film that comes back once a disk returns, its first shape fixed, the maintainer's remedy of 2026-12-29
 
 In every version. The player above ends wrong in 1 to 2 sequences in 100 where the passes had ended before the disk went, and in 3 in 100 where they had not, each sequence drawn to be hard: 36 and 67 of the last 2,000 of each, on the code of `v0.1.3`. Of these 103, 100 end wrong on the code before flaw 253's remedy too, and the other three end right on both when played again. No content was lost, and the passes always came to rest. Three shapes:

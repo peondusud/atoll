@@ -251,7 +251,7 @@ func movedBy(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.
 				place = to
 			}
 		}
-		if place != v.Path && place != v.Path2 {
+		if place != v.Path && place != v.Path2 && (known[i].Path == known[i].FilePath || known[i].FilePath != lastName(open, v)) {
 			continue
 		}
 		f, err := catalog.FileByID(ctx, db, known[i].FileID)
@@ -261,6 +261,18 @@ func movedBy(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.
 		return f, nil
 	}
 	return nil, nil
+}
+
+func lastName(open []catalog.ViewOp, v *catalog.ViewOp) string {
+	place := v.Path2
+	for i := range open {
+		if w := &open[i]; w.ID > v.ID && w.State == catalog.OpDone {
+			if to, ok := carriedBy(w, place, ""); ok {
+				place = to
+			}
+		}
+	}
+	return place
 }
 
 func sentOn(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *catalog.ViewOp) (*catalog.FileRow, error) {
