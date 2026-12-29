@@ -8,7 +8,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped. None of the flaws found since, 231 to 253, loses the content of a disk still read, but some leave a film in the trash alone, or a version on one disk alone. Each asks for Atoll's own view, experimental and off by default, but for flaw 253, which mergerfs alone shows: a film copied over another with its dates is a conflict.
 - **The next pull request**: flaws 244, 245 and 246, needless conflicts and a late copy left below a folder just renamed, 247, a replica that waited for the rescan, 248, a regression of pull request #53, in no release, 249 and 251, acts left open for a day once their disk is lost, 250, a film in the trash alone, a second regression of that pull request, 252, a save hidden by an older version, and 253, through mergerfs alone, a needless conflict each time a film is copied over another with its dates. The maintainer asked on 2026-12-29 for `v0.1.3` on it by 19:00 UTC, a core that can be relied on with mergerfs: once its CI and `main`'s are green, the tag is pushed there, and the maintainer publishes the draft.
 - **The pull request after it**: the maintainer's remedy for observation 48, a film left in the trash alone once the disk of its rename is lost; merged on green CI on their word of 13:48 UTC.
-- **Waiting for the maintainer**: lines 433 to 437, 439 and 440 of the register (`CONFIRM.md`).
+- **Waiting for the maintainer**: lines 433 to 437, 439 to 441 of the register (`CONFIRM.md`).
 
 ## Flaws to fix
 

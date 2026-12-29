@@ -287,6 +287,9 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	rival := rivals(files, in.Taken, handed)
 	waitForDeletions(files, handed, rival)
 	targets := assignTargets(files, in.Taken, rival)
+	if stay := replacedWhereShown(files, in, handed, rival, targets); len(stay) > 0 {
+		targets = assignTargets(files, slices.Concat(in.Taken, stay), rival)
+	}
 	out := make([]PropDecision, 0, len(files))
 	for i := range files {
 		f := &files[i]
@@ -307,7 +310,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 			if d.Kind == PropPathTaken && replacedThroughView(f) && (slices.Contains(in.Taken, d.Target) || holds(files, d.Target) || leftTo(f, d.Target, targets)) {
 				d = decideReplaced(f, in.Direct, d)
 			}
-			if d.Kind == PropRename && replacedThroughView(f) && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.ViewGoneThere && c.DiskLost }) {
+			if d.Kind == PropRename && replacedOnALostDisk(f) {
 				d = decideReplaced(f, in.Direct, d)
 			}
 			out = append(out, d)
@@ -320,6 +323,26 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+func replacedOnALostDisk(f *PropFile) bool {
+	return replacedThroughView(f) && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return c.ViewGoneThere && c.DiskLost })
+}
+
+func replacedWhereShown(files []PropFile, in *PropInput, handed, rival map[string]PropDecision, targets targetChoice) []string {
+	var stay []string
+	for i := range files {
+		f := &files[i]
+		_, given := handed[f.Path]
+		_, joins := rival[f.Path]
+		if given || joins || !isRenameCandidate(f) || !replacedOnALostDisk(f) {
+			continue
+		}
+		if d := decideRename(f, targets); d.Kind == PropRename && decideReplaced(f, in.Direct, d).Kind == PropDeletion {
+			stay = append(stay, f.Path)
+		}
+	}
+	return stay
 }
 
 func leaveNames(files []PropFile) {

@@ -179,6 +179,7 @@
 103. 2026-12-28, flaw 231 of `conformance/models/README.md`: before, a copy edited on a disk away, its file decided deleted meanwhile, kept its edit in one copy until the next whole pass
 104. 2026-12-29, flaw 244 of `conformance/models/README.md`: before, a film saved, then saved again on another disk and renamed to the name of one deleted between, waited for that name, and the two ended in `conflict`
 105. 2026-12-29, with the remedy of observation 58: before, the hash went with the copies gone, and a new film of the same size waited, in one copy, for the disk away to come back and be read.
+106. 2026-12-29, flaw 254 of `conformance/models/README.md`, in `v0.1.3` alone: before, another file was renamed to that path in the same pass, which failed, and every pass after it.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
