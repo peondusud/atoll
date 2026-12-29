@@ -28,8 +28,9 @@ A mention elsewhere of `DONE.md` with a title or a date names an entry of that t
 |---|---|---|
 | `v0.1.0` | 2026-11-23, on `e7b90a9` | the first: the core through mergerfs, everything past it experimental; a `.deb` and an archive for amd64 and arm64, their SBOMs, checksums and attestations |
 | `v0.1.1` | 2026-12-13, on `f0a8740` | flaws 18 to 78 fixed, the holes of a copy kept, the catalog's age and the clock watched |
+| `v0.1.2` | 2026-12-29, on `a3b34cba` | flaws 79 to 230 and 233 fixed, most of them in orders of acts through Atoll's own view |
 
-`conformance/frozen/` pins what each shipped of the contracts. Pull requests #1 to #49 are merged, #49 on 2026-12-28.
+`conformance/frozen/` pins what each shipped of the contracts. Pull requests #1 to #51 are merged, #51 on 2026-12-28.
 
 ## What is built
 
@@ -90,6 +91,7 @@ A flaw is a case where the program, or the rule it follows, does what it must no
 | 231, 232 | 28 December | a copy edited on a disk away, its file decided deleted meanwhile, taken in at the next pass, at once; a name the view hid behind a rename undone |
 | 233 | 28 December | a save copied to a disk lost within the 30 seconds after, which went to the trash of the other disks as deleted |
 | 234 | 28 December | a save renamed onto another film in a folder just renamed, its disk unplugged before a pass, which stayed in one copy, or hid both films |
+| 235 | 29 December | a film deleted through the view, its disk unplugged before a pass, which came back with that disk, or ended in conflict with a file saved at its name |
 
 ## Decisions in force
 
@@ -135,6 +137,7 @@ An ext4 without a journal is refused at `disk add`, and `readonly` when found la
 
 Each line holds the titles of one day, as `git show 09ec08a1:DONE.md` has them, without their date nor what follows it.
 
+- **2026-12-29** — Flaw 235 · The release `v0.1.2` · The maintainer's answers of 2026-12-29
 - **2026-12-28** — Flaw 234 · Flaw 233 · Flaw 232 · Flaw 231 · The four longest sections of rules of `specs.md` made readable, their history apart · The name of a symbolic link on a disk away is refused · What waits for a disk `failed` leaves the report of a pass · The notifications on a claimed Plex · Reserved names measured on Windows 11 · The register emptied, lines 404 to 412 · Flaw 230 · DONE.md made short · Flaws 228 and 229 · Flaw 227 · Flaw 226 · The weekly mutation run · Flaw 225 · Flaws 221 to 224 · The maintainer's answers of 2026-12-28
 - **2026-12-27** — Observation 42 · The random test's false alarm · The weekly mutation run · Flaw 220 · Six tests that failed by chance · Flaw 218 · Flaw 217 · Flaw 216 · Flaw 215 · Flaw 214 · Flaws 211 to 213 · Flaws 207 to 210 · Flaws 205 and 206 · Flaw 219 · Flaw 204 · Flaws 177, 184 and 196 to 203 · The maintainer's answers of 2026-12-27
 - **2026-12-26** — Flaws 194 and 195 and observations 38 and 39 · Flaw 193 · Flaws 189 to 192 · Flaws 178 to 183 and 185 to 188 · The soak of 8 hours before `v0.1.2` · The .md files gone over · The maintainer's answers of 2026-12-26

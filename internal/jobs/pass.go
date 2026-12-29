@@ -1260,7 +1260,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			verdict, due = solver.VerdictUncertain, false
 		}
 		// One behind that the view sent to the trash from its file's path went from there, whatever its row says.
-		if oldPath != nil && verdict == solver.VerdictGone && p.goneFromItsPath(f.ID, f.Path, c.Disk, key) {
+		if oldPath != nil && verdict == solver.VerdictGone && (p.goneFromItsPath(f.ID, f.Path, c.Disk, key) || p.deletedOnItsWay(f, c)) {
 			oldPath = nil
 		}
 		viewGone, throughView := p.viewGone(c.Disk, key, c.Place(f))

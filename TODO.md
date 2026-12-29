@@ -2,22 +2,20 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-29, about 01:20 UTC)
+## Where things stand (2026-12-29, about 01:45 UTC)
 
 - **`main`** is `a3b34cba`: pull request #51, merged on 2026-12-28 at 23:39 UTC on the maintainer's word, its CI green, 26 jobs of 26. It holds the fix of flaw 233. 12,800 random scenarios from seed 1304800 pass on that code.
-- **`v0.1.2`**: the tag is on `a3b34cba`, pushed on 2026-12-29 at 01:18 UTC on the maintainer's word, `main`'s CI whole and green there, 26 jobs of 26. The release run 52423980587 drafts it, and they publish it; then `test/ci/freeze-release.sh v0.1.2`, once.
-- **The next pull request**, small, once the tag is pushed: what waits on a disk `failed` leaves the report of a pass, the view refuses the name of a symbolic link whose disk is away, the test of a claimed Plex and `docs/first-try.md`. Its checks run.
-- **The soak of 8 h before `v0.1.2`** passed on 26 December, on `5426a204` with the program as shipped; the maintainer wants no other.
-- **What `v0.1.2` mends**: flaws 109 to 230, and 233 (`conformance/models/README.md`). Many are in `v0.1.1`, some of which hide a film from the view, leave it in fewer copies than Atoll counts, bring back a film deleted or cut a file replaced while it was open.
-- **Waiting for the maintainer**: line 413 of the register (`CONFIRM.md`).
+- **`v0.1.2`** is out: the maintainer published it on 2026-12-29 at 01:27 UTC, on `a3b34cba`; `conformance/frozen/v0.1.2.json` pins what it shipped.
+- **The next pull request**, small: flaws 231, 232, 234 and 235; what waits on a disk `failed` leaves the report of a pass; the view refuses the name of a symbolic link whose disk is away; the four long sections of `specs.md` made readable. Its checks run.
+- **Waiting for the maintainer**: line 417 of the register (`CONFIRM.md`), and the name of `v0.1.2.json` in CLAUDE.md, beside the two other releases'.
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1387999, the last 6,400 on the fix of flaw 234; the next start is 1388000.
-- **Observations 43 to 45** (`conformance/models/README.md`), to put to the maintainer, each to fix or to write as a limit: a disk lost for good after renames and saves through the view, 37 of 7,784 random sequences; two edits of one film made directly on two disks, 3 of 8,787; and a film moved directly onto the temporary name of a save under way, one seed of 51,200.
-- **A random scenario that ends right, but late** (seed 1063619): a folder renamed on one disk by a whole pass, then renamed back, for nothing. Nothing is lost. To put to the maintainer with them.
-- **Observation 47** (`conformance/models/README.md`), to put to the maintainer with them: with `replicas = 0`, three direct moves and a disk retired, a film hidden from Atoll's view until its user renames it (seed 1261365).
-- **Observation 41, a few orders of acts that still end wrong**, to put to the maintainer, after `v0.1.2` as proposed, but for a link's, decided above: 6 of 1,940 random sequences of about ten acts through the view, a disk unplugged or lost among them, played in real time on the code of flaw 217 (27 December, about 10:45 UTC); none of 3,216 with no disk lost. No byte is lost. Most are in `v0.1.1` too.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1435999, the last 54,400 on the fix of flaw 234; the next start is 1436000.
+- **Observation 43, a disk lost for good after acts through the view** (`conformance/models/README.md`), to fix, one family at a time (the maintainer, 2026-12-29): 37 of 7,784 random sequences, and 28 of 495 played near flaw 234 (`A` renamed to `B`, then two or three acts on `B/g` and `B/h`, a disk away for two passes, then `failed` or taken out).
+- **Observation 44, two edits of one film made directly on two disks** (`conformance/models/README.md`), to end in a conflict, both kept (the maintainer, 2026-12-29): 3 of 8,787 sequences.
+- **A swap of two films, one saved in between, its disk away for two passes**: A renamed to B, B/h renamed onto B/g, B/g saved on t1, then renamed to B/h, t1 away: a `conflict` at B/h between the save and the film replaced, both kept. The one left with its disk back, of the 495 sequences above.
+- **Observation 41, a few orders of acts that still end wrong**, to fix with observation 43 (the maintainer, 2026-12-29): 6 of 1,940 random sequences of about ten acts through the view, a disk unplugged or lost among them, played in real time on the code of flaw 217 (27 December, about 10:45 UTC); none of 3,216 with no disk lost. No byte is lost. Most are in `v0.1.1` too.
   - A film saved, then renamed through the view, on a disk lost before a pass: the version before stays at the old name on the other disks (flaw 193's rule, confirmed), in `conflict` with a new file saved there.
   - A film saved, then renamed over another and back while a pass runs in between, a link made at the name it left, its disk then lost: the film stays at the name before its last rename, reported `path-taken`, and an operation stays open for a day.
   - A film renamed over another through the view, its old name then saved twice, on two other disks, and its new one once, all before a pass, then the disk of the rename retired: the last save at the new name is in `conflict` with the film replaced, both kept.
