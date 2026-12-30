@@ -166,7 +166,7 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 			return err
 		}
 	}
-	return markStale(ctx, tx, m)
+	return markStale(ctx, tx, m, "state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL")
 }
 
 func comparedBefore(ctx context.Context, tx *sql.Tx, m *Modification) (bool, error) {
@@ -203,9 +203,9 @@ const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.f
 
 // markStale makes copies stale, each that holds a file with a trash job, refreshed from Src once in the trash
 // (specs.md §15.4).
-func markStale(ctx context.Context, tx *sql.Tx, m *Modification) error {
+func markStale(ctx context.Context, tx *sql.Tx, m *Modification, set string) error {
 	for _, disk := range m.Stale {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET "+set+" WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
 			return fmt.Errorf("stale copy: %w", err)
 		}
 		_, err := tx.ExecContext(ctx, `
@@ -389,7 +389,7 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 			return fmt.Errorf("jobs: %w", err)
 		}
 	}
-	if err := markStale(ctx, tx, m); err != nil {
+	if err := markStale(ctx, tx, m, "state = 'stale'"); err != nil {
 		return err
 	}
 	if m.Reference == "" {

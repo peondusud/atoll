@@ -1872,11 +1872,21 @@ In every release, with mergerfs or without; found by the player of commands.
 
 A film is in `conflict`, and one of its copies is on a disk declared `failed` or out of the pool. `atoll conflicts resolve` kept the version chosen, sent the others to the trash, and left the conflict, with exit 4, for the copy on that disk, which no run reaches again: the version kept stayed in one copy, and each run said the same. Such a copy is still reported `disk-unavailable`, but holds nothing back: the conflict ends, and that copy is `stale` (`ResolveConflict`, `internal/catalog/conflicts.go`; `internal/trash/conflicts.go`). `TestAConflictBesideADiskNeverReadAgainIsResolved`, `conflicts-resolve-beside-failed-disk.json`. `Conflicts.tla` has no disk declared failed: confirmed unchanged.
 
-### Flaw 293, 2026-12-30: a film written over with its dates, its disk unplugged before a pass, ends in conflict
+### Flaw 293, 2026-12-30: a film written over with its dates, its disk unplugged before a pass, ends in conflict or in the trash, fixed
 
 In every release, through mergerfs; found by its random test with faults, seed 67893. A film is copied over with its dates, as `cp -p` does: the content goes to t2, the dates to every copy. t2 is unplugged before a pass reads the write. The pass sees the dates of the other copies alone, a `metadata` change, and t2's copy goes `stale`, for its dates. Once t2 is back, its copy holds another content: a `stale` copy its user changed, so a `conflict`, where it is the film's new version. Nothing is lost.
 
-A `stale` copy whose content was the file's, its dates alone behind, is no older version. Nothing in the catalog tells one from the other, as both lose `verified_ns`: that of a copy stale for its metadata alone could stay. A gap in the rules of specs.md §15.4, to correct after `v0.1.4`.
+Of the very same size, that new version even went to the trash of t2 for `trash.retention`, with nothing said, on the code of the pull request that holds the remedy of flaw 288 and in no release: with the dates of the other copies, it was taken for an older version only touched. Its own test found it.
+
+A `stale` copy whose content was the file's, its dates alone behind, is no older version. It keeps `verified_ns` now, which tells it from one a modification made `stale` (`applyMetadata`, `internal/catalog/modify.go`), and a change of it is judged as that of a copy in sync (`StaleMetadata`, `internal/solver/modify.go`). A gap in the rules of specs.md §15.4, with no choice left. Five vectors of `modification.json`, `TestAFilmCopiedOverWithItsDatesWhoseDiskIsUnpluggedBeforeAPassIsAModification`, `TestACopyThatMissedATouchStillHoldsItsFilm`, `daemon-modify-dates-seen-before-its-write.json`. `Adoption.tla` and `Replication.tla` have no copy stale for its metadata alone: confirmed unchanged.
+
+What is left, seed 67893 itself: the film was renamed on t2 right before that write, and the pass that followed the rename cleared `verified_ns`, as a rename may hide an edit made before it. Nothing tells its copy from an older version any more: a `conflict` still, or the trash of t2 at the very same size and with its dates. A rename that finds another size or another modification time hides nothing, as the row keeps the change time of before, so that it could keep `verified_ns`: to try after `v0.1.4`.
+
+### Observation 67, 2026-12-30: a version written into an older one, on a disk just back, goes to the trash when it has its size and its dates
+
+Found while flaw 293 was corrected, by reading; through mergerfs. A disk comes back with an older version of a film, `stale`. Before the pass that follows, seconds later, a program copies a new version over the film with its dates, as `cp -p` does, of the very same size, and mergerfs writes it into that older copy, giving its dates to every one. The pass reads the other copies, which hold the film as it was, a change of metadata alone, and that copy shares their dates: an older version only touched (flaw 258, the maintainer's line 443), sent to the trash for `trash.retention`, with nothing said, where it is the last version its user made. Of another size, it is a `conflict`.
+
+Open, the maintainer's to choose: a `conflict` in that case, every version kept, which every `touch -d` of a library in those seconds would then be too for a film with an older copy just back; or a written limit.
 
 ### Observation 66, 2026-12-30: a film deleted while its disk was out of the pool, back in a folder renamed since, is copied again hours later
 

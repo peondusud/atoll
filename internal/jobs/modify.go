@@ -161,7 +161,8 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		s := p.verdictOf(f, c)
 		mc := solver.ModCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
-			Readable: p.looked(c.Disk) && p.session.Readable(c.Disk),
+			Readable:      p.looked(c.Disk) && p.session.Readable(c.Disk),
+			StaleMetadata: c.State == string(solver.CopyStale) && c.VerifiedNS.Valid,
 		}
 		if mc.Aside = slices.Contains(aside, c.Disk); mc.Aside {
 			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
@@ -1061,7 +1062,7 @@ func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks ma
 	for i := range in.Copies {
 		mc := &in.Copies[i]
 		row, look := copyOn(f, mc.Disk), looks[mc.Disk]
-		if look == nil || mc.State != solver.CopyStale || mc.Verdict != solver.VerdictEdited || !row.Size.Valid || look.Size != row.Size.Int64 {
+		if look == nil || mc.State != solver.CopyStale || mc.StaleMetadata || mc.Verdict != solver.VerdictEdited || !row.Size.Valid || look.Size != row.Size.Int64 {
 			continue
 		}
 		mc.OnlyTouched = slices.ContainsFunc(in.Copies, func(o solver.ModCopy) bool {

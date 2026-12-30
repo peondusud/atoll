@@ -38,6 +38,7 @@
 32. 2026-12-30, flaw 291 of `conformance/models/README.md`: before (flaw 85, 2026-12-13), such a copy was never made stale, and a disk put back in the pool brought an older version that the catalog counted as a copy in sync, for good
 33. The maintainer, 2026-12-30, for observation 65 of `conformance/models/README.md`: before, the content that rotted was a modification, copied over the healthy copies, theirs to the trash with nothing said. A write followed by its dates, as `cp -p`, stays one (flaw 253)
 34. The maintainer, 2026-12-30, for flaw 279 of `conformance/models/README.md`: before, the older version went to the trash, `overwritten`, once the later one was changed
+35. 2026-12-30, a gap in the rule of `metadata`: before, such a copy was a `conflict`, or, of the file's size and with its dates, went to the trash as an older version only touched; flaw 293 of `conformance/models/README.md`, found by the random test through mergerfs with faults, seed 67893
 
 ## §15.10 `atoll scan`
 

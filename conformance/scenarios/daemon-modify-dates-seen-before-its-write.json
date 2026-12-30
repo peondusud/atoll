@@ -1,0 +1,361 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.4",
+ "description": "Flaw 293 of conformance/models/README.md: a film is copied over with its dates through mergerfs, the content on t2 and the dates on every copy, and t2 is unplugged before a pass reads it. The pass sees the dates alone, and t2's copy goes stale for them. Once t2 is back, what it holds is the film's new version, of another size or of the very same one, and never an older version.",
+ "clock": "2030-01-01T00:00:00Z",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "a good film"
+    },
+    {
+     "path": "media/b.mkv",
+     "text": "a good film"
+    },
+    {
+     "path": "media/keep/f00",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f01",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f02",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f03",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f04",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f05",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f06",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f07",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f08",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f09",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f10",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f11",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f12",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f13",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f14",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f15",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f16",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f17",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f18",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f19",
+     "text": "another film"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  },
+  {
+   "id": "t3",
+   "uuid": "c4d5e6f7-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 2\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"c4d5e6f7-1a2b-4c3d-8e4f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "touch",
+   "disk": "t1",
+   "path": "media/a.mkv",
+   "mtime_ns": 1650000000000000000
+  },
+  {
+   "do": "touch",
+   "disk": "t1",
+   "path": "media/b.mkv",
+   "mtime_ns": 1650000000000000000
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/a.mkv",
+   "text": "a newer film, longer"
+  },
+  {
+   "do": "touch",
+   "disk": "t2",
+   "path": "media/a.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "touch",
+   "disk": "t1",
+   "path": "media/a.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "touch",
+   "disk": "t3",
+   "path": "media/a.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "write",
+   "disk": "t2",
+   "path": "media/b.mkv",
+   "text": "b good film"
+  },
+  {
+   "do": "touch",
+   "disk": "t2",
+   "path": "media/b.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "touch",
+   "disk": "t1",
+   "path": "media/b.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "touch",
+   "disk": "t3",
+   "path": "media/b.mkv",
+   "mtime_ns": 1700000000000000000
+  },
+  {
+   "do": "unmount",
+   "disk": "t2"
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "mount",
+   "disk": "t2"
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), f.state, c.disk_id, c.state, c.size FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) < 'k' ORDER BY 1, 3",
+   "rows": [
+    [
+     "a.mkv",
+     "ok",
+     "t1",
+     "ok",
+     20
+    ],
+    [
+     "a.mkv",
+     "ok",
+     "t2",
+     "ok",
+     20
+    ],
+    [
+     "a.mkv",
+     "ok",
+     "t3",
+     "ok",
+     20
+    ],
+    [
+     "b.mkv",
+     "ok",
+     "t1",
+     "ok",
+     11
+    ],
+    [
+     "b.mkv",
+     "ok",
+     "t2",
+     "ok",
+     11
+    ],
+    [
+     "b.mkv",
+     "ok",
+     "t3",
+     "ok",
+     11
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(lpath AS TEXT), disk_id, reason FROM trash ORDER BY 1, 2",
+   "rows": [
+    [
+     "a.mkv",
+     "t1",
+     "overwritten"
+    ],
+    [
+     "a.mkv",
+     "t3",
+     "overwritten"
+    ],
+    [
+     "b.mkv",
+     "t1",
+     "overwritten"
+    ],
+    [
+     "b.mkv",
+     "t3",
+     "overwritten"
+    ]
+   ]
+  }
+ ]
+}
