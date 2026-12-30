@@ -594,6 +594,8 @@ func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) erro
 			ctime_ns = CASE WHEN ?2 IS NULL THEN ctime_ns ELSE ?2 END,
 			verified_ns = CASE WHEN ?3 THEN NULL ELSE verified_ns END,
 			moved_ctime_ns = CASE WHEN ?2 IS NULL THEN moved_ctime_ns WHEN (?3 AND verified_ns IS NOT NULL) OR moved_ctime_ns = ctime_ns THEN ?2 END,
+			first_seen_ns = CASE WHEN ?4 AND created_by = 'atoll' AND state IN ('ok', 'surplus') AND (verified_ns IS NOT NULL OR moved_ctime_ns = ctime_ns)
+				THEN (SELECT min(o.first_seen_ns) FROM copies o WHERE o.file_id = ?5 AND o.state IN ('ok', 'surplus')) ELSE first_seen_ns END,
 			created_by = CASE WHEN ?4 THEN 'user' ELSE created_by END
 		WHERE file_id = ?5 AND disk_id = ?6`,
 		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk, behind, behindKey)

@@ -1683,6 +1683,14 @@ A gap in the remedies of observation 58, corrected without asking (`CONFIRM.md`)
 
 `Replication.tla` cites that rule and is confirmed unchanged: it has no rename its user makes, and there a copy left that the hash describes is verified, so that both forms of the rule say the same. The other models that cite §15.12 hold nothing of what a read verified, or no film replaced while a disk is away.
 
+### Flaw 273, 2026-12-30: a film renamed while its user's disk is away, then deleted while the other disk is, comes back, fixed
+
+Found by the random test through mergerfs with faults (specs.md §27), seed 40274, and in every release until now, through mergerfs or directly on the disks alike. A film is its user's on t1, and Atoll's copy is on t2. With t1 unplugged, it is renamed on t2: that copy becomes its user's, as another copy of the film did not move there (§15.3). t1 comes back and follows. Later t2 is unplugged, and the film is deleted on t1. The copy of t2 was no peer of the one deleted: its user's, and first seen the day Atoll made it, after t1's. So the pass kept it, as one its user might have moved there by hand from another disk, and once t2 was back it was made again on t1. Every shape of it failed, one or two replicas, a file or its folder renamed. Nothing was lost, a deletion was undone.
+
+A gap in the remedy of observation 58's second shape, "the deletion stands", corrected without asking (`CONFIRM.md`): a copy Atoll made, verified until its user's rename, takes with that rename the earliest time a copy in sync of its film was first seen (`followRow`, `internal/catalog/propagate.go`; specs.md §15.12). A copy its user did bring by hand keeps its own time, and is no peer, as before. `TestAFilmRenamedWhileADiskIsAwayThenDeletedWhileAnotherIsStaysDeleted` and `daemon-delete-after-rename-each-disk-away-in-turn.json` play it.
+
+The models are confirmed unchanged: `Attribution.tla`, which formalizes the peer, has no rename its user makes; `Balance.tla` and `TrashRenamed.tla`, which have one with a deletion, already take with a deletion each copy left that its row still describes, whoever made it; and the others that cite §15.12 hold nothing of when a copy was first seen, or no deletion after a rename a disk missed.
+
 ### Observation 59, 2026-12-30: a film given a second name by a hard link while a disk is away, or changed since, may be in conflict or keep a name it lost
 
 Found by the random test through mergerfs with faults (specs.md §27), about one sequence in 500, each a hard link among other acts. mergerfs makes the link on each disk that holds the film, so that the new name has a copy on each that no read of Atoll verified: its rows have no hash until a scrub or `atoll scan --full` reads them (§15.10), though the same bytes, under the first name, were read. Nothing is lost, and every version is kept:

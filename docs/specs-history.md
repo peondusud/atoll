@@ -190,6 +190,7 @@
 111. 2026-12-30, flaw 269 of `conformance/models/README.md`: seed 854248 of the random test through mergerfs, in `v0.1.3` too.
 112. 2026-12-30, flaw 270 of `conformance/models/README.md`: found by TLC, `FolderLeftByAFilm` of `Folders.tla`, then played on the code.
 113. 2026-12-30, flaw 272 of `conformance/models/README.md`: before, only a copy with `verified_ns` kept them, which a rename takes from it, so that a film renamed once, then replaced by one of the same size while its user's copy was away, waited in one copy for that disk.
+114. 2026-12-30, flaw 273 of `conformance/models/README.md`: before, that copy kept the time Atoll made it, later than its user's own, so that a film renamed while its user's disk was away, then deleted while the other disk was, came back with that one.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 
