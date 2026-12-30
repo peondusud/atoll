@@ -73,6 +73,7 @@
 35. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
 36. The maintainer's remedy of 2026-12-29 for the first shape of observation 58 of `conformance/models/README.md`. Before, the new film was a `conflict` with the copy on the disk away, by its size at once or by its content at the next read, until its user resolved it.
 37. 2026-12-29, flaw 261 of `conformance/models/README.md`, in `v0.1.2` too: before, the copy read as the film deleted, made again, and that film came back once the disk of the copy was lost.
+38. 2026-12-30, flaw 271 of `conformance/models/README.md`, in every release until then: before, the new film, found beside a copy its walk had just seen, was a `conflict` for its size, or, of the same size, read as a copy not yet in the catalog, and the copy of the version before that the disk away brought back was made again on the others.
 
 ## §15.12 The propagation pass
 

@@ -785,19 +785,28 @@ Beside(f, d) ==
     /\ look[f][d] # NoLook /\ crow[f][d].obj # 0
     /\ crow[f][d].obj = look[f][d].obj /\ crow[f][d].gen = look[f][d].gen /\ crow[f][d].cg = look[f][d].cg
 
+GoneSinceWalked(f, d) ==
+    LET E == Copies(f) \ {d}
+        on == {e \in E : cdisk[e] = "online"}
+        left == {e \in on : crow[f][e].gone = "no"}
+    IN IF /\ Beside(f, d) /\ E \ on # {}
+          /\ \A e \in left : look[f][e] = NoLook /\ Ok(e) /\ vol[e][M(f)] = 0
+       THEN left ELSE {}
+
 ReplacedWhileAway(f, d) ==
     /\ Beside(f, d)
     /\ LET E == Copies(f) \ {d}
            gone == {e \in E : cdisk[e] = "online"}
        IN /\ gone # {} /\ E \ gone # {}
-          /\ \A e \in gone : crow[f][e].gone = "gone" /\ look[f][e] = NoLook
+          /\ \A e \in gone : (crow[f][e].gone = "gone" \/ e \in GoneSinceWalked(f, d)) /\ look[f][e] = NoLook
           /\ \E e \in gone : crow[f][e].st = "ok"
           /\ \A e \in E \ gone : crow[f][e].gone = "no"
 
 WalkDone ==
     /\ pc.ph = "walk" /\ pc.d > NDisks
     /\ crow' = [f \in Files |-> [d \in Disks |->
-           IF ReplacedWhileAway(f, d) THEN [crow[f][d] EXCEPT !.obj = 0, !.gen = 0, !.cg = 0, !.gver = cfile[f].ver] ELSE crow[f][d]]]
+           IF ReplacedWhileAway(f, d) THEN [crow[f][d] EXCEPT !.obj = 0, !.gen = 0, !.cg = 0, !.gver = cfile[f].ver]
+           ELSE IF \E e \in Disks : d \in GoneSinceWalked(f, e) THEN [crow[f][d] EXCEPT !.gone = "gone"] ELSE crow[f][d]]]
     /\ cfile' = [f \in Files |-> IF \E d \in Disks : ReplacedWhileAway(f, d) THEN [cfile[f] EXCEPT !.conflict = FALSE] ELSE cfile[f]]
     /\ look' = [f \in Files |-> [d \in Disks |->
            IF Beside(f, d) /\ ~ReplacedWhileAway(f, d) THEN NoLook ELSE look[f][d]]]

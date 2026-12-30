@@ -20,7 +20,13 @@ func (p *pass) replacedWhileAway(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("catalog: %w", err)
 		}
-		if f == nil || !p.leftToDisksAway(f, &b) {
+		if f == nil {
+			continue
+		}
+		if err := p.goneSinceWalked(ctx, f, &b); err != nil {
+			return err
+		}
+		if !p.leftToDisksAway(f, &b) {
 			continue
 		}
 		if err := catalog.TakeAsReplacement(ctx, p.db, p.now, f.ID, b.disk); err != nil {
@@ -28,6 +34,43 @@ func (p *pass) replacedWhileAway(ctx context.Context) error {
 		}
 		p.seen[b.disk] = append(p.seen[b.disk], b.seen)
 		watch.SortSeen(p.seen[b.disk])
+	}
+	return nil
+}
+
+func (p *pass) goneSinceWalked(ctx context.Context, f *catalog.FileRow, landed *besideCopy) error {
+	away, gone := false, []string(nil)
+	for i := range f.Copies {
+		c := &f.Copies[i]
+		if c.Disk == landed.disk {
+			continue
+		}
+		if p.spared[c.Disk] {
+			return nil
+		}
+		if !p.walked[c.Disk] {
+			away = true
+			continue
+		}
+		if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil && s.Verdict != solver.VerdictUnknown {
+			continue
+		}
+		if _, found, looked, err := p.statLooked(ctx, c.Disk, c.Place(f)); err != nil || found || !looked {
+			return ctx.Err() //nolint:wrapcheck // a disk that does not answer says nothing of the copy
+		}
+		gone = append(gone, c.Disk)
+	}
+	if !away {
+		return nil
+	}
+	for _, disk := range gone {
+		if watch.SeenOf(p.seen[disk], f.ID) == nil {
+			p.seen[disk] = append(p.seen[disk], watch.CopySeen{FileID: f.ID})
+			watch.SortSeen(p.seen[disk])
+		}
+		if err := p.readsGone(ctx, disk, watch.SeenOf(p.seen[disk], f.ID), f.Path, false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
