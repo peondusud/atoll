@@ -224,8 +224,8 @@ func cacheBench(t *testing.T, cache string) *bench {
 }
 
 // A file whose residency on the SSD cache is over leaves it once the data disks hold it, as its hashes confirm: its
-// copy on the cache is a transfer, planned from the catalog as it stands; one whose copies are not known to be in step,
-// or that the data disks do not hold yet, waits; and with no cache disk, no file is resident (specs.md §19).
+// copy on the cache is a transfer, planned from the catalog as it stands; one whose copies no read has verified is to be
+// read first, one that the data disks do not hold yet waits, and with no cache disk, no file is resident (specs.md §19).
 func TestAFileLeavesTheCacheOnceTheDataDisksHoldIt(t *testing.T) {
 	b := cacheBench(t, "[cache]\nenabled = true\nmin_age = \"0s\"\n")
 	for _, d := range []string{"c", "t1", "t2"} {
@@ -235,7 +235,7 @@ func TestAFileLeavesTheCacheOnceTheDataDisksHoldIt(t *testing.T) {
 	b.now = time.Now().UnixNano()
 	b.scan(Options{})
 	transfers, err := CacheTransfers(t.Context(), b.db, b.config, b.now, nil)
-	if err != nil || len(transfers) != 0 {
+	if err != nil || len(transfers) != 1 || transfers[0].Path != "show/e1.mkv" || !transfers[0].Unread {
 		t.Errorf("copies not known to be in step: %+v, %v", transfers, err)
 	}
 	b.scan(Options{Full: true})
@@ -243,7 +243,7 @@ func TestAFileLeavesTheCacheOnceTheDataDisksHoldIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(transfers) != 1 || transfers[0].Path != "show/e1.mkv" || transfers[0].Src != "c" || transfers[0].FileID == 0 {
+	if len(transfers) != 1 || transfers[0].Path != "show/e1.mkv" || transfers[0].Src != "c" || transfers[0].FileID == 0 || transfers[0].Unread {
 		t.Errorf("transfers %+v", transfers)
 	}
 	residency, err := Residencies(t.Context(), b.db, b.config, mustDisks(t, b), b.now, nil)

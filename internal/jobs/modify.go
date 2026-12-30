@@ -163,6 +163,7 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
 			Readable:      p.looked(c.Disk) && p.session.Readable(c.Disk),
 			StaleMetadata: c.State == string(solver.CopyStale) && c.VerifiedNS.Valid,
+			OnlyCopy:      !slices.ContainsFunc(f.Copies, func(o catalog.CopyRow) bool { return o.Disk != c.Disk && o.State != string(solver.CopyPending) }),
 		}
 		if mc.Aside = slices.Contains(aside, c.Disk); mc.Aside {
 			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {

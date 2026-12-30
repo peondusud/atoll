@@ -1657,10 +1657,16 @@ func renameRow(ctx context.Context, tx *sql.Tx, disk, place, target, fileKey str
 
 // FinishFolderRename says that a folder and everything below it sit at the operation's target: each
 // copy below it says so, the entries below it follow, and the job goes.
-func FinishFolderRename(ctx context.Context, db *sql.DB, op *Op, jobID int64) error {
+func FinishFolderRename(ctx context.Context, db *sql.DB, op *Op, jobID int64, carried ...string) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		if err := markOp(ctx, tx, op.ID, "done"); err != nil {
 			return err
+		}
+		for _, path := range carried {
+			next := op.Path2 + strings.TrimPrefix(path, op.Path)
+			if _, err := tx.ExecContext(ctx, carriedSQL, []byte(next), keyOf(next), []byte(path), op.Disk); err != nil {
+				return fmt.Errorf("copy: %w", err)
+			}
 		}
 		if err := folderRows(ctx, tx, op.Disk, op.Path, op.Path2, jobID == 0); err != nil {
 			return err
@@ -1682,6 +1688,10 @@ func FinishFolderRename(ctx context.Context, db *sql.DB, op *Op, jobID int64) er
 	}
 	return nil
 }
+
+const carriedSQL = `
+	UPDATE copies SET old_lpath = ?, old_lpath_key = ?
+	WHERE file_id = (SELECT id FROM files WHERE lpath = ?) AND disk_id = ? AND old_lpath IS NULL AND gone_ns IS NULL`
 
 func dropJobOfFolder(ctx context.Context, tx *sql.Tx, disk, from string) error {
 	jobs, err := queryAll(ctx, tx, scanFolderJob, folderJobsOfSQL, disk)

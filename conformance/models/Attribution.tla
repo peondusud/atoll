@@ -29,8 +29,8 @@
    the name holds the object the copy's row records, with what the row records of it, and that its file is in no
    conflict (ops.Disk.ToTrash, jobs.jobStands), and is dropped otherwise; the row goes once the move is committed,
    which a crash can put off past a later look.
-   A changed copy is read after a pass, once no copy of the file is gone (solver.mustWaitMod): a stale copy changed, or
-   two changed copies that differ, is a conflict, every version kept (solver.Modify, catalog.applyConflict); the same
+   A changed copy is read after a pass, once no copy of the file is gone (solver.mustWaitMod): a stale copy changed, but
+   the file's last, or two changed copies that differ, is a conflict, every version kept (solver.Modify, catalog.applyConflict); the same
    content as its row's is a change of metadata, the row given the object found, first seen now when it is another,
    verified, the jobs queued left as they are, but where a copy was replaced, which drops the file's queued trash jobs,
    as a deletion decided before no longer stands (catalog.applyMetadata, takeLook; flaw 59 of README.md, fixed with
@@ -352,13 +352,13 @@ ReadChanged(d) ==
            taken(e, by, vf) == [st |-> "ok", obj |-> at[e], ver |-> objs[at[e]], clk |-> "none", by |-> by,
                                 fs |-> IF at[e] # cc[e].obj THEN fsn ELSE cc[e].fs, vf |-> vf, old |-> FALSE]
        IN /\ fsn' = IF fresh THEN fsn + 1 ELSE fsn
-          /\ CASE (same # ch \/ \E e \in ch : cc[e].old) ->
+          /\ CASE (same # ch \/ \E e \in ch : cc[e].old /\ \E o \in Disks \ {e} : cc[o].st # "none") ->
                      \* a conflict: every version kept, the changed copies unverified, each row taking its look
                      \* (catalog.applyConflict, takeVersion)
                      /\ cc' = [e \in Disks |-> IF e \in ch THEN taken(e, "user", FALSE) ELSE cc[e]]
                      /\ conf' = TRUE
                      /\ UNCHANGED <<jobs, nohash>>
-               [] objs[at[d]] = cc[d].ver ->
+               [] objs[at[d]] = cc[d].ver /\ ~cc[d].old ->
                      \* the same content: metadata, who made them kept, the jobs queued left, but where a copy was
                      \* replaced, a change and never a deletion, which drops them (catalog.applyMetadata, metadata-drops)
                      /\ cc' = [e \in Disks |-> IF e \in ch THEN taken(e, cc[e].by, TRUE) ELSE cc[e]]

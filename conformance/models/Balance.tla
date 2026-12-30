@@ -292,7 +292,7 @@ PassCheck ==
 Changed(d) == w.up[d] /\ cat.seen[d] /\ cat.cs[d] \in {"ok", "surplus", "stale"} /\ AtName(d) /\ w.at[d] # cat.ver[d]
 PassModify(d) ==
     /\ PassReady /\ NonePlanned /\ cat.want # 0 /\ cat.fst = "ok" /\ Changed(d)
-    /\ IF \E e \in Disks \ {d} : Changed(e) \/ cat.cs[d] = "stale"
+    /\ IF \E e \in Disks \ {d} : Changed(e) \/ (cat.cs[d] = "stale" /\ cat.cs[e] \in {"ok", "surplus", "stale"})
        THEN cat' = [cat EXCEPT !.fst = "conflict"]
        ELSE cat' = [cat EXCEPT !.want = w.at[d], !.ver[d] = w.at[d], !.vfd[d] = TRUE,
                     !.cs = [e \in Disks |-> CASE e = d -> "ok"

@@ -72,3 +72,17 @@ The lines go on from 478: entries of `DONE.md` name the lines that were here bef
 - **482.** A limit your answer to observation 63 leaves: a new version saved of a film with a copy known corrupt stays in one copy while the disk of that corrupt copy is unplugged. Its deletion is followed at once, as you chose. The alternative is to copy the new version at once, the corrupt copy then going to the trash as any older version: a change to what a repair may find, to try after `v0.1.4`.
 
 - **483.** Flaw 293, through mergerfs: a film copied over with its dates, as `cp -p` does, whose disk is unplugged before a pass reads it. Once that disk was back, the new version made a `conflict`, or, of the very same size, went to the trash with nothing said, the latter on the code of this pull request alone, in no release. It is now the film's new version, copied to the other disks. A copy that only missed a date or a mode while its disk was unplugged, then written into on that disk by another computer, is a modification too, no longer a `conflict`.
+
+- **484.** Observation 59, a name linked to a film already read (`ln`): it takes the film's hash in a pass that walked a disk whole or found a name new to the catalog, never in a pass of a few names that found none, so that those stay fast. A film changed and linked between two passes still may end in `conflict` at its new name, every version kept: a written limit.
+
+- **485.** Observation 60, a folder made again where another was just renamed: it is another folder when born after the last change of the folder renamed, and of the folders above it that were renamed with it. On a disk that gives no creation time, or one not later, it follows the rename as before.
+
+- **486.** Observation 62, the SSD cache: every copy of the film no read verified is read before it leaves, on the data disks too, but only when they alone keep it there; inside `replication.window`, as the transfer.
+
+- **487.** Flaw 294, through mergerfs: a film saved anew where only an older version of it was, the current one removed with it from the other disks, is the film's new version, and copied to them. Before, it made a `conflict` that held one copy alone, with nothing to choose from.
+
+- **488.** Observation 66, through mergerfs: when Atoll renames a folder on a disk just back, a film there that no pass had seen, as one deleted elsewhere while its disk was out of the pool, is looked at again at once and takes the folder's new name, copied again in the same minutes instead of up to six hours later. Where other copies of that film stand at its old name, the film keeps it, and the copy Atoll moved comes back to it.
+
+- **489.** Flaw 293, what was left, through mergerfs: a film renamed, then copied over with its dates (`cp -p`), its disk unplugged before a pass read that write, is a modification too, copied to the other disks, where it ended in conflict or, at the very same size, in the trash.
+
+- **490.** Observation 68, through mergerfs: a film is moved, then another film is given its old name on two disks at once, by a hard link, while one of them wakes. That other film keeps the name it was given on both disks; on one of them it took the new name of the film moved, where mergerfs could show it.

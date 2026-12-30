@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/fsx"
+	"github.com/peondusud/atoll/internal/ops"
 	"github.com/peondusud/atoll/internal/solver"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -85,11 +88,15 @@ func (p *pass) goneSinceWalked(ctx context.Context, f *catalog.FileRow, landed *
 		if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil && s.Verdict != solver.VerdictUnknown {
 			continue
 		}
-		_, found, looked, err := p.statLooked(ctx, c.Disk, c.Place(f))
+		st, found, looked, err := p.statLooked(ctx, c.Disk, c.Place(f))
 		if ctx.Err() != nil {
 			return ctx.Err() //nolint:wrapcheck // the pass was asked to stop
 		}
-		if err != nil || found || !looked {
+		if err != nil || !looked {
+			continue
+		}
+		if found {
+			p.nameTakenSince(f, c, &st)
 			continue
 		}
 		if watch.SeenOf(p.seen[c.Disk], f.ID) == nil {
@@ -101,6 +108,20 @@ func (p *pass) goneSinceWalked(ctx context.Context, f *catalog.FileRow, landed *
 		}
 	}
 	return nil
+}
+
+func (p *pass) nameTakenSince(f *catalog.FileRow, c *catalog.CopyRow, st *fsx.Stat) {
+	if !c.FileKey.Valid || st.Kind != fsx.KindFile || c.FileKey.String == strconv.FormatUint(st.Ino, 10) {
+		return
+	}
+	p.unfollowed[c.Disk] = append(p.unfollowed[c.Disk], watch.Named{Path: c.Place(f)})
+	taken := watch.CopySeen{FileID: f.ID, Verdict: solver.VerdictReplaced, CtimeNS: ops.TimeOf(st.Ctime).Int64, Nlink: int64(st.Nlink), Regular: true}
+	if s := watch.SeenOf(p.seen[c.Disk], f.ID); s != nil {
+		*s = taken
+		return
+	}
+	p.seen[c.Disk] = append(p.seen[c.Disk], taken)
+	watch.SortSeen(p.seen[c.Disk])
 }
 
 func (p *pass) leftToDisksAway(f *catalog.FileRow, landed *besideCopy) bool {

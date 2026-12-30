@@ -389,7 +389,9 @@ RenameRows(d, op) ==
    running, and in a reprise also one whose clock says moved, and one at its own file's path below it with another copy
    at its own path elsewhere, which a rename back left so (§17.2), takes the new name below the new folder; and so does
    one at its own file's path with no clock running while another copy of its file is found moved from there, which
-   the file is to follow: where Atoll put this one is no name of its user's (flaw 269, 2026-12-30). *)
+   the file is to follow: where Atoll put this one is no name of its user's (flaw 269, 2026-12-30); and so does one at
+   its own file's path with no clock running while another copy of its file stands there, on a disk with no folder's job
+   to carry it, but in a reprise, which has walked nothing: the file keeps its name, and this copy comes back to it (observation 66, 2026-12-30). *)
 FolderRows(d, F, G, reprise) ==
     [f \in FileIds |-> [e \in Disks |->
         LET r == cc[f][e]
@@ -398,8 +400,11 @@ FolderRows(d, F, G, reprise) ==
                    /\ \E x \in Disks \ {e} : Ok2(f, x) /\ cc[f][x].old = None
             left == r.old = None /\ cf[f].path[1] = F /\ r.gk = "none"
                     /\ \E x \in Disks \ {e} : Ok2(f, x) /\ cc[f][x].old = None /\ cc[f][x].gk = "moved"
+            stands == ~reprise /\ r.old = None /\ cf[f].path[1] = F /\ r.gk = "none"
+                      /\ \E x \in Disks \ {e} : /\ Ok2(f, x) /\ cc[f][x].old = None /\ cc[f][x].gk = "none" /\ fj[x] = {}
+                                               /\ At(x, cf[f].path) = cc[f][x].obj
             next == <<G, Place(f, e)[2]>>
-        IN IF e = d /\ Ok2(f, e) /\ cf[f].on /\ (behind \/ own \/ left)
+        IN IF e = d /\ Ok2(f, e) /\ cf[f].on /\ (behind \/ own \/ left \/ stands)
            THEN [r EXCEPT !.old = IF next = cf[f].path THEN None ELSE next, !.gk = "none"]
            ELSE r]]
 

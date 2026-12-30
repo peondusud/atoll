@@ -405,7 +405,7 @@ Modify ==
            written == IF touched = Look THEN Look ELSE Look \ touched
            contents == {ver[d] : d \in written}
            v == IF contents = {} THEN hash ELSE CHOOSE x \in contents : TRUE
-           one == Cardinality(contents) = 1 /\ \A d \in Look : row[d] # "stale"
+           one == Cardinality(contents) = 1 /\ \A d \in Look : row[d] = "stale" => \A e \in Disks \ {d} : ~Rowed(e)
            \* A copy whose modification time did not move, or moved with another's, holds another content than one the
            \* same act touched, which has the file's still: it may have rotted (solver.mayHaveRotted; observation 65).
            rotten == touched \notin {{}, Look} /\ \E d \in written : ver[d] # New

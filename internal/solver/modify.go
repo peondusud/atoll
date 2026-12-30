@@ -48,6 +48,7 @@ type ModCopy struct {
 	ViewReplaced  bool
 	OnlyTouched   bool
 	StaleMetadata bool
+	OnlyCopy      bool
 	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
 	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
@@ -160,7 +161,7 @@ func modify(in *ModInput, g *gated) (ModDecision, error) {
 	// version its user changed: the view never presents a stale copy, and its replacement replaced the one it did (flaw
 	// 144, "the last counts").
 	if slices.ContainsFunc(changed, func(c *ModCopy) bool {
-		return c.State == CopyStale && !c.ViewReplaced && !c.StaleMetadata || c.CtimeNotLater || c.Unreadable
+		return c.State == CopyStale && !c.ViewReplaced && !c.StaleMetadata && !c.OnlyCopy || c.CtimeNotLater || c.Unreadable
 	}) {
 		d.Kind = ModConflict
 		return d, nil

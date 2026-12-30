@@ -1,0 +1,146 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.12",
+  "description": "A folder is renamed on both disks that hold it, as mergerfs carries it, and before the daemon follows, an application makes it again at its old name on a third disk and saves a new film there. That folder was made since the other was renamed: it stays, with the film and its replica at the name the application gave them, where the daemon renamed it as the first and carried the film to a name nobody gave it.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/B/g.mkv",
+          "text": "a film"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/B/g.mkv",
+          "text": "a film"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Z/k.mkv",
+          "text": "k"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nreplicas = 1\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/B",
+      "to": "media/D"
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/B",
+      "to": "media/D"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "status"
+      ]
+    },
+    {
+      "do": "write",
+      "disk": "t3",
+      "path": "media/B/h.mkv",
+      "text": "a new film"
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), f.state, count(*), count(c.old_lpath) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE 'B/%' OR CAST(f.lpath AS TEXT) LIKE 'D/%' GROUP BY 1, 2 ORDER BY 1",
+      "rows": [
+        [
+          "B/h.mkv",
+          "ok",
+          2,
+          0
+        ],
+        [
+          "D/g.mkv",
+          "ok",
+          2,
+          0
+        ]
+      ]
+    }
+  ]
+}

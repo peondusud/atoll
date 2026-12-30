@@ -39,6 +39,8 @@
 33. The maintainer, 2026-12-30, for observation 65 of `conformance/models/README.md`: before, the content that rotted was a modification, copied over the healthy copies, theirs to the trash with nothing said. A write followed by its dates, as `cp -p`, stays one (flaw 253)
 34. The maintainer, 2026-12-30, for flaw 279 of `conformance/models/README.md`: before, the older version went to the trash, `overwritten`, once the later one was changed
 35. 2026-12-30, a gap in the rule of `metadata`: before, such a copy was a `conflict`, or, of the file's size and with its dates, went to the trash as an older version only touched; flaw 293 of `conformance/models/README.md`, found by the random test through mergerfs with faults, seed 67893
+36. 2026-12-30, flaw 294 of `conformance/models/README.md`, found by the random test where copies rot, seed 23676
+37. The maintainer, 2026-12-30, for observation 67 of `conformance/models/README.md`: a written limit. A `conflict` there would be one, too, of every film with an older copy on a disk just back when a `touch -d` reaches the library in those seconds.
 
 ## §15.10 `atoll scan`
 
@@ -82,6 +84,8 @@
 38. 2026-12-30, flaw 271 of `conformance/models/README.md`, in every release until then: before, the new film, found beside a copy its walk had just seen, was a `conflict` for its size, or, of the same size, read as a copy not yet in the catalog, and the copy of the version before that the disk away brought back was made again on the others.
 39. 2026-12-30, flaws 276 and 277 of `conformance/models/README.md`: before, that second look came only with a disk away, on the disks the pass walked, so that a pass that looked at the new film alone, the other disk's events not ripe yet, called it a `conflict`, which stayed once that disk had told.
 40. 2026-12-30, flaw 285 of `conformance/models/README.md`: before, that copy, read as a second version of the file it had replaced, put it in `conflict`, which its rename then carried to its last name.
+41. The maintainer, 2026-12-30, for observation 59 of `conformance/models/README.md`: before, a name linked to a film had no hash until a scan `--full` or a scrub read it again, and its deletion while a disk was unplugged came back with that disk.
+42. 2026-12-30, observation 68 of `conformance/models/README.md`, a gap in the rule of note 39: the second look found something at the name and stopped there, though another file had taken it. A film moved on a disk slow to wake, then another film given its old name on two disks, as a hard link through mergerfs is: the other disk's new file was taken for a copy of the film moved, and followed it to its new name.
 
 ## §15.12 The propagation pass
 
@@ -205,6 +209,9 @@
 118. 2026-12-30, flaw 283 of `conformance/models/README.md`: before, the two names were exchanged on the disk, which changes nothing there, and the row of the wrong copy could take the second rename: the pass went round for good.
 119. 2026-12-30, flaw 284 of `conformance/models/README.md`: before, that edit was in one copy until the next whole pass, once the disk of the other copy was `failed` or `retired`.
 120. The maintainer, 2026-12-30, for observation 63 of `conformance/models/README.md`: before, no copy of a corrupt file was ever a deletion's, and a film deleted while the disk of one of its copies was unplugged came back with it
+121. The maintainer, 2026-12-30, for observation 60 of `conformance/models/README.md`: before, every disk with a folder at the old name followed, and the new film ended at a name nobody gave it
+122. 2026-12-30, observation 66 of `conformance/models/README.md`: before, the passes that followed looked for that copy where its row had it, until the next whole pass, and its file, found moved, then took the folder's new name with it. By a queued folder's job alone, as `ViewNames.tla` found the same day before any release: with a rename that carries one of the view's to a disk that missed it, the film kept the name the view had renamed its folder away from.
+123. 2026-12-30, flaw 293 of `conformance/models/README.md`: before, that copy lost `verified_ns` too, and went `stale` as an older version when a pass saw the dates of that edit on the other copies first
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

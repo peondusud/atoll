@@ -59,25 +59,22 @@ func (b *bench) looked(disk int, look *Look) *Report {
 	return r
 }
 
-func TestOnlyACacheCopyIsReadBeforeItGoes(t *testing.T) {
-	list := []solver.Disk{{ID: "t1", Role: solver.RoleData}, {ID: "c1", Role: solver.RoleCache}}
+func TestAFilmLeavesTheCacheAsIfItsCopiesWereRead(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		data, cache    bool
-		unread         bool
-		wantData, want bool
+		name                string
+		data, cache, unread bool
 	}{
-		{"both read", false, false, false, false, false},
-		{"the data disk's unread", true, false, false, true, false},
-		{"the cache's unread", false, true, true, false, false},
-		{"both unread", true, true, true, true, false},
+		{"both read", false, false, false},
+		{"the data disk's unread", true, false, true},
+		{"the cache's unread", false, true, true},
+		{"both unread", true, true, true},
 	} {
 		f := &solver.File{Copies: []solver.Copy{{Disk: "t1", Unverified: tc.data}, {Disk: "c1", Unverified: tc.cache}}}
-		out, unread := cacheCopiesRead(f, list)
-		if unread != tc.unread || out.Copies[0].Unverified != tc.wantData || out.Copies[1].Unverified != tc.want {
+		out, unread := copiesRead(f)
+		if unread != tc.unread || out.Copies[0].Unverified || out.Copies[1].Unverified {
 			t.Errorf("%s: %+v, unread %v", tc.name, out.Copies, unread)
 		}
-		if f.Copies[1].Unverified != tc.cache {
+		if f.Copies[0].Unverified != tc.data || f.Copies[1].Unverified != tc.cache {
 			t.Errorf("%s: the file given changed", tc.name)
 		}
 	}

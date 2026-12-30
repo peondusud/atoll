@@ -180,6 +180,9 @@ func TestEveryWriterFailsWhole(t *testing.T) {
 		{"FinishFolderRename", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(FinishFolderRename(ctx, db, op(5, "u2", OpRename, "A", "Z", "201"), 3))
 		}},
+		{"FinishFolderRename of a film that stands elsewhere", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
+			return none(FinishFolderRename(ctx, db, op(5, "u2", OpRename, "A", "Z", "201"), 3, "A/a", "A/b"))
+		}},
 		{"FinishFolderRename without a job", sweepOptions{}, func(ctx context.Context, db *sql.DB) (any, error) {
 			return none(FinishFolderRename(ctx, db, op(5, "u1", OpRename, "A", "G", "101"), 0))
 		}},

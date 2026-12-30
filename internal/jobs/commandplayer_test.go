@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/trash"
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -119,4 +120,18 @@ func (m *throughMergerfs) resolve() {
 		}
 	}
 	m.wrong = append(m.wrong, "a conflict nothing holds stays: "+name)
+}
+
+func (m *throughMergerfs) answerGuards() {
+	for _, g := range m.asked {
+		m.say("guard confirm %s, %s", g.Disk, g.Kind)
+		var err error
+		if g.Kind == GuardDeletions {
+			_, err = catalog.ConfirmGuard(m.t.Context(), m.b.db, g.Disk, m.b.now, nil)
+		} else {
+			_, err = catalog.AnswerModifyGuard(m.t.Context(), m.b.db, g.Disk, catalog.EventModifyGuardConfirm, m.b.now)
+		}
+		m.mustDo(err)
+	}
+	m.loop.first = true
 }
