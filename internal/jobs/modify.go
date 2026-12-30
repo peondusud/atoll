@@ -222,6 +222,10 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f == nil {
 		return nil
 	}
+	if f.State == string(solver.StateCorrupt) && !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.State == string(solver.CopyCorrupt) }) {
+		p.asksNext()
+		return nil
+	}
 	// Nothing changes for a file in conflict or corrupt, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
 		return p.recordVersions(ctx, finder, f)
@@ -353,6 +357,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
+	}
+	if len(d.Changed) == 0 {
+		return p.recordTouchedBehind(ctx, f, &d, looks)
 	}
 	answered := false
 	if d.Kind == solver.ModModified {
@@ -725,6 +732,26 @@ func (p *pass) recordViewTouched(ctx context.Context, f *catalog.FileRow, in *so
 	return true, nil
 }
 
+func (p *pass) recordTouchedBehind(ctx context.Context, f *catalog.FileRow, d *solver.ModDecision, looks map[string]*watch.FoundFile) error {
+	m := &catalog.Modification{FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Gone: d.Gone}
+	for _, disk := range d.Touched {
+		m.Touched = append(m.Touched, changedCopy(disk, looks[disk], false))
+	}
+	if p.apply {
+		if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		p.session.MarkChanged()
+	} else {
+		for _, disk := range d.Gone {
+			p.planOf(disk).dropped[f.ID] = true
+		}
+	}
+	p.decided(Decision{Path: f.Path, Kind: string(d.Kind)})
+	p.decidedFile(f.ID)
+	return nil
+}
+
 // viewTouchedOnly says that what a look found changed of a copy is only what operations of the view made that touch
 // nothing of its content: a hard link to it, or an extended attribute set on it or removed, done, keyed by its inode
 // and journaled since the change time its row holds, with nothing else of the view on its disk at its path, above it,
@@ -1038,6 +1065,9 @@ func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks ma
 		}
 		mc.OnlyTouched = slices.ContainsFunc(in.Copies, func(o solver.ModCopy) bool {
 			with := looks[o.Disk]
+			if solver.InSyncThere(&o) {
+				with = asItsRow(copyOn(f, o.Disk))
+			}
 			if with == nil || o.State == solver.CopyStale {
 				return false
 			}
@@ -1047,6 +1077,13 @@ func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks ma
 			return givenModeOrOwner(row, look) && look.Mode == with.Mode && look.UID == with.UID && look.GID == with.GID
 		})
 	}
+}
+
+func asItsRow(row *catalog.CopyRow) *watch.FoundFile {
+	if !row.MtimeNS.Valid || !row.Mode.Valid || !row.UID.Valid || !row.GID.Valid {
+		return nil
+	}
+	return &watch.FoundFile{MtimeNS: row.MtimeNS.Int64, Mode: row.Mode.Int64, UID: uint32(row.UID.Int64), GID: uint32(row.GID.Int64)}
 }
 
 func givenModeOrOwner(row *catalog.CopyRow, look *watch.FoundFile) bool {

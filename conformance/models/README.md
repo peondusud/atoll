@@ -1822,6 +1822,30 @@ A gap in §4, corrected without asking (`CONFIRM.md`), as every other rule leave
 
 The models are confirmed unchanged: in none does a disk that holds a corrupt copy fail for good.
 
+### Flaw 288, 2026-12-30: an older version on a disk slow to wake, which takes the times of a write after a pass, is a conflict, fixed
+
+In every version (measured on `v0.1.2` and `v0.1.3`), through mergerfs alone; found by the new player of commands (seed 3964) and by that of rot (seed 10645), about 1 of 4,000 hard sequences.
+
+What flaw 258 left. A film is written, with its dates or another mode, while a disk that holds an older version of it is asleep: mergerfs gives the content to the first copy, then the times to every copy, the last one once its disk has spun up, ten seconds later. With a short `settle`, a pass takes the write in between the two: the older copy is `stale`, its trash job finds it `changed`, and the next pass finds that copy alone changed. Flaw 258 compared it with the copies that changed in the same pass, and there was none: a version its user made, and the film a `conflict`, its new version in one copy. Nothing was lost.
+
+It is now compared with the copies in sync that did not change too, by what their rows hold (`markOnlyTouched`, `internal/jobs/modify.go`; `behindAlone`, `internal/solver/modify.go`): what moved of it is theirs, so it was only touched, its row takes what the look found, and it goes to the trash. One with times of its own, or another size, is a `conflict` as before. A gap in flaw 258's rule, corrected without asking.
+
+`TestAnOlderVersionThatTookTheMetadataLaterIsNoVersion`, `modification.json`, `daemon-modify-older-version-touched-later.json`. `Replication.tla` and `Adoption.tla` set such a copy apart beside a copy in sync that is there too, whether the metadata is shared or not left open; the other models that cite specs.md §15.4 are confirmed unchanged: none has a user change the metadata alone of a copy.
+
+### Flaw 289, 2026-12-30: a film repaired by a scrub that is killed, then copied over with its dates, is a conflict, fixed
+
+In every release since `v0.1.2`; found by the player of rot (seed 11252), 1 of 11,000 sequences.
+
+A scrub repairs a corrupt copy, and the process is killed before the pass works out the states of the files again: the file is still `corrupt`, with no corrupt copy. The user copies a new version over it with its dates. The next pass, which decides nothing of a corrupt file, recorded the new copy's size alone, as it does for a repair to come (flaw 125), then worked the state out: `ok`, with the new size as the file's. The pass after compared the copies with that size, and took the one that was only touched for a second version: a `conflict`. Nothing was lost.
+
+Nothing is recorded of such a file now, and the next pass, at once, decides what changed (`modifyFile`, `internal/jobs/modify.go`). A gap in flaw 125's remedy, corrected without asking. `TestAFilmRepairedThenWrittenBeforeAPassSaysSoIsAModification`; no scenario can play it, as none rots a copy. The models are confirmed unchanged: `Scrub.tla` and `Conflicts.tla`, which have a repair, give a file its state in the step that repairs its copy.
+
+### Observation 64, 2026-12-30: a film deleted while a disk is away comes back in conflict when its name was used again first
+
+The player of commands, seed 3788, with none of its commands: 1 of the first 6,800 sequences, through mergerfs; measured on `v0.1.2`, `v0.1.3` and today's code. While t1 is unplugged, a film F is renamed over a film H that t1 holds too: the rename waits for t1, where H is to go first. A new film is then saved at F's old name, and F is deleted at its new one. Atoll, whose row of F still has the old name, takes the new film for a copy of F: once t1 is back, F's copy there is in `conflict` with it, though its user deleted F. Nothing is lost, and `atoll conflicts resolve` ends it.
+
+Through Atoll's own view, what is made at a name the view renamed a file away from is another file (specs.md §15.10); nothing says so of a direct rename that waits. Open, the maintainer's to choose: the same rule for it, or a written limit.
+
 ### Observation 63, 2026-12-30: a film known to be corrupt on a disk away waits for that disk
 
 The same player, seeds 3273 and 3577. A film has a corrupt copy that a scrub found and left, `auto_repair` being off or the disk refusing the repair. While one of its disks is unplugged, the user deletes the film through mergerfs, from every disk there: as §15.12 decides no deletion of a corrupt file, the copy on the disk away brings the film back once it is plugged in: on every disk if that copy is healthy, corrupt and with an alert if it is the corrupt one. A deletion on one disk alone, all being there, is undone too. And while the disk that holds the corrupt copy is unplugged, a new version saved on another stays there alone until that disk is back and the copy repaired; the pass then copies it everywhere. Nothing is lost, but for that one copy of the new version, if its disk dies first.

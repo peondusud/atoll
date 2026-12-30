@@ -335,7 +335,7 @@ Write(d) ==
    README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
    apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict, but for a
    copy that has the file's hash still beside one of another content, which was only touched and goes stale, and for
-   a stale one whose metadata alone moved beside a changed copy in sync that shares it, which stays stale. The
+   a stale one whose metadata alone moved beside a copy in sync that shares it, changed or there, which stays stale. The
    reference's content: metadata, the changed copies verified, and the reference copy, the file given that hash.
    Another: modified, the changed copies the file's version, user copies, verified, and the others stale; but from
    copies set aside alone a conflict, whatever changed them, as no read ever verified one and nothing says that it held
@@ -368,27 +368,31 @@ Modify ==
     /\ Seen # {}
     /\ hash = 0 /\ Counted # {} => RefCopies # {}
     /\ \E alike \in BOOLEAN :
-       LET \* The stale copies whose metadata alone moved, shared by a changed copy in sync, are no version
-           \* (jobs.markOnlyTouched; flaw 258 of README.md); alike says that it is shared.
-           behind == {d \in Seen : alike /\ row[d] = "stale" /\ ver[d] # New /\ \E o \in Seen : row[o] # "stale"}
+       LET \* The stale copies whose metadata alone moved, shared by a changed copy in sync or by one that is there,
+           \* are no version (jobs.markOnlyTouched; flaws 258 and 288 of README.md); alike says that it is shared.
+           behind == {d \in Seen : /\ alike /\ row[d] = "stale" /\ ver[d] # New
+                                   /\ \/ \E o \in Seen : row[o] # "stale"
+                                      \/ \E o \in RefCopies : ~AsideOfAChange(o)}
            Look == Seen \ behind
            \* The changed copies with the file's content still, only touched, hold the version before beside another
            \* content (solver.setTouchedApart; flaw 253 of README.md): what was written alone decides.
            touched == {d \in Look : hash # 0 /\ ver[d] = hash /\ row[d] # "stale"}
            written == IF touched = Look THEN Look ELSE Look \ touched
            contents == {ver[d] : d \in written}
-           v == CHOOSE x \in contents : TRUE
+           v == IF contents = {} THEN hash ELSE CHOOSE x \in contents : TRUE
            one == Cardinality(contents) = 1 /\ \A d \in Look : row[d] # "stale"
-           outcome == IF ~one THEN "conflict"
+           outcome == IF Look = {} THEN "touched"
+                      ELSE IF ~one THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
                       ELSE IF RefAside \/ \A d \in written : AsideOfAChange(d) THEN "conflict"
                       ELSE IF \E d \in LookedAt : hash = 0 \/ ver[d] \notin {hash, v} THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
-          /\ hash' = IF outcome = "conflict" THEN hash ELSE v
+          /\ hash' = IF outcome \in {"conflict", "touched"} THEN hash ELSE v
           /\ vfd' = [d \in Disks |->
                  CASE outcome = "conflict" -> vfd[d] /\ d \notin Seen
+                   [] outcome = "touched" -> vfd[d]
                    [] outcome = "metadata" -> vfd[d] \/ d \in Look \cup read
                    [] OTHER -> d \in written]
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN FALSE ELSE chg[d]]

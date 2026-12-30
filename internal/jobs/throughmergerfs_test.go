@@ -41,7 +41,7 @@ func TestThePassesFollowMergerfsWhateverTheSettings(t *testing.T) {
 	playSeeds(t, playersKind{faults: true, daemon: true, settings: true})
 }
 
-type playersKind struct{ faults, daemon, cache, settings, rots bool }
+type playersKind struct{ faults, daemon, cache, settings, rots, commands bool }
 
 func playSeedsThroughMergerfs(t *testing.T, faults, daemon bool) {
 	t.Helper()
@@ -68,7 +68,7 @@ func playSeeds(t *testing.T, kind playersKind) {
 
 func playedThroughMergerfs(t *testing.T, seed int, kernel bool, kind playersKind) *throughMergerfs {
 	t.Helper()
-	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, rots: kind.rots, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
+	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, rots: kind.rots, commands: kind.commands, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
 	if kind.daemon {
 		m.loop = &daemonLoop{first: true, heard: map[string]watch.Heard{}, unheard: map[string]bool{}}
 	}
@@ -94,6 +94,7 @@ type throughMergerfs struct {
 	cached   bool
 	varied   bool
 	rots     bool
+	commands bool
 	inB      int
 	grace    int64
 	left     map[string]string
@@ -770,6 +771,13 @@ func (m *throughMergerfs) play(seed int) {
 			m.scrub()
 			m.rested()
 			pastTick()
+		}
+		if m.commands && m.r.IntN(3) > 0 {
+			m.command()
+			if m.r.IntN(2) == 0 {
+				m.rested()
+				pastTick()
+			}
 		}
 		if m.faults && m.r.IntN(4) == 0 {
 			m.faultyPass()

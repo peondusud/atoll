@@ -33,6 +33,8 @@
 27. Before, the stale copy stayed at its name, which Atoll's own view never presents, for good, or went to the trash for a refresh nothing could make
 28. 2026-12-29, flaw 253 of `conformance/models/README.md`: before, a film copied over another with its dates through mergerfs, or by a Samba client, was a `conflict` each time, its new version in one copy until its user resolved it
 29. 2026-12-29, flaw 258 of `conformance/models/README.md`: before, a film copied over with its dates, or given another mode, through mergerfs in the seconds after a disk that holds an older version of it came back was a `conflict`
+30. 2026-12-30, flaw 288 of `conformance/models/README.md`: before, it was a `conflict` when a pass took the write in before the times or the mode reached that disk
+31. 2026-12-30, flaw 289 of `conformance/models/README.md`: before, the size recorded was then taken for the file's, and a film copied over with its dates was a `conflict`
 
 ## §15.10 `atoll scan`
 

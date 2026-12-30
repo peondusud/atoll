@@ -101,6 +101,9 @@ func Modify(in *ModInput) (ModDecision, error) {
 	if err != nil || g.kind != "" {
 		return ModDecision{Kind: g.kind}, err
 	}
+	if g.behindAlone() {
+		return ModDecision{Kind: ModMetadata, Touched: disksOf(g.changed), Gone: disksOf(g.gone)}, nil
+	}
 	all := g.changed
 	behind := g.setTouchedBehindApart()
 	d, err := modify(in, &g)
@@ -113,6 +116,15 @@ func Modify(in *ModInput) (ModDecision, error) {
 	case ModNone, ModWait, ModRead:
 	}
 	return d, err
+}
+
+func (g *gated) behindAlone() bool {
+	return !slices.ContainsFunc(g.changed, func(c *ModCopy) bool { return !c.OnlyTouched }) &&
+		slices.ContainsFunc(g.others, InSyncThere)
+}
+
+func InSyncThere(c *ModCopy) bool {
+	return c.Verdict == VerdictThere && rowHolds(c.State) && !c.Aside
 }
 
 func (g *gated) setTouchedBehindApart() []string {

@@ -165,3 +165,89 @@ func TestAnOlderVersionWrittenIntoIsAConflict(t *testing.T) {
 		}
 	}
 }
+
+func (b *bench) givenTheDatesOf(name, from, to string) {
+	b.t.Helper()
+	look, err := os.Stat(filepath.Join(b.dirs[from], "media", name))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(b.dirs[to], "media", name), look.ModTime(), look.ModTime()); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func TestAnOlderVersionThatTookTheMetadataLaterIsNoVersion(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		later func(b *bench)
+		state string
+		on    string
+	}{
+		{"the times of the copy in sync", func(b *bench) { b.givenTheDatesOf("x.mkv", "t1", "t3") }, "ok", "the newer film"},
+		{"its mode", func(b *bench) {
+			if err := os.Chmod(filepath.Join(b.dirs["t3"], "media", "x.mkv"), 0o600); err != nil {
+				b.t.Fatal(err)
+			}
+		}, "ok", "the newer film"},
+		{"times of its own", func(b *bench) {
+			at := time.Unix(1_660_000_000, 0)
+			if err := os.Chtimes(filepath.Join(b.dirs["t3"], "media", "x.mkv"), at, at); err != nil {
+				b.t.Fatal(err)
+			}
+		}, "conflict", "the old film"},
+		{"written into, at another size", func(b *bench) {
+			b.write("t3", "x.mkv", "the old film, edited")
+			b.givenTheDatesOf("x.mkv", "t1", "t3")
+		}, "conflict", "the old film, edited"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
+			b.write("t1", "x.mkv", "the old film")
+			b.scan(true)
+			b.passesLater(2)
+			b.gone[b.dirs["t3"]] = true
+			b.write("t1", "x.mkv", "the newer film")
+			b.passesLater(2)
+			if c.name == "its mode" {
+				for _, id := range []string{"t1", "t2"} {
+					if err := os.Chmod(filepath.Join(b.dirs[id], "media", "x.mkv"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				b.passesLater(2)
+			}
+			pastTick()
+			c.later(b)
+			delete(b.gone, b.dirs["t3"])
+			b.passesLater(3)
+			if got := b.text("SELECT state FROM files"); got != c.state {
+				t.Errorf("the file is %s, want %s", got, c.state)
+			}
+			if got := b.readMedia("t3", "x.mkv"); got != c.on {
+				t.Errorf("t3 holds %q, want %q", got, c.on)
+			}
+			if n := b.count("SELECT count(*) FROM trash WHERE disk_id = 't3' AND reason = 'overwritten'"); n != 0 != (c.state == "ok") {
+				t.Errorf("%d versions in the trash of t3", n)
+			}
+		})
+	}
+}
+
+func TestAFilmRepairedThenWrittenBeforeAPassSaysSoIsAModification(t *testing.T) {
+	b := newBenchWith(t, "[defaults]\nsettle = \"0s\"\nreplicas = 2\n", "t1", "t2", "t3")
+	b.write("t1", "x.mkv", "the old film")
+	b.scan(true)
+	b.passesLater(2)
+	b.exec("UPDATE files SET state = 'corrupt'")
+	b.copyWithItsDates("x.mkv", "a newer film, longer", "t1", "t2", "t3")
+	b.passesLater(4)
+	if got := b.text("SELECT state FROM files"); got != "ok" {
+		t.Errorf("the file is %s", got)
+	}
+	for _, id := range []string{"t1", "t2", "t3"} {
+		if got := b.readMedia(id, "x.mkv"); got != "a newer film, longer" {
+			t.Errorf("%s holds %q", id, got)
+		}
+	}
+}

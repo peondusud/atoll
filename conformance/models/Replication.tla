@@ -939,12 +939,15 @@ ModifyFile ==
     /\ \E alike \in BOOLEAN :
        LET f == pc.f
            All == Changed(f)
-           \* The stale copies whose metadata alone moved, as a copy in sync changed beside them shares it: a write or a
-           \* chmod through mergerfs, which gives every copy its times or its mode (jobs.markOnlyTouched; flaw 258 of
-           \* README.md). They hold no version, and stay on their way to the trash; alike says that the metadata is shared.
+           \* The stale copies whose metadata alone moved, as a copy in sync changed beside them shares it, or one that is
+           \* there: a write or a chmod through mergerfs, which gives every copy its times or its mode, maybe later on a
+           \* disk slow to wake (jobs.markOnlyTouched; flaws 258 and 288 of README.md). They hold no version, and stay on
+           \* their way to the trash; alike says that the metadata is shared.
            behind == {d \in All : /\ alike /\ crow[f][d].st = "stale" /\ look[f][d].obj = crow[f][d].obj
                                   /\ objs[look[f][d].obj].ver = crow[f][d].gver
-                                  /\ \E o \in All : crow[f][o].st # "stale"}
+                                  /\ \/ \E o \in All : crow[f][o].st # "stale"
+                                     \/ \E o \in Disks \ All : /\ Ok(o) /\ crow[f][o].st = "ok" /\ crow[f][o].obj # 0
+                                                               /\ crow[f][o].gone = "no" /\ ~Aside(f, o)}
            C == All \ behind
            \* The changed copies that are the same file still, with the file's content: their metadata alone moved, and
            \* beside another content they hold the version before, as a copy that did not change does (solver.Modify,
@@ -966,8 +969,13 @@ ModifyFile ==
                        \/ Cardinality(vs) > 1
                        \/ vs # {cfile[f].ver} /\ asideAll
            taken(d) == [Taken(f, d) EXCEPT !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]
-       IN /\ cfile[f].on /\ C # {} /\ ~ModifyWaits(f)
-          /\ IF conflict
+       IN /\ cfile[f].on /\ All # {} /\ ~ModifyWaits(f)
+          /\ IF C = {}
+             THEN \* metadata, of older versions alone: their rows take what the look found.
+                  /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
+                         IF d \in behind THEN [Taken(f, d) EXCEPT !.verified = FALSE] ELSE crow[f][d]]]
+                  /\ UNCHANGED <<cfile, rjob, tjob, tick>>
+             ELSE IF conflict
              THEN \* conflict: every version stays; the row of each changed copy says what its disk holds, and a stale
                   \* one loses its trash job, as it is a version like the others.
                   /\ cfile' = [cfile EXCEPT ![f].conflict = TRUE]
