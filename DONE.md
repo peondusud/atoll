@@ -70,6 +70,8 @@ Each on 200,000 files a disk, in qemu without KVM, held to the 200 MB (190.7 MiB
 | 2026-12-24 | 24 h | `466ce2be` | 1,365 | 184.3 MiB; showed a first pass ten times too slow, fixed |
 | 2026-12-26 | 8 h | `5426a204`, for `v0.1.2` | 413 | 178.2 MiB |
 | 2026-12-29 | 2 h | `fff1f352`, the tree of `v0.1.3` | 81 | 178.9 MiB |
+| 2026-12-30 | 2 h | `f88274e6` | 89 | 191.7 MiB, past the limit; brought back under it the same day |
+| 2026-12-30 | 2 h | `40138907`, `v0.1.4` | 130 | 176.2 MiB; a first try, beside other heavy runs, had not ended its first pass in 21 min 40 s, for 8 min 27 s on a quiet machine |
 
 ## Flaws
 
