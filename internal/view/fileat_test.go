@@ -232,6 +232,12 @@ func TestAnOperationHeldBackHoldsOnlyWhatIsAtItsPaths(t *testing.T) {
 			open: []catalog.ViewOp{made(1, "t1", "Films/a.mkv", planned), made(2, "t2", "Films/a.mkv", done)},
 			moot: map[int64]bool{2: true}, apart: map[int64]bool{2: true},
 		},
+		{
+			name: "one deleted, then one there on a disk never read again", walkedAll: true,
+			open:  []catalog.ViewOp{{ID: 1, Kind: catalog.ViewUnlink, Disk: "t1", Path: "Films/a.mkv", State: done}, made(2, "t2", "Films/a.mkv", done)},
+			looks: map[string]NodeKind{"t2:Films/a.mkv": NodeFile},
+			moot:  map[int64]bool{2: true}, apart: map[int64]bool{2: true}, want: []int64{1, 2},
+		},
 	} {
 		t.Run(tc.name, tc.run)
 	}

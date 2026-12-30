@@ -294,6 +294,15 @@ func TestAFolderOrALinkMadeAgainHasANodeOfItsOwn(t *testing.T) {
 			b.deletes(fuse.FUSE_ROOT_ID, "l")
 			return first, link(b, "l")
 		},
+		"a link deleted, then another renamed there": func(b *bench) (uint64, uint64) {
+			first := link(b, "l")
+			link(b, "m")
+			b.deletes(fuse.FUSE_ROOT_ID, "l")
+			b.renames(fuse.FUSE_ROOT_ID, "m", "l")
+			second, status := b.lookup(fuse.FUSE_ROOT_ID, "l")
+			b.ok(status)
+			return first, second
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t, true)
@@ -302,6 +311,23 @@ func TestAFolderOrALinkMadeAgainHasANodeOfItsOwn(t *testing.T) {
 				t.Errorf("both have the node %d", first)
 			}
 		})
+	}
+}
+
+func TestAFolderRemovedLeavesItsNameBehindAndAFileDoesNot(t *testing.T) {
+	b := newBench(t, true)
+	films := b.films()
+	b.puts(films, "n.mkv", "a film")
+	b.deletes(films, "n.mkv")
+	if got := b.root.names.since("Films/n.mkv"); got != 0 {
+		t.Errorf("the name of a file counts: %d", got)
+	}
+	var out fuse.EntryOut
+	b.ok(b.raw.Mkdir(nil, &fuse.MkdirIn{InHeader: header(fuse.FUSE_ROOT_ID), Mode: 0o755}, "New", &out))
+	h := header(fuse.FUSE_ROOT_ID)
+	b.ok(b.raw.Rmdir(nil, &h, "New"))
+	if got := b.root.names.since("New"); got != 1 {
+		t.Errorf("the name of a folder removed: %d, want 1", got)
 	}
 }
 
@@ -328,6 +354,35 @@ type unknown struct {
 }
 
 func (unknown) Info() (fsx.Stat, error) { return fsx.Stat{}, syscall.EIO }
+
+type known struct {
+	fsx.WritableFile
+}
+
+func (known) Info() (fsx.Stat, error) { return fsx.Stat{Kind: fsx.KindFile, Ino: 7}, nil }
+
+func TestACopyOpenToWriteIsHeld(t *testing.T) {
+	opened := func(f fsx.WritableFile) *writers {
+		w := &writers{}
+		w.add(&wfile{f: &writer.File{WritableFile: f, Disk: "t1", Path: "Films/a.mkv"}})
+		return w
+	}
+	for _, tc := range []struct {
+		name string
+		w    *writers
+		key  string
+		want bool
+	}{
+		{"open", opened(known{}), "7", true},
+		{"another one open", opened(known{}), "8", false},
+		{"one open that says nothing", opened(unknown{}), "7", false},
+		{"none open", &writers{}, "7", false},
+	} {
+		if got := tc.w.anyHolds(&view.Node{Kind: view.NodeFile, Disk: "t1", FileKey: tc.key}); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
 
 func TestAnOpenFileThatSaysNothingIsNeverTakenForItsPath(t *testing.T) {
 	f := &wfile{f: &writer.File{WritableFile: unknown{}, Disk: "t1", Path: "Films/a.mkv"}}

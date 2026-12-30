@@ -6,7 +6,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 - **`v0.1.4`** is the last one out, published on 2026-12-30 at 22:46 UTC on `40138907`, after a soak of two hours on that code; `conformance/frozen/v0.1.4.json` pins what it shipped.
 - **`main`** is `6c01f04e`: pull request #60, merged on 2026-12-30 at 20:57 UTC, all its CI green, the 55 instances the CI leaves out too. It holds observations 59 to 62, 66 and 68, flaw 294 and what was left of flaw 293, none in `v0.1.4`.
-- **Next**: `view` back above its mutation gate, and the rest of the weekly run started on `beta` on 2026-12-30, `jobs` in it; then the tries on the maintainer's hardware, below.
+- **Next**: the rest of the weekly mutation run started on `beta` on 2026-12-30, `jobs` in it. `view`, at 98.90 % for 99 there, has the tests it lacked since, to measure again; then the tries on the maintainer's hardware, below.
 
 ## Flaws to fix
 
