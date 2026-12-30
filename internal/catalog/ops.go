@@ -265,12 +265,12 @@ const (
 	copyOfSQL = `
 		SELECT f.id, f.lpath, c.size, c.mtime_ns, c.ctime_ns, c.btime_ns, c.file_key, c.mode, c.uid, c.gid
 		FROM copies c JOIN files f ON f.id = c.file_id
-		WHERE c.disk_id = ?1 AND ` + copyAtPlace + ` ORDER BY c.file_key IS ?3 DESC LIMIT 1`
+		WHERE c.disk_id = ?1 AND ` + copyAtPlace + ` ORDER BY c.file_key IS ?3 DESC, c.old_lpath IS NULL, c.file_id LIMIT 1`
 	finishCopySQL = `
 		SELECT c.file_id FROM copies c WHERE c.disk_id = ?1 AND c.file_key = ?3 AND ` + copyAtPlace
 	renameRowSQL = `
 		SELECT c.file_id, f.lpath FROM copies c JOIN files f ON f.id = c.file_id
-		WHERE c.disk_id = ?1 AND c.file_key = ?3 AND ` + copyAtPlace
+		WHERE c.disk_id = ?1 AND c.file_key = ?3 AND ` + copyAtPlace + ` ORDER BY c.old_lpath IS NULL, c.file_id LIMIT 1`
 	finishUtimensSQL = `
 		UPDATE copies AS c SET mtime_ns = ?4, ctime_ns = ?5 WHERE c.disk_id = ?1 AND c.file_key = ?3 AND ` + copyAtPlace
 	finishChmodSQL = `

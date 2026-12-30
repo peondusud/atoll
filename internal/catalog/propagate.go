@@ -1541,6 +1541,32 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	return ops, nil
 }
 
+func TradePlaces(ctx context.Context, db *sql.DB, disk string, r, s *RenameRow, hold *ViewHold) error {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for _, one := range []struct {
+			row *RenameRow
+			to  string
+		}{{r, r.Target}, {s, r.Place}} {
+			if held, err := viewHoldsRename(ctx, tx, disk, one.row.Place, one.to, one.row.FileKey.String, hold); err != nil || held {
+				return cmpErr(err, ErrViewHolds)
+			}
+			var old, key any
+			if one.to != one.row.Target {
+				old, key = []byte(one.to), keyOf(one.to)
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET old_lpath = ?, old_lpath_key = ?, gone_ns = NULL, gone_kind = NULL WHERE file_id = ? AND disk_id = ?",
+				old, key, one.row.FileID, disk); err != nil {
+				return fmt.Errorf("copy: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%q: %w", r.Place, err)
+	}
+	return nil
+}
+
 func CarryRename(ctx context.Context, db *sql.DB, op *Op) error {
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var first int64

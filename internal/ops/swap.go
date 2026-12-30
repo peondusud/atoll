@@ -366,7 +366,7 @@ func (d *Disk) parksDurable(list []Op) error {
 // disk whose moves go through tmp/, where it waits too. Each move is made without replacing anything, on an NTFS disk
 // after the listing of its folder, synced at its new name, then its folder, whose time is restored, then tmp/. A name
 // taken since the look, or its folder gone, leaves the next name to try. Nothing there: nothing to do.
-func (d *Disk) unpark(op *Op, row *catalog.KnownCopy, src, dst []string) error {
+func (d *Disk) unpark(op *Op, row *renamedCopy, src, dst []string) error {
 	park := d.parkOf(op)
 	parked, parkedStat, err := d.seenRenamed(park, op, row)
 	switch {

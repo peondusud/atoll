@@ -442,7 +442,7 @@ func TestASymbolicLinkParkedByAViewsRenameGoesToItsNewName(t *testing.T) {
 	key := keyAt(t, mount, "Atoll/tmp/7.part")
 	op := &Op{ID: 7, Disk: "t1", Kind: catalog.OpRename, Path: "a", Path2: "b", FileKey: key}
 	d := openAt(t, mount, nil)
-	row := &catalog.KnownCopy{FileKey: sql.NullString{String: key, Valid: true}}
+	row := &renamedCopy{KnownCopy: &catalog.KnownCopy{FileKey: sql.NullString{String: key, Valid: true}}}
 	if seen, _, err := d.seenRenamed(d.parkOf(op), op, row); err != nil || seen != SeenOther {
 		t.Errorf("a link where a row records a copy is seen %q, %v", seen, err)
 	}
@@ -454,7 +454,7 @@ func TestASymbolicLinkParkedByAViewsRenameGoesToItsNewName(t *testing.T) {
 		t.Fatal(err)
 	}
 	pipe := &Op{ID: 8, Disk: "t1", Kind: catalog.OpRename, Path: "pipe", Path2: "c", FileKey: keyAt(t, mount, "media/pipe")}
-	if seen, _, err := d.seenRenamed([]string{"media", "pipe"}, pipe, &catalog.KnownCopy{}); err != nil || seen != SeenOther {
+	if seen, _, err := d.seenRenamed([]string{"media", "pipe"}, pipe, &renamedCopy{KnownCopy: &catalog.KnownCopy{}}); err != nil || seen != SeenOther {
 		t.Errorf("a pipe is seen %q, %v", seen, err)
 	}
 	if to, err := os.Readlink(filepath.Join(mount, "media", "b")); err != nil || to != "elsewhere" || !absent(mount, "Atoll/tmp/7.part") {
