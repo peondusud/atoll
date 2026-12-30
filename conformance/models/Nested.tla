@@ -246,11 +246,14 @@ WalkDisk ==
                                                                  ELSE NoCopy]]
                /\ cf' = IF pnew = None THEN cf ELSE [cf EXCEPT ![g] = [on |-> TRUE, path |-> pnew]]
                /\ ce' = [ce EXCEPT ![d] = [P \in FPaths |-> IF kept(P) THEN ce[d][P] ELSE dirs[d][P]]]
+               \* a job whose old name holds another folder than its entry recorded is not that one's to carry: it
+               \* goes, its copies following one by one (catalog.dropJobsOfOthers; flaw 270, 2026-12-30)
+               /\ fj' = [fj EXCEPT ![d] = {j \in @ : ~(ce[d][j[1]] # 0 /\ ce'[d][j[1]] # 0 /\ ce'[d][j[1]] # ce[d][j[1]])}]
                /\ moves' = [moves EXCEPT ![d] = mv]
                /\ pc' = [pc EXCEPT !.d = d + 1, !.walked = @ \cup {d}]
           ELSE /\ pc' = [pc EXCEPT !.d = d + 1]
-               /\ UNCHANGED <<cf, cc, ce, moves>>
-    /\ UNCHANGED <<disk, fj, tj, cnt, ghost>>
+               /\ UNCHANGED <<cf, cc, ce, fj, moves>>
+    /\ UNCHANGED <<disk, tj, cnt, ghost>>
 
 -----------------------------------------------------------------------------
 (* §15.12 step 4, the decisions about the files, as Folders.tla's: a file with a copy moved takes its target, the

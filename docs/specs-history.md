@@ -186,6 +186,8 @@
 108. 2026-12-29, flaw 266 of `conformance/models/README.md`, in `v0.1.3` too: before, such a file followed its folder, its last row going: it held its new name with no copy, for good.
 109. The maintainer, 2026-12-29, "the deletion stands", observation 58 of `conformance/models/README.md`, in every version: before, a film renamed, then deleted while the disk of its user's own copy was unplugged, came back with that disk, and was made again on the others.
 110. 2026-12-29, observation 58 of `conformance/models/README.md`: two of 3,200 or so sequences played, seeds 821611 and 823586.
+111. 2026-12-30, flaw 269 of `conformance/models/README.md`: seed 854248 of the random test through mergerfs, in `v0.1.3` too.
+112. 2026-12-30, flaw 270 of `conformance/models/README.md`: found by TLC, `FolderLeftByAFilm` of `Folders.tla`, then played on the code.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

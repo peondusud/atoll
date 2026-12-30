@@ -1713,6 +1713,20 @@ Five orders of `TestTheNamesAreRightOnceTheDiskOfTheLastOfSeveralActsIsLost`; `v
 
 The models are confirmed unchanged: `ViewNames.tla` has two disks, so that one lost leaves no third to carry the acts out on, and none of its instances journals more than four operations of the view, where flaw 264 asks for eight; `Folders.tla` has a file follow its folder only where a disk holds a copy of it, as the code does now.
 
+### Flaw 270, 2026-12-30: a folder's job carries another folder, put at its old name on a disk away, fixed
+
+Found by TLC, on an instance written for flaw 269 (`FolderLeftByAFilm`: D/x and E/x on two disks, three acts of a user among a deletion, a file moved and a folder renamed, a disk lost once), then played on the code, whose released versions have it. Films `A/h` and `B/h` are on t1 and t2. t1 is away, and the folder A is renamed C on t2: a job is to rename it on t1. On t1, plugged elsewhere, A and B exchange their names. Once t1 is back, the walk records at A the folder that was B, which no walk reads as a folder renamed, as each name still holds one; and the job, still there, renamed that folder C. The film of B ended at `C/h`, a name nobody gave it, instead of `A/h`. Nothing was lost.
+
+Flaw 14's remedy has the job carry only the folder the disk's entry records at the old name; but the entry is the last walk's, and that walk had just written the other folder there. Now the walk that finds another folder at a job's old name than the entry recorded, by its inode and its creation time, ends that job in its own transaction, and the copies follow one by one, each by its inode (`dropJobsOfOthers`, `internal/catalog/propagate.go`). Corrected without asking, a gap of that remedy (`CONFIRM.md`). `TestAFolderPutAtTheOldNameSinceIsNotTheJobs` and scenario `daemon-folders-swapped-on-a-disk-away-one-renamed-elsewhere`. `Folders.tla`, `Nested.tla` and `ViewNames.tla` hold the rule, in their walks.
+
+### Flaw 269, 2026-12-30: through mergerfs, a film loses the name it was given when a pass renames the folder it left, fixed
+
+Found by the random test through mergerfs, seed 854248 of 4,800 played on the code of flaw 268, and in `v0.1.3` too. Films `A/h`, `B/h` and `B/g` are on t1, t2 and t3, and t2 is away. Through mergerfs, `B/h` is renamed over `A/h`: it waits, `path-taken`, for the copy of the film it replaced, which t2 holds. Then the folder B is renamed C, which a job is to do on t2. Once t2 was back, that job renamed the folder with its copy of `B/h` in it, and the next pass read that copy, at `C/h`, as moved there by its user: the film ended at `C/h` on every disk, or at both names, `A/h` and `C/h`, made whole twice. Nothing was lost.
+
+A copy at its own file's path below a folder a job renames was told nothing, and stayed as its row said, for the next look to find it moved, as a file new on that disk is (§15.12, "In one transaction"). Now it follows in the job's transaction when another copy of its file is found `moved` from that same path: that move is Atoll's own (invariant 11), the file is to follow the copy its user moved, and this one, behind, is renamed as any other (`folderRowsSQL`, `internal/catalog/propagate.go`). A copy found moved from an older name of its file, which took another since, does not count: a first form took it too, and `TestAFolderRenamedGoesPastAPendingCopyOfARenamedFile` said so. Corrected without asking, a gap in a rule already written (`CONFIRM.md`). `TestAFilmKeepsItsNameWhenAPassRenamesTheFolderItLeft` plays it with each of the three disks away, and scenario `daemon-film-renamed-over-another-then-its-folder-disk-away` with t2.
+
+`Folders.tla` (`FolderRows`) and `ViewNames.tla` (`RowBelow`) hold the rule since. `RenamesAreUsers` let a file take the latest name its folder was given whatever its user did with it: it no longer does while a user moved a copy of that file elsewhere. A new instance, `FolderLeftByAFilm`, plays it on two disks and three folders, and found flaw 270 beside it. `Nested.tla`, whose files a user never moves onto a name another holds, does not hold this rule; the other models that cite §15.12 hold no folder's job.
+
 ### Flaw 268, 2026-12-29: a new file at the name of a film deleted, once the disk of the film replaced is back, fixed
 
 A neighbour of flaw 255, found by hand, in Atoll's own view. Film `g` is on t2 alone, `h` on t1 and t3, in A. Through the view, A is renamed B, `B/h` over `B/g` and back to `B/h`, then `B/h` is deleted, and a new file is saved at `B/g`, on t3. t2 goes away before a pass, for two passes, and comes back. The new file ended at `B/h`, the name of the film deleted. Nothing was lost.
@@ -2799,6 +2813,7 @@ Measured on 2026-11-23 with `test/tla/run.sh`, 2 workers, other agents' containe
 | `ExchangeLive` | pass | liveness: `Exchange`'s pool, a user's swap, Atoll killed once, a disk lost once | 6,875 | 3 s |
 | `FlawExchangeSaved` | pass | flaw 13, fixed: a swap on one disk, and a user's change of one of the two names on the other, with the remedy | 2,076 | 1 s |
 | `FlawFolderTaken` | pass | flaw 14, fixed: a folder renamed on one disk, and on the other renamed away and made again at its old name, with the remedy | 68,210 | 4 s |
+| `FolderLeftByAFilm` | pass | flaws 269 and 270, fixed: D/x and E/x on two disks and a third folder; three acts of a user among a deletion, a file moved and a folder renamed, a disk lost once; measured on 2026-12-30 | 2,298,670 | 4 min 35 s |
 | `FlawFolderBack` | pass | flaw 16, fixed: `FolderJob`'s pool, a user renaming folders alone, twice; Atoll killed once, a disk lost once, with the remedy | 37,359 | 4 s |
 
 Measured on 2026-12-01 with `test/tla/run.sh`, 2 workers, the swap through `<workdir>/tmp/`:

@@ -10,7 +10,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Flaws to fix
 
-- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1736799: since 1621600, 115,200 on the code of `v0.1.3` and of the next pull requests, one failure, seed 1657119, flaw 254, corrected since; the next start is 1736800.
+- **The random test of the passes** (`TestThePassesComeToRestWhateverTheUserDid`): what it finds is recorded as a flaw in `conformance/models/README.md`, and its seed goes to `test/ci/passes-seeds.txt`. Played by hand up to seed 1749599: since 1621600, 128,000 on the code of `v0.1.3` and of the next pull requests, one failure, seed 1657119, flaw 254, corrected since; the next start is 1749600. Its twin through mergerfs, `TestThePassesFollowWhatIsDoneThroughMergerfs`: 16,000 or so sequences from seed 830000 on, one failure, seed 854248, flaw 269, corrected since; the next start is 868000.
 - **Observation 58, through mergerfs** (`conformance/models/README.md`): both shapes are corrected. Of 3,200 or so hard sequences played with the remedies, the passes at rest after each act and the settings by default, two ended in a `conflict`, both by an act in the seconds between a disk's return and the pass that follows, a limit the maintainer confirmed on 2026-12-29 (specs.md §15.12). The player of these sequences runs each night (`TestThePassesFollowWhatIsDoneThroughMergerfs`); its own seeds, from `fuzz.yml`, are read as those of the random test of the passes.
 - **What is left of observation 41**: a file saved through the view with the bytes it had, then saved again on another disk in the few milliseconds when a pass sets that disk's copy to the first save's time, ends in `conflict`, both versions kept, as the time Atoll set is later than the new file's.
 
@@ -26,6 +26,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Tests
 
+- **To read**: scenario `view-name-left-by-a-direct-move-then-saved` ends about once in 200 runs with one conflict more, at `Shows/h.mkv`, on a machine loaded past its processors, on the code before flaws 269 and 270 as after (2026-12-30): what of its timing decides it is not known.
 - **To watch**: `TestAPassEndsTheSameWhereverItFails` failed twice, its output lost both times: on 2026-12-05 in `an_attribute_set_through_the_view`, under `-race`, and on 2026-12-16 in a mutation run on a loaded machine, after 6,840 s (1,071 s the run before). Run alone since, beside the race run, it passes, and the machine's memory, full then, is the likely cause of the second. If it fails again, keep the whole output of the run.
 - **A folder renamed onto the old name another disk's folder leaves** (flaw 52) is told by a unit test and the TLA+ models alone: it takes a user who acts in the middle of a pass, which no step of a scenario does.
 
