@@ -9,7 +9,8 @@
 #   make passes SEEDS=200
 #
 # Then MERGERFS seeds, 1,000 by default, of the random test of what is done through mergerfs (throughmergerfs_test.go),
-# from the same first one, in as many parts.
+# from the same first one, in as many parts; then as many of its twin, whose passes are killed, given errors or lose a
+# disk (TestThePassesFollowMergerfsThroughFaults).
 #
 # It also plays, in one part more, the seeds that once failed (test/ci/passes-seeds.txt), so that none comes back
 # unseen. A failure prints its seed and its trace; one seed alone plays again with
@@ -99,13 +100,15 @@ fi
 finish
 play mergerfs TestThePassesFollowWhatIsDoneThroughMergerfs ATOLL_MERGERFS "$mergerfs"
 finish
+play faults TestThePassesFollowMergerfsThroughFaults ATOLL_MERGERFS "$mergerfs"
+finish
 
 failed=$(grep -h -- '^    --- FAIL' "${logs[@]}" | sed -E 's#^ *--- FAIL: ([^ ]*).*#\1#' | LC_ALL=C sort | tr '\n' ' ')
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 	{
 		echo "### The random tests of the passes"
 		echo
-		echo "Seeds $first to $((first + seeds - 1)), in $parts parts, and the seeds that once failed (test/ci/passes-seeds.txt); through mergerfs, seeds $first to $((first + mergerfs - 1))."
+		echo "Seeds $first to $((first + seeds - 1)), in $parts parts, and the seeds that once failed (test/ci/passes-seeds.txt); through mergerfs, without faults and with them, seeds $first to $((first + mergerfs - 1))."
 		if [ -n "$failed" ]; then
 			echo
 			echo "Failing seeds: $failed"

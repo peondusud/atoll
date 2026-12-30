@@ -189,6 +189,7 @@
 110. 2026-12-29, observation 58 of `conformance/models/README.md`: two of 3,200 or so sequences played, seeds 821611 and 823586.
 111. 2026-12-30, flaw 269 of `conformance/models/README.md`: seed 854248 of the random test through mergerfs, in `v0.1.3` too.
 112. 2026-12-30, flaw 270 of `conformance/models/README.md`: found by TLC, `FolderLeftByAFilm` of `Folders.tla`, then played on the code.
+113. 2026-12-30, flaw 272 of `conformance/models/README.md`: before, only a copy with `verified_ns` kept them, which a rename takes from it, so that a film renamed once, then replaced by one of the same size while its user's copy was away, waited in one copy for that disk.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

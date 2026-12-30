@@ -1675,6 +1675,31 @@ A gap in the maintainer's remedy for observation 58, corrected without asking (`
 
 `Replication.tla` takes the second look as the code does (`GoneSinceWalked`, `WalkDone`), and a probe confirmed that TLC reaches it in `ReplacedAway.cfg`. TLC had not found the flaw, as no invariant says it: `NoFalseConflict` takes a conflict with a version its user still had when the walk of the new one began for a true one, and of two versions of one size nobody read since, both kept, none says which the user saved last. The other models that cite §15.10 are confirmed unchanged, for the reasons given above for observation 58.
 
+### Flaw 272, 2026-12-30: through mergerfs, a film renamed, then replaced by one of its size while a disk that holds it is away, stays in one copy and loses to the older version once deleted, fixed
+
+Found by the random test through mergerfs with faults (specs.md §27), seed 15261, one of 8,000 sequences. A film is renamed on t1 and t2, which takes from its copies the mark of the read that verified them, as a rename hides any edit made before it (§15.12). t2 is unplugged, and an application saves the film anew with the same size: mergerfs lands the new one on t3 and removes the copy of t1. The rule of observation 58 takes it as a replacement, but the pass then forgot the film's hash, as no copy left was marked verified. Nothing said any more that the new film was another content: it waited for t2, in one copy alone, and once deleted, the version before came back with t2 and was made again.
+
+A gap in the remedies of observation 58, corrected without asking (`CONFIRM.md`): a copy its user moved since a read verified it, unchanged since (`copies.moved_ctime_ns`), says what the hash describes as a verified one does, so that the hash stays and the new film is judged against it (`replacedBesideAPeer`, `internal/solver/propagate.go`; specs.md §15.12). `TestAFilmRenamedThenReplacedByOneOfItsSizeWhileADiskIsAwayIsAModification`, `daemon-modify-replaced-renamed-before-disk-away.json` and two vectors play it, and the seed ends right.
+
+`Replication.tla` cites that rule and is confirmed unchanged: it has no rename its user makes, and there a copy left that the hash describes is verified, so that both forms of the rule say the same. The other models that cite §15.12 hold nothing of what a read verified, or no film replaced while a disk is away.
+
+### Observation 59, 2026-12-30: a film given a second name by a hard link while a disk is away, or changed since, may be in conflict or keep a name it lost
+
+Found by the random test through mergerfs with faults (specs.md §27), about one sequence in 500, each a hard link among other acts. mergerfs makes the link on each disk that holds the film, so that the new name has a copy on each that no read of Atoll verified: its rows have no hash until a scrub or `atoll scan --full` reads them (§15.10), though the same bytes, under the first name, were read. Nothing is lost, and every version is kept:
+
+- Both names changed between two passes, or a film changed then linked before a pass: the new name is in `conflict`, as nothing says which of its two contents came first.
+- The new name deleted while a disk that holds it is unplugged: it comes back with that disk, as a copy its user made that no read verified is kept (§15.12).
+- A film renamed onto another's name while a disk that holds it is unplugged, so that its rename waits for that disk, then linked: the link hides from the walk that its inode moved, and the film comes back at its old name once the disk returns, beside the new one.
+- A link made at the old name of a film whose rename waits for a disk: that new film's second copy, found a pass after the first, is set aside until a read verifies it (§15.10), so that it shows `degraded` with its two copies there.
+
+Links made with every disk there, and left alone since, always end right. Open: a written limit, or a new name of an inode the catalog knows on that disk that takes the hash of the first, the maintainer's to choose.
+
+### Observation 60, 2026-12-30: a new film saved in a folder made again where another was just renamed goes with that one
+
+Found by the random test through mergerfs with faults, seed 2213, and in every release. The folder B is renamed D; before a pass has followed that, an application makes B again on a disk that held nothing of it, and saves a film there. Specs.md §15.12 has every disk with something below the old name follow a folder's rename, as nothing says in what order two disks acted: the new B is renamed D, and the film ends at a name nobody gave it. Nothing is lost. On a disk that held the folder, and so renamed it, the film stays where it was put, as one saved through Atoll's own view does on any (flaw 121).
+
+The folders say it, most of the time: one born after the last change of the folder renamed was made since. A trial of that rule, with the test's sequences and three orders on each disk, ends right in all. Open, the maintainer's to choose.
+
 ### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
 
 Found by the random test of the passes, on the next pull request alone. A film is renamed through the view over another, then saved there on t2, and the save replicated; t2 is taken out for good. The replicas went to the trash. The test's clock runs ahead of the kernel's, which dates the copies: a replica made after the save read as changed before it, so as what the save had sent to the trash. On the kernel's clock, the same acts end right, in every variant played.

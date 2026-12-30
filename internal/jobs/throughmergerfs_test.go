@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -10,20 +11,30 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
 func TestThePassesFollowWhatIsDoneThroughMergerfs(t *testing.T) {
+	playSeedsThroughMergerfs(t, false)
+}
+
+func TestThePassesFollowMergerfsThroughFaults(t *testing.T) {
+	playSeedsThroughMergerfs(t, true)
+}
+
+func playSeedsThroughMergerfs(t *testing.T, faults bool) {
+	t.Helper()
 	from, n := settleEnv("ATOLL_MERGERFS_SEED", 1), settleEnv("ATOLL_MERGERFS_SEEDS", 24)
 	for seed := from; seed < from+n; seed++ {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
-			m := playedThroughMergerfs(t, seed, false)
+			m := playedThroughMergerfs(t, seed, false, faults)
 			if len(m.wrong) == 0 {
 				return
 			}
 			again := "passes, so its bench's clock alone may be at fault"
-			if slow := playedThroughMergerfs(t, seed, true); len(slow.wrong) > 0 {
+			if slow := playedThroughMergerfs(t, seed, true, faults); len(slow.wrong) > 0 {
 				again = "fails too: " + strings.Join(slow.wrong, "; ")
 			}
 			t.Errorf("seed %d: %s\nplayed on the kernel's clock, it %s\n%s", seed, strings.Join(m.wrong, "; "), again, m.log.String())
@@ -31,9 +42,9 @@ func TestThePassesFollowWhatIsDoneThroughMergerfs(t *testing.T) {
 	}
 }
 
-func playedThroughMergerfs(t *testing.T, seed int, kernel bool) *throughMergerfs {
+func playedThroughMergerfs(t *testing.T, seed int, kernel, faults bool) *throughMergerfs {
 	t.Helper()
-	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel} //nolint:gosec // scenarios, not secrets
+	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: faults, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
 	m.play(seed)
 	return m
 }
@@ -51,6 +62,10 @@ type throughMergerfs struct {
 	kernel   bool
 	n        int
 	inPass   bool
+	faults   bool
+	left     map[string]string
+	changed  map[string]bool
+	twin     map[string]bool
 	wrong    []string
 }
 
@@ -104,6 +119,19 @@ func (m *throughMergerfs) alive(text string, ids []string) bool {
 }
 
 func (m *throughMergerfs) doubt(names ...string) {
+	for _, name := range names {
+		for from, to := range m.left {
+			if rest, below := strings.CutPrefix(name, from+"/"); below {
+				m.unsure[name], m.unsure[to+"/"+rest] = true, true
+			}
+		}
+		m.changed[name] = true
+		if m.twin[name] {
+			for _, n := range names {
+				m.unsure[n] = true
+			}
+		}
+	}
 	for _, name := range names {
 		text, ok := m.want[name]
 		if m.unsure[name] || ok && !m.alive(text, m.reach()) {
@@ -160,11 +188,14 @@ func (m *throughMergerfs) act() bool {
 	mine := m.mine()
 	m.n++
 	text := fmt.Sprintf("version %d", m.n)
+	if m.faults && m.r.IntN(4) == 0 {
+		return m.linkOrClear(mine)
+	}
 	switch k := m.r.IntN(12); {
 	case k < 3 && len(mine) > 0:
 		from, to := pickOne(m.r, mine), pickOne(m.r, append(mergerNames, "C/x.mkv"))
 		_, known := m.want[to]
-		if from == to || m.shown(to) && !known {
+		if from == to || m.shown(to) && !known || m.linked(from, to) {
 			return false
 		}
 		m.say("mv %s %s", from, to)
@@ -206,6 +237,12 @@ func (m *throughMergerfs) act() bool {
 				}
 				m.say("write %s in place, on %s: %s", name, id, text)
 				m.doubt(name)
+				for _, other := range mine {
+					if other != name && m.sameOn(id, name, other) {
+						m.doubt(other)
+						m.want[other] = text
+					}
+				}
 				m.b.write(id, name, text)
 				break
 			}
@@ -227,6 +264,121 @@ func (m *throughMergerfs) act() bool {
 		return false
 	}
 	return true
+}
+
+func (m *throughMergerfs) sameOn(id, a, b string) bool {
+	x, errX := os.Lstat(m.path(id, a))
+	y, errY := os.Lstat(m.path(id, b))
+	return errX == nil && errY == nil && os.SameFile(x, y)
+}
+
+func (m *throughMergerfs) linked(a, b string) bool {
+	return m.faults && slices.ContainsFunc(m.reach(), func(id string) bool { return m.sameOn(id, a, b) })
+}
+
+func (m *throughMergerfs) linkOrClear(mine []string) bool {
+	if len(mine) == 0 {
+		return false
+	}
+	if m.r.IntN(3) > 0 {
+		from, to := pickOne(m.r, mine), pickOne(m.r, append(mergerNames, "C/x.mkv", "D/y.mkv"))
+		if from == to || m.shown(to) || m.away != "" || m.lost != "" {
+			return false
+		}
+		m.say("ln %s %s", from, to)
+		if m.changed[from] {
+			m.unsure[to] = true
+		}
+		m.doubt(from, to)
+		for _, id := range m.reach() {
+			if _, ok := m.holds(id, from); ok {
+				m.mustDo(os.MkdirAll(filepath.Dir(m.path(id, to)), 0o755))
+				m.mustDo(os.Link(m.path(id, from), m.path(id, to)))
+			}
+		}
+		m.want[to] = m.want[from]
+		m.twin[from], m.twin[to] = true, true
+		return true
+	}
+	folder := pickOne(m.r, []string{"A", "B", "C"})
+	var gone []string
+	for _, id := range m.reach() {
+		for name := range m.files(id) {
+			if strings.HasPrefix(name, folder+"/") {
+				if _, known := m.want[name]; !known {
+					return false
+				}
+				gone = append(gone, name)
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return false
+	}
+	m.say("rm -r %s", folder)
+	for _, name := range gone {
+		m.doubt(name)
+	}
+	for _, id := range m.reach() {
+		m.mustDo(os.RemoveAll(m.path(id, folder)))
+	}
+	for _, name := range gone {
+		delete(m.want, name)
+	}
+	return true
+}
+
+var errKilled = errors.New("killed")
+
+func (m *throughMergerfs) faultyPass() {
+	disk, calls, how := pickOne(m.r, m.reach()), m.r.IntN(90), m.r.IntN(3)
+	if how == 2 && (m.away != "" || m.lost != "") {
+		how = m.r.IntN(2)
+	}
+	left, met := 1+m.r.IntN(6), false
+	dir := m.b.dirs[disk]
+	fault := func(call, name string) error {
+		if calls--; calls >= 0 {
+			return nil
+		}
+		if !met {
+			met = true
+			m.say("a pass, at %s %s on %s: %s", call, name, disk, []string{"killed", "EIO", "unplugged"}[how])
+		}
+		switch how {
+		case 0:
+			panic(errKilled) //nolint:forbidigo // what stands for kill -9
+		case 1:
+			if left--; left < 0 {
+				return nil
+			}
+		default:
+			m.b.gone = map[string]bool{dir: true}
+		}
+		return syscall.EIO
+	}
+	m.b.fail = map[string]func(call, name string) error{dir: fault}
+	if m.r.IntN(3) == 0 {
+		m.b.walkFail = map[string]func(call, name string) error{dir: fault}
+	}
+	m.later()
+	func() {
+		defer func() {
+			why := recover()
+			if err, ok := why.(error); why != nil && (!ok || !errors.Is(err, errKilled)) {
+				panic(why) //nolint:forbidigo // not the fault's
+			}
+		}()
+		m.pass()
+	}()
+	m.b.fail, m.b.walkFail = map[string]func(call, name string) error{}, map[string]func(call, name string) error{}
+	if met && how == 2 {
+		m.away = disk
+	}
+	for range m.r.IntN(3) {
+		pastTick()
+		m.act()
+	}
 }
 
 func (m *throughMergerfs) moveFolder(from, to string) bool {
@@ -259,6 +411,9 @@ func (m *throughMergerfs) moveFolder(from, to string) bool {
 		text := m.want[name]
 		delete(m.want, name)
 		m.want[now] = text
+	}
+	if m.faults {
+		m.left[from] = to
 	}
 	return true
 }
@@ -308,6 +463,11 @@ func (m *throughMergerfs) play(seed int) {
 	}
 	for range 3 + m.r.IntN(6) {
 		pastTick()
+		if m.faults && m.r.IntN(4) == 0 {
+			m.faultyPass()
+			m.rested()
+			continue
+		}
 		switch k := m.r.IntN(20); {
 		case k < 11:
 			m.act()
@@ -363,6 +523,7 @@ func (m *throughMergerfs) duringAPass() {
 }
 
 func (m *throughMergerfs) rested() {
+	defer func() { m.left, m.changed = map[string]string{}, map[string]bool{} }()
 	for range 3 {
 		m.later()
 		m.pass()
