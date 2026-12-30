@@ -2,12 +2,12 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-30, about 01:15 UTC)
+## Where things stand (2026-12-30, about 03:50 UTC)
 
-- **`main`** is `3834482a`: pull request #56, merged on 2026-12-30 at 01:13 UTC, all its CI green. It holds flaws 255 to 266, observation 58's second shape, a film renamed then deleted that came back with a disk unplugged since, with migration `0040`, and the random test through mergerfs each night.
-- **`v0.1.3`** is out: the maintainer published it on 2026-12-29 at 18:25 UTC, on `b863b98a`, after a soak of two hours on its code; `conformance/frozen/v0.1.3.json` pins what it shipped. Its notes name what it leaves: observation 58 through mergerfs, and through Atoll's own view, experimental and off by default, three regressions of pull request #53 and flaw 254. All are fixed since.
-- **The next pull request**, the last before `v0.1.4`: flaws 267 and 268, through Atoll's own view, and flaws 269 and 270, through mergerfs and in every release so far, a film under a name its user did not give it. Merged once its CI is all green, on the maintainer's yes of 2026-12-29.
-- **`v0.1.4`** follows, on their word: once `main`'s CI is green, a soak of two hours on its code, then the tag; they publish the draft.
+- **`main`** is `f88274e6`: pull request #57, merged on 2026-12-30 at 03:45 UTC, all its CI green. It holds flaws 267 and 268, through Atoll's own view, and flaws 269 and 270, through mergerfs, a film under a name its user did not give it.
+- **`v0.1.4`**, on the maintainer's word of 2026-12-29: a soak of two hours on `f88274e6` runs beside `main`'s CI; the tag follows once both are green, and they publish the draft. Its notes name flaws 271 and 272 as known limits.
+- **`v0.1.3`** is the last one out, published on 2026-12-29 at 18:25 UTC on `b863b98a`; `conformance/frozen/v0.1.3.json` pins what it shipped.
+- **The next pull request**: flaws 271 and 272, through mergerfs, a film saved anew while a disk that holds it is unplugged, and the random test through mergerfs with faults, each night. Its merge is the maintainer's to say.
 
 ## Flaws to fix
 
