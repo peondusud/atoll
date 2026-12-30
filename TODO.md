@@ -2,12 +2,11 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-30, about 21:05 UTC)
+## Where things stand (2026-12-30, about 23:00 UTC)
 
-- **`v0.1.4`** is tagged on `40138907` since 20:56 UTC, `main`'s CI green there and a soak of two hours passed on it. GitHub builds its draft, which the maintainer publishes; `conformance/frozen/v0.1.4.json` then pins what it shipped.
-- **`main`** is `6c01f04e`: pull request #60, merged on 2026-12-30 at 20:57 UTC, all its CI green, the 55 instances the CI leaves out too; `main`'s own runs. It holds observations 59 to 62, 66 and 68, flaw 294 and what was left of flaw 293, none in `v0.1.4`.
-- **`v0.1.3`** is the last one out, published on 2026-12-29 at 18:25 UTC on `b863b98a`; `conformance/frozen/v0.1.3.json` pins what it shipped. It has flaw 291.
-- **Next**: the weekly mutation run on `beta`, for `jobs`; then the tries on the maintainer's hardware, below.
+- **`v0.1.4`** is the last one out, published on 2026-12-30 at 22:46 UTC on `40138907`, after a soak of two hours on that code; `conformance/frozen/v0.1.4.json` pins what it shipped.
+- **`main`** is `6c01f04e`: pull request #60, merged on 2026-12-30 at 20:57 UTC, all its CI green, the 55 instances the CI leaves out too. It holds observations 59 to 62, 66 and 68, flaw 294 and what was left of flaw 293, none in `v0.1.4`.
+- **Next**: `view` back above its mutation gate, and the rest of the weekly run started on `beta` on 2026-12-30, `jobs` in it; then the tries on the maintainer's hardware, below.
 
 ## Flaws to fix
 
