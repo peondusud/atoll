@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/catalog"
 	"github.com/peondusud/atoll/internal/layout"
@@ -208,5 +209,32 @@ func TestOneInodeIsOneKeyAndOneBirth(t *testing.T) {
 		if got := isOneInode(tc.r, tc.s); got != tc.want {
 			t.Errorf("%+v and %+v: %v, want %v", *tc.r, *tc.s, got, tc.want)
 		}
+	}
+}
+
+func TestRenamesThatFreeNothingEndTheirRound(t *testing.T) {
+	b := newBench(t, "t1", "t2")
+	for _, id := range []string{"t1", "t2"} {
+		b.write(id, "a", "a film")
+	}
+	b.scan(true)
+	b.rename("t1", "a", "b")
+	b.pass()
+	b.now += settleNS + 60_000_000_000
+	b.exec("CREATE TRIGGER back AFTER UPDATE OF old_lpath ON copies WHEN NEW.old_lpath IS NULL AND OLD.old_lpath IS NOT NULL BEGIN UPDATE copies SET old_lpath = OLD.old_lpath WHERE file_id = NEW.file_id AND disk_id = NEW.disk_id; END")
+	ended := make(chan *Outcome, 1)
+	go func() { ended <- b.pass() }()
+	select {
+	case out := <-ended:
+		if len(out.Operations) != 1 || out.Operations[0].Outcome != "renamed" {
+			t.Errorf("operations %+v, want the one rename", out.Operations)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the pass does not end")
+	}
+	b.exec("DROP TRIGGER back")
+	b.passesLater(2)
+	if n := b.count("SELECT count(*) FROM copies WHERE old_lpath IS NOT NULL"); n != 0 || b.readMedia("t2", "b") != "a film" {
+		t.Errorf("%d copies behind, t2 holds %q at b", n, b.readMedia("t2", "b"))
 	}
 }

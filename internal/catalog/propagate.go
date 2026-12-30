@@ -1541,6 +1541,14 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 	return ops, nil
 }
 
+func CountBehind(ctx context.Context, db *sql.DB, disk string) (int64, error) {
+	var count int64
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM copies WHERE disk_id = ? AND old_lpath IS NOT NULL", disk).Scan(&count); err != nil {
+		return 0, fmt.Errorf("renames: %w", err)
+	}
+	return count, nil
+}
+
 func TradePlaces(ctx context.Context, db *sql.DB, disk string, r, s *RenameRow, hold *ViewHold) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
 		for _, one := range []struct {

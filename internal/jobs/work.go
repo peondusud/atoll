@@ -742,6 +742,10 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	left, err := catalog.CountBehind(ctx, p.db, d.ID)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	for {
 		moved, refused, last, stuck, err := p.renameRound(ctx, d, handle, waiting)
 		if err != nil {
@@ -753,6 +757,14 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 			if moved, err = p.swapOne(ctx, d, handle, stuck); err != nil {
 				return nil, err
 			}
+		}
+		before := left
+		if left, err = catalog.CountBehind(ctx, p.db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if moved && left >= before {
+			slog.Error("a round of renames left as many copies behind, the next pass goes on", "disk", d.ID, "behind", left)
+			moved = false
 		}
 		if !moved || !p.session.Writable(d.ID) {
 			for i := range last {
