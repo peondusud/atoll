@@ -5,9 +5,10 @@
    mergerfs; Atoll moves copies to its trash and makes them again through its tmp/. The watcher gives each change an
    event at the path, made by whom it reads: "user", "view" (mergerfs), "atoll", or, with inotify, "unknown" for all;
    and, with fanotify, a user's change read as Atoll's own now and then, its process number reused within 10 s
-   (watch.Watcher.origin, originKept). Events are grouped by disk and ripen in any order (group.go: a group is ripe
-   once deletes.debounce has gone by since its last event, and a user who saves again within it keeps it from
-   ripening). A group only Atoll made asks for nothing (watch.HeardNames); any other asks the next pass to look at the
+   (watch.Watcher.origin, originKept). Events are grouped by disk, and here ripen in any order (group.go: the groups of
+   a path are ripe on every disk at once, once deletes.debounce has gone by since the last event on any, and a user who
+   saves again within it keeps them from ripening; one ripe right after the other is that, so any order holds more than
+   the daemon does). A group only Atoll made asks for nothing (watch.HeardNames); any other asks the next pass to look at the
    name, "deleted" when an event said so (moved-from never does). A pass that has no reason but events and clocks looks
    at the names heard and the names its clocks and changed copies wait at, and, once a copy's clock has run out, at the
    names of the copies left of its file (jobs.addLeftOfDeletions; flaw 60 of README.md, fixed with the maintainer's
@@ -193,8 +194,8 @@ User == \/ \E d \in Disks : UDelete(d) \/ UMvOut(d) \/ USave(d, FALSE) \/ USave(
         \/ VDelete
 
 -----------------------------------------------------------------------------
-(* A group ripens, in any order: one only Atoll made asks for nothing; another asks for the name, said deleted when an
-   event of it said so (watch.HeardNames). *)
+(* A group ripens, in any order, which holds both at once: one only Atoll made asks for nothing; another asks for the
+   name, said deleted when an event of it said so (watch.HeardNames). *)
 Ripen(d) ==
     /\ grp[d].kinds # {}
     /\ heard' = [heard EXCEPT ![d] = IF grp[d].origins = {"atoll"} THEN @

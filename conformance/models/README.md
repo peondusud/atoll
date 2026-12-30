@@ -1691,6 +1691,14 @@ A gap in the remedy of observation 58's second shape, "the deletion stands", cor
 
 The models are confirmed unchanged: `Attribution.tla`, which formalizes the peer, has no rename its user makes; `Balance.tla` and `TrashRenamed.tla`, which have one with a deletion, already take with a deletion each copy left that its row still describes, whoever made it; and the others that cite §15.12 hold nothing of when a copy was first seen, or no deletion after a rename a disk missed.
 
+### Flaw 274, 2026-12-30: a film copied over another through mergerfs while a disk wakes ends in conflict, fixed
+
+Found by the random test through mergerfs with the daemon's own passes and events (specs.md §27), and in every release until now. A film is on t1 and t2, and its `settle` is shorter than a disk takes to wake. `cp -p` through mergerfs writes the new film into the copy of t1, then sets its times on every copy: at once on t1, ten seconds later on t2, which slept. The events were grouped by disk and path, each ripe thirty seconds after its own last one. So a pass came for t1 alone: the film was `modified`, and the copy of t2 behind. That copy had changed since its row, and was not touched; the next pass, for t2, found an older version changed by hand, a `conflict`. Both versions were kept. With the default `settle` of ten minutes no pass decides before both disks have told, and the flaw never showed. A film linked under a second name while a disk woke had the same start: Atoll made a copy on the disk that already had one, was refused, and the film stayed `degraded` until a scrub read it.
+
+A gap in §15.1, whose events are grouped "per logical path" for longer than a disk takes to wake, corrected without asking (`CONFIRM.md`): a path is ripe on every disk at once, `deletes.debounce` after its last event on any (`Grouping.Ripe`, `internal/watch/group.go`). The root, where an overflow is, stays each disk's own. Four cases of `event_grouping.json` say it.
+
+`Attribution.tla`, the one model whose events ripen, lets each disk's ripen in any order: one right after the other is both at once, so it holds more than the daemon does now, and its comment alone changes. The others that cite §15.1 cite the identity of a file.
+
 ### Observation 59, 2026-12-30: a film given a second name by a hard link while a disk is away, or changed since, may be in conflict or keep a name it lost
 
 Found by the random test through mergerfs with faults (specs.md §27), about one sequence in 500, each a hard link among other acts. mergerfs makes the link on each disk that holds the film, so that the new name has a copy on each that no read of Atoll verified: its rows have no hash until a scrub or `atoll scan --full` reads them (§15.10), though the same bytes, under the first name, were read. Nothing is lost, and every version is kept:
@@ -1699,6 +1707,7 @@ Found by the random test through mergerfs with faults (specs.md §27), about one
 - The new name deleted while a disk that holds it is unplugged: it comes back with that disk, as a copy its user made that no read verified is kept (§15.12).
 - A film renamed onto another's name while a disk that holds it is unplugged, so that its rename waits for that disk, then linked: the link hides from the walk that its inode moved, and the film comes back at its old name once the disk returns, beside the new one.
 - A link made at the old name of a film whose rename waits for a disk: that new film's second copy, found a pass after the first, is set aside until a read verifies it (§15.10), so that it shows `degraded` with its two copies there.
+- A film linked, then renamed over another within `deletes.debounce`: the pass hears of the new name first, finds the film's inode there and no more at its old name, and follows it there; the new name, already copied from another disk, is in `conflict`, with the same bytes in both versions.
 
 Links made with every disk there, and left alone since, always end right.
 
