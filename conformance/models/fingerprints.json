@@ -68,12 +68,12 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "2f4b0c64c19e7226a7a4ffd84c7a0376c0f307786725475ac67e06e192bc1a82"
+      "sha256": "8033ab473908d2979904e88c5cdc690544efbd324bbcc7ccc96d1e7b8ed05072"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "59c0c03cb1f39fceeb07bc5f7dcd05aac6b11626c57f27e5295695f852ad47ba"
+      "sha256": "f6fb82529b892c38ae3b5c900eaf0b676501a44226412df1323f6dbf3c31cfc2"
     },
     {
       "section": "14.2",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "1d73b8862dcfc1e7d4178cdf585b42f0a7c7b70996c3079e42f9d9349aaecf38"
+      "sha256": "85aa1790e30a8840ed278b70249b2de0098e0243f88cb8a4117f7b17f79772d3"
     },
     {
       "section": "15.5",
@@ -118,7 +118,7 @@
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "04a297e6e8f74431cca5bcae6bc520d0a1cfce184b1600ba57241392b86ebb7b"
+      "sha256": "5ab331ee375c96ad494251988901d93129041a9a7d58a20be0f5455f4237bbd5"
     },
     {
       "section": "15.8",
@@ -128,12 +128,12 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "8487f6af13013dd3a10e9f94fd662cc38f517fdbd049a3b6d694c24f4c468832"
+      "sha256": "60507d8816d803594af89230029e98de3d8ddf6278ad5e75c5615d3beeab5642"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "850b455c4d2313ef8142e68c175eac8167c89c5b66fa5b1fca8ea06506594a56"
+      "sha256": "e4d916ab12d04adfa0add3f4f912cae954f4a5340adca2d12207dabde8cd1afb"
     },
     {
       "section": "15.13",
@@ -143,7 +143,7 @@
     {
       "section": "16",
       "title": "## 16. Integrity",
-      "sha256": "b2d5c7ce6bdb6c7c7148ba0301c25da0ff7a5c9b0b1eadc8b0e04a20edb8d442"
+      "sha256": "a4e405f0b25dfca3a239c9e4207ebfb199f47c1f09b555567812aac4fc4ad418"
     },
     {
       "section": "16.1",
@@ -183,7 +183,7 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "07cd1ccf5a6a75a354835db4a5aef0e0dcc69e59d637d7c3a6f981dc39275b33"
+      "sha256": "0d78b996616b7a23f351ffda96fd69da543daf0caeef531cf38116126967a8c9"
     },
     {
       "section": "19",
@@ -203,7 +203,7 @@
     {
       "section": "21.2",
       "title": "### 21.2 Phase 2a: Atoll's own view on Linux (FUSE)",
-      "sha256": "8585b9840ab3ca537e5d783e84d8114c81811760cd029b380c52699a17fc2677"
+      "sha256": "37da69396f7470196846318e5bd80958912be14769417dcd3af168e9155203ad"
     },
     {
       "section": "22",

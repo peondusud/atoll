@@ -1330,7 +1330,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
 			Unreplaced:  left || p.besides[viewGoneOp] == f.ID || !throughView && p.unreplaced(c.Disk, key, c.Place(f)),
 			Left:        p.leftAsItIs(c.Disk, c.Place(f)), ViewMoved: verdict == solver.VerdictMoved && (sentOn || p.viewMoved(f, c, s.Target)),
-			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale),
+			PastView: verdict == solver.VerdictMoved && p.pastCopy(f, c, s.Target), Stale: c.State == string(solver.CopyStale) || c.State == string(solver.CopyCorrupt),
 			DiskLost: p.takenOut(c.Disk),
 		})
 	}
@@ -1766,6 +1766,9 @@ func (p *pass) placeLeaving(ctx context.Context) error {
 			}
 		}
 		p.placed[broughtKey{f.ID, q.Disk}] = row
+		if !row.FollowCtime.Valid {
+			p.ownUnread[q.Disk] = append(p.ownUnread[q.Disk], watch.Named{Path: s.Target})
+		}
 		p.seen[q.Disk] = slices.DeleteFunc(p.seen[q.Disk], func(o watch.CopySeen) bool { return o.FileID == q.FileID })
 	}
 	return nil

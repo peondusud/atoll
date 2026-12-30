@@ -1,0 +1,448 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §15.4",
+  "description": "Two films are written while a disk that holds them is away. Once it is back, slow to wake, its older versions take the times and the mode mergerfs gave every copy after a pass read the written ones: they changed alone, and share what they took with the copies in sync, so that they are no version their user made and go to the trash for their refresh, never a conflict (flaw 288). A third, written into there with times of its own, is a conflict, every version kept.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/d",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/e",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/f",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/g",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/h",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/d",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/e",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/f",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/g",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/h",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "uuid": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/a",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/b",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/c",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/d",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/e",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/f",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/g",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        },
+        {
+          "path": "media/h",
+          "text": "the old film",
+          "mtime_ns": 1600000000000000000
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nreplicas = 2\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unmount",
+      "disk": "t3"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/a",
+      "text": "a newer film"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/b",
+      "text": "a newer film"
+    },
+    {
+      "do": "write",
+      "disk": "t1",
+      "path": "media/c",
+      "text": "a newer film"
+    },
+    {
+      "do": "touch",
+      "disk": "t1",
+      "path": "media/a",
+      "mtime_ns": 1650000000000000000
+    },
+    {
+      "do": "chmod",
+      "disk": "t1",
+      "path": "media/b",
+      "mode": "0600"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) < 'd' ORDER BY 1, 2",
+      "rows": [
+        [
+          "a",
+          "t1",
+          "ok"
+        ],
+        [
+          "a",
+          "t2",
+          "ok"
+        ],
+        [
+          "a",
+          "t3",
+          "stale"
+        ],
+        [
+          "b",
+          "t1",
+          "ok"
+        ],
+        [
+          "b",
+          "t2",
+          "ok"
+        ],
+        [
+          "b",
+          "t3",
+          "stale"
+        ],
+        [
+          "c",
+          "t1",
+          "ok"
+        ],
+        [
+          "c",
+          "t2",
+          "ok"
+        ],
+        [
+          "c",
+          "t3",
+          "stale"
+        ]
+      ]
+    },
+    {
+      "do": "mount",
+      "disk": "t3"
+    },
+    {
+      "do": "touch",
+      "disk": "t3",
+      "path": "media/a",
+      "mtime_ns": 1650000000000000000
+    },
+    {
+      "do": "chmod",
+      "disk": "t3",
+      "path": "media/b",
+      "mode": "0600"
+    },
+    {
+      "do": "write",
+      "disk": "t3",
+      "path": "media/c",
+      "text": "another film"
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "1m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.state FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) < 'd' ORDER BY 1, 2",
+      "rows": [
+        [
+          "a",
+          "t1",
+          "ok"
+        ],
+        [
+          "a",
+          "t2",
+          "ok"
+        ],
+        [
+          "a",
+          "t3",
+          "ok"
+        ],
+        [
+          "b",
+          "t1",
+          "ok"
+        ],
+        [
+          "b",
+          "t2",
+          "ok"
+        ],
+        [
+          "b",
+          "t3",
+          "ok"
+        ],
+        [
+          "c",
+          "t1",
+          "ok"
+        ],
+        [
+          "c",
+          "t2",
+          "ok"
+        ],
+        [
+          "c",
+          "t3",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), state FROM files WHERE CAST(lpath AS TEXT) < 'd' ORDER BY 1",
+      "rows": [
+        [
+          "a",
+          "ok"
+        ],
+        [
+          "b",
+          "ok"
+        ],
+        [
+          "c",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), count(DISTINCT c.mtime_ns), count(DISTINCT c.mode), max(c.mode) FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) < 'c' GROUP BY 1 ORDER BY 1",
+      "rows": [
+        [
+          "a",
+          1,
+          1,
+          420
+        ],
+        [
+          "b",
+          1,
+          1,
+          384
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(lpath AS TEXT), reason FROM trash WHERE disk_id = 't3' ORDER BY 1",
+      "rows": [
+        [
+          "a",
+          "overwritten"
+        ],
+        [
+          "b",
+          "overwritten"
+        ]
+      ]
+    }
+  ]
+}

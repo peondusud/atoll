@@ -1368,3 +1368,17 @@ func GroupHolders(ctx context.Context, db *sql.DB, folder string, deep bool, in 
 	}
 	return out, nil
 }
+
+func CopyMadeAgainAt(ctx context.Context, db *sql.DB, disk, name, last string, fromNS, toNS int64) (int64, error) {
+	var id int64
+	err := db.QueryRowContext(ctx, `SELECT c.file_id FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ?1 AND f.lpath = ?2 AND COALESCE(c.old_lpath, f.lpath) IN (?2, ?3) AND c.file_key IS NULL AND c.state <> 'pending'
+			AND c.first_seen_ns BETWEEN ?4 AND ?5`, disk, []byte(name), []byte(last), fromNS, toNS).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("copy on %q: %w", disk, err)
+	}
+	return id, nil
+}

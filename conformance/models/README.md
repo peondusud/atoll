@@ -1739,21 +1739,21 @@ Found by the random test through mergerfs with faults (specs.md §27), about one
 
 Links made with every disk there, and left alone since, always end right.
 
-A rule was tried: a new name whose inode is, on its disk, that of a copy a read verified, with the change time of that read, takes that film's hash, with no read of its own. Of 1,800 sequences whose linked names were judged as any other (seeds 40000 to 41799), 20 ended wrong without it and 5 with it: one is flaw 273, which has no link, and the four others are a film changed and linked between two passes, in `conflict`, every version kept. Open: that rule, or a written limit, the maintainer's to choose.
+A rule was tried: a new name whose inode is, on its disk, that of a copy a read verified, with the change time of that read, takes that film's hash, with no read of its own. Of 1,800 sequences whose linked names were judged as any other (seeds 40000 to 41799), 20 ended wrong without it and 5 with it: one is flaw 273, which has no link, and the four others are a film changed and linked between two passes, in `conflict`, every version kept. The maintainer chose that rule the same day; to build.
 
 ### Observation 60, 2026-12-30: a new film saved in a folder made again where another was just renamed goes with that one
 
 Found by the random test through mergerfs with faults, seed 2213, and in every release. The folder B is renamed D; before a pass has followed that, an application makes B again on a disk that held nothing of it, and saves a film there. Specs.md §15.12 has every disk with something below the old name follow a folder's rename, as nothing says in what order two disks acted: the new B is renamed D, and the film ends at a name nobody gave it. Nothing is lost. On a disk that held the folder, and so renamed it, the film stays where it was put, as one saved through Atoll's own view does on any (flaw 121).
 
-The folders say it, most of the time: one born after the last change of the folder renamed was made since. A trial of that rule, with the test's sequences and three orders on each disk, ends right in all. Open, the maintainer's to choose.
+The folders say it, most of the time: one born after the last change of the folder renamed was made since. A trial of that rule, with the test's sequences and three orders on each disk, ends right in all. The maintainer chose that rule the same day; to build.
 
-### Flaw 279, 2026-12-30: a version nothing has read goes to the trash when another of its very size, saved while its disk was away, is changed
+### Flaw 279, 2026-12-30: a version nothing has read goes to the trash when another of its very size, saved while its disk was away, is changed, fixed
 
 Found by the random test through mergerfs with the daemon's passes, seed 20029, and in every release. With no replica asked for, or before `settle` ends, a film is saved anew on t1, another disk than the one that held it, whose copy goes. t1 is unplugged. An application, which no longer sees the film, saves another version at its name on t2, of the very size of the one on t1, then changes it. Atoll reads the change as one of the file's only version, and the version on t1, which nothing read, goes to the trash of t1 once that disk is back, as one overwritten, with no conflict: it stays there for `trash.retention`, 30 days by default.
 
 Specs.md §7 has a copy first seen after its file and never read set aside while a copy that is not one holds the file, and a change of one set aside decides no modification. Here the disk that held the film first has lost it, so that every copy left is one first seen after the file: none holds it, none is set aside, as `conformance/vectors/aside.json` says. With the same film first seen on t1, the same acts end in `conflict`, both versions kept.
 
-A trial of a rule holds (`TestAVersionNothingReadIsKeptWhenAnotherOfItsSizeIsChanged`, not in the tree yet): for the decision of a change alone, where no copy holds the file, the one first seen first does, and those seen after it are set aside. The same rule for the choice of the original, the sources and the level holds too, but it would leave a new version with no replica while the disk of the older one is away. Two versions of one film of the very same size are rare. Open, the maintainer's to choose.
+The maintainer's remedy, the same day: both versions are kept, in `conflict`. For the decision of a change alone, where no copy holds the file, the one first seen first does, and those seen after it are set aside (`SetAsideOfAChange`, `internal/solver/aside.go`). The choice of the original, the sources and the level keep the older rule: the same one there would leave a new version with no replica while the disk of the older one is away. `aside.json`, `TestAVersionNothingReadIsKeptWhenAnotherOfItsSizeIsChanged`, `daemon-modify-unread-version-kept.json`. `Adoption.tla`'s `AsideOfAChange` says so too, though its pool always starts with a copy first seen with its file, so that none of its instances needs it. Two versions of one film of the very same size are rare.
 
 ### Flaw 280, 2026-12-30: a film copied over another while a disk wakes ends in conflict when the pass before asked to see it again, fixed
 
@@ -1787,17 +1787,148 @@ Gaps in the rules of §15.12 and §17.2, corrected without asking (`CONFIRM.md`)
 
 The models that cite §15.12, §17 and §17.2 are confirmed unchanged: in each, two files of a disk have two inodes, a link of the guard is no copy, and `ViewMove.tla` leaves hard links out by name.
 
+### Flaw 284, 2026-12-30: an edit that a renamed folder and a deletion leave in one copy, fixed
+
+Found by the random test of the passes (seed 1775607), through Atoll's own view alone, on `main` too; the edit was never lost. A film is on t2 and t3. Its copy on t2 is edited directly, its folder is renamed through the view, then the film is removed through the view, which takes t3's copy, the one presented. A pass decides the deletion, and takes t2's copy to the name its folder went to before the trash job runs (`placeLeaving`, `internal/jobs/pass.go`). It then forgot what its walk had seen of that copy, an edit, whose row held no change time any more. The job finds the copy changed and leaves it, which is right, but where t3 is `failed` or taken out before the next pass, which would have read the two again, nothing was left to decide on the disks a pass looks at: the edit stayed in one copy until the next whole pass, every six hours, instead of the next one, at once.
+
+A gap in flaw 120's remedy, "next pass at once", corrected without asking (`CONFIRM.md`): such a copy is noted as one whose change its row does not hold (`ownUnread`), as those of flaw 207 are. `TestAnEditIsTakenInOnceItsCopyFollowsAFolderOfTheView` plays it. No scenario can: the disk has to be lost between two passes, and `daemon --until-idle` makes the second itself, which takes the edit in, with or without the remedy.
+
+The models that cite §15.12 are confirmed unchanged: `ViewNames.tla`, the one with a folder's rename of the view, has each pass walk every disk, and asks no pass for the next.
+
+### Flaw 285, 2026-12-30: a film saved, renamed over another, then renamed again while a pass runs, fixed
+
+Found by the random test of the passes (seed 1784302), through Atoll's own view alone, on `main` too; no version was lost. `B/h` is saved through the view on t2, then renamed over `F/g`, whose copies are on t1 and t3, so that t2 holds one for the first time. While the pass that takes this in runs, the view renames it again, to `F/h`. Two ends were wrong, by the moment of that rename.
+
+- **Before the pass wrote what it read on t2.** The walk had read the save at `F/g`, but the journal then said that the view had renamed it away: the copy was taken for a second version of `F/g`, in `conflict`, and the film ended so at `F/h`, with the version it replaced beside it on t3. The rule of flaw 178, for a file its user writes at a name the view has left, asked nothing of the inode. Now a copy whose inode is the one the view's replacement put there is that save, whatever took it away since (`writeCopies`, `internal/catalog/scan.go`).
+- **After it.** The save had its row, as the file made again, with no inode: a rename of the view is its file's by the inode its row holds (flaw 159), so that the pass took the last rename for another file's, and undid it: the film was back at `F/g`. Now the inode the view moved names the copy made again that a pass first saw between two of its operations, at the name the first left it at (`madeAgainAs`, `internal/jobs/viewops.go`; `CopyMadeAgainAt`, `internal/catalog/viewops.go`).
+
+Gaps in the rules of §15.10 and §21.2, corrected without asking (`CONFIRM.md`). `TestASaveBroughtToAFilmsNameThenRenamedDuringAPassKeepsItsLastName` plays that rename at every third call the pass makes on t2, and fails with either half of the remedy taken out. No scenario can: none acts while a pass runs.
+
+The models that cite §15.10 and §21.2 are confirmed unchanged: in each, a pass's walk of a disk and what it records of it are one step, in which no act of the view falls, and a copy made again there keeps its inode.
+
+### Flaw 286, 2026-12-30: a scrub keeps a corrupt copy of a film its user deleted, fixed
+
+Found by the first run of a new random player, which has copies rot and scrubs run among the passes (seed 3), through mergerfs or not, in every release until now. A film is on t1 and t2. t1 is unplugged, its copy rots there, and the film is deleted: t1's copy is to go to the trash once the disk is back. Once it is, a scrub that runs before the pass, one by hand or a slice of the night's, read that copy, found it corrupt, and no healthy copy left, so that it stayed in the root, as a last copy does (specs.md §16). The trash job then had a corrupt copy to move, and was canceled. The film its user had deleted was back, corrupt, with an alert, for good; and another film moved to its name since waited for that name for good, `path-taken`.
+
+A gap in §16, corrected without asking (`CONFIRM.md`): the scrub leaves out a copy whose file's deletion is decided, `queued` or `running`, which it has no reason to read. The copy goes to the trash as it is, for `trash.retention`. The scenario `scrub-leaves-out-a-deletion.json` and `TestAScrubLeavesOutACopyWhoseDeletionWaits` play it, and the player each night (`TestThePassesAndTheScrubsKeepEveryFilmWhateverRots`).
+
+`Trash.tla`, in which a scrub finds at once a copy that rots, leaves out one whose deletion waits; its instances with rot pass (`TrashCorrupt.cfg`, `FlawTrashRotConflict.cfg`, `FlawTrashRotRoom.cfg`). The other models that cite §16 are confirmed unchanged: `Scrub.tla` has no deletion, the trash jobs of `TrashRenamed.tla` are those of the copies a rename left behind, which a scrub still reads, and in the others no scrub finds a copy corrupt.
+
+### Flaw 287, 2026-12-30: a film stays corrupt for good once the disk of its corrupt copy is lost, fixed
+
+Found by the same player (seed 4461), with mergerfs or without, in every release until now. A scrub finds a copy corrupt on a disk that is about to die, and does not repair it: the disk dies first, or `auto_repair` is off. The disk is then declared `failed`, or taken out of the pool. Its row stays `corrupt`, as nothing reads that disk again, and `corrupt` is a state a file keeps while one of its copies is: the film stayed `corrupt` for good, with healthy copies on the other disks. A pass decides nothing of a corrupt file (specs.md §15.4, §15.12), so that a new version its user saved on one disk was never copied to the others, which kept the older one, and a film deleted from one disk was made again there. A disk that dies often has corrupt copies first.
+
+A gap in §4, corrected without asking (`CONFIRM.md`), as every other rule leaves out the copies of a disk never read again: such a copy holds its file `corrupt` no more. The film takes the state its other copies give it at the end of the next pass, or the conflict it held; it is `corrupt` again if the disk is put back in service. For a deletion, that copy is a peer of what went, as a stale one is. `TestAFilmWhoseCorruptCopyWentWithItsDiskIsCorruptNoMore` and `TestCorruptHoldsWhileACopyIs` play it; no scenario can, as none rots a copy.
+
+The models are confirmed unchanged: in none does a disk that holds a corrupt copy fail for good.
+
+### Flaw 288, 2026-12-30: an older version on a disk slow to wake, which takes the times of a write after a pass, is a conflict, fixed
+
+In every version (measured on `v0.1.2` and `v0.1.3`), through mergerfs alone; found by the new player of commands (seed 3964) and by that of rot (seed 10645), about 1 of 4,000 hard sequences.
+
+What flaw 258 left. A film is written, with its dates or another mode, while a disk that holds an older version of it is asleep: mergerfs gives the content to the first copy, then the times to every copy, the last one once its disk has spun up, ten seconds later. With a short `settle`, a pass takes the write in between the two: the older copy is `stale`, its trash job finds it `changed`, and the next pass finds that copy alone changed. Flaw 258 compared it with the copies that changed in the same pass, and there was none: a version its user made, and the film a `conflict`, its new version in one copy. Nothing was lost.
+
+It is now compared with the copies in sync that did not change too, by what their rows hold (`markOnlyTouched`, `internal/jobs/modify.go`; `behindAlone`, `internal/solver/modify.go`): what moved of it is theirs, so it was only touched, its row takes what the look found, and it goes to the trash. One with times of its own, or another size, is a `conflict` as before. A gap in flaw 258's rule, corrected without asking.
+
+`TestAnOlderVersionThatTookTheMetadataLaterIsNoVersion`, `modification.json`, `daemon-modify-older-version-touched-later.json`. `Replication.tla` and `Adoption.tla` set such a copy apart beside a copy in sync that is there too, whether the metadata is shared or not left open; the other models that cite specs.md §15.4 are confirmed unchanged: none has a user change the metadata alone of a copy.
+
+### Flaw 289, 2026-12-30: a film repaired by a scrub that is killed, then copied over with its dates, is a conflict, fixed
+
+In every release since `v0.1.2`; found by the player of rot (seed 11252), 1 of 11,000 sequences.
+
+A scrub repairs a corrupt copy, and the process is killed before the pass works out the states of the files again: the file is still `corrupt`, with no corrupt copy. The user copies a new version over it with its dates. The next pass, which decides nothing of a corrupt file, recorded the new copy's size alone, as it does for a repair to come (flaw 125), then worked the state out: `ok`, with the new size as the file's. The pass after compared the copies with that size, and took the one that was only touched for a second version: a `conflict`. Nothing was lost.
+
+Nothing is recorded of such a file now, and the next pass, at once, decides what changed (`modifyFile`, `internal/jobs/modify.go`). A gap in flaw 125's remedy, corrected without asking. `TestAFilmRepairedThenWrittenBeforeAPassSaysSoIsAModification`; no scenario can play it, as none rots a copy. The models are confirmed unchanged: `Scrub.tla` and `Conflicts.tla`, which have a repair, give a file its state in the step that repairs its copy.
+
+### Observation 64, 2026-12-30: a film deleted while a disk is away comes back in conflict when its name was used again first
+
+The player of commands, seed 3788, with none of its commands: 1 of the first 6,800 sequences, through mergerfs; measured on `v0.1.2`, `v0.1.3` and today's code. While t1 is unplugged, a film F is renamed over a film H that t1 holds too: the rename waits for t1, where H is to go first. A new film is then saved at F's old name, and F is deleted at its new one. Atoll, whose row of F still has the old name, takes the new film for a copy of F: once t1 is back, F's copy there is in `conflict` with it, though its user deleted F. Nothing is lost, and `atoll conflicts resolve` ends it.
+
+Through Atoll's own view, what is made at a name the view renamed a file away from is another file (specs.md §15.10); nothing says so of a direct rename that waits. A limit, the maintainer's choice of the same day (specs.md §15.12).
+
+### Flaw 290, 2026-12-30: a copy that its disk's death stopped holds its film for good, fixed
+
+In every release, with mergerfs or without; found by the player of commands (seed 13758), once its disks died midway.
+
+A disk dies while Atoll copies a film to it. The operation stays `planned` and its job `running`, as only a reprise on that disk can say what was made there. The disk is then declared `failed`, or taken out of the pool: no reprise ever runs on it, and every decision about the film waited for one. Its new versions stayed in one copy, its renames were not followed, and its deletion left a copy, until `atoll disk remove`, or for good once the disk was out. The rule of 2026-11-19 (flaw 2) held it so whatever the disk of that copy.
+
+The job is queued again when the pool is recorded with that disk `failed` or out (`stopWaitingForLost`, `internal/catalog/pool.go`), and the plan, which decides anew, places the copy elsewhere. The operation stays `planned`, with exit 4, until `atoll disk remove` drops it (flaw 30). It departs from flaw 2's "whatever its disk" on that point alone. `TestACopyLeftOnADiskNeverReadAgainHoldsNothingBack`, `daemon-copy-planned-on-a-failed-disk.json`. `Replication.tla` has no operation left on a disk declared failed, and `Disks.tla` no job: confirmed unchanged.
+
+### Flaw 291, 2026-12-30: an older version stands for a good copy once its disk is in the pool again, fixed
+
+Since flaw 85's remedy of 2026-12-13: in `v0.1.2` and `v0.1.3`, with mergerfs or without; found by the random tests, once a disk taken out came back in half of their sequences.
+
+A disk that holds a copy of a film is declared `failed`, or taken out of the pool. The film is replaced by a new version meanwhile. The disk is then put back in the pool with what it held, by `atoll disk add`, or its `state` taken out of the configuration. Flaw 85's remedy had a copy on such a disk never made `stale`, so the catalog still held it in sync, with the hash of the new version as its file's: the older version counted as a replica of the new one, for good, and a prune or the loss of the other disks could leave it alone.
+
+A modification now makes a copy on such a disk `stale` too, unverified (`staleWhereNeverRead`, `internal/catalog/modify.go`). Once its disk is back, it goes to that disk's trash, and the film is copied there again. This departs from the words of flaw 85's remedy, "never made stale", and from nothing else of it: such a copy is still no reference, and nothing waits for it. Two copies keep their row, as nothing was ever compared with them: one its user may have brought there, first seen after its file and that no read began on, and any copy of a film never read, whose metadata alone changed on the only other copy. TLC found the second (`NoCopyGoesStale`, `AdoptionTouch`), and `TestAChangeBesideAFailedDiskIsDecided` held it already.
+
+A catalog where that happened under `v0.1.2` or `v0.1.3` is not mended by itself. The scrub of that disk finds the copy `corrupt` and keeps it, and `atoll repair` answers `changed`: delete that copy on its disk, and Atoll makes it again.
+
+`TestADiskListedAgainCountsNoVersionReplacedMeanwhile`, `TestACopyNothingWasComparedWithStaysOnAFailedDisk`, `TestAVersionNeverReadIsNotSentAwayWithTheDiskItWasBroughtOn`, `disk-add-again-older-version.json`. No disk came back to the pool in `Disks.tla`: its new command `Again` does it, `InSyncIsCurrent` is checked in every instance, and `DisksAgain` plays it. `Adoption.tla` has its `FailedIsCurrent`. The other models that cite specs.md §15.4 and §18 have no disk declared failed, or none that comes back: confirmed unchanged.
+
+### Flaw 292, 2026-12-30: a conflict beside a failed disk is never resolved, fixed
+
+In every release, with mergerfs or without; found by the player of commands.
+
+A film is in `conflict`, and one of its copies is on a disk declared `failed` or out of the pool. `atoll conflicts resolve` kept the version chosen, sent the others to the trash, and left the conflict, with exit 4, for the copy on that disk, which no run reaches again: the version kept stayed in one copy, and each run said the same. Such a copy is still reported `disk-unavailable`, but holds nothing back: the conflict ends, and that copy is `stale` (`ResolveConflict`, `internal/catalog/conflicts.go`; `internal/trash/conflicts.go`). `TestAConflictBesideADiskNeverReadAgainIsResolved`, `conflicts-resolve-beside-failed-disk.json`. `Conflicts.tla` has no disk declared failed: confirmed unchanged.
+
+### Flaw 293, 2026-12-30: a film written over with its dates, its disk unplugged before a pass, ends in conflict or in the trash, fixed
+
+In every release, through mergerfs; found by its random test with faults, seed 67893. A film is copied over with its dates, as `cp -p` does: the content goes to t2, the dates to every copy. t2 is unplugged before a pass reads the write. The pass sees the dates of the other copies alone, a `metadata` change, and t2's copy goes `stale`, for its dates. Once t2 is back, its copy holds another content: a `stale` copy its user changed, so a `conflict`, where it is the film's new version. Nothing is lost.
+
+Of the very same size, that new version even went to the trash of t2 for `trash.retention`, with nothing said, on the code of the pull request that holds the remedy of flaw 288 and in no release: with the dates of the other copies, it was taken for an older version only touched. Its own test found it.
+
+A `stale` copy whose content was the file's, its dates alone behind, is no older version. It keeps `verified_ns` now, which tells it from one a modification made `stale` (`applyMetadata`, `internal/catalog/modify.go`), and a change of it is judged as that of a copy in sync (`StaleMetadata`, `internal/solver/modify.go`). A gap in the rules of specs.md §15.4, with no choice left. Five vectors of `modification.json`, `TestAFilmCopiedOverWithItsDatesWhoseDiskIsUnpluggedBeforeAPassIsAModification`, `TestACopyThatMissedATouchStillHoldsItsFilm`, `daemon-modify-dates-seen-before-its-write.json`. `Adoption.tla` and `Replication.tla` have no copy stale for its metadata alone: confirmed unchanged.
+
+What is left, seed 67893 itself: the film was renamed on t2 right before that write, and the pass that followed the rename cleared `verified_ns`, as a rename may hide an edit made before it. Nothing tells its copy from an older version any more: a `conflict` still, or the trash of t2 at the very same size and with its dates. A rename that finds another size or another modification time hides nothing, as the row keeps the change time of before, so that it could keep `verified_ns`: to try after `v0.1.4`.
+
+### Observation 67, 2026-12-30: a version written into an older one, on a disk just back, goes to the trash when it has its size and its dates
+
+Found while flaw 293 was corrected, by reading; through mergerfs. A disk comes back with an older version of a film, `stale`. Before the pass that follows, seconds later, a program copies a new version over the film with its dates, as `cp -p` does, of the very same size, and mergerfs writes it into that older copy, giving its dates to every one. The pass reads the other copies, which hold the film as it was, a change of metadata alone, and that copy shares their dates: an older version only touched (flaw 258, the maintainer's line 443), sent to the trash for `trash.retention`, with nothing said, where it is the last version its user made. Of another size, it is a `conflict`.
+
+Open, the maintainer's to choose: a `conflict` in that case, every version kept, which every `touch -d` of a library in those seconds would then be too for a film with an older copy just back; or a written limit.
+
+### Observation 66, 2026-12-30: a film deleted while its disk was out of the pool, back in a folder renamed since, is copied again hours later
+
+Seeds 29428 and 66526 of the random tests through mergerfs, once a disk taken out came back in their sequences. A disk is declared failed or taken out, a film it holds is deleted, and the film's folder renamed. Once the disk is in the pool again, the film comes back with it, as a file of its user's (specs.md §18), and Atoll renames the folder there. The passes that follow look for the film at its old name, where its row has it still, and find its copies `changed`, each try later than the one before, up to one an hour, until the next whole pass, six hours at most, finds it in the folder renamed. Nothing is lost: the film is on that disk alone until then. To correct after `v0.1.4`: the pass that renames a folder that holds a copy whose file does not follow it asks to look at that folder whole.
+
+Seed 21824 of the player of rot has the same end by another way: a folder `A` waits to be renamed `D` on an unplugged disk, a new film is saved in a folder `A` made again on another, and `atoll scrub`, once the disk is back and before a pass, makes a copy of it there, in the folder that waits. The pass renames that folder, the copy with it, and the catalog has it at `A` still until the next whole pass. It is of observation 60, whose remedy is to be tried on it.
+
+### Flaw 294, 2026-12-30: a film saved over a write a pass has just taken, on a disk slow to wake, ends in conflict
+
+In every release, through mergerfs; found by the player of rot, seed 23676, where nothing rotted. A film is written in place on t1 and its dates given to every copy; t1 is slow to wake, and a program saves the film anew meanwhile, on t2, which removes t1's copy. The pass takes t1's version in, t2's copy `stale`, whose trash job then finds another file at its path. A later pass finds t1's copy gone and t2's replaced: `kept`, then a `conflict` that holds one copy alone. Nothing is lost: the version kept is the last one saved, but in one copy until its user resolves it. A gap in the rules of specs.md §15.4, of the family of flaws 274 and 280, to correct after `v0.1.4`.
+
+### Observation 65, 2026-12-30: a copy that rotted is taken for a new version once every copy is touched, fixed
+
+In every release; found by the player of rot (seeds 17773 and 18842), once its user touched what had rotted.
+
+A copy rots in silence. Before a scrub finds it, its user runs `chmod -R`, `chown -R` or `touch` on the library through mergerfs, which reaches every copy. The rotten copy, whose change time moved and whose content is not the file's, was taken for the version its user wrote, as flaw 253's rule has it of `cp -p`: it was copied over the healthy copies, theirs to the trash for `trash.retention`, with nothing said.
+
+The maintainer's remedy, the same day: a `conflict`, every version kept, when another copy the same act touched holds the file's content still, and nothing says that the other was written (`mayHaveRotted`, `internal/solver/modify.go`). Nothing says so when its modification time did not move, or when its modification time and that of a copy only touched are each the time of their change, as `touch` leaves them. A program that writes a film and then gives it its dates sets a time of its own: that stays a modification, as the maintainer kept it on 2026-12-29 (flaw 253). So a rotten copy given a chosen date with every other, by `touch -d`, is taken for an edit still, and so is one touched alone: limits, as nothing tells them apart.
+
+Four vectors of `modification.json`, `TestACopyThatRottedIsNoEditOnceEveryCopyIsTouched`, `daemon-modify-dated-back-and-chmod.json`. `Adoption.tla` has a copy rot and a `chmod` of every copy at once (`Rot`, `TouchAll`), `RotStays` and `AdoptionRot`; `Replication.tla`'s changes have no content that rotted.
+
+### Observation 63, 2026-12-30: a film known to be corrupt on a disk away waits for that disk, its deletion fixed
+
+The same player, seeds 3273 and 3577. A film has a corrupt copy that a scrub found and left, `auto_repair` being off or the disk refusing the repair. While one of its disks is unplugged, the user deletes the film through mergerfs, from every disk there: as §15.12 decides no deletion of a corrupt file, the copy on the disk away brings the film back once it is plugged in: on every disk if that copy is healthy, corrupt and with an alert if it is the corrupt one. A deletion on one disk alone, all being there, is undone too. And while the disk that holds the corrupt copy is unplugged, a new version saved on another stays there alone until that disk is back and the copy repaired; the pass then copies it everywhere. Nothing is lost, but for that one copy of the new version, if its disk dies first.
+
+The maintainer's remedy, the same day: a deletion that takes a healthy copy is the file's, whose other copies go to the trash, the corrupt one with them, on a disk away once it is back; one that takes the corrupt copy alone is not, as it lets a user delete a corrupt copy by hand for Atoll to make it again (`isDeletion`, `internal/solver/propagate.go`; `jobStands`, `internal/jobs/work.go`). A corrupt file that holds a conflict is deleted no more than one in `conflict`. Five vectors of `propagation.json` and `TestTheDeletionOfAHealthyCopyIsThatOfACorruptFile`; no scenario can play it, as none rots a copy.
+
+A limit stays: a new version of a corrupt file waits, in the copy its user wrote, until the corrupt copy is repaired or gone, or its disk back, as nothing is decided of a corrupt file's changes (specs.md §15.4).
+
+`Trash.tla` has no user's deletion of a corrupt file, whose copy stays until its file changes; `Scrub.tla`, `Conflicts.tla` and `TrashRenamed.tla`, the others with a corrupt copy, have no user's deletion followed by a pass: confirmed unchanged.
+
 ### Observation 61, 2026-12-30: with the SSD cache on, a better release of a film asks for a confirmation while the cache holds few files
 
 Found by a random player of direct acts beside a cache disk, and played through Atoll's own view, in every release since the cache. The mass-modification guard counts, on each disk, the files modified from a copy on that disk against the copies that disk holds (specs.md §15.6): with the default 5 %, a disk of fewer than 20 copies asks at the first one. A cache disk holds few by design, as its files leave it each night. So each film a program replaces through the view, whose new version lands on the cache, waits for `atoll guard confirm --kind modifications`, its replicas those of the version before, until the cache holds 20 files. Nothing is lost, and the view presents the new version. Through mergerfs the cache is not used.
 
-A trial of a rule holds: on a cache disk, the guard counts against the copies of every disk of the pool, as what the cache holds is on its way to them. One film, or two, replaced beside 60 others ask nothing, and 12 ask. Open, the maintainer's to choose.
+A trial of a rule holds: on a cache disk, the guard counts against the copies of every disk of the pool, as what the cache holds is on its way to them. One film, or two, replaced beside 60 others ask nothing, and 12 ask. The maintainer chose that rule the same day; to build.
 
 ### Observation 62, 2026-12-30: a film renamed directly on a data disk stays on the SSD cache until a scrub reads it there
 
 Found by the random player of direct acts beside a cache disk (seeds 1412, 1856 and 4237), in every release since the cache. A film is resident on the cache, with a copy on a data disk, which its user renames there too. Atoll follows the name, and that copy, whose change time moved, is no longer verified. Once its residency is over, the film leaves the cache only when its copies on the data disks are verified; the pass reads the copy on the cache first (flaw 172), not the one on the data disk, and nothing else reads that one before the scrub of its disk. The film stays on the cache until then, taking its room. Nothing is lost, and the view presents it.
 
-A trial of a rule holds: the pass that reads the copy on the cache reads those on the data disks too, once, when they alone hold the film back. The three sequences then empty the cache. It costs a read of the film on a hard disk, inside the window. `TestOnlyACacheCopyIsReadBeforeItGoes` pins the contrary, so it is a choice, not a gap. Open, the maintainer's to choose.
+A trial of a rule holds: the pass that reads the copy on the cache reads those on the data disks too, once, when they alone hold the film back. The three sequences then empty the cache. It costs a read of the film on a hard disk, inside the window. `TestOnlyACacheCopyIsReadBeforeItGoes` pins the contrary, so it is a choice, not a gap. The maintainer chose that rule the same day; to build.
 
 ### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
 
@@ -5309,8 +5440,9 @@ Measured on 2026-11-26 with `test/tla/run.sh`, 2 workers, once flaws 29 and 30's
 | `DisksReplace` | pass | disk replace and disk add: the spare brought in for disk 1, or beside it, then disk 1 taken out; a user editing the file on disk 1 once; disk 1 unplugged once | 2,819 | 2 s |
 | `DisksClone` | pass | disk add and disk replace of a spare whose filesystem is a clone of disk 1: refused | 9 | 1 s |
 | `DisksShared` | pass | disk add and disk replace of a spare on disk 1's physical disk: refused | 9 | 1 s |
-| `DisksFail` | pass | disk fail and disk remove: a file replicated from disk 1, disk 2 unplugged or dead, its mount gone or staying, a user editing the file on disk 1 or 2, Atoll killed, three times in all; disk 1 or 2 failed, drained or taken out | 138,492 | 4 s |
-| `DisksMixed` | pass | the commands while the world acts: the spare; a file on disks 1 and 2; disk 1 or 2 drained, failed, replaced or taken out; unplugged, unmounted by systemd or by hand, dead, dead behind a mount that stays, or mounted read-only, and mounted again by the daemon, once; a user editing the file on disk 1 or 3, there or away; Atoll killed once | 1,134,030 | 20 s |
+| `DisksFail` | pass | disk fail and disk remove: a file replicated from disk 1, disk 2 unplugged or dead, its mount gone or staying, a user editing the file on disk 1 or 2, Atoll killed, three times in all; disk 1 or 2 failed, drained or taken out | 133,331 | 4 s |
+| `DisksAgain` | pass | 2026-12-30: flaw 291: a disk declared failed or taken out, a version its user writes meanwhile, and the disk in the pool again with what it held; `InSyncIsCurrent` | 13,451 | 3 s |
+| `DisksMixed` | pass | the commands while the world acts: the spare; a file on disks 1 and 2; disk 1 or 2 drained, failed, replaced or taken out; unplugged, unmounted by systemd or by hand, dead, dead behind a mount that stays, or mounted read-only, and mounted again by the daemon, once; a user editing the file on disk 1 or 3, there or away; Atoll killed once | 1,055,596 | 20 s |
 | `DisksFailLive` | pass | liveness: a file replicated from disk 1, disk 2 unplugged once, then failed and taken out; Atoll killed once | 3,561 | 3 s |
 | `DisksDrainLive` | pass | liveness: disk 1 replaced by the spare, drained, then taken out; a user editing the file on disk 1 once | 151 | 1 s |
 | `DisksBackLive` | pass | liveness: disk 1 unplugged, unmounted by systemd, or failing, held by the view, mounted again by the daemon: ntfs-3g's dead superblock, or dead for good, its mount gone or staying; the disk comes back, or its copy is made again past the grace | 1,703 | 3 s |
@@ -6213,8 +6345,9 @@ Measured on 2026-12-08 with `test/tla/run.sh`, 2 workers.
 | `AdoptionRoomLive` | pass | 2026-12-13: `AdoptionRoomSizes`'s, liveness, a third pool disk to write to | 5,406 | 3 s |
 | `AdoptionTouchLive` | pass | 2026-12-13: `AdoptionTouch`'s, liveness, with `PoolVersionStays` and `NoCopyGoesStale`; it found the modelling mistake and flaw 85 below | 25,278 | 11 s |
 | `FlawAdoptionFailedRef` | pass | flaw 85, fixed on 2026-12-13: three disks, the file at level 2 on two, never read; one copy's disk failed, the other copy `chmod`ed (`EventuallyAtLevel` and `EventuallyDecided` at 240 states before the remedy) | 240 | 1 s |
-| `AdoptionWrite` | pass | 2026-12-13: `AdoptionTouch`'s pool with one `chmod` and a user's write of a new version into a copy, once; `LastWordKept` | 87,096 | 8 s |
-| `AdoptionWriteLive` | pass | 2026-12-13: `AdoptionWrite`'s, liveness | 87,096 | 25 s |
+| `AdoptionWrite` | pass | 2026-12-13: `AdoptionTouch`'s pool with one `chmod` and a user's write of a new version into a copy, once; `LastWordKept` | 79,772 | 8 s |
+| `AdoptionRot` | pass | 2026-12-30: observation 65: a pool of three disks, the file at level 3, read; one or two copies rot, then a user's `chmod` of every copy at once, twice; `RotStays` | 1,124 | 2 s |
+| `AdoptionWriteLive` | pass | 2026-12-13: `AdoptionWrite`'s, liveness | 79,772 | 25 s |
 
 Run again on 2026-12-10, once a user's change of a copy's metadata was in the model, `test/tla/run.sh`, 2 workers: the nine instances of 2026-12-08 pass with the very states above, `MaxTouch` 0 in each, and the four last were measured that day.
 

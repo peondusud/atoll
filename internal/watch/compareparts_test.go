@@ -599,15 +599,22 @@ func TestCorruptHoldsWhileACopyIs(t *testing.T) {
 		copy  solver.CopyState
 		state string
 		held  bool
+		disk  solver.DiskState
 		want  solver.State
 	}{
-		{"corrupt, a copy corrupt", solver.CopyCorrupt, "corrupt", false, solver.StateCorrupt},
-		{"corrupt, none now", solver.CopyOK, "corrupt", false, solver.StateDegraded},
-		{"corrupt, none now, a conflict held", solver.CopyOK, "corrupt", true, solver.StateConflict},
-		{"degraded, a copy corrupt", solver.CopyCorrupt, "ok", false, solver.StateDegraded},
-		{"a conflict", solver.CopyOK, "conflict", false, solver.StateConflict},
+		{"corrupt, a copy corrupt", solver.CopyCorrupt, "corrupt", false, solver.DiskOnline, solver.StateCorrupt},
+		{"corrupt, none now", solver.CopyOK, "corrupt", false, solver.DiskOnline, solver.StateDegraded},
+		{"corrupt, none now, a conflict held", solver.CopyOK, "corrupt", true, solver.DiskOnline, solver.StateConflict},
+		{"a copy corrupt on a disk back in service", solver.CopyCorrupt, "ok", false, solver.DiskOnline, solver.StateCorrupt},
+		{"a conflict", solver.CopyOK, "conflict", false, solver.DiskOnline, solver.StateConflict},
+		{"a conflict, a copy corrupt", solver.CopyCorrupt, "conflict", false, solver.DiskOnline, solver.StateConflict},
+		{"a copy corrupt on a disk away", solver.CopyCorrupt, "corrupt", false, solver.DiskMissing, solver.StateCorrupt},
+		{"a copy corrupt on a disk failed", solver.CopyCorrupt, "corrupt", false, solver.DiskFailed, solver.StateDegraded},
+		{"a copy corrupt on a disk out of the pool", solver.CopyCorrupt, "corrupt", false, solver.DiskRetired, solver.StateDegraded},
+		{"a copy corrupt on a disk failed, a conflict held", solver.CopyCorrupt, "corrupt", true, solver.DiskFailed, solver.StateConflict},
 	} {
-		_, states, _, err := applyResults([]solver.File{file(tc.copy)}, []settled{{id: 1, state: tc.state, held: tc.held}}, results)
+		_, states, _, err := applyResults([]solver.File{file(tc.copy)}, []settled{{id: 1, state: tc.state, held: tc.held}}, results,
+			neverRead([]solver.Disk{{ID: "t1", State: solver.DiskOnline}, {ID: "t2", State: tc.disk}}))
 		got := tc.state
 		if len(states) == 1 {
 			got = states[0].State

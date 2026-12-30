@@ -40,12 +40,14 @@ type ModCopy struct {
 	// MtimeMoved says that a changed copy's modification time, as its look found it, is not its row's: something wrote
 	// it, or set its time. Without it, and the same file at its size, its metadata alone moved, as a chmod leaves it.
 	MtimeMoved bool
+	TouchedNow bool
 	// ViewReplaced says of a changed copy that a replacement of Atoll's own view put it there, over the file the view
 	// presented at that name, whatever version its disk held: a modification of the version presented, never a version
 	// of its own, though its row was stale (specs.md §15.4, §21.2; flaw 144 of conformance/models/README.md, the
 	// maintainer's remedy of 2026-12-20, "the last counts"). It says nothing of a copy that did not change.
-	ViewReplaced bool
-	OnlyTouched  bool
+	ViewReplaced  bool
+	OnlyTouched   bool
+	StaleMetadata bool
 	// Unreadable says that a read of a changed copy failed, on a disk that confirms: nothing says what it holds.
 	Unreadable bool
 	Hash       []byte // what a read gave, nil until it is read
@@ -101,6 +103,9 @@ func Modify(in *ModInput) (ModDecision, error) {
 	if err != nil || g.kind != "" {
 		return ModDecision{Kind: g.kind}, err
 	}
+	if g.behindAlone() {
+		return ModDecision{Kind: ModMetadata, Touched: disksOf(g.changed), Gone: disksOf(g.gone)}, nil
+	}
 	all := g.changed
 	behind := g.setTouchedBehindApart()
 	d, err := modify(in, &g)
@@ -113,6 +118,15 @@ func Modify(in *ModInput) (ModDecision, error) {
 	case ModNone, ModWait, ModRead:
 	}
 	return d, err
+}
+
+func (g *gated) behindAlone() bool {
+	return !slices.ContainsFunc(g.changed, func(c *ModCopy) bool { return !c.OnlyTouched }) &&
+		slices.ContainsFunc(g.others, InSyncThere)
+}
+
+func InSyncThere(c *ModCopy) bool {
+	return c.Verdict == VerdictThere && rowHolds(c.State) && !c.Aside
 }
 
 func (g *gated) setTouchedBehindApart() []string {
@@ -146,7 +160,7 @@ func modify(in *ModInput, g *gated) (ModDecision, error) {
 	// version its user changed: the view never presents a stale copy, and its replacement replaced the one it did (flaw
 	// 144, "the last counts").
 	if slices.ContainsFunc(changed, func(c *ModCopy) bool {
-		return c.State == CopyStale && !c.ViewReplaced || c.CtimeNotLater || c.Unreadable
+		return c.State == CopyStale && !c.ViewReplaced && !c.StaleMetadata || c.CtimeNotLater || c.Unreadable
 	}) {
 		d.Kind = ModConflict
 		return d, nil
@@ -290,10 +304,14 @@ func setTouchedApart(in *ModInput, copies, changed []*ModCopy) (written, touched
 	if len(written) == 0 {
 		return changed, nil, ModNone
 	}
-	if severalSizes(written) {
+	if severalSizes(written) || slices.ContainsFunc(written, func(c *ModCopy) bool { return slices.Contains(may, c) && mayHaveRotted(c, touched) }) {
 		return nil, nil, ModConflict
 	}
 	return written, touched, ModNone
+}
+
+func mayHaveRotted(c *ModCopy, touched []*ModCopy) bool {
+	return len(touched) > 0 && (!c.MtimeMoved || c.TouchedNow && slices.ContainsFunc(touched, func(o *ModCopy) bool { return o.TouchedNow }))
 }
 
 func severalSizes(list []*ModCopy) bool {

@@ -1632,7 +1632,7 @@ func isHeldGone(c *PropCopy) bool {
 // the view before a scrub read its copies again, was kept, and made again where it was deleted). The copy it sent to the
 // trash must still hold the file's version: one a modification made stale since is no deletion of the new one.
 func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
-	if f.State == StateConflict || f.State == StateCorrupt {
+	if f.State == StateConflict || f.ConflictHeld {
 		return false
 	}
 	earliest := gone[0].FirstSeenNS
@@ -1642,7 +1642,7 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		}
 		earliest = min(earliest, c.FirstSeenNS)
 	}
-	allVerified := !slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Verified && !c.MovedSinceVerified })
+	allVerified := !slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Verified && !c.MovedSinceVerified && !c.Stale })
 	// What went held the current version when a copy gone was not stale: a stale copy left, there as its row says, or
 	// on a disk away, whose job moves only what its row records, goes with the file, as it would have gone to the trash
 	// to be made again from what went (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes).

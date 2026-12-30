@@ -55,6 +55,10 @@
    the file's last copy on a device that answers went out. The maintainer's remedy of 2026-12-09, remove-confirms,
    is what every instance does: that check confirms every disk.
 
+   Flaw 291, fixed (README.md): a copy on a disk failed, or out of the pool, was left in sync by a modification made
+   meanwhile (flaw 85's remedy), so that the disk in service again held an older version the catalog counted. No disk
+   came back so in this model, and Again was added for it: InSyncIsCurrent, in every instance.
+
    What it leaves out: the steps of a copy and of a move, a power cut, the view and the SSD cache (Replication.tla's,
    whose mount check, confirmation and handles held to a mount this model takes as they are), renames and folders,
    the guards (Guards.tla's), the trash's purge and prune of a surplus copy (Trash.tla's), a file's size and the room
@@ -83,7 +87,7 @@ CONSTANTS
     MaxWorld,    \* how many times the world takes something away; what it gives back is not counted
     AtollActs,   \* some of "pass", "kill", "grace", "remount"
     MaxKill,     \* how many times Atoll is killed
-    CmdActs,     \* some of "drain", "fail", "remove", "replace", "add"
+    CmdActs,     \* some of "drain", "fail", "remove", "replace", "add", "again"
     CmdDisks,    \* the disks the commands name
     MaxCmd,      \* how many commands run
     Fixes        \* the remedies proposed for the flaws found here and still open, by name (README.md); {} is specs.md as it is
@@ -103,7 +107,7 @@ ASSUME /\ NDisks \in 1..3 /\ Spare \in BOOLEAN /\ SpareClone \in BOOLEAN /\ Spar
                                "hold"}
        /\ WorldDisks \subseteq All /\ MaxWorld \in Nat
        /\ AtollActs \subseteq {"pass", "kill", "grace", "remount"} /\ MaxKill \in Nat
-       /\ CmdActs \subseteq {"drain", "fail", "remove", "replace", "add"} /\ CmdDisks \subseteq All /\ MaxCmd \in Nat
+       /\ CmdActs \subseteq {"drain", "fail", "remove", "replace", "add", "again"} /\ CmdDisks \subseteq All /\ MaxCmd \in Nat
        /\ Fixes \subseteq FixNames
 
 VARIABLES
@@ -254,12 +258,10 @@ Decide(d, x) ==
               /\ cat' = [cat EXCEPT !.cur = 0, !.cp[d] = "none", !.cv[d] = 0]
               /\ ghost' = [ghost EXCEPT !.flags = @ \cup flag]
          [] st \in Kept ->
-              \* a modification: its version is current, the other copies are stale (§15.4), but a copy on a failed
-              \* disk, or one taken out, no copy for a modification (flaw 85, the maintainer's remedy of 2026-12-13)
+              \* a modification: its version is current, the other copies are stale (§15.4), one on a failed disk, or
+              \* on one taken out, too: such a disk may be in service again (flaw 291, README.md)
               /\ cat' = [cat EXCEPT !.cur = x, !.cv[d] = x,
-                                    !.cp = [e \in All |-> IF e = d THEN "ok"
-                                                          ELSE IF cat.cp[e] \in Kept /\ cat.cfg[e] \notin {"failed", "out"} THEN "stale"
-                                                          ELSE cat.cp[e]]]
+                                    !.cp = [e \in All |-> IF e = d THEN "ok" ELSE IF cat.cp[e] \in Kept THEN "stale" ELSE cat.cp[e]]]
               /\ UNCHANGED ghost
          [] st = "stale" /\ x = v -> UNCHANGED <<cat, ghost>>
          [] st = "stale" /\ x = 0 ->
@@ -490,6 +492,15 @@ Add ==
     /\ cat' = [cat EXCEPT !.cfg[SpareD] = "in", !.cst[SpareD] = Verdict(SpareD)]
     /\ Counted
     /\ UNCHANGED <<pc, ses, ghost>>
+(* §18, §25: a disk of the pool taken out, or declared failed, in service again with what it holds: disk add of the same
+   disk, or its state = "failed" taken out of the configuration by hand. A file deleted meanwhile has no copy there any
+   more: what the disk brings is a file of its user's, which this model of one file leaves out. *)
+Again(d) ==
+    /\ Cmd("again") /\ d \in CmdDisks /\ d # SpareD /\ cat.cfg[d] \in {"out", "failed"} /\ Confirm(d)
+    /\ cat' = [cat EXCEPT !.cfg[d] = "in", !.cst[d] = Verdict(d), !.pg[d] = FALSE,
+                          !.cp[d] = IF cat.cur = 0 THEN "none" ELSE @, !.cv[d] = IF cat.cur = 0 THEN 0 ELSE @]
+    /\ Counted
+    /\ UNCHANGED <<pc, ses, ghost>>
 Replace(d) ==
     /\ Cmd("replace") /\ d \in CmdDisks /\ d # SpareD /\ cat.cfg[d] \in {"in", "draining", "failed"} /\ NewDisk
     /\ cat' = [cat EXCEPT !.cfg[SpareD] = "in", !.cst[SpareD] = Verdict(SpareD),
@@ -593,7 +604,7 @@ AdminBack(d) ==
 Atoll == PassStart \/ RepStep \/ WalkStep \/ PlanStep \/ JobJournal \/ JobDo \/ PassEnd
          \/ \E d \in All : Grace(d) \/ RemountD(d)
 
-Commands == \/ \E d \in All : Drain(d) \/ Fail(d) \/ RmLook(d) \/ Replace(d)
+Commands == \/ \E d \in All : Drain(d) \/ Fail(d) \/ RmLook(d) \/ Replace(d) \/ Again(d)
             \/ Add \/ RmDrop \/ RmEdit
 World == \/ Kill
          \/ \E d \in All : \/ Edit(d)
@@ -650,6 +661,10 @@ Inv4_UnknownNeverAbsent == "absent-unknown" \notin ghost.flags
 NoLastCopyLost ==
     \/ KeptOn(ghost.uv, All)
     \/ ghost.uv \in ghost.gave \cup ghost.died \cup ghost.race
+
+(* §4, §15.4, §18: a copy the catalog counts in sync, on any disk, out of the pool too, holds the file's version (flaw
+   291). *)
+InSyncIsCurrent == cat.cur # 0 /\ ~cat.cfl => \A d \in All : cat.cp[d] \in Kept => cat.cv[d] = cat.cur
 
 (* Invariant 8, §10: one identifier, one disk: never two disks of the configuration with one identifier; and
    invariant 13 at disk add: never two pool filesystems on one physical disk (R-06). *)

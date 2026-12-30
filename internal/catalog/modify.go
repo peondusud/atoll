@@ -112,6 +112,10 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 			return err
 		}
 	}
+	compared, err := comparedBefore(ctx, tx, m)
+	if err != nil {
+		return err
+	}
 	for i := range m.Changed {
 		if err := takeLook(ctx, tx, nowNS, m.FileID, &m.Changed[i], true, m.Hash != nil); err != nil {
 			return err
@@ -157,7 +161,32 @@ func applyModified(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 	if _, err := tx.ExecContext(ctx, "DELETE FROM copies AS c WHERE c.file_id = ? AND c.state = 'pending' AND NOT "+jobThere, m.FileID); err != nil {
 		return fmt.Errorf("pending copies: %w", err)
 	}
-	return markStale(ctx, tx, m)
+	if compared {
+		if err := staleWhereNeverRead(ctx, tx, m.FileID, readOnceSQL); err != nil {
+			return err
+		}
+	}
+	return markStale(ctx, tx, m, "state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL")
+}
+
+func comparedBefore(ctx context.Context, tx *sql.Tx, m *Modification) (bool, error) {
+	var hashed bool
+	var size int64
+	if err := tx.QueryRowContext(ctx, "SELECT blake3 IS NOT NULL, size FROM files WHERE id = ?", m.FileID).Scan(&hashed, &size); err != nil {
+		return false, fmt.Errorf("file: %w", err)
+	}
+	return hashed || len(m.Stale) > 0 || slices.ContainsFunc(m.Changed, func(c ChangedCopy) bool { return c.Size != size }), nil
+}
+
+const readOnceSQL = ` AND NOT (created_by = 'user' AND verified_ns IS NULL AND verify_began_ns IS NULL
+	AND first_seen_ns > (SELECT f.first_seen_ns FROM files f WHERE f.id = file_id))`
+
+func staleWhereNeverRead(ctx context.Context, tx *sql.Tx, fileID int64, which string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE copies SET state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL
+		WHERE file_id = ? AND state IN ('ok', 'surplus', 'unavailable', 'corrupt') AND disk_id IN `+neverReadSQL+which, fileID); err != nil {
+		return fmt.Errorf("copies on disks never read again: %w", err)
+	}
+	return nil
 }
 
 // ownJob is the condition of a job of the jobs table that makes a pending copy of its file, ?1.
@@ -174,9 +203,9 @@ const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.f
 
 // markStale makes copies stale, each that holds a file with a trash job, refreshed from Src once in the trash
 // (specs.md §15.4).
-func markStale(ctx context.Context, tx *sql.Tx, m *Modification) error {
+func markStale(ctx context.Context, tx *sql.Tx, m *Modification, set string) error {
 	for _, disk := range m.Stale {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET "+set+" WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
 			return fmt.Errorf("stale copy: %w", err)
 		}
 		_, err := tx.ExecContext(ctx, `
@@ -360,7 +389,7 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 			return fmt.Errorf("jobs: %w", err)
 		}
 	}
-	if err := markStale(ctx, tx, m); err != nil {
+	if err := markStale(ctx, tx, m, "state = 'stale'"); err != nil {
 		return err
 	}
 	if m.Reference == "" {

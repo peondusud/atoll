@@ -41,7 +41,7 @@ func TestThePassesFollowMergerfsWhateverTheSettings(t *testing.T) {
 	playSeeds(t, playersKind{faults: true, daemon: true, settings: true})
 }
 
-type playersKind struct{ faults, daemon, cache, settings bool }
+type playersKind struct{ faults, daemon, cache, settings, rots, commands bool }
 
 func playSeedsThroughMergerfs(t *testing.T, faults, daemon bool) {
 	t.Helper()
@@ -68,7 +68,7 @@ func playSeeds(t *testing.T, kind playersKind) {
 
 func playedThroughMergerfs(t *testing.T, seed int, kernel bool, kind playersKind) *throughMergerfs {
 	t.Helper()
-	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
+	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, rots: kind.rots, commands: kind.commands, left: map[string]string{}, changed: map[string]bool{}, touched: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
 	if kind.daemon {
 		m.loop = &daemonLoop{first: true, heard: map[string]watch.Heard{}, unheard: map[string]bool{}}
 	}
@@ -85,6 +85,7 @@ type throughMergerfs struct {
 	unsure   map[string]bool
 	away     string
 	lost     string
+	whole    *config.Config
 	replicas int
 	rules    string
 	kernel   bool
@@ -93,10 +94,13 @@ type throughMergerfs struct {
 	faults   bool
 	cached   bool
 	varied   bool
+	rots     bool
+	commands bool
 	inB      int
 	grace    int64
 	left     map[string]string
 	changed  map[string]bool
+	touched  map[string]bool
 	twin     map[string]bool
 	loop     *daemonLoop
 	asleep   string
@@ -294,6 +298,7 @@ func (m *throughMergerfs) act() bool {
 		}
 		m.say("mv %s %s", from, to)
 		m.doubt(from, to)
+		m.touchedRotten(from, to)
 		m.moveName(from, to)
 		m.want[to] = m.want[from]
 		delete(m.want, from)
@@ -301,6 +306,9 @@ func (m *throughMergerfs) act() bool {
 		name := pickOne(m.r, mine)
 		m.say("rm %s", name)
 		m.doubt(name)
+		if m.away != "" && m.rotten(name) {
+			m.unsure[name] = true
+		}
 		for _, id := range reach {
 			if _, ok := m.holds(id, name); ok {
 				m.mustDo(os.Remove(m.path(id, name)))
@@ -318,6 +326,9 @@ func (m *throughMergerfs) act() bool {
 		}
 		m.say("save %s on %s: %s", name, on, text)
 		m.doubt(name)
+		if m.rotten(name) {
+			m.unsure[name] = true
+		}
 		tmp := name + ".tmp"
 		m.makeFolder(on, tmp)
 		m.b.write(on, tmp, text)
@@ -325,6 +336,7 @@ func (m *throughMergerfs) act() bool {
 		if m.r.IntN(4) == 0 && !m.inPass {
 			m.say("  a pass meets the temporary file")
 			m.pass()
+			pastTick()
 		}
 		m.moveName(tmp, name)
 		m.want[name] = text
@@ -337,6 +349,9 @@ func (m *throughMergerfs) act() bool {
 				}
 				m.say("write %s in place, on %s: %s", name, id, text)
 				m.doubt(name)
+				if m.rotten(name) {
+					m.unsure[name] = true
+				}
 				for _, other := range mine {
 					if other != name && m.sameOn(id, name, other) {
 						m.doubt(other)
@@ -351,6 +366,7 @@ func (m *throughMergerfs) act() bool {
 		if m.r.IntN(2) == 0 {
 			at := time.Unix(1_600_000_000+int64(m.n), 0)
 			m.say("  and gives every copy the time %d", at.Unix())
+			m.touchedRotten(name)
 			for _, id := range reach {
 				if _, ok := m.holds(id, name); ok {
 					m.mustDo(os.Chtimes(m.path(id, name), at, at))
@@ -382,7 +398,7 @@ func (m *throughMergerfs) linkOrClear(mine []string) bool {
 	if len(mine) == 0 {
 		return false
 	}
-	if m.r.IntN(3) > 0 {
+	if !m.rots && m.r.IntN(3) > 0 {
 		from, to := pickOne(m.r, mine), pickOne(m.r, append(mergerNames, "C/x.mkv", "D/y.mkv"))
 		if from == to || m.shown(to) || m.away != "" || m.lost != "" {
 			return false
@@ -422,6 +438,9 @@ func (m *throughMergerfs) linkOrClear(mine []string) bool {
 	m.say("rm -r %s", folder)
 	for _, name := range gone {
 		m.doubt(name)
+		if m.away != "" && m.rotten(name) {
+			m.unsure[name] = true
+		}
 	}
 	for _, id := range m.reach() {
 		if _, err := os.Lstat(m.path(id, folder)); err != nil {
@@ -482,7 +501,7 @@ func (m *throughMergerfs) faultyPass() {
 				panic(why) //nolint:forbidigo // not the fault's
 			}
 		}()
-		m.pass()
+		m.worked()
 	}()
 	m.b.fail, m.b.walkFail = map[string]func(call, name string) error{}, map[string]func(call, name string) error{}
 	if met && how == 2 {
@@ -516,6 +535,7 @@ func (m *throughMergerfs) moveFolder(from, to string) bool {
 	}
 	for name, now := range moved {
 		m.doubt(name, now)
+		m.touchedRotten(name, now)
 	}
 	for _, name := range slices.Collect(maps.Keys(m.unsure)) {
 		if rest, below := strings.CutPrefix(name, from+"/"); below {
@@ -700,6 +720,9 @@ func (m *throughMergerfs) play(seed int) {
 	if m.varied {
 		rules += m.vary()
 	}
+	if m.rots {
+		rules += m.rotRules()
+	}
 	m.b = newBenchWith(m.t, rules, settleDisks...)
 	if m.cached {
 		m.b.withACache(rules, cacheDisk)
@@ -735,8 +758,34 @@ func (m *throughMergerfs) play(seed int) {
 		m.later()
 		m.pass()
 	}
-	for range 3 + m.r.IntN(6) {
+	early := rand.New(rand.NewPCG(uint64(seed), 11)) //nolint:gosec // scenarios, not secrets
+	acts, losesAt := 3+m.r.IntN(6), -1
+	if early.IntN(3) == 0 {
+		losesAt = early.IntN(acts)
+	}
+	for i := range acts {
 		pastTick()
+		if i == losesAt {
+			m.lose()
+			m.rested()
+			pastTick()
+		}
+		if m.rots && m.r.IntN(3) > 0 {
+			m.rot()
+		}
+		if m.rots && m.r.IntN(4) == 0 {
+			m.later()
+			m.scrub()
+			m.rested()
+			pastTick()
+		}
+		if m.commands && m.r.IntN(3) > 0 {
+			m.command()
+			if m.r.IntN(2) == 0 {
+				m.rested()
+				pastTick()
+			}
+		}
 		if m.faults && m.r.IntN(4) == 0 {
 			m.faultyPass()
 			m.rested()
@@ -775,7 +824,14 @@ func (m *throughMergerfs) play(seed int) {
 		}
 		pastTick()
 	}
-	if m.r.IntN(4) == 0 {
+	switch {
+	case losesAt >= 0:
+		if early.IntN(2) == 0 {
+			m.back()
+			m.rested()
+			m.listAgain()
+		}
+	case m.r.IntN(4) == 0:
 		m.lose()
 	}
 	m.back()
@@ -821,7 +877,7 @@ func (m *throughMergerfs) duringAPass() {
 		return nil
 	}}
 	m.later()
-	m.pass()
+	m.worked()
 	m.b.fail = map[string]func(call, name string) error{}
 	if !played {
 		m.say("  nothing during it")
@@ -873,7 +929,24 @@ func (m *throughMergerfs) lose() {
 		}
 	}
 	m.b.base += m.rules
+	m.whole = m.b.config
 	m.b.neverReadAgain(how, lost)
+	if m.loop != nil {
+		m.loop.first = true
+	}
+}
+
+func (m *throughMergerfs) listAgain() {
+	m.say("%s listed again", m.lost)
+	for name := range m.files(m.lost) {
+		if m.b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = ? AND CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT) = ?", m.lost, name) == 0 {
+			for _, folder := range []string{"A", "B", "C", "D", "F"} {
+				m.unsure[folder+"/"+path.Base(name)] = true
+			}
+		}
+	}
+	m.b.listedAgain(m.whole)
+	m.lost = ""
 	if m.loop != nil {
 		m.loop.first = true
 	}
@@ -900,6 +973,9 @@ func (m *throughMergerfs) judge() {
 		}
 	}
 	m.later()
+	if m.rots {
+		m.scrubbedAtLast()
+	}
 	if m.loop != nil {
 		m.untilIdle(24 * time.Hour)
 	} else {
@@ -929,7 +1005,7 @@ func (m *throughMergerfs) judge() {
 		m.say("  %s: %q", id, m.files(id))
 	}
 	for text := range kept {
-		if !m.alive(text, reach) {
+		if !m.alive(text, reach) && (!m.touched[text] || !m.inATrash(text)) {
 			blame("%q is on no disk's media any more", text)
 		}
 	}
@@ -968,6 +1044,31 @@ func (m *throughMergerfs) judge() {
 			blame("%d files are not right", n)
 		}
 	}
+	m.lostCopies(blame)
+}
+
+func (m *throughMergerfs) lostCopies(blame func(format string, args ...any)) {
+	if m.lost == "" {
+		return
+	}
+	rows, err := m.b.db.QueryContext(m.t.Context(), `SELECT CAST(f.lpath AS TEXT), CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.disk_id = ? AND c.state IN ('ok', 'surplus', 'unavailable') AND CAST(f.lpath AS TEXT) NOT LIKE 'Rest/%' ORDER BY f.lpath`, m.lost)
+	m.mustDo(err)
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name, place string
+		m.mustDo(rows.Scan(&name, &place))
+		want, known := m.want[name]
+		if !known || m.unsure[name] {
+			continue
+		}
+		at, _ := m.holds(m.lost, name)
+		behind, _ := m.holds(m.lost, place)
+		if at != want && behind != want && !strings.HasPrefix(at, rotMark) && !strings.HasPrefix(behind, rotMark) {
+			blame("the catalog counts the copy of %s on %s, which holds %q there and %q at %s, not %q", name, m.lost, at, behind, place, want)
+		}
+	}
+	m.mustDo(rows.Err())
 }
 
 func (b *bench) withACache(rules, id string) {

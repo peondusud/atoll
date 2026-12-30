@@ -1497,7 +1497,8 @@ func (p *pass) sentByView(ctx context.Context, disk string, f *catalog.FileRow, 
 // jobStands looks at what a job was decided on, as it may have waited long (specs.md §15.12). It only reads.
 func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.TrashJob, f *catalog.FileRow, c *catalog.CopyRow) (bool, error) {
 	// What a decision of this dry run ends, a real pass has ended by now, as decisions come first.
-	bad := (f.State == string(solver.StateConflict) && !p.conflictCleared[f.ID]) || f.State == string(solver.StateCorrupt)
+	inConflict := (f.State == string(solver.StateConflict) || f.ConflictHeld) && !p.conflictCleared[f.ID]
+	bad := inConflict || f.State == string(solver.StateCorrupt)
 	if job.Reason == reasonRenamed {
 		// No longer behind, or asked of another target that only a folder's operation can rename it to: the trash
 		// is no answer.
@@ -1546,7 +1547,7 @@ func (p *pass) jobStands(ctx context.Context, d *config.Disk, job *catalog.Trash
 		}
 		return !slices.Contains(covered, o.Disk) || (o.Disk != d.ID && (v == solver.VerdictMoved || p.isMovedOutOfReach(&o, v)))
 	})
-	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !bad && !gained, nil
+	return (p.direct == "propagate" || job.ThroughView || p.deletedThroughView(f) || p.overwrittenAt(f.ID, f.Path) || p.handing[f.ID]) && !inConflict && !gained, nil
 }
 
 // overwrittenAt says that a look of this pass found another file's copy moved to a file's path, its name taken by an

@@ -53,13 +53,15 @@ CONSTANTS
     MaxAway,   \* disks lost for a while, at most
     MaxDead,   \* pool disks dead for good, at most
     MaxTouch,  \* a user's changes of a copy's metadata alone, a chmod or a chown, at most
-    MaxWrite   \* a user's writes of the new version into a copy, at most
+    MaxWrite,  \* a user's writes of the new version into a copy, at most
+    MaxRot     \* copies that rot in silence, at most; with one, a user's change is of every copy at once
 
 Added == NPool + 1
 Disks == 1..Added
 Old == 1
 Cur == 2
 New == 3
+Rotten == 4
 Size(v) == IF SameSize THEN 1 ELSE v
 Min(S) == CHOOSE d \in S : \A x \in S : d <= x
 
@@ -83,14 +85,15 @@ VARIABLES
     ntouch,    \* a user's changes so far
     over,      \* what a modification did it must not: "pool", an older version taken for the file's, a copy of the
                \* pool's made stale; "unread", a copy set aside no read saw made stale, of a version the file never had
-    nwrite     \* a user's writes so far
+    nwrite,    \* a user's writes so far
+    nrot       \* copies that rotted so far
 
 vars == <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, chg, ntouch, over,
-         nwrite>>
-more == <<chg, ntouch, over, nwrite>>
+         nwrite, nrot>>
+more == <<chg, ntouch, over, nwrite, nrot>>
 
 TypeOK ==
-    /\ ver \in [Disks -> 0..New]
+    /\ ver \in [Disks -> 0..Rotten]
     /\ born \in [Disks -> 0..Added + 1]
     /\ seen \in [Disks -> 1..Added + MaxDead + 3 + (MaxTouch + MaxWrite) * Added]
     /\ kind \in [Disks -> {"user", "atoll"}]
@@ -98,7 +101,7 @@ TypeOK ==
     /\ inPool \in BOOLEAN
     /\ row \in [Disks -> {"none", "ok", "surplus", "stale"}]
     /\ vfd \in [Disks -> BOOLEAN]
-    /\ hash \in 0..New
+    /\ hash \in 0..Rotten
     /\ conflict \in BOOLEAN
     /\ orig \in 0..Added
     /\ clock \in 2..Added + MaxDead + 3 + (MaxTouch + MaxWrite) * Added
@@ -109,6 +112,7 @@ TypeOK ==
     /\ ntouch \in 0..MaxTouch
     /\ over \subseteq {"pool", "unread"}
     /\ nwrite \in 0..MaxWrite
+    /\ nrot \in 0..MaxRot
 
 Init ==
     /\ \E hashed \in HashedAt, held \in HeldAt, early \in EarlyAt, replicas \in BOOLEAN :
@@ -132,6 +136,7 @@ Init ==
     /\ ntouch = 0
     /\ over = {}
     /\ nwrite = 0
+    /\ nrot = 0
 
 Rowed(d) == row[d] # "none"
 (* A copy that holds its file as its row says (solver.rowHolds): a stale one holds a version that came before. *)
@@ -150,7 +155,8 @@ Aside(d) == Adopted(d) /\ \E x \in Disks \ {d} : Holds(x) /\ ~Adopted(x) /\ st[x
    (RefAside) it tells nothing that Aside does not: where the two differ, each copy that is not adopted is on a failed
    disk, so that each changed copy is adopted, set aside for this decision too, and the conflict is the changed copies'
    own. The code leaves out of those a copy its user chose or made there, which the model does not have. *)
-AsideOfAChange(d) == Adopted(d) /\ \E x \in Disks \ {d} : Holds(x) /\ ~Adopted(x)
+AsideOfAChange(d) ==
+    Adopted(d) /\ \E x \in Disks \ {d} : Holds(x) /\ (~Adopted(x) \/ seen[x] < seen[d])
 
 (* §7: the oldest creation time, then the earliest first_seen, then the position. *)
 Older(a, b) ==
@@ -308,12 +314,29 @@ Die(d) ==
 (* The world: a user changes the metadata alone of a copy on a disk that answers, a chmod or a chown (§15.4). Its
    change time moves, its content and its modification time stay. *)
 Touch(d) ==
+    /\ MaxRot = 0
     /\ ntouch < MaxTouch
     /\ Rowed(d) /\ st[d] = "online" /\ ~chg[d]
     /\ chg' = [chg EXCEPT ![d] = TRUE]
     /\ ntouch' = ntouch + 1
     /\ UNCHANGED <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, over>>
-    /\ UNCHANGED nwrite
+    /\ UNCHANGED <<nwrite, nrot>>
+
+(* The world: a copy rots, its content alone; and a chmod or a chown made through the merged view, which moves the
+   change time of every copy on a disk that answers at once (specs.md §15.2). *)
+Rot(d) ==
+    /\ nrot < MaxRot
+    /\ Rowed(d) /\ ver[d] # 0
+    /\ ver' = [ver EXCEPT ![d] = Rotten]
+    /\ nrot' = nrot + 1
+    /\ UNCHANGED <<born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, chg, ntouch, over, nwrite>>
+TouchAll ==
+    /\ MaxRot > 0
+    /\ ntouch < MaxTouch
+    /\ chg' = [d \in Disks |-> chg[d] \/ (Rowed(d) /\ st[d] = "online")]
+    /\ chg' # chg
+    /\ ntouch' = ntouch + 1
+    /\ UNCHANGED <<ver, born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, over, nwrite, nrot>>
 
 (* The world: a user writes the new version into a copy on a disk that answers, its content, its change and its
    modification times moved (§15.4), a copy changed already or not; the added disk's copy once its walk recorded it,
@@ -324,7 +347,7 @@ Write(d) ==
     /\ ver' = [ver EXCEPT ![d] = New]
     /\ chg' = [chg EXCEPT ![d] = TRUE]
     /\ nwrite' = nwrite + 1
-    /\ UNCHANGED <<born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over>>
+    /\ UNCHANGED <<born, seen, kind, st, inPool, row, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over, nrot>>
 
 (* The pass's modification of a file a copy of which changed (§15.4, solver.Modify), nothing of a file in conflict
    being decided but what its versions are recorded as (Record, below). Each rowed copy of a file in no conflict has the file's size here, so that each changed copy the pass looks
@@ -335,7 +358,7 @@ Write(d) ==
    README.md), which the position says already here, the disk added being the last: no instance can tell the two orders
    apart, and the solver's vectors hold that one. A stale copy changed, or several contents: a conflict, but for a
    copy that has the file's hash still beside one of another content, which was only touched and goes stale, and for
-   a stale one whose metadata alone moved beside a changed copy in sync that shares it, which stays stale. The
+   a stale one whose metadata alone moved beside a copy in sync that shares it, changed or there, which stays stale. The
    reference's content: metadata, the changed copies verified, and the reference copy, the file given that hash.
    Another: modified, the changed copies the file's version, user copies, verified, and the others stale; but from
    copies set aside alone a conflict, whatever changed them, as no read ever verified one and nothing says that it held
@@ -352,8 +375,10 @@ Changed == {d \in Disks : Rowed(d) /\ chg[d]}
 Seen == {d \in Changed : st[d] = "online"}
 Others == {d \in Disks : Rowed(d) /\ d \notin Seen}
 (* A copy on a failed disk is no copy for a modification, as it is none for the original, the sources and the level:
-   never the reference, nothing to wait for, never made stale (flaw 85, the maintainer's remedy of 2026-12-13, "failed
-   out", README.md; jobs.modInput). It still keeps a copy adopted set aside (AsideOfAChange, observation 19). *)
+   never the reference, nothing to wait for (flaw 85, the maintainer's remedy of 2026-12-13, "failed out", README.md;
+   jobs.modInput). A modification makes it stale, as the disk may be in the pool again one day (flaw 291), but one
+   adopted, which nothing read, and but where nothing was compared, a file never read whose only copy that counts had
+   its metadata changed (TLC, NoCopyGoesStale, 2026-12-30). It still keeps a copy adopted set aside (AsideOfAChange, observation 19). *)
 Counted == {d \in Others : st[d] # "failed"}
 RefCopies == {d \in Counted : Holds(d) /\ st[d] = "online"}
 RefAside == hash = 0 /\ RefCopies # {} /\ AsideOfAChange(Min(RefCopies))
@@ -368,38 +393,46 @@ Modify ==
     /\ Seen # {}
     /\ hash = 0 /\ Counted # {} => RefCopies # {}
     /\ \E alike \in BOOLEAN :
-       LET \* The stale copies whose metadata alone moved, shared by a changed copy in sync, are no version
-           \* (jobs.markOnlyTouched; flaw 258 of README.md); alike says that it is shared.
-           behind == {d \in Seen : alike /\ row[d] = "stale" /\ ver[d] # New /\ \E o \in Seen : row[o] # "stale"}
+       LET \* The stale copies whose metadata alone moved, shared by a changed copy in sync or by one that is there,
+           \* are no version (jobs.markOnlyTouched; flaws 258 and 288 of README.md); alike says that it is shared.
+           behind == {d \in Seen : /\ alike /\ row[d] = "stale" /\ ver[d] # New
+                                   /\ \/ \E o \in Seen : row[o] # "stale"
+                                      \/ \E o \in RefCopies : ~AsideOfAChange(o)}
            Look == Seen \ behind
            \* The changed copies with the file's content still, only touched, hold the version before beside another
            \* content (solver.setTouchedApart; flaw 253 of README.md): what was written alone decides.
            touched == {d \in Look : hash # 0 /\ ver[d] = hash /\ row[d] # "stale"}
            written == IF touched = Look THEN Look ELSE Look \ touched
            contents == {ver[d] : d \in written}
-           v == CHOOSE x \in contents : TRUE
+           v == IF contents = {} THEN hash ELSE CHOOSE x \in contents : TRUE
            one == Cardinality(contents) = 1 /\ \A d \in Look : row[d] # "stale"
-           outcome == IF ~one THEN "conflict"
+           \* A copy whose modification time did not move, or moved with another's, holds another content than one the
+           \* same act touched, which has the file's still: it may have rotted (solver.mayHaveRotted; observation 65).
+           rotten == touched \notin {{}, Look} /\ \E d \in written : ver[d] # New
+           outcome == IF Look = {} THEN "touched"
+                      ELSE IF ~one \/ rotten THEN "conflict"
                       ELSE IF ModRef # 0 /\ v = ModRef THEN "metadata"
                       ELSE IF RefAside \/ \A d \in written : AsideOfAChange(d) THEN "conflict"
                       ELSE IF \E d \in LookedAt : hash = 0 \/ ver[d] \notin {hash, v} THEN "conflict"
                       ELSE "modified"
            read == IF hash = 0 /\ RefCopies # {} THEN {Min(RefCopies)} ELSE {}
        IN /\ conflict' = (outcome = "conflict")
-          /\ hash' = IF outcome = "conflict" THEN hash ELSE v
+          /\ hash' = IF outcome \in {"conflict", "touched"} THEN hash ELSE v
           /\ vfd' = [d \in Disks |->
                  CASE outcome = "conflict" -> vfd[d] /\ d \notin Seen
+                   [] outcome = "touched" -> vfd[d]
                    [] outcome = "metadata" -> vfd[d] \/ d \in Look \cup read
-                   [] OTHER -> d \in written]
+                   [] OTHER -> d \in written \/ (st[d] = "failed" /\ vfd[d] /\ (ModRef = 0 \/ Adopted(d)))]
           /\ chg' = [d \in Disks |-> IF d \in Seen THEN FALSE ELSE chg[d]]
           /\ kind' = [d \in Disks |-> IF outcome = "modified" /\ d \in written THEN "user" ELSE kind[d]]
           /\ row' = [d \in Disks |-> IF outcome = "modified" /\ d \in (Counted \ Unreached) \cup (Seen \ written) THEN "stale"
+                                         ELSE IF outcome = "modified" /\ ModRef # 0 /\ st[d] = "failed" /\ Holds(d) /\ ~Adopted(d) THEN "stale"
                                          ELSE IF outcome = "conflict" /\ d \in Seen /\ row[d] = "stale" THEN "ok" ELSE row[d]]
           /\ over' = over
                  \cup (IF outcome = "modified" /\ v = Old /\ \E d \in Others \cup (Seen \ written) : ver[d] = Cur THEN {"pool"} ELSE {})
                  \cup (IF \E d \in Counted : Holds(d) /\ row'[d] = "stale" /\ AsideOfAChange(d) /\ ver[d] \notin {hash, v}
                        THEN {"unread"} ELSE {})
-    /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite>>
+    /\ UNCHANGED <<ver, born, seen, st, inPool, orig, clock, naway, ndead, broke, ntouch, nwrite, nrot>>
 
 (* A pass records each copy of a file in conflict that changed since its row, on a disk that answers, as what it holds
    now, read against nothing, deciding nothing (§15.4, §15.7; jobs.recordVersions; flaw 125). *)
@@ -408,7 +441,7 @@ Record ==
     /\ vfd' = [d \in Disks |-> vfd[d] /\ d \notin Seen]
     /\ chg' = [d \in Disks |-> chg[d] /\ d \notin Seen]
     /\ row' = [d \in Disks |-> IF d \in Seen /\ row[d] = "stale" THEN "ok" ELSE row[d]]
-    /\ UNCHANGED <<ver, born, seen, kind, st, inPool, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over, nwrite>>
+    /\ UNCHANGED <<ver, born, seen, kind, st, inPool, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over, nwrite, nrot>>
 
 (* A stale copy goes to the trash, on a disk that answers (§15.4); the plan makes it again (Copy). *)
 Trash(d) ==
@@ -417,7 +450,7 @@ Trash(d) ==
     /\ row' = [row EXCEPT ![d] = "none"]
     /\ chg' = [chg EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<born, seen, kind, st, inPool, vfd, hash, conflict, orig, clock, naway, ndead, broke, ntouch, over>>
-    /\ UNCHANGED nwrite
+    /\ UNCHANGED <<nwrite, nrot>>
 
 Next ==
     \/ DiskAdd
@@ -425,8 +458,9 @@ Next ==
     \/ Settle
     \/ Modify
     \/ Record
+    \/ TouchAll
     \/ \E R \in SUBSET Disks : HashRead(R)
-    \/ \E d \in Disks : Copy(d) \/ Prune(d) \/ Lose(d) \/ Back(d) \/ Die(d) \/ Touch(d) \/ Write(d) \/ Trash(d)
+    \/ \E d \in Disks : Copy(d) \/ Prune(d) \/ Lose(d) \/ Back(d) \/ Die(d) \/ Touch(d) \/ Write(d) \/ Trash(d) \/ Rot(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -454,6 +488,15 @@ PoolVersionStays == "pool" \notin over
 (* §15.4, the maintainer's decision of 2026-12-18 for observation 24: no copy set aside goes stale, to the trash, with a
    version the file never had and no conflict said. *)
 UnreadStays == "unread" \notin over
+
+(* §15.4, the maintainer's decision of 2026-12-30 for observation 65: content that rotted never becomes the file's when
+   what touched it touched every copy, and with it one that holds the file's content still. *)
+RotStays == nwrite = 0 => hash # Rotten
+
+(* Flaw 291: a copy that a read verified, still in sync as its row says, on a failed disk too, holds the file's version,
+   but one its user changed since. *)
+FailedIsCurrent ==
+    hash # 0 /\ ~conflict => \A d \in Disks : st[d] = "failed" /\ Holds(d) /\ vfd[d] /\ ~chg[d] => ver[d] = hash
 
 (* §15.4, the maintainer's decision of 2026-12-10 for observation 18: with no user's write, each change a chmod or a
    chown, no modification is one, and no copy ever goes stale, where the pool's only disk is declared failed too

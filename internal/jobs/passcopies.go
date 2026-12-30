@@ -265,7 +265,7 @@ func (p *pass) dueLines(ctx context.Context, lines []copyLine) ([]copyLine, erro
 		}
 		for i := range page {
 			j := &page[i]
-			if p.waitsForWindow(j, schedule) {
+			if p.waitsForWindow(j, schedule) || p.takenOut(j.Dst) {
 				continue
 			}
 			lines = append(lines, copyLine{path: j.Path, dst: j.Dst, src: j.Src, priority: j.Priority, queued: true})

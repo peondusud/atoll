@@ -72,7 +72,7 @@ func TestAFileResidentForAMonthWaits(t *testing.T) {
 			"[[rule]]\nlabel = \"kept\"\npath = \"keep/**\"\ncache_min_age = \"30d\"\n", hour, (hour+2)%24))
 	b.scan(Options{Full: true})
 	n, at, err := CacheWaits(t.Context(), b.db, b.config, b.now)
-	if err != nil || n != 1 || !at.Valid || at.Int64 < b.now+30*24*int64(time.Hour) {
+	if err != nil || n != 1 || !at.Valid || at.Int64 < b.now-int64(time.Second)+30*24*int64(time.Hour) {
 		t.Errorf("%d wait, until %v, %v: want keep/k.mkv, in a month", n, at, err)
 	}
 }

@@ -161,7 +161,8 @@ func (p *pass) modInput(ctx context.Context, finder *catalog.FileFinder, f *cata
 		s := p.verdictOf(f, c)
 		mc := solver.ModCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: s.Verdict, State: solver.CopyState(c.State), Size: c.Size.Int64,
-			Readable: p.looked(c.Disk) && p.session.Readable(c.Disk),
+			Readable:      p.looked(c.Disk) && p.session.Readable(c.Disk),
+			StaleMetadata: c.State == string(solver.CopyStale) && c.VerifiedNS.Valid,
 		}
 		if mc.Aside = slices.Contains(aside, c.Disk); mc.Aside {
 			if mc.Chosen, err = p.chosen(ctx, f, c); err != nil {
@@ -222,6 +223,10 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	if f == nil {
 		return nil
 	}
+	if f.State == string(solver.StateCorrupt) && !slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool { return c.State == string(solver.CopyCorrupt) }) {
+		p.asksNext()
+		return nil
+	}
 	// Nothing changes for a file in conflict or corrupt, and what it has changed waits for nothing (specs.md §15.4).
 	if f.State == string(solver.StateConflict) || f.State == string(solver.StateCorrupt) {
 		return p.recordVersions(ctx, finder, f)
@@ -272,6 +277,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		// A row with no modification time bounds nothing: as one that moved.
 		row := copyOn(f, mc.Disk)
 		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
+		mc.TouchedNow = mc.MtimeMoved && solver.SameTime(look.MtimeNS, look.CtimeNS, p.session.TimePrecision(mc.Disk))
 		// A replacement of the view replaced the version it presented, whatever that disk held (flaw 144).
 		mc.ViewReplaced = mc.Verdict == solver.VerdictReplaced && p.replacedByView(f, row, look.FileKey)
 		if mc.Verdict == solver.VerdictReplaced && !mc.ViewReplaced {
@@ -353,6 +359,9 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 	}
 	if d.Kind == solver.ModNone || d.Kind == solver.ModWait {
 		return nil
+	}
+	if len(d.Changed) == 0 {
+		return p.recordTouchedBehind(ctx, f, &d, looks)
 	}
 	answered := false
 	if d.Kind == solver.ModModified {
@@ -725,6 +734,26 @@ func (p *pass) recordViewTouched(ctx context.Context, f *catalog.FileRow, in *so
 	return true, nil
 }
 
+func (p *pass) recordTouchedBehind(ctx context.Context, f *catalog.FileRow, d *solver.ModDecision, looks map[string]*watch.FoundFile) error {
+	m := &catalog.Modification{FileID: f.ID, Path: f.Path, Kind: string(d.Kind), Gone: d.Gone}
+	for _, disk := range d.Touched {
+		m.Touched = append(m.Touched, changedCopy(disk, looks[disk], false))
+	}
+	if p.apply {
+		if err := catalog.ApplyModification(ctx, p.db, p.now, m); err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		p.session.MarkChanged()
+	} else {
+		for _, disk := range d.Gone {
+			p.planOf(disk).dropped[f.ID] = true
+		}
+	}
+	p.decided(Decision{Path: f.Path, Kind: string(d.Kind)})
+	p.decidedFile(f.ID)
+	return nil
+}
+
 // viewTouchedOnly says that what a look found changed of a copy is only what operations of the view made that touch
 // nothing of its content: a hard link to it, or an extended attribute set on it or removed, done, keyed by its inode
 // and journaled since the change time its row holds, with nothing else of the view on its disk at its path, above it,
@@ -1033,11 +1062,14 @@ func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks ma
 	for i := range in.Copies {
 		mc := &in.Copies[i]
 		row, look := copyOn(f, mc.Disk), looks[mc.Disk]
-		if look == nil || mc.State != solver.CopyStale || mc.Verdict != solver.VerdictEdited || !row.Size.Valid || look.Size != row.Size.Int64 {
+		if look == nil || mc.State != solver.CopyStale || mc.StaleMetadata || mc.Verdict != solver.VerdictEdited || !row.Size.Valid || look.Size != row.Size.Int64 {
 			continue
 		}
 		mc.OnlyTouched = slices.ContainsFunc(in.Copies, func(o solver.ModCopy) bool {
 			with := looks[o.Disk]
+			if solver.InSyncThere(&o) {
+				with = asItsRow(copyOn(f, o.Disk))
+			}
 			if with == nil || o.State == solver.CopyStale {
 				return false
 			}
@@ -1047,6 +1079,13 @@ func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks ma
 			return givenModeOrOwner(row, look) && look.Mode == with.Mode && look.UID == with.UID && look.GID == with.GID
 		})
 	}
+}
+
+func asItsRow(row *catalog.CopyRow) *watch.FoundFile {
+	if !row.MtimeNS.Valid || !row.Mode.Valid || !row.UID.Valid || !row.GID.Valid {
+		return nil
+	}
+	return &watch.FoundFile{MtimeNS: row.MtimeNS.Int64, Mode: row.Mode.Int64, UID: uint32(row.UID.Int64), GID: uint32(row.GID.Int64)}
 }
 
 func givenModeOrOwner(row *catalog.CopyRow, look *watch.FoundFile) bool {

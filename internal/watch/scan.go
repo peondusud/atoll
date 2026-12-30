@@ -1015,7 +1015,7 @@ func settle(ctx context.Context, db *sql.DB, c *config.Config, now int64, rep *R
 	if rep != nil && rep.DryRun {
 		return nil
 	}
-	changed, states, marks, err := applyResults(input.Files, remembered, results)
+	changed, states, marks, err := applyResults(input.Files, remembered, results, neverRead(input.Disks))
 	if err != nil {
 		return err
 	}
@@ -1491,8 +1491,9 @@ func asideDisks(f *catalog.FileRow, state map[string]solver.DiskState, rule func
 
 // applyResults gives each file the state the plan says, with conflict and corrupt kept, as they
 // come from elsewhere (specs.md §13.4), and keeps only what changed. Files and results are both by
-// path in byte order, so it is a merge.
-func applyResults(files []solver.File, remembered []settled, results []solver.Result) ([]*catalog.FileUpdate, []catalog.StateChange, []catalog.CopyMark, error) {
+// path in byte order, so it is a merge. A corrupt copy on a disk of lost, failed or out of the pool, which nothing
+// reads again, holds its file corrupt no more.
+func applyResults(files []solver.File, remembered []settled, results []solver.Result, lost map[string]bool) ([]*catalog.FileUpdate, []catalog.StateChange, []catalog.CopyMark, error) {
 	// The updates are remembered already: a copy of each would hold them twice.
 	var changed []*catalog.FileUpdate
 	var states []catalog.StateChange
@@ -1503,10 +1504,14 @@ func applyResults(files []solver.File, remembered []settled, results []solver.Re
 		var applying []solver.State
 		// Corrupt holds while a copy is: once that copy was repaired or went to the trash, the file takes the state its
 		// copies give it, and the conflict it held, found while it was corrupt, comes first (specs.md §4, §16).
-		corrupt := r.state == string(solver.StateCorrupt) && slices.ContainsFunc(f.Copies, func(c solver.Copy) bool { return c.State == solver.CopyCorrupt })
+		corrupt := r.state != string(solver.StateConflict) && slices.ContainsFunc(f.Copies, func(c solver.Copy) bool {
+			return c.State == solver.CopyCorrupt && !lost[c.Disk]
+		})
 		switch {
-		case r.state == string(solver.StateConflict) || corrupt:
-			applying = append(applying, solver.State(r.state))
+		case corrupt:
+			applying = append(applying, solver.StateCorrupt)
+		case r.state == string(solver.StateConflict):
+			applying = append(applying, solver.StateConflict)
 		case r.held:
 			applying = append(applying, solver.StateConflict)
 		}
@@ -1537,6 +1542,16 @@ func applyResults(files []solver.File, remembered []settled, results []solver.Re
 		}
 	}
 	return changed, states, marks, nil
+}
+
+func neverRead(list []solver.Disk) map[string]bool {
+	lost := map[string]bool{}
+	for i := range list {
+		if list[i].State == solver.DiskFailed || list[i].State == solver.DiskRetired {
+			lost[list[i].ID] = true
+		}
+	}
+	return lost
 }
 
 func fileChanged(f *catalog.FileRow, u *catalog.FileUpdate) bool {
