@@ -8,7 +8,7 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **`v0.1.3`** is out: the maintainer published it on 2026-12-29 at 18:25 UTC, on `b863b98a`, after a soak of two hours on its code; `conformance/frozen/v0.1.3.json` pins what it shipped. Its notes name what it leaves: observation 58 through mergerfs, and through Atoll's own view, experimental and off by default, three regressions of pull request #53 and flaw 254. All are fixed since.
 - **Pull request #56**, ready, its full local check passed: flaws 255 to 266, observation 58's second shape with migration `0040`, and the random test through mergerfs each night. Merged once its CI is all green, on the maintainer's yes of 2026-12-29.
 - **The next pull request**, in its full local check: flaws 267 and 268, through Atoll's own view, and flaws 269 and 270, through mergerfs and in every release so far, a film under a name its user did not give it. Merged once its CI is all green, on the maintainer's yes too.
-- **`v0.1.4`** follows, on their word: once `main`'s CI is green, a soak of two hours on its code, then the tag; they publish the draft. Lines 457 and 458 of `CONFIRM.md` wait for them.
+- **`v0.1.4`** follows, on their word: once `main`'s CI is green, a soak of two hours on its code, then the tag; they publish the draft.
 
 ## Flaws to fix
 
