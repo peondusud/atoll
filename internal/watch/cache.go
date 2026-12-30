@@ -190,8 +190,8 @@ type Transfer struct {
 // CacheTransfers gives the transfer jobs of the files leaving the SSD cache now (specs.md §19), by path, then by
 // disk position: each such file planned alone, from the catalog as it stands, as the copies a pass has just made are in
 // no plan made before them. A plan of one file decides its transfers as a plan of the pool does: they lean on its copies
-// alone, never on room or names. One whose copy on the cache nothing read since it last changed is Unread: it is read
-// before it can go (specs.md §19).
+// alone, never on room or names. One that waits for the read of copies alone, on the cache or on the data disks, is
+// Unread: they are read before it can go (specs.md §19).
 func CacheTransfers(ctx context.Context, db *sql.DB, c *config.Config, now int64, leaves Leaves) ([]Transfer, error) {
 	diskList, err := catalog.Disks(ctx, db)
 	if err != nil {
@@ -241,8 +241,8 @@ func CacheTransfers(ctx context.Context, db *sql.DB, c *config.Config, now int64
 		}
 		in.Files = append(in.Files, file)
 		ids[f.Path] = f.ID
-		if cached, unread := cacheCopiesRead(&file, in.Disks); unread {
-			read.Files = append(read.Files, cached)
+		if asRead, unread := copiesRead(&file); unread {
+			read.Files = append(read.Files, asRead)
 		}
 	}
 	var out []Transfer
@@ -265,12 +265,12 @@ func CacheTransfers(ctx context.Context, db *sql.DB, c *config.Config, now int64
 	return out, nil
 }
 
-func cacheCopiesRead(f *solver.File, diskList []solver.Disk) (solver.File, bool) {
+func copiesRead(f *solver.File) (solver.File, bool) {
 	out, unread := *f, false
 	out.Copies = slices.Clone(f.Copies)
 	for i := range out.Copies {
 		c := &out.Copies[i]
-		if c.Unverified && slices.ContainsFunc(diskList, func(d solver.Disk) bool { return d.ID == c.Disk && d.Role == solver.RoleCache }) {
+		if c.Unverified {
 			c.Unverified, unread = false, true
 		}
 	}

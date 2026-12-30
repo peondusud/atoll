@@ -243,7 +243,7 @@ Pass ==
         kept == delDue /\ ~delete
         modDue == ~conflict /\ gone = {} /\ chg # {} /\ \A d \in chg : ~fresh[d]
         vers == {objs[at[d]] : d \in chg}
-        conf == modDue /\ (Cardinality(vers) > 1 \/ \E d \in chg : row[d].st = "stale")
+        conf == modDue /\ (Cardinality(vers) > 1 \/ \E d \in chg : row[d].st = "stale" /\ \E e \in Disks \ {d} : known(e))
         modify == modDue /\ ~conf
         nv == CHOOSE x \in vers : TRUE
         r1 == [d \in Disks |->

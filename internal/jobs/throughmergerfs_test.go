@@ -96,6 +96,7 @@ type throughMergerfs struct {
 	varied   bool
 	rots     bool
 	commands bool
+	asked    []GuardLine
 	inB      int
 	grace    int64
 	left     map[string]string
@@ -404,7 +405,7 @@ func (m *throughMergerfs) linkOrClear(mine []string) bool {
 			return false
 		}
 		m.say("ln %s %s", from, to)
-		if m.changed[from] {
+		if m.changed[from] || m.b.count("SELECT count(*) FROM files WHERE CAST(lpath AS TEXT) = ?", to) > 0 {
 			m.unsure[to] = true
 		}
 		m.doubt(from, to)
@@ -690,6 +691,10 @@ func (m *throughMergerfs) pass() *Outcome {
 		scope := m.loop.scope()
 		out := m.loop.pass()
 		m.say("  pass on %+v: %+v %+v", scope, out.Decisions, out.Operations)
+		m.asked = nil
+		if out.Held {
+			m.asked = out.Guards
+		}
 		return out
 	}
 	out := m.b.pass()
@@ -893,6 +898,10 @@ func (m *throughMergerfs) rested() {
 			m.act()
 		}
 		m.untilIdle(time.Hour)
+		if m.commands && len(m.asked) > 0 {
+			m.answerGuards()
+			m.untilIdle(time.Hour)
+		}
 		if m.r.IntN(3) == 0 {
 			m.night()
 		}

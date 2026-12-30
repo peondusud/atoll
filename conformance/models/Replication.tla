@@ -965,7 +965,8 @@ ModifyFile ==
            \* object, is its user's own doing, and a modification as it was (made-again-replaces); the model has no
            \* restore, whose copy to another disk is the other one a write into which stays an edit.
            asideAll == \A d \in W : Aside(f, d) /\ crow[f][d].obj # 0
-           conflict == \/ \E d \in C : crow[f][d].st = "stale"
+           \* a stale copy changed, unless no other row of the file is left (OnlyCopy, internal/solver/modify.go; flaw 294)
+           conflict == \/ \E d \in C : crow[f][d].st = "stale" /\ Copies(f) # {d}
                        \/ Cardinality(vs) > 1
                        \/ vs # {cfile[f].ver} /\ asideAll
            taken(d) == [Taken(f, d) EXCEPT !.seen = IF look[f][d].obj # crow[f][d].obj THEN tick + 1 ELSE @]
@@ -989,7 +990,7 @@ ModifyFile ==
                   \* stands; a stale copy's comes back once the decisions are made (flaw 59 of README.md, the
                   \* maintainer's remedy of 2026-12-08, metadata-drops).
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
-                         IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by]
+                         IF d \in C THEN [taken(d) EXCEPT !.by = crow[f][d].by, !.st = "ok"]
                          ELSE IF d \in behind THEN [Taken(f, d) EXCEPT !.verified = FALSE]
                          ELSE crow[f][d]]]
                   /\ tjob' = IF \E d \in C : look[f][d].obj # crow[f][d].obj
@@ -1004,7 +1005,7 @@ ModifyFile ==
                   \* start, RepriseTidy). A pending copy without a job goes.
                   /\ cfile' = [cfile EXCEPT ![f].ver = v, ![f].size = Size(v)]
                   /\ crow' = [crow EXCEPT ![f] = [d \in Disks |->
-                         IF d \in W THEN [taken(d) EXCEPT !.by = "user"]
+                         IF d \in W THEN [taken(d) EXCEPT !.by = "user", !.st = "ok"]
                          ELSE IF HoldsFile(f, d) THEN [(IF d \in All THEN Taken(f, d) ELSE crow[f][d]) EXCEPT !.st = "stale", !.verified = FALSE]
                          ELSE IF crow[f][d].st = "pending" /\ ~rjob[f][d].on THEN NoRow
                          ELSE crow[f][d]]]

@@ -479,6 +479,12 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 	case err != nil:
 		return fmt.Errorf("catalog: %w", err)
 	}
+	var standing []string
+	if job.ID != 0 {
+		if standing, err = p.standingBelow(ctx, d.ID, job.From); err != nil {
+			return err
+		}
+	}
 	p.machine.Checkpoint("journaled")
 	if err := handle.RenameFolder(op); err != nil {
 		outcome, failed := p.session.AfterFailedMove(ctx, handle, op, err)
@@ -493,13 +499,55 @@ func (p *pass) runFolderJob(ctx context.Context, d *config.Disk, handle *ops.Dis
 		}
 		return drop()
 	}
-	if err := catalog.FinishFolderRename(ctx, p.db, op, job.ID); err != nil {
+	if err := catalog.FinishFolderRename(ctx, p.db, op, job.ID, standing...); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
 	p.session.MarkChanged()
 	p.session.Left(d.ID, job.From)
 	p.folderRenames++
 	p.record(Operation{Disk: d.ID, Kind: KindFolder, Path: job.From, To: job.To, Outcome: trash.OutcomeRenamed})
+	return p.wentUnfollowed(ctx, d.ID, job)
+}
+
+func (p *pass) standingBelow(ctx context.Context, disk, folder string) ([]string, error) {
+	paths, err := catalog.AtOwnPathBelow(ctx, p.db, disk, folder)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	followed := map[string][]catalog.FolderJob{}
+	for i := range p.config.Disks {
+		id := p.config.Disks[i].ID
+		if followed[id], err = catalog.FolderJobs(ctx, p.db, id); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+	}
+	var standing []string
+	for _, path := range paths {
+		f, err := catalog.FileAt(ctx, p.db, path)
+		if err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if f != nil && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+			return c.Disk != disk && c.OldPath == nil && c.State != string(solver.CopyPending) && len(p.unfollowed[c.Disk]) == 0 && !belowAJob(followed[c.Disk], path) &&
+				p.verdictOf(f, &c).Verdict == solver.VerdictThere
+		}) {
+			standing = append(standing, path)
+		}
+	}
+	return standing, nil
+}
+
+func (p *pass) wentUnfollowed(ctx context.Context, disk string, job *catalog.FolderJob) error {
+	stayed, err := catalog.AtOwnPathBelow(ctx, p.db, disk, job.From)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if len(stayed) > 0 {
+		p.unfollowed[disk] = append(p.unfollowed[disk], watch.Named{Path: job.From, Folder: true}, watch.Named{Path: job.To, Folder: true})
+	}
 	return nil
 }
 

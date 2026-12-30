@@ -1,0 +1,415 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.6, \u00a719",
+ "description": "The SSD cache holds one film, which its two data disks hold beside twenty-nine others. A better release of it, put on the cache, is a modification of one film out of the pool's, and asks for no confirmation: on a cache disk, whose films leave it as they age, the mass-modification guard counts against the copies of every disk (observation 61 of conformance/models/README.md).",
+ "disks": [
+  {
+   "id": "c",
+   "uuid": "9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/f01.mkv",
+     "text": "film f01.mkv",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  },
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/f01.mkv",
+     "text": "film f01.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f02.mkv",
+     "text": "film f02.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f03.mkv",
+     "text": "film f03.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f04.mkv",
+     "text": "film f04.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f05.mkv",
+     "text": "film f05.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f06.mkv",
+     "text": "film f06.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f07.mkv",
+     "text": "film f07.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f08.mkv",
+     "text": "film f08.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f09.mkv",
+     "text": "film f09.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f10.mkv",
+     "text": "film f10.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f11.mkv",
+     "text": "film f11.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f12.mkv",
+     "text": "film f12.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f13.mkv",
+     "text": "film f13.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f14.mkv",
+     "text": "film f14.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f15.mkv",
+     "text": "film f15.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f16.mkv",
+     "text": "film f16.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f17.mkv",
+     "text": "film f17.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f18.mkv",
+     "text": "film f18.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f19.mkv",
+     "text": "film f19.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f20.mkv",
+     "text": "film f20.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f21.mkv",
+     "text": "film f21.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f22.mkv",
+     "text": "film f22.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f23.mkv",
+     "text": "film f23.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f24.mkv",
+     "text": "film f24.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f25.mkv",
+     "text": "film f25.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f26.mkv",
+     "text": "film f26.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f27.mkv",
+     "text": "film f27.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f28.mkv",
+     "text": "film f28.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f29.mkv",
+     "text": "film f29.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f30.mkv",
+     "text": "film f30.mkv",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/f01.mkv",
+     "text": "film f01.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f02.mkv",
+     "text": "film f02.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f03.mkv",
+     "text": "film f03.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f04.mkv",
+     "text": "film f04.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f05.mkv",
+     "text": "film f05.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f06.mkv",
+     "text": "film f06.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f07.mkv",
+     "text": "film f07.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f08.mkv",
+     "text": "film f08.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f09.mkv",
+     "text": "film f09.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f10.mkv",
+     "text": "film f10.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f11.mkv",
+     "text": "film f11.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f12.mkv",
+     "text": "film f12.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f13.mkv",
+     "text": "film f13.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f14.mkv",
+     "text": "film f14.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f15.mkv",
+     "text": "film f15.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f16.mkv",
+     "text": "film f16.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f17.mkv",
+     "text": "film f17.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f18.mkv",
+     "text": "film f18.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f19.mkv",
+     "text": "film f19.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f20.mkv",
+     "text": "film f20.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f21.mkv",
+     "text": "film f21.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f22.mkv",
+     "text": "film f22.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f23.mkv",
+     "text": "film f23.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f24.mkv",
+     "text": "film f24.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f25.mkv",
+     "text": "film f25.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f26.mkv",
+     "text": "film f26.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f27.mkv",
+     "text": "film f27.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f28.mkv",
+     "text": "film f28.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f29.mkv",
+     "text": "film f29.mkv",
+     "mtime_ns": 1600000000000000000
+    },
+    {
+     "path": "media/f30.mkv",
+     "text": "film f30.mkv",
+     "mtime_ns": 1600000000000000000
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nengine = \"atoll\"\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"c\"\nuuid = \"9b2e4d6f-1a3c-4e5f-8a7b-6c5d4e3f2a1b\"\nmount = \"${SANDBOX}/disks/c\"\nfs = \"ext4\"\nrole = \"cache\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[defaults]\nsettle = \"0s\"\n[replication]\nwindow = \"00:00-23:59\"\n[cache]\nenabled = true\nmin_age = \"3650d\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "write",
+   "disk": "c",
+   "path": "media/f01.mkv",
+   "text": "a better release"
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT count(*) FROM events WHERE kind = 'guard'",
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT c.disk_id, c.size FROM copies c JOIN files f ON f.id = c.file_id WHERE CAST(f.lpath AS TEXT) = 'f01.mkv' AND c.state IN ('ok', 'surplus') ORDER BY 1",
+   "rows": [
+    [
+     "c",
+     16
+    ],
+    [
+     "t1",
+     16
+    ],
+    [
+     "t2",
+     16
+    ]
+   ]
+  }
+ ],
+ "clock": "2030-01-01T12:00:00Z"
+}

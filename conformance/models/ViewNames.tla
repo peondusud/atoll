@@ -1933,7 +1933,7 @@ PassViewBack ==
                   /\ UNCHANGED <<ce, fseen, vseen>>
     /\ UNCHANGED <<disk, view, cnt, nver, ghost>>
 
-RowBelow(f, d, F, G) ==
+RowBelow(f, d, F, G, queued) ==
     LET r == cc[f][d]
         next == <<G, Place(f, d)[2]>>
     IN IF \/ r.st = "ok" /\ r.old # None /\ r.old[1] = F
@@ -1943,6 +1943,12 @@ RowBelow(f, d, F, G) ==
           \/ r.st = "ok" /\ r.old = None /\ cf[f].path[1] = F /\ ~ClockRuns(f, d)
              /\ \E e \in Disks \ {d} : /\ cc[f][e].st # "none" /\ cc[f][e].old = None
                                        /\ \E k \in vseen[e] : k[1] = f /\ k[2] = "moved"
+          \* one at its file's path while another copy of its file stands there, on a disk with no folder's job: the
+          \* file keeps its name, and this copy comes back to it (observation 66, 2026-12-30); by a folder's job alone,
+          \* as a rename the view made, or a user after it, names the file too
+          \/ queued /\ r.st = "ok" /\ r.old = None /\ cf[f].path[1] = F /\ ~ClockRuns(f, d)
+             /\ \E e \in Disks \ {d} : /\ cc[f][e].st \notin {"none", "pending"} /\ cc[f][e].old = None
+                                       /\ ~ClockRuns(f, e) /\ fj[e] = {} /\ Up(e) /\ At(e, cf[f].path) = cc[f][e].obj
        THEN [r EXCEPT !.old = IF cf[f].path = next THEN None ELSE next]
        ELSE r
 
@@ -2040,7 +2046,7 @@ FolderJob(d) ==
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   \* in the job's transaction, the copies behind below F get their place below G, and the entry
                   \* follows (catalog.FinishFolderRename: folderRows, rewriteEntries)
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G, TRUE)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0]
                           ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
                   /\ ghost' = ClearUr(Flag(Flag(ghost, "name-taken-back", GivenSince(d, F, G, j[3])),
@@ -2184,7 +2190,7 @@ BackRename(d) ==
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   /\ ghost' = ClearUr(Flag(ghost, "back-undid-user", ghost.ur[d] = <<root[d][F], G, F>>), d,
                                       root[d][F])
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G, FALSE)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0]
                           ELSE IF left /\ ce[d][G] = root[d][G] THEN [ce EXCEPT ![d][G] = 0] ELSE ce
              ELSE IF left
@@ -2219,7 +2225,7 @@ PastRename(d) ==
           /\ IF ready
              THEN /\ root' = [root EXCEPT ![d][G] = root[d][F], ![d][F] = 0]
                   /\ ghost' = ClearUr(ghost, d, root[d][F])
-                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G)]]
+                  /\ cc' = [f \in FileIds |-> [cc[f] EXCEPT ![d] = RowBelow(f, d, F, G, FALSE)]]
                   /\ ce' = IF ce[d][F] # 0 THEN [ce EXCEPT ![d][G] = ce[d][F], ![d][F] = 0] ELSE ce
              ELSE UNCHANGED <<root, cc, ce, ghost>>
     /\ UNCHANGED <<objs, trash, dstat, mgen, cf, fj, fseen, vseen, view, cnt, nver>>

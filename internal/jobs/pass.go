@@ -426,7 +426,9 @@ type pass struct {
 	// a name a file of an earlier page took)
 	landed map[string]bool
 	// the folders found renamed that copies came with, as the rows said before any decision of this pass
-	realMoves map[folderKey]bool
+	realMoves  map[folderKey]bool
+	since      map[folderKey]map[string]bool
+	unfollowed map[string][]watch.Named
 	// the folders the view renamed that no walk found renamed, found so by the view's journal, and their new names; and
 	// the folders' renames of the view that stand, which no copy's rename goes against and a disk that missed one
 	// follows (viewFolderMoves, viewKeeps, backRenames)
@@ -541,7 +543,7 @@ func newPass(db *sql.DB, c *config.Config, m disks.Machine, apply bool, sink Sin
 		db: db, config: c, machine: m, apply: apply, now: m.Now(), sink: sink, closed: closed,
 		rows: map[string]int64{}, walked: map[string]bool{}, spared: map[string]bool{}, partial: map[string]bool{}, added: map[string]int64{}, seen: map[string][]watch.CopySeen{}, apart: map[broughtKey]int64{}, moves: map[string][]watch.FolderMove{},
 		guards: map[string]*guardState{}, modGuards: map[string]*modGuard{}, plans: map[string]*diskPlan{}, jobsDropped: map[int64]bool{}, requeued: map[int64]bool{}, conflictCleared: map[int64]bool{}, pulled: map[int64]bool{}, stayed: map[int64]bool{}, done: map[int64]bool{},
-		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, ownUnread: map[string][]watch.Named{}, setApart: map[string][]string{}, renamedTo: map[string]bool{}, cameTo: map[string]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, onward: map[int64]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
+		stuck: map[string]map[int64]bool{}, decidedNow: map[int64]bool{}, ownUnread: map[string][]watch.Named{}, setApart: map[string][]string{}, renamedTo: map[string]bool{}, cameTo: map[string]bool{}, handing: map[int64]bool{}, givingWay: map[int64][]string{}, joined: map[int64]bool{}, brought: map[broughtKey]string{}, sentOn: map[broughtKey]string{}, onward: map[int64]string{}, placed: map[broughtKey]catalog.RowChange{}, leaving: map[int64]bool{}, landed: map[string]bool{}, realMoves: map[folderKey]bool{}, since: map[folderKey]map[string]bool{}, unfollowed: map[string][]watch.Named{}, viewMoves: map[folderKey]string{}, planned: map[string][]string{}, plannedRenames: map[string][]string{}, unfound: map[string][]string{}, cleared: map[string][]string{}, waited: map[string][]string{}, undue: map[string][]watch.FolderMove{}, putOff: map[string][]watch.FolderMove{}, noRow: map[string][]string{}, replacedNames: map[string][]string{}, replacedLeft: map[string][]string{}, out: &Outcome{DryRun: !apply},
 	}
 }
 
@@ -556,7 +558,7 @@ func (p *pass) run(ctx context.Context) (*Outcome, error) {
 	defer session.Close()
 	p.session = session
 	p.readClock()
-	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.takeInRestored, p.takeBack, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
+	for _, step := range []func(context.Context) error{p.look, p.startTakenOut, p.cleanJobs, p.readGuards, p.readFolders, p.readHeld, p.decide, p.decideFolders, p.readModifyGuards, p.modify, p.takeLinked, p.takeInRestored, p.takeBack, p.sortGuards, p.queueStale, p.work, p.cleanJobs, p.findWaits, p.copies, p.transfers, p.finish, p.marked} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
@@ -2727,7 +2729,7 @@ func followOf(row *catalog.RowChange, c *catalog.CopyRow, s *watch.CopySeen, mak
 		row.FollowCtime = sql.NullInt64{Int64: s.CtimeNS, Valid: true}
 	}
 	// The move hides any edit made before it: read again, a mismatch is a conflict (specs.md §15.12).
-	row.Unverify = !c.CtimeNS.Valid || c.CtimeNS.Int64 != s.CtimeNS
+	row.Unverify = s.SameDate && (!c.CtimeNS.Valid || c.CtimeNS.Int64 != s.CtimeNS)
 }
 
 func copyOn(f *catalog.FileRow, disk string) *catalog.CopyRow {
@@ -2953,7 +2955,11 @@ func (p *pass) decideFolder(ctx context.Context, disk string, move watch.FolderM
 	if err != nil {
 		return err
 	}
-	others = slices.DeleteFunc(others, func(id string) bool { return own[id] })
+	since, err := p.foldersSince(ctx, disk, move)
+	if err != nil {
+		return err
+	}
+	others = slices.DeleteFunc(others, func(id string) bool { return own[id] || since[id] })
 	// Nor a disk failed whose own move this pass carries from the view's journal (carryFolders): it follows by itself,
 	// where a job would end disk-unavailable for good (flaw 81, "carried out, folders too").
 	others = slices.DeleteFunc(others, func(id string) bool { return p.failed(id) && slices.Contains(p.moves[id], move) })
@@ -3083,6 +3089,10 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 	rows = make(map[string]*catalog.FileRow, len(page))
 	_, byView := p.viewMoves[folderKey{disk, move.From}]
 	holders, journaled := p.viewHolders(move)
+	made, err := p.foldersSince(ctx, disk, move)
+	if err != nil {
+		return nil, nil, false, err
+	}
 	for i := range page {
 		f := &page[i]
 		// What is left of a file whose copies that moved joined another file in this pass follows the folder as a file of
@@ -3104,7 +3114,7 @@ func (p *pass) followers(ctx context.Context, page []catalog.FileRow, disk strin
 		if err != nil {
 			return nil, nil, false, err
 		}
-		if since {
+		if since || p.putInFolderSince(made, f) {
 			continue
 		}
 		target := move.To + strings.TrimPrefix(f.Path, move.From)
@@ -3438,7 +3448,7 @@ func (p *pass) findWaits(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		apart = append(apart, p.cameWhereTheViewActed(id)...)
+		apart = append(append(apart, p.cameWhereTheViewActed(id)...), p.unfollowed[id]...)
 		if !p.walked[id] {
 			if len(apart) > 0 {
 				p.waits = true

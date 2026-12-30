@@ -3,6 +3,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,4 +94,56 @@ func TestACopyOnTheCacheNothingReadIsReadBeforeItsTransfer(t *testing.T) {
 			t.Error("a dry run read the copy")
 		}
 	})
+}
+
+func TestAFilmRenamedOnItsDataDisksTooLeavesTheCache(t *testing.T) {
+	for _, on := range [][]string{{"c", "t1"}, {"c", "t1", "t2"}, {"t1"}} {
+		for _, edit := range []string{"", "new end"} {
+			t.Run(strings.Join(on, " ")+" "+edit, func(t *testing.T) {
+				b := cacheBench(t, "[cache]\nenabled = true\nmin_age = \"1h\"\n"+windowOpen)
+				for _, d := range []string{"c", "t1", "t2"} {
+					b.write(d, "show/e1.srt", "old end")
+				}
+				b.scan(true)
+				b.pass()
+				pastTick()
+				if edit != "" {
+					full := filepath.Join(b.dirs["t1"], "media", "show", "e1.srt")
+					st, err := os.Stat(full)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(full, []byte(edit), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(full, st.ModTime(), st.ModTime()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, d := range on {
+					b.rename(d, "show/e1.srt", "show/e2.srt")
+				}
+				for range 3 {
+					b.now += int64(10 * time.Minute)
+					b.pass()
+				}
+				if got := b.count("SELECT count(*) FROM copies WHERE disk_id = 't1' AND verified_ns IS NULL"); got != 1 || !b.exists("c", "media/show/e2.srt") {
+					t.Fatalf("once the rename is followed: %d", got)
+				}
+				b.now += int64(2 * time.Hour)
+				for range 3 {
+					b.pass()
+				}
+				if edit == "" {
+					if b.exists("c", "media/show/e2.srt") || b.read("t1", "show/e2.srt") != "old end" || b.read("t2", "show/e2.srt") != "old end" {
+						t.Error("the film is on the cache still")
+					}
+					return
+				}
+				if got := b.text("SELECT state FROM files"); got != "conflict" || b.read("t1", "show/e2.srt") != edit || b.read("c", "show/e2.srt") != "old end" {
+					t.Errorf("the file is %s", got)
+				}
+			})
+		}
+	}
 }

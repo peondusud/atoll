@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/solver"
 )
 
@@ -125,7 +126,7 @@ func (p *pass) guardModification(ctx context.Context, d *solver.ModDecision, cti
 		return true, true, nil
 	}
 	// A guard that stands held this file before anything of it was read (heldBefore): here it is clear.
-	rows, err := p.rowsOf(ctx, disk)
+	rows, err := p.rowsGuarded(ctx, disk)
 	if err != nil {
 		return false, false, err
 	}
@@ -148,4 +149,20 @@ func (p *pass) guardModification(ctx context.Context, d *solver.ModDecision, cti
 		}
 	}
 	return false, false, nil
+}
+
+func (p *pass) rowsGuarded(ctx context.Context, id string) (int64, error) {
+	cached := slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool { return d.ID == id && d.Role == solver.RoleCache })
+	if !cached {
+		return p.rowsOf(ctx, id)
+	}
+	var all int64
+	for i := range p.config.Disks {
+		n, err := p.rowsOf(ctx, p.config.Disks[i].ID)
+		if err != nil {
+			return 0, err
+		}
+		all += n
+	}
+	return all, nil
 }

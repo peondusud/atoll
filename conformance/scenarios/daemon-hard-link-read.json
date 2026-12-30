@@ -1,0 +1,202 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.10, \u00a715.12",
+ "description": "A film read is given a second name by a hard link on both disks that hold it. That name takes the film's hash, as its inode is the one a read verified, unchanged since: deleted while a disk is unplugged, it stays deleted once that disk is back, where a name nothing had read came back with it (observation 59 of conformance/models/README.md).",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "a film"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "a film"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "tick"
+  },
+  {
+   "do": "link",
+   "disk": "t1",
+   "path": "media/a.mkv",
+   "to": "media/h.mkv"
+  },
+  {
+   "do": "link",
+   "disk": "t2",
+   "path": "media/a.mkv",
+   "to": "media/h.mkv"
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), f.blake3 IS NOT NULL, c.disk_id, c.verified_ns IS NOT NULL FROM copies c JOIN files f ON f.id = c.file_id ORDER BY 1, 3",
+   "rows": [
+    [
+     "a.mkv",
+     1,
+     "t1",
+     1
+    ],
+    [
+     "a.mkv",
+     1,
+     "t2",
+     1
+    ],
+    [
+     "h.mkv",
+     1,
+     "t1",
+     1
+    ],
+    [
+     "h.mkv",
+     1,
+     "t2",
+     1
+    ]
+   ]
+  },
+  {
+   "do": "unmount",
+   "disk": "t2"
+  },
+  {
+   "do": "delete",
+   "disk": "t1",
+   "path": "media/h.mkv"
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "mount",
+   "disk": "t2"
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1h"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT CAST(f.lpath AS TEXT), f.blake3 IS NOT NULL, c.disk_id, c.verified_ns IS NOT NULL FROM copies c JOIN files f ON f.id = c.file_id ORDER BY 1, 3",
+   "rows": [
+    [
+     "a.mkv",
+     1,
+     "t1",
+     1
+    ],
+    [
+     "a.mkv",
+     1,
+     "t2",
+     1
+    ]
+   ]
+  },
+  {
+   "do": "expect_tree",
+   "disk": "t1",
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "a film"
+    }
+   ]
+  }
+ ],
+ "clock": "2030-01-01T00:00:00Z"
+}
