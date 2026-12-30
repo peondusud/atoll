@@ -48,9 +48,11 @@ const scrubDue = `c.disk_id = ?1 AND ` + scrubDueCopy
 // scrubDueCopy is that condition on whichever disk: what the metrics count by disk (specs.md §23.1).
 const scrubDueCopy = scrubCounts + ` AND (c.verified_ns IS NULL OR c.verified_ns <= ?2)`
 
-// scrubCounts is the condition of a copy the scrub has to read but for when it was verified.
+// scrubCounts is the condition of a copy the scrub has to read but for when it was verified. A copy whose file's
+// deletion is decided, its trash job yet to run, is to go: found corrupt, it would stay for good (specs.md §16).
 const scrubCounts = `c.state IN ('ok', 'surplus') AND f.blake3 IS NOT NULL AND f.state <> 'conflict' AND NOT f.conflict_held
-	AND c.size IS NOT NULL AND c.mtime_ns IS NOT NULL AND c.ctime_ns IS NOT NULL`
+	AND c.size IS NOT NULL AND c.mtime_ns IS NOT NULL AND c.ctime_ns IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.file_id = c.file_id AND j.dst_disk = c.disk_id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))`
 
 // The scrub's pages of a disk ?1, each a seek of copies_scrub, by disk, then by verified_ns, then by file, and never a
 // sort (migration 0036; specs.md §9): the copies never verified, by file, from past file ?4; then those verified at or

@@ -1806,6 +1806,28 @@ Gaps in the rules of §15.10 and §21.2, corrected without asking (`CONFIRM.md`)
 
 The models that cite §15.10 and §21.2 are confirmed unchanged: in each, a pass's walk of a disk and what it records of it are one step, in which no act of the view falls, and a copy made again there keeps its inode.
 
+### Flaw 286, 2026-12-30: a scrub keeps a corrupt copy of a film its user deleted, fixed
+
+Found by the first run of a new random player, which has copies rot and scrubs run among the passes (seed 3), through mergerfs or not, in every release until now. A film is on t1 and t2. t1 is unplugged, its copy rots there, and the film is deleted: t1's copy is to go to the trash once the disk is back. Once it is, a scrub that runs before the pass, one by hand or a slice of the night's, read that copy, found it corrupt, and no healthy copy left, so that it stayed in the root, as a last copy does (specs.md §16). The trash job then had a corrupt copy to move, and was canceled. The film its user had deleted was back, corrupt, with an alert, for good; and another film moved to its name since waited for that name for good, `path-taken`.
+
+A gap in §16, corrected without asking (`CONFIRM.md`): the scrub leaves out a copy whose file's deletion is decided, `queued` or `running`, which it has no reason to read. The copy goes to the trash as it is, for `trash.retention`. The scenario `scrub-leaves-out-a-deletion.json` and `TestAScrubLeavesOutACopyWhoseDeletionWaits` play it, and the player each night (`TestThePassesAndTheScrubsKeepEveryFilmWhateverRots`).
+
+`Trash.tla`, in which a scrub finds at once a copy that rots, leaves out one whose deletion waits; its instances with rot pass (`TrashCorrupt.cfg`, `FlawTrashRotConflict.cfg`, `FlawTrashRotRoom.cfg`). The other models that cite §16 are confirmed unchanged: `Scrub.tla` has no deletion, the trash jobs of `TrashRenamed.tla` are those of the copies a rename left behind, which a scrub still reads, and in the others no scrub finds a copy corrupt.
+
+### Flaw 287, 2026-12-30: a film stays corrupt for good once the disk of its corrupt copy is lost, fixed
+
+Found by the same player (seed 4461), with mergerfs or without, in every release until now. A scrub finds a copy corrupt on a disk that is about to die, and does not repair it: the disk dies first, or `auto_repair` is off. The disk is then declared `failed`, or taken out of the pool. Its row stays `corrupt`, as nothing reads that disk again, and `corrupt` is a state a file keeps while one of its copies is: the film stayed `corrupt` for good, with healthy copies on the other disks. A pass decides nothing of a corrupt file (specs.md §15.4, §15.12), so that a new version its user saved on one disk was never copied to the others, which kept the older one, and a film deleted from one disk was made again there. A disk that dies often has corrupt copies first.
+
+A gap in §4, corrected without asking (`CONFIRM.md`), as every other rule leaves out the copies of a disk never read again: such a copy holds its file `corrupt` no more. The film takes the state its other copies give it at the end of the next pass, or the conflict it held; it is `corrupt` again if the disk is put back in service. For a deletion, that copy is a peer of what went, as a stale one is. `TestAFilmWhoseCorruptCopyWentWithItsDiskIsCorruptNoMore` and `TestCorruptHoldsWhileACopyIs` play it; no scenario can, as none rots a copy.
+
+The models are confirmed unchanged: in none does a disk that holds a corrupt copy fail for good.
+
+### Observation 63, 2026-12-30: a film known to be corrupt on a disk away waits for that disk
+
+The same player, seeds 3273 and 3577. A film has a corrupt copy that a scrub found and left, `auto_repair` being off or the disk refusing the repair. While one of its disks is unplugged, the user deletes the film through mergerfs, from every disk there: as §15.12 decides no deletion of a corrupt file, the copy on the disk away brings the film back once it is plugged in: on every disk if that copy is healthy, corrupt and with an alert if it is the corrupt one. A deletion on one disk alone, all being there, is undone too. And while the disk that holds the corrupt copy is unplugged, a new version saved on another stays there alone until that disk is back and the copy repaired; the pass then copies it everywhere. Nothing is lost, but for that one copy of the new version, if its disk dies first.
+
+The rule lets a user delete a corrupt copy by hand, for Atoll to make it again. Two remedies, for the maintainer: (a) a deletion that takes a healthy copy is one, whose other copies go to the trash, and one that takes the corrupt copy alone is not; (b) a written limit.
+
 ### Observation 61, 2026-12-30: with the SSD cache on, a better release of a film asks for a confirmation while the cache holds few files
 
 Found by a random player of direct acts beside a cache disk, and played through Atoll's own view, in every release since the cache. The mass-modification guard counts, on each disk, the files modified from a copy on that disk against the copies that disk holds (specs.md §15.6): with the default 5 %, a disk of fewer than 20 copies asks at the first one. A cache disk holds few by design, as its files leave it each night. So each film a program replaces through the view, whose new version lands on the cache, waits for `atoll guard confirm --kind modifications`, its replicas those of the version before, until the cache holds 20 files. Nothing is lost, and the view presents the new version. Through mergerfs the cache is not used.

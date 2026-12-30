@@ -48,7 +48,8 @@
    edits, removes or takes back by hand an entry of the trash, an edit moving its size or its modification time
    ("tedit") or keeping both ("tkeep", which nothing but its content tells); unmounts a disk or mounts it read-only;
    and Atoll's process may be killed between any two steps. Between two commands, a copy's bytes may rot ("rot"),
-   which a scrub finds at once, the copy as its row says: its row corrupt, and its file with it (§16); a copy whose
+   which a scrub finds at once, the copy as its row says: its row corrupt, and its file with it (§16), but a copy whose
+   deletion waits, which it leaves out; a copy whose
    bytes rotted holds no sound instance of its version, and the invariants count the sound ones alone (2026-12-17, a
    gap the review of 2026-12-09 named).
 
@@ -321,15 +322,18 @@ UTrash(a, p) ==
     /\ UNCHANGED <<cat, pc>>
 
 (* rot: a copy's bytes change on its disk, its size and times kept; a scrub finds it at once, between two commands as
-   it takes the pool's lock, the copy as its row says: its row corrupt, and its file with it (§16). Rot a scrub has
-   not found yet, and in a copy no longer as its row says, is Scrub.tla's. *)
+   it takes the pool's lock, the copy as its row says: its row corrupt, and its file with it (§16). But for a copy whose
+   file's deletion is decided, its trash job queued, which a scrub leaves out (flaw 286): its row stays as it was. Rot a
+   scrub has not found yet, and in a copy no longer as its row says, is Scrub.tla's. *)
+Leaving(d, f) == \E i \in 1..Len(cat.jobs) :
+                    cat.jobs[i].k = "trash" /\ cat.jobs[i].rsn = "deleted" /\ cat.jobs[i].d = d /\ cat.jobs[i].f = f
 URot(d, f) ==
     /\ UserStep("rot") /\ pc = Idle /\ Up(d) /\ fs.root[d][f] # 0 /\ ~fs.obj[fs.root[d][f]].r
     /\ SameAsRow(d, f) /\ cat.cr[d][f].st \in {"ok", "surplus"}
     /\ LET F == [fs EXCEPT !.obj[fs.root[d][f]].r = TRUE]
        IN /\ fs' = F
           /\ ghost' = UserGhost(F, ghost.uv)
-    /\ cat' = [cat EXCEPT !.cr[d][f].st = "corrupt"]
+    /\ cat' = IF Leaving(d, f) THEN cat ELSE [cat EXCEPT !.cr[d][f].st = "corrupt"]
     /\ w' = [w EXCEPT !.users = @ + 1]
     /\ UNCHANGED pc
 
