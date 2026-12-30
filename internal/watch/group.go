@@ -53,12 +53,11 @@ type Group struct {
 	LastNS  int64
 }
 
-type groupKey struct{ disk, path string }
-
 // Grouping holds the groups not ripe yet. It does no I/O, and is not safe for concurrent use.
 type Grouping struct {
 	debounce int64
-	groups   map[groupKey]*Group
+	paths    map[string][]*Group
+	n        int
 }
 
 // NewGrouping groups over a debounce, in nanoseconds.
@@ -66,7 +65,7 @@ func NewGrouping(debounceNS int64) (*Grouping, error) {
 	if debounceNS < 0 {
 		return nil, fmt.Errorf("grouping: a negative debounce, %d", debounceNS)
 	}
-	return &Grouping{debounce: debounceNS, groups: map[groupKey]*Group{}}, nil
+	return &Grouping{debounce: debounceNS, paths: map[string][]*Group{}}, nil
 }
 
 // SetDebounce gives the grouping another debounce, in nanoseconds, as a configuration read again does: the groups
@@ -89,11 +88,13 @@ func (g *Grouping) Add(e Event) error {
 	case e.Kind == KindOverflow && e.Path != "":
 		return errors.New("grouping: an overflow is at the root")
 	}
-	k := groupKey{e.Disk, e.Path}
-	grp := g.groups[k]
-	if grp == nil {
+	var grp *Group
+	if i := slices.IndexFunc(g.paths[e.Path], func(o *Group) bool { return o.Disk == e.Disk }); i >= 0 {
+		grp = g.paths[e.Path][i]
+	} else {
 		grp = &Group{Disk: e.Disk, Path: e.Path, FirstNS: e.AtNS, LastNS: e.AtNS}
-		g.groups[k] = grp
+		g.paths[e.Path] = append(g.paths[e.Path], grp)
+		g.n++
 	}
 	grp.Folder = grp.Folder || e.Folder
 	grp.Kinds = addSorted(grp.Kinds, e.Kind)
@@ -114,25 +115,51 @@ func addSorted(set []string, v string) []string {
 // Ripe takes out the groups ripe at now, by disk then path in byte order. It says how many still wait, and,
 // when one does, the earliest time one of them will be ripe.
 func (g *Grouping) Ripe(nowNS int64) (ripe []Group, waiting int, nextNS int64, ok bool) {
-	for k, grp := range g.groups {
-		due := grp.LastNS + g.debounce
-		if due <= nowNS {
-			ripe = append(ripe, *grp)
-			delete(g.groups, k)
+	for path, list := range g.paths {
+		quiet := list[0].LastNS
+		for _, grp := range list {
+			quiet = max(quiet, grp.LastNS)
+		}
+		left := slices.DeleteFunc(list, func(grp *Group) bool {
+			due := quiet + g.debounce
+			if path == "" {
+				due = grp.LastNS + g.debounce
+			}
+			if due <= nowNS {
+				ripe = append(ripe, *grp)
+				return true
+			}
+			if !ok || due < nextNS {
+				nextNS, ok = due, true
+			}
+			return false
+		})
+		if len(left) == 0 {
+			delete(g.paths, path)
 			continue
 		}
-		waiting++
-		if !ok || due < nextNS {
-			nextNS, ok = due, true
-		}
+		g.paths[path] = left
+		waiting += len(left)
 	}
+	g.n = waiting
 	slices.SortFunc(ripe, func(a, b Group) int {
 		return cmp.Or(cmp.Compare(a.Disk, b.Disk), cmp.Compare(a.Path, b.Path))
 	})
 	return ripe, waiting, nextNS, ok
 }
 
+func (g *Grouping) Quiet(names []Named) (quiet, moving []Named) {
+	for _, n := range names {
+		if slices.ContainsFunc(g.paths[n.Path], func(grp *Group) bool { return !slices.Equal(grp.Origins, []string{OriginAtoll}) }) {
+			moving = append(moving, n)
+		} else {
+			quiet = append(quiet, n)
+		}
+	}
+	return quiet, moving
+}
+
 // Len counts the groups not ripe yet.
 func (g *Grouping) Len() int {
-	return len(g.groups)
+	return g.n
 }

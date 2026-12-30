@@ -573,7 +573,7 @@ func (b *bench) asTheDaemon(t *testing.T) []*Outcome {
 		}
 		scope = Scope{}
 		for id, names := range out.Again {
-			scope.Add(id, names)
+			scope.AddLeft(id, names)
 		}
 		for _, id := range slices.Concat(out.WaitDisks, out.Whole) {
 			scope[id] = Whole

@@ -287,6 +287,7 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 	}
 	rival := rivals(files, in.Taken, handed)
 	waitForDeletions(files, handed, rival)
+	partUnread(files, in.Taken, handed, rival)
 	targets := assignTargets(files, in.Taken, rival)
 	if stay := replacedWhereShown(files, in, handed, rival, targets); len(stay) > 0 {
 		targets = assignTargets(files, slices.Concat(in.Taken, stay), rival)
@@ -324,6 +325,52 @@ func Decide(in *PropInput) ([]PropDecision, error) {
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+func partUnread(files []PropFile, taken []string, handed, rival map[string]PropDecision) {
+	for i := range files {
+		f := &files[i]
+		_, given := handed[f.Path]
+		_, joins := rival[f.Path]
+		if given || joins || !isRenameCandidate(f) {
+			continue
+		}
+		d := PropDecision{Path: f.Path, Kind: PropRename, Target: f.Path}
+		var left []*PropCopy
+		for j := range f.Copies {
+			c := &f.Copies[j]
+			action := PropCopyAction{Disk: c.Disk, Action: ActStay}
+			if isOtherSince(f, c) && nobodyAt(files, i, c.Target, taken) {
+				action.Action, action.Target = ActOtherTarget, c.Target
+			} else {
+				left = append(left, c)
+			}
+			d.Copies = append(d.Copies, action)
+		}
+		if len(left) < len(f.Copies) {
+			d.ClearConflict = clearsConflict(f, left, false)
+			rival[f.Path] = d
+		}
+	}
+}
+
+func isOtherSince(f *PropFile, c *PropCopy) bool {
+	return c.Verdict == VerdictMoved && c.Aside && c.OldPath == nil && !c.ViewMoved && !c.PastView && c.Target != f.Path &&
+		slices.ContainsFunc(f.Copies, func(o PropCopy) bool {
+			return o.Verdict == VerdictMoved && !o.Aside && o.Target != c.Target && o.GoneNS <= c.FirstSeenNS && o.GoneNS < c.GoneNS
+		})
+}
+
+func nobodyAt(files []PropFile, but int, name string, taken []string) bool {
+	if slices.Contains(taken, name) {
+		return false
+	}
+	for i := range files {
+		if o := &files[i]; o.Path == name || i != but && (slices.Contains(movedTargets(o), name) || o.ViewPath == name) {
+			return false
+		}
+	}
+	return true
 }
 
 func replacedOnALostDisk(f *PropFile) bool {
@@ -804,7 +851,7 @@ func decideRename(f *PropFile, targets targetChoice) PropDecision {
 		}
 		d.Copies = append(d.Copies, action)
 	}
-	d.ClearConflict = clearsConflict(f, left)
+	d.ClearConflict = clearsConflict(f, left, false)
 	d.DropHash = (len(dropped) > 0 && laterThanWhatWent(dropped, left)) || ((len(dropped) > 0 || parted) && noneVerified(left))
 	return d
 }
@@ -819,11 +866,15 @@ func everyCopy(f *PropFile, action PropAction) []PropCopyAction {
 
 // clearsConflict says that what remains of a file in conflict, or of a corrupt one that holds a conflict, can no
 // longer differ by what is known: the next --full finds any difference of content again (specs.md §4, §15.12).
-func clearsConflict(f *PropFile, left []*PropCopy) bool {
+func clearsConflict(f *PropFile, left []*PropCopy, deleted bool) bool {
 	if (f.State != StateConflict && !f.ConflictHeld) || len(left) == len(f.Copies) || len(left) == 0 {
 		return false
 	}
-	return !slices.ContainsFunc(left, func(c *PropCopy) bool { return c.Size != left[0].Size })
+	versions := slices.DeleteFunc(slices.Clone(left), func(c *PropCopy) bool { return c.Stale && !deleted })
+	if len(versions) == 0 {
+		versions = left
+	}
+	return !slices.ContainsFunc(versions, func(c *PropCopy) bool { return c.Size != versions[0].Size })
 }
 
 // KeepsWhatWent says that a file with copies gone, decided alone, is kept: neither deleted nor left to wait. Direct is
@@ -866,7 +917,7 @@ func decideRest(f *PropFile, direct string) PropDecision {
 		}
 		return d
 	}
-	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left), DropHash: heldCurrent(gone) && laterThanWhatWent(gone, left) && !replacedBesideAPeer(left) || noneVerified(left)}
+	d := PropDecision{Path: f.Path, Kind: PropKept, ClearConflict: clearsConflict(f, left, true), DropHash: !replacedBesideAPeer(left) && (heldCurrent(gone) && laterThanWhatWent(gone, left) || noneVerified(left))}
 	// With restore, what a deletion would have sent to the trash stays, and what went is made again in its place, from
 	// the first copy found there by position (specs.md §15.5).
 	if direct == "restore" && len(taken) > 0 && !slices.ContainsFunc(taken, isOverwritten) && isDeletion(f, taken, left) {
@@ -1619,7 +1670,7 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 func replacedBesideAPeer(left []*PropCopy) bool {
 	return slices.ContainsFunc(left, func(c *PropCopy) bool { return c.Verdict == VerdictReplaced }) &&
 		slices.ContainsFunc(left, func(c *PropCopy) bool {
-			return (c.Verdict == VerdictThere || c.Verdict == VerdictUnknown) && c.Verified && !c.Stale
+			return (c.Verdict == VerdictThere || c.Verdict == VerdictUnknown) && (c.Verified || c.MovedSinceVerified) && !c.Stale
 		})
 }
 

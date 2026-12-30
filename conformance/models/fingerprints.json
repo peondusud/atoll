@@ -88,7 +88,7 @@
     {
       "section": "15.1",
       "title": "### 15.1 Detection",
-      "sha256": "7eb1a66a9c8417895b5f95a0270d1d57fa57e9306df089982d13d4f03c44afc7"
+      "sha256": "7e61384ff3cdb164bebdb40d0eebe14c0815ab1eabf8ccd66aea68c63e5b1ca0"
     },
     {
       "section": "15.2",
@@ -128,17 +128,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "fdd625a8f76f7da71c3689ac272b2c715e43b0f51d72bf897045af0cb38c1d7e"
+      "sha256": "8487f6af13013dd3a10e9f94fd662cc38f517fdbd049a3b6d694c24f4c468832"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "d5d838664aabaa241d6742c68567abdf17161f2229a398c51ade10453390d341"
+      "sha256": "850b455c4d2313ef8142e68c175eac8167c89c5b66fa5b1fca8ea06506594a56"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "4e395c116636fe06b5bd880cddae4a091dbaa5ea6e9833d6b7a1a3f4e2bc9f88"
+      "sha256": "3a0489711d3f63ca5d17a21553716271425b996257685960fb83dfec32e54998"
     },
     {
       "section": "16",
@@ -153,7 +153,7 @@
     {
       "section": "17",
       "title": "## 17. Trash",
-      "sha256": "e7af402bfaebd4df2a3e0e1a998b5827f1af40f51f537dc325067ef811918948"
+      "sha256": "83ac79212699b6a7c7dff77e52cfdb83f8615365cee672b2d3edc9b3d16bc207"
     },
     {
       "section": "17.1",
@@ -163,7 +163,7 @@
     {
       "section": "17.2",
       "title": "### 17.2 Reprise after a crash",
-      "sha256": "4d998c70e7141bb215bada730f0c12eae2c6fd1622a4da4fceec4cd7efeafdae"
+      "sha256": "647ba601305c8a181ee5acf673fadbd86ab31c11572326b81fa305c49765d2c7"
     },
     {
       "section": "17.3",

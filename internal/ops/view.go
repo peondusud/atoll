@@ -323,7 +323,7 @@ func (d *Disk) ResolveViewRename(op *Op) (done bool, err error) {
 	if err := d.syncWay(dst); err != nil {
 		return false, err
 	}
-	byInode := &catalog.KnownCopy{}
+	byInode := &renamedCopy{KnownCopy: &catalog.KnownCopy{}}
 	if err := d.unpark(op, byInode, src, dst); err != nil {
 		return false, err
 	}

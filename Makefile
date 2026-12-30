@@ -139,7 +139,7 @@ fuzz:
 	bash test/ci/fuzz.sh $(if $(TARGET),$(PKG) $(TARGET))
 
 # The random tests of the passes on seeds go test does not play (test/ci/passes.sh): SEEDS of them, from FIRST, then
-# MERGERFS of what is done through mergerfs.
+# MERGERFS of what is done through mergerfs, without faults, with them, and with them and the daemon's own passes.
 .PHONY: passes
 passes:
 	SEEDS=$(or $(SEEDS),2000) MERGERFS=$(or $(MERGERFS),1000) FIRST=$(FIRST) bash test/ci/passes.sh

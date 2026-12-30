@@ -40,7 +40,7 @@ func theDaemonThenNothing(t *testing.T, b *bench) {
 		}
 		scope = Scope{}
 		for id, names := range out.Again {
-			scope.Add(id, names)
+			scope.AddLeft(id, names)
 		}
 		for _, id := range slices.Concat(out.WaitDisks, out.Whole) {
 			scope[id] = Whole

@@ -242,7 +242,7 @@ func WriteWalk(ctx context.Context, db *sql.DB, disk string, nowNS int64, w *Wal
 // catalog, of another size a conflict.
 type Written struct {
 	Again  []MadeAgain
-	Beside []MadeAgain
+	Beside []int64
 	NoRow  []string
 	Behind []string
 }
@@ -576,7 +576,10 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 			return fmt.Errorf("%q: copy: %w", c.Path, err)
 		}
 		if out != nil && settled {
-			out.Beside = append(out.Beside, MadeAgain{FileID: id, CtimeNS: c.CtimeNS, Nlink: c.Nlink})
+			if out.Beside == nil {
+				out.Beside = make([]int64, 0, len(copies)-i)
+			}
+			out.Beside = append(out.Beside, id)
 		}
 	}
 	return nil

@@ -29,7 +29,7 @@ func (b *bench) takeInByNames(t *testing.T) {
 		}
 		scope = Scope{}
 		for id, names := range out.Again {
-			scope.Add(id, names)
+			scope.AddLeft(id, names)
 		}
 		for _, id := range out.Whole {
 			scope[id] = Whole

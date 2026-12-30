@@ -165,9 +165,10 @@ type Outcome struct {
 type Scope map[string]Looking
 
 // Looking is how a pass looks at a disk: with Names, at those names alone and what they hold, as the watcher gave them;
-// with none, it walks the whole disk.
+// with none, it walks the whole disk. Left says that those the last look left to see again are among them.
 type Looking struct {
 	Names []watch.Named
+	Left  bool
 }
 
 // Whole walks a whole disk.
@@ -180,7 +181,37 @@ func (s Scope) Add(id string, names []watch.Named) {
 	}
 	// Never nil: no name is a look at nothing, not a walk of the whole disk.
 	merged := make([]watch.Named, 0, len(s[id].Names)+len(names))
-	s[id] = Looking{Names: append(append(merged, s[id].Names...), names...)}
+	s[id] = Looking{Names: append(append(merged, s[id].Names...), names...), Left: s[id].Left}
+}
+
+func (s Scope) AddLeft(id string, names []watch.Named) {
+	s.Add(id, names)
+	s[id] = Looking{Names: s[id].Names, Left: true}
+}
+
+func (s Scope) AddAgain(again map[string][]watch.Named, g *watch.Grouping) {
+	for id, names := range again {
+		quiet, moving := g.Quiet(names)
+		switch {
+		case len(moving) == 0:
+			s.AddLeft(id, names)
+		case len(quiet) > 0:
+			s.Add(id, quiet)
+		}
+	}
+}
+
+func StillWaiting(found, again map[string][]watch.Named, g *watch.Grouping) map[string][]watch.Named {
+	out := maps.Clone(found)
+	for id, names := range again {
+		if _, moving := g.Quiet(names); len(moving) > 0 {
+			if out == nil {
+				out = map[string][]watch.Named{}
+			}
+			out[id] = append(slices.Clip(out[id]), moving...)
+		}
+	}
+	return out
 }
 
 // OnBattery says whether the UPS runs on battery now (specs.md §20). A pass asks it before each copy and each transfer
@@ -337,7 +368,7 @@ type pass struct {
 	putOff map[string][]watch.FolderMove
 	// noRow holds, by disk, the names of the files a walk found and left with no row (watch.Report.NoRow).
 	noRow  map[string][]string
-	beside []besideCopy
+	beside []besideFiles
 	newAt  map[string][]string
 	unread []int64
 	// the folders, by disk, found renamed that wait for what no decision of this pass ends, worked out before the files
@@ -693,8 +724,8 @@ func (p *pass) look(ctx context.Context) error {
 			p.unfound[d.ID] = report.UnfoundFolders
 			p.putOff[d.ID] = report.PutOff
 			p.noRow[d.ID] = report.NoRow
-			for _, s := range report.Beside {
-				p.beside = append(p.beside, besideCopy{disk: d.ID, seen: s})
+			if len(report.Beside) > 0 {
+				p.beside = append(p.beside, besideFiles{disk: d.ID, files: report.Beside})
 			}
 			for _, name := range report.NewAt {
 				if p.newAt == nil {
@@ -795,7 +826,7 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 			names = append(names, watch.Named{Path: clocked[i].Path})
 			whole = whole || (clocked[i].Kind != string(solver.VerdictGone) && clocked[i].Kind != string(solver.VerdictOwn))
 		}
-		if given, ok := p.scope[id]; whole && (!ok || given.Names == nil) {
+		if whole && !p.scope[id].Left {
 			walk[id] = Whole
 			continue
 		}
@@ -1306,8 +1337,9 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 	for _, c := range p.behindANewFile(f) {
 		file.NewThere = append(file.NewThere, c.Disk)
 	}
-	// A copy set aside keeps a file the view deleted, which none other does (observation 28).
-	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ThroughView }) {
+	// A copy set aside keeps a file the view deleted, which none other does (observation 28), and one that moves takes
+	// no file that left its name before it (flaw 281).
+	if slices.ContainsFunc(file.Copies, func(c solver.PropCopy) bool { return c.ThroughView || c.Verdict == solver.VerdictMoved }) {
 		aside := watch.AsideDisks(f, p.asideStates)
 		for i := range file.Copies {
 			file.Copies[i].Aside = slices.Contains(aside, file.Copies[i].Disk)
@@ -2489,7 +2521,9 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 			p.decided(Decision{Path: d.Path, Kind: string(solver.PropPathTaken), To: behind})
 			return
 		}
-		p.decided(Decision{Path: d.Path, Kind: "renamed", To: d.Target})
+		if !onlyParts(d) {
+			p.decided(Decision{Path: d.Path, Kind: "renamed", To: d.Target})
+		}
 		var told []string
 		for i := range d.Copies {
 			a := &d.Copies[i]
@@ -2514,6 +2548,12 @@ func (p *pass) reportDecision(d *solver.PropDecision, f *catalog.FileRow) {
 		p.decided(Decision{Path: d.Path, Kind: string(d.Kind)})
 	case solver.PropNone, solver.PropWait, solver.PropHeld, solver.PropGiveWay, solver.PropRead:
 	}
+}
+
+func onlyParts(d *solver.PropDecision) bool {
+	return d.Target == d.Path && !slices.ContainsFunc(d.Copies, func(a solver.PropCopyAction) bool {
+		return a.Action != solver.ActStay && a.Action != solver.ActOtherTarget
+	})
 }
 
 // lostName gives the name the view gave a file on a disk lost, which another file has: that of a copy behind the file,
@@ -2633,9 +2673,9 @@ func (p *pass) changeOf(d *solver.PropDecision, f *catalog.FileRow) catalog.File
 				continue
 			}
 			change.Own = append(change.Own, catalog.OwnFile{
-				// In a conflict, or one a corrupt file holds, the hash may be another version's: it goes with a copy read
-				// against it, and with no other (specs.md §4).
-				Path: a.Target, Disks: []string{a.Disk}, WithHash: (f.State != string(solver.StateConflict) && !f.ConflictHeld) || c.VerifiedNS.Valid,
+				// In a conflict, or one a corrupt file holds, or beside a copy set aside, the hash may be another version's: it
+				// goes with a copy read against it, and with no other (specs.md §4, §15.12).
+				Path: a.Target, Disks: []string{a.Disk}, WithHash: c.VerifiedNS.Valid || f.State != string(solver.StateConflict) && !f.ConflictHeld && !slices.Contains(watch.AsideDisks(f, p.asideStates), a.Disk),
 				Size: c.Size.Int64, MtimeNS: c.MtimeNS.Int64, First: f.FirstSeenNS, Rival: d.Kind == solver.PropRival,
 				Follow: []catalog.RowChange{followed},
 			})

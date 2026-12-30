@@ -594,6 +594,8 @@ func followRow(ctx context.Context, tx *sql.Tx, fileID int64, r *RowChange) erro
 			ctime_ns = CASE WHEN ?2 IS NULL THEN ctime_ns ELSE ?2 END,
 			verified_ns = CASE WHEN ?3 THEN NULL ELSE verified_ns END,
 			moved_ctime_ns = CASE WHEN ?2 IS NULL THEN moved_ctime_ns WHEN (?3 AND verified_ns IS NOT NULL) OR moved_ctime_ns = ctime_ns THEN ?2 END,
+			first_seen_ns = CASE WHEN ?4 AND created_by = 'atoll' AND state IN ('ok', 'surplus') AND (verified_ns IS NOT NULL OR moved_ctime_ns = ctime_ns)
+				THEN (SELECT min(o.first_seen_ns) FROM copies o WHERE o.file_id = ?5 AND o.state IN ('ok', 'surplus')) ELSE first_seen_ns END,
 			created_by = CASE WHEN ?4 THEN 'user' ELSE created_by END
 		WHERE file_id = ?5 AND disk_id = ?6`,
 		r.FollowNlink, r.FollowCtime, r.Unverify, r.MakeUser, fileID, r.Disk, behind, behindKey)
@@ -1537,6 +1539,40 @@ func BeginHeldRenames(ctx context.Context, db *sql.DB, disk string, renames []Re
 		return nil, fmt.Errorf("%q: %w", renames[0].Path, err)
 	}
 	return ops, nil
+}
+
+func CountBehind(ctx context.Context, db *sql.DB, disk string) (int64, error) {
+	var count int64
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM copies WHERE disk_id = ? AND old_lpath IS NOT NULL", disk).Scan(&count); err != nil {
+		return 0, fmt.Errorf("renames: %w", err)
+	}
+	return count, nil
+}
+
+func TradePlaces(ctx context.Context, db *sql.DB, disk string, r, s *RenameRow, hold *ViewHold) error {
+	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
+		for _, one := range []struct {
+			row *RenameRow
+			to  string
+		}{{r, r.Target}, {s, r.Place}} {
+			if held, err := viewHoldsRename(ctx, tx, disk, one.row.Place, one.to, one.row.FileKey.String, hold); err != nil || held {
+				return cmpErr(err, ErrViewHolds)
+			}
+			var old, key any
+			if one.to != one.row.Target {
+				old, key = []byte(one.to), keyOf(one.to)
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET old_lpath = ?, old_lpath_key = ?, gone_ns = NULL, gone_kind = NULL WHERE file_id = ? AND disk_id = ?",
+				old, key, one.row.FileID, disk); err != nil {
+				return fmt.Errorf("copy: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%q: %w", r.Place, err)
+	}
+	return nil
 }
 
 func CarryRename(ctx context.Context, db *sql.DB, op *Op) error {

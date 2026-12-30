@@ -163,7 +163,11 @@ func TestAWatchOfADiskNotKnownOrNotConfiguredIsNothing(t *testing.T) {
 // names is worth, and walks a disk with more (specs.md §15.13).
 func TestTheScopeOfAPassInShadowModeOrForNoReason(t *testing.T) {
 	c := bench(t, "")
-	l := &loop{opt: &Options{Config: c}, disks: map[string]*diskState{"t1": {state: disks.Online, watched: true, walked: true}}}
+	grouping, err := watch.NewGrouping(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &loop{grouping: grouping, opt: &Options{Config: c}, disks: map[string]*diskState{"t1": {state: disks.Online, watched: true, walked: true}}}
 	if scope := l.scope([]string{BecauseEvents}); scope != nil {
 		t.Errorf("in shadow mode: %+v", scope)
 	}

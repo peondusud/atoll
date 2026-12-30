@@ -594,8 +594,9 @@ func (b *sandbox) writeControl() error {
 		CrashAt string        `json:"crash_at,omitempty"`
 		Running bool          `json:"running,omitempty"`
 	}{Now: b.now.Format(time.RFC3339), Disks: []controlDisk{}, CrashAt: b.crashAt}
+	written := time.Now()
 	if b.s.Clock == realClock {
-		control.Now, control.Running = time.Now().Add(b.now.Sub(time.Time{})).Format(time.RFC3339Nano), true
+		control.Now, control.Running = written.Add(b.now.Sub(time.Time{})).Format(time.RFC3339Nano), true
 	}
 	for i := range b.s.Disks {
 		d := &b.s.Disks[i]
@@ -609,6 +610,9 @@ func (b *sandbox) writeControl() error {
 		return fmt.Errorf("control file: %w", err)
 	}
 	if err := os.WriteFile(b.controlPath(), data, 0o644); err != nil {
+		return fmt.Errorf("control file: %w", err)
+	}
+	if err := os.Chtimes(b.controlPath(), written, written); err != nil {
 		return fmt.Errorf("control file: %w", err)
 	}
 	return nil

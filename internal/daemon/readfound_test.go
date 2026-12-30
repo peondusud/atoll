@@ -78,6 +78,7 @@ func TestTheReadsBringAPassForACopyTheyFoundCorrupt(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(20 * time.Millisecond)
 	touched := time.Unix(1_700_000_000, 0)
 	if err := os.Chtimes(filepath.Join(dir, "t1", "media", "a"), touched, touched); err != nil {
 		t.Fatal(err)

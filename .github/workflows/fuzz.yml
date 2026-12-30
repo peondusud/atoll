@@ -3,7 +3,8 @@
 # nights found, kept in a cache; a failing input goes to the run's artifact and summary. Then rapid's properties of
 # the solver, which go test ./... runs with fixed seeds, with a new seed and many more checks: a failure prints the seed
 # that reproduces it. And the random test of the passes beside Atoll's own view on seeds go test does not play, others
-# each night (test/ci/passes.sh): a failure prints its seed and its trace.
+# each night (test/ci/passes.sh): a failure prints its seed and its trace. And the most memory a pass holds on 200,000
+# files a disk (test/integration/firstpassmemory_test.go; specs.md §26).
 name: Fuzz
 
 on:
@@ -149,3 +150,23 @@ jobs:
           path: bin/passes/*.log
           if-no-files-found: ignore
           retention-days: 90
+
+  memory:
+    runs-on: ubuntu-latest
+    container: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /go/pkg/mod
+            ~/.cache/go-build
+          key: go-passes-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-passes-${{ runner.arch }}-
+      - run: go test -count=1 -tags integration -timeout 40m -run TestAPassStaysWithinItsMemory -v ./test/integration
+        env:
+          ATOLL_MEASURE_MEMORY: "1"

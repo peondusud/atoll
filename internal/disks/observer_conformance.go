@@ -26,8 +26,8 @@ const controlEnv = "ATOLL_CONFORMANCE"
 // control is the file conformance/scenarios/README.md describes.
 type control struct {
 	Now string `json:"now"`
-	// Running makes the clock start at Now when the binary starts, and run as the machine's: for a daemon that runs for
-	// good, which test/integration starts. No scenario sets it, so that their clock stands still.
+	// Running makes the clock run as the machine's from Now, its time when the control file was last written: for a
+	// daemon that runs for good, which test/integration starts, and for the scenarios whose clock is "real".
 	Running bool            `json:"running"`
 	Disks   []controlDisk   `json:"disks"`
 	CrashAt string          `json:"crash_at"`
@@ -71,7 +71,12 @@ func NewMachine() (Machine, error) {
 	}
 	f := folders{disks: c.Disks, now: now.UnixNano(), crashAt: c.CrashAt}
 	if c.Running {
+		info, err := fsx.StatPath(os.Getenv(controlEnv))
+		if err != nil {
+			return nil, fmt.Errorf("control file: %w", err)
+		}
 		f.started = time.Now()
+		f.now += f.started.Sub(time.Unix(info.Mtime.Sec, info.Mtime.Nsec)).Nanoseconds()
 	}
 	return f, nil
 }
@@ -101,7 +106,8 @@ type folders struct {
 	disks   []controlDisk
 	now     int64
 	crashAt string
-	// started is when a clock that runs started, by the machine's monotonic clock; zero for one that stands still.
+	// started is when the binary read a clock that runs, by the machine's monotonic clock; zero for one that stands
+	// still.
 	started time.Time
 }
 
@@ -257,7 +263,7 @@ func (folders) LogFile(mount string, _ *MountEntry) LogFileSeen {
 	return seen
 }
 
-// Now is the control file's now, and, for a clock that runs, the time passed since the binary started on top.
+// Now is the control file's now, and, for a clock that runs, the time passed since that file was written on top.
 func (f folders) Now() int64 {
 	if f.started.IsZero() {
 		return f.now

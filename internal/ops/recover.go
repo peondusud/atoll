@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -237,7 +238,7 @@ func (d *Disk) trashNames(ctx context.Context, db *sql.DB, op *Op, known *catalo
 	// What a move through tmp/ left there under this operation's id goes first, the copy to one of its names, another
 	// file back to the name it left (unpark, specs.md §17.2). A link of the guard goes by an unlink, never through tmp/.
 	if op.Link == 0 {
-		if err := d.unpark(op, &row, src, dst); err != nil {
+		if err := d.unpark(op, &renamedCopy{KnownCopy: &row}, src, dst); err != nil {
 			return false, false, moved, err
 		}
 	}
@@ -540,14 +541,22 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	if err := d.unpark(op, &row, src, dst); err != nil {
-		return err
-	}
-	source, _, err := d.seenRenamed(src, op, &row)
+	others, err := namesOfOthers(ctx, db, op, &row)
 	if err != nil {
 		return err
 	}
-	target, _, err := d.seenRenamed(dst, op, &row)
+	renamed := &renamedCopy{KnownCopy: &row, others: others}
+	if err := d.unpark(op, renamed, src, dst); err != nil {
+		return err
+	}
+	source, _, err := d.seenRenamed(src, op, renamed)
+	if err != nil {
+		return err
+	}
+	if source == SeenAbsent {
+		renamed.others = nil
+	}
+	target, _, err := d.seenRenamed(dst, op, renamed)
 	if err != nil {
 		return err
 	}
@@ -564,7 +573,7 @@ func (d *Disk) recoverRename(ctx context.Context, db *sql.DB, op *Op, nowNS int6
 	if err := d.finishNames(src, dst, decision.RemoveSource, op.FileKey, d.belowRoot(op)); err != nil {
 		return err
 	}
-	target, st, err := d.seenRenamed(dst, op, &row)
+	target, st, err := d.seenRenamed(dst, op, renamed)
 	if err != nil {
 		return err
 	}
@@ -616,9 +625,32 @@ func (d *Disk) recoverViewRename(ctx context.Context, db *sql.DB, op *Op, out *R
 	return nil
 }
 
+type renamedCopy struct {
+	*catalog.KnownCopy
+
+	others []string
+}
+
+func namesOfOthers(ctx context.Context, db *sql.DB, op *Op, row *catalog.KnownCopy) ([]string, error) {
+	if !row.FileKey.Valid {
+		return nil, nil
+	}
+	known, err := catalog.KnownCopiesByKey(ctx, db, op.Disk, []string{op.FileKey})
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	var names []string
+	for i := range known {
+		if known[i].FileID != row.FileID && known[i].BtimeNS == row.BtimeNS {
+			names = append(names, known[i].Path)
+		}
+	}
+	return names, nil
+}
+
 // seenRenamed says what a name holds for a rename: the inode, and the identity of §15.1 where a row says
 // it, so that a file that took the inode again is another file. A folder has only the inode to go by.
-func (d *Disk) seenRenamed(path []string, op *Op, row *catalog.KnownCopy) (Seen, fsx.Stat, error) {
+func (d *Disk) seenRenamed(path []string, op *Op, row *renamedCopy) (Seen, fsx.Stat, error) {
 	st, there, err := d.stat(path)
 	switch {
 	case err != nil:
@@ -635,7 +667,10 @@ func (d *Disk) seenRenamed(path []string, op *Op, row *catalog.KnownCopy) (Seen,
 	case st.Kind != fsx.KindFile:
 		return SeenOther, st, nil
 	}
-	if row.FileKey.Valid && !isSameAsRow(row, &st) {
+	if row.FileKey.Valid && !isSameAsRow(row.KnownCopy, &st) {
+		return SeenOther, st, nil
+	}
+	if slices.ContainsFunc(row.others, func(name string) bool { return slices.Equal(path, d.rootPlace(name)) }) {
 		return SeenOther, st, nil
 	}
 	return SeenSame, st, nil

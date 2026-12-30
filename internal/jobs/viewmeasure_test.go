@@ -76,7 +76,7 @@ func TestMeasureAViewOperation(t *testing.T) {
 			b.now += 60_000_000_000
 			scope := Scope{}
 			for id, again := range out.Again {
-				scope.Add(id, again)
+				scope.AddLeft(id, again)
 			}
 			if len(scope) == 0 {
 				scope["t2"] = Looking{Names: []watch.Named{{Path: "D000/f000000"}}}

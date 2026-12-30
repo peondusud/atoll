@@ -73,6 +73,8 @@
 35. Before, any error but a name gone stopped the disk: the file stayed without a hash, each slice of the daemon stopped at it again, and the files after it in the order of the paths were never hashed, with nothing to say so
 36. The maintainer's remedy of 2026-12-29 for the first shape of observation 58 of `conformance/models/README.md`. Before, the new film was a `conflict` with the copy on the disk away, by its size at once or by its content at the next read, until its user resolved it.
 37. 2026-12-29, flaw 261 of `conformance/models/README.md`, in `v0.1.2` too: before, the copy read as the film deleted, made again, and that film came back once the disk of the copy was lost.
+38. 2026-12-30, flaw 271 of `conformance/models/README.md`, in every release until then: before, the new film, found beside a copy its walk had just seen, was a `conflict` for its size, or, of the same size, read as a copy not yet in the catalog, and the copy of the version before that the disk away brought back was made again on the others.
+39. 2026-12-30, flaws 276 and 277 of `conformance/models/README.md`: before, that second look came only with a disk away, on the disks the pass walked, so that a pass that looked at the new film alone, the other disk's events not ripe yet, called it a `conflict`, which stayed once that disk had told.
 
 ## §15.12 The propagation pass
 
@@ -188,6 +190,12 @@
 110. 2026-12-29, observation 58 of `conformance/models/README.md`: two of 3,200 or so sequences played, seeds 821611 and 823586.
 111. 2026-12-30, flaw 269 of `conformance/models/README.md`: seed 854248 of the random test through mergerfs, in `v0.1.3` too.
 112. 2026-12-30, flaw 270 of `conformance/models/README.md`: found by TLC, `FolderLeftByAFilm` of `Folders.tla`, then played on the code.
+113. 2026-12-30, flaw 272 of `conformance/models/README.md`: before, only a copy with `verified_ns` kept them, which a rename takes from it, so that a film renamed once, then replaced by one of the same size while its user's copy was away, waited in one copy for that disk.
+114. 2026-12-30, flaw 273 of `conformance/models/README.md`: before, that copy kept the time Atoll made it, later than its user's own, so that a film renamed while its user's disk was away, then deleted while the other disk was, came back with that one.
+115. 2026-12-30, flaw 276 of `conformance/models/README.md`: before, the file left at the later look that found it moved, so that a new film saved at its old name just after the rename, found first, on another disk, followed the old one to its new name, in `conflict` with it. Telling the two acts apart by the change time a rename gives a file was tried and let go: that clock is not the pass's, and a film deleted came back.
+116. 2026-12-30, flaw 281 of `conformance/models/README.md`: before, the new film, renamed in turn, gave the first one a name to go to, or followed it to its own, in `conflict` with it, and nothing was left where its user put it.
+117. 2026-12-30, flaw 282 of `conformance/models/README.md`: before, the size of a version the catalog knew as an older one, on a disk away, kept a file in `conflict` for good once the new film saved at its old name had left it, and that version at its name on that disk.
+118. 2026-12-30, flaw 283 of `conformance/models/README.md`: before, the two names were exchanged on the disk, which changes nothing there, and the row of the wrong copy could take the second rename: the pass went round for good.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

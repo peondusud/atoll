@@ -742,6 +742,10 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
+	left, err := catalog.CountBehind(ctx, p.db, d.ID)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
 	for {
 		moved, refused, last, stuck, err := p.renameRound(ctx, d, handle, waiting)
 		if err != nil {
@@ -753,6 +757,14 @@ func (p *pass) runRenames(ctx context.Context, d *config.Disk, handle *ops.Disk)
 			if moved, err = p.swapOne(ctx, d, handle, stuck); err != nil {
 				return nil, err
 			}
+		}
+		before := left
+		if left, err = catalog.CountBehind(ctx, p.db, d.ID); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		if moved && left >= before {
+			slog.Error("a round of renames left as many copies behind, the next pass goes on", "disk", d.ID, "behind", left)
+			moved = false
 		}
 		if !moved || !p.session.Writable(d.ID) {
 			for i := range last {
@@ -826,6 +838,9 @@ func (p *pass) swapOne(ctx context.Context, d *config.Disk, handle *ops.Disk, st
 	if i < 0 {
 		return false, nil
 	}
+	if isOneInode(&stuck[i], &stuck[j]) {
+		return p.tradePlaces(ctx, d.ID, &stuck[i], &stuck[j])
+	}
 	if !canExchange(d.FS) {
 		// One swap through tmp/ at a time on a disk: one whose copy waits in tmp/, its rename left planned as both its
 		// names are taken, holds the others back, so that the reprise, which makes tmp/ durable before it resolves
@@ -836,6 +851,26 @@ func (p *pass) swapOne(ctx context.Context, d *config.Disk, handle *ops.Disk, st
 		}
 	}
 	return p.exchange(ctx, d, handle, &stuck[i], &stuck[j])
+}
+
+func isOneInode(r, s *catalog.RenameRow) bool {
+	return r.FileKey.Valid && r.FileKey == s.FileKey && r.BtimeNS == s.BtimeNS
+}
+
+func (p *pass) tradePlaces(ctx context.Context, disk string, r, s *catalog.RenameRow) (bool, error) {
+	err := catalog.TradePlaces(ctx, p.db, disk, r, s, &catalog.ViewHold{Since: p.viewSince})
+	switch {
+	case errors.Is(err, catalog.ErrViewHolds):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("catalog: %w", err)
+	}
+	p.renamedFile(r.FileID)
+	p.renamedFile(s.FileID)
+	p.record(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: OutcomeAlready})
+	p.record(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: OutcomeAlready})
+	p.session.MarkChanged()
+	return true, nil
 }
 
 // renamePlannedOn says whether a rename of a disk is left planned, as a swap through tmp/ whose copy waits there.
@@ -2114,9 +2149,6 @@ func (p *pass) renameRounds(ctx context.Context, d *config.Disk, rest []plannedR
 			}
 			rest = stayed
 		}
-		if held {
-			return rest, nil
-		}
 		var stuck []int
 		for k := range rest {
 			if rest[k].outcome == trash.OutcomePathTaken {
@@ -2128,6 +2160,12 @@ func (p *pass) renameRounds(ctx context.Context, d *config.Disk, rest []plannedR
 			return rest, nil
 		}
 		r, s := rest[stuck[i]].row, rest[stuck[j]].row
+		outcome := OutcomeToRename
+		if isOneInode(r, s) {
+			outcome = OutcomeAlready
+		} else if held {
+			return rest, nil
+		}
 		for _, one := range []struct {
 			row *catalog.RenameRow
 			to  string
@@ -2140,8 +2178,8 @@ func (p *pass) renameRounds(ctx context.Context, d *config.Disk, rest []plannedR
 				return rest, nil
 			}
 		}
-		p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: OutcomeToRename})
-		p.operated(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: OutcomeToRename})
+		p.operated(Operation{Disk: disk, Kind: KindRename, Path: r.Place, To: r.Target, Outcome: outcome})
+		p.operated(Operation{Disk: disk, Kind: KindRename, Path: s.Place, To: r.Place, Outcome: outcome})
 		// s takes the place of r, from where it waits for its own target, unless that was it.
 		after := *s
 		after.Place = r.Place

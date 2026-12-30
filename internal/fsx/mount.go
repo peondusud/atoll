@@ -18,6 +18,7 @@ type PathInfo struct {
 	Dev     uint64
 	IsDir   bool
 	Ino     uint64
+	Mtime   Time
 }
 
 // StatPath asks statx about a path, without following a last symlink. It fails on a kernel older
@@ -27,7 +28,7 @@ func StatPath(path string) (PathInfo, error) {
 	if err != nil {
 		return PathInfo{}, err
 	}
-	return PathInfo{MountID: st.MountID, Dev: st.Dev, IsDir: st.Kind == KindDir, Ino: st.Ino}, nil
+	return PathInfo{MountID: st.MountID, Dev: st.Dev, IsDir: st.Kind == KindDir, Ino: st.Ino, Mtime: st.Mtime}, nil
 }
 
 func isBlockDevice(mode uint32) bool {

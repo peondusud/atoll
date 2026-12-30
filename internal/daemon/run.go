@@ -929,9 +929,7 @@ func (l *loop) scope(because []string) jobs.Scope {
 			scope.Add(id, h.Names)
 		}
 	}
-	for id, names := range l.again {
-		scope.Add(id, names)
-	}
+	scope.AddAgain(l.again, l.grouping)
 	for _, id := range l.waitDisks {
 		scope[id] = jobs.Whole
 	}
@@ -1015,7 +1013,7 @@ func (l *loop) pass(ctx context.Context, because []string) {
 	l.olderFails, l.passHeld = 0, nil
 	// What the ripe groups told of, the pass looked at; what its looks left, the next one looks at again.
 	clear(l.heard)
-	l.again = outcome.Again
+	l.again = jobs.StillWaiting(outcome.Again, l.again, l.grouping)
 	// A look limited to names that concluded nothing of a copy it no longer found leaves its disk to a walk of the
 	// whole disk, as what its look found waits for one (specs.md §15.13).
 	l.waitDisks = append(slices.Clip(outcome.WaitDisks), outcome.Whole...)

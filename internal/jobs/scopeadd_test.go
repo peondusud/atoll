@@ -27,6 +27,14 @@ func TestTheNamesOfAScopeAddUp(t *testing.T) {
 	if got, ok := s["t3"]; !ok || got.Names == nil || len(got.Names) != 0 {
 		t.Errorf("t3, given no name, is no walk of the whole disk: %+v, %v", got, ok)
 	}
+	s.AddLeft("t1", []watch.Named{{Path: "d"}})
+	s.Add("t1", []watch.Named{{Path: "e"}})
+	if got := s["t1"]; !got.Left || len(got.Names) != 4 || s["t3"].Left {
+		t.Errorf("the names a look left, then another: %+v, and t3 %+v", got, s["t3"])
+	}
+	if s.AddLeft("t2", []watch.Named{{Path: "f"}}); s["t2"].Names != nil {
+		t.Errorf("t2, walked whole, then given a name left: %+v", s["t2"])
+	}
 }
 
 // The renames left planned on a disk give their old and new names, and those of no other kind or disk.
