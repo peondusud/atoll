@@ -276,6 +276,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		// A row with no modification time bounds nothing: as one that moved.
 		row := copyOn(f, mc.Disk)
 		mc.MtimeMoved = !row.MtimeNS.Valid || look.MtimeNS != row.MtimeNS.Int64
+		mc.TouchedNow = mc.MtimeMoved && solver.SameTime(look.MtimeNS, look.CtimeNS, p.session.TimePrecision(mc.Disk))
 		// A replacement of the view replaced the version it presented, whatever that disk held (flaw 144).
 		mc.ViewReplaced = mc.Verdict == solver.VerdictReplaced && p.replacedByView(f, row, look.FileKey)
 		if mc.Verdict == solver.VerdictReplaced && !mc.ViewReplaced {

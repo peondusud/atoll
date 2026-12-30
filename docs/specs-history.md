@@ -35,6 +35,9 @@
 29. 2026-12-29, flaw 258 of `conformance/models/README.md`: before, a film copied over with its dates, or given another mode, through mergerfs in the seconds after a disk that holds an older version of it came back was a `conflict`
 30. 2026-12-30, flaw 288 of `conformance/models/README.md`: before, it was a `conflict` when a pass took the write in before the times or the mode reached that disk
 31. 2026-12-30, flaw 289 of `conformance/models/README.md`: before, the size recorded was then taken for the file's, and a film copied over with its dates was a `conflict`
+32. 2026-12-30, flaw 291 of `conformance/models/README.md`: before (flaw 85, 2026-12-13), such a copy was never made stale, and a disk put back in the pool brought an older version that the catalog counted as a copy in sync, for good
+33. The maintainer, 2026-12-30, for observation 65 of `conformance/models/README.md`: before, the content that rotted was a modification, copied over the healthy copies, theirs to the trash with nothing said. A write followed by its dates, as `cp -p`, stays one (flaw 253)
+34. The maintainer, 2026-12-30, for flaw 279 of `conformance/models/README.md`: before, the older version went to the trash, `overwritten`, once the later one was changed
 
 ## §15.10 `atoll scan`
 
@@ -200,6 +203,7 @@
 117. 2026-12-30, flaw 282 of `conformance/models/README.md`: before, the size of a version the catalog knew as an older one, on a disk away, kept a file in `conflict` for good once the new film saved at its old name had left it, and that version at its name on that disk.
 118. 2026-12-30, flaw 283 of `conformance/models/README.md`: before, the two names were exchanged on the disk, which changes nothing there, and the row of the wrong copy could take the second rename: the pass went round for good.
 119. 2026-12-30, flaw 284 of `conformance/models/README.md`: before, that edit was in one copy until the next whole pass, once the disk of the other copy was `failed` or `retired`.
+120. The maintainer, 2026-12-30, for observation 63 of `conformance/models/README.md`: before, no copy of a corrupt file was ever a deletion's, and a film deleted while the disk of one of its copies was unplugged came back with it
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

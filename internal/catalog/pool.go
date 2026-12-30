@@ -422,7 +422,19 @@ func syncAll(ctx context.Context, tx *sql.Tx, list []Disk) error {
 			return fmt.Errorf("disk %q: %w", list[i].ID, err)
 		}
 	}
-	return retireOthers(ctx, tx, list)
+	if err := retireOthers(ctx, tx, list); err != nil {
+		return err
+	}
+	return stopWaitingForLost(ctx, tx)
+}
+
+const neverReadSQL = "(SELECT id FROM disks WHERE state IN ('failed', 'retired'))"
+
+func stopWaitingForLost(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = ? WHERE kind = 'replicate' AND state = ? AND dst_disk IN "+neverReadSQL, JobQueued, JobRunning); err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	return nil
 }
 
 // TrySyncDisks says whether SyncDisks would take the list, and writes nothing: atoll disk add asks before it

@@ -3,8 +3,10 @@ package jobs
 import (
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +75,31 @@ func (m *throughMergerfs) rotten(name string) bool {
 	return m.knownCorrupt(name) || m.rots && slices.ContainsFunc(settleDisks, func(id string) bool {
 		got, ok := m.holds(id, name)
 		return id != m.lost && ok && strings.HasPrefix(got, rotMark)
+	})
+}
+
+func (m *throughMergerfs) touchedRotten(name string, now ...string) {
+	if !m.rotten(name) {
+		return
+	}
+	m.touched[m.want[name]] = true
+	for _, n := range append(now, name) {
+		m.unsure[n] = true
+	}
+}
+
+func (m *throughMergerfs) inATrash(text string) bool {
+	return slices.ContainsFunc(m.reach(), func(id string) bool {
+		found := false
+		m.mustDo(filepath.WalkDir(m.b.dirs[id], func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			got, err := os.ReadFile(p)
+			found = found || string(got) == text
+			return err
+		}))
+		return found
 	})
 }
 

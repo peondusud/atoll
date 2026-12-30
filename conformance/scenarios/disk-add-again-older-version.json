@@ -1,0 +1,342 @@
+{
+ "format_version": 1,
+ "spec": "specs.md \u00a715.4, \u00a718, \u00a725",
+ "description": "Flaw 291 of conformance/models/README.md: t2 dies and leaves the pool, a film is replaced, then the same disk is added again with the film's older version. That version is no copy in sync: it goes to the trash of t2, and the new version is copied there.",
+ "clock": "2030-01-01T00:00:00Z",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "a film"
+    },
+    {
+     "path": "media/keep/f00",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f01",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f02",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f03",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f04",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f05",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f06",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f07",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f08",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f09",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f10",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f11",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f12",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f13",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f14",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f15",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f16",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f17",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f18",
+     "text": "another film"
+    },
+    {
+     "path": "media/keep/f19",
+     "text": "another film"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  },
+  {
+   "id": "t3",
+   "uuid": "c4d5e6f7-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media",
+     "kind": "dir"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 2\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[[disk]]\nid = \"t3\"\nuuid = \"c4d5e6f7-1a2b-4c3d-8e4f-5a6b7c8d9e0f\"\nmount = \"${SANDBOX}/disks/t3\"\nfs = \"ext4\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "unmount",
+   "disk": "t2"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ],
+   "exit": 4
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "fail",
+    "t2",
+    "--yes"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "remove",
+    "t2",
+    "--yes"
+   ]
+  },
+  {
+   "do": "mount",
+   "disk": "t2"
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "write",
+   "disk": "t1",
+   "path": "media/a.mkv",
+   "text": "a new version"
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT f.state, c.disk_id, c.state, c.size FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'a.mkv' ORDER BY c.disk_id",
+   "rows": [
+    [
+     "degraded",
+     "t1",
+     "ok",
+     13
+    ],
+    [
+     "degraded",
+     "t2",
+     "stale",
+     6
+    ],
+    [
+     "degraded",
+     "t3",
+     "ok",
+     13
+    ]
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "add",
+    "${SANDBOX}/disks/t2",
+    "--id",
+    "t2"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT f.state, c.disk_id, c.state, c.size FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) = 'a.mkv' ORDER BY c.disk_id",
+   "rows": [
+    [
+     "ok",
+     "t1",
+     "ok",
+     13
+    ],
+    [
+     "ok",
+     "t2",
+     "ok",
+     13
+    ],
+    [
+     "ok",
+     "t3",
+     "ok",
+     13
+    ]
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT disk_id, reason, size FROM trash ORDER BY disk_id",
+   "rows": [
+    [
+     "t2",
+     "overwritten",
+     6
+    ],
+    [
+     "t3",
+     "overwritten",
+     6
+    ]
+   ]
+  }
+ ]
+}

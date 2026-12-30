@@ -255,6 +255,7 @@ func TestDecideNeverSendsAwayWhatMayBeTheFile(t *testing.T) {
 			}
 			f.Copies = append(f.Copies, c)
 		}
+		f.ConflictHeld = f.State == StateCorrupt && next(3) == 0
 		in := &PropInput{Files: []PropFile{f}, Direct: []string{"propagate", "propagate", "restore"}[next(3)]}
 		got, err := Decide(in)
 		if err != nil {
@@ -278,7 +279,7 @@ func TestDecideNeverSendsAwayWhatMayBeTheFile(t *testing.T) {
 
 func checkSent(t *testing.T, f *PropFile, d *PropDecision, direct string) {
 	t.Helper()
-	if d.Kind != PropDeletion || direct != "propagate" || f.State == StateConflict || f.State == StateCorrupt {
+	if d.Kind != PropDeletion || direct != "propagate" || f.State == StateConflict || f.ConflictHeld {
 		t.Fatalf("%+v: %+v: to the trash, with %s", f, d, direct)
 	}
 	earliest, gone := int64(0), 0

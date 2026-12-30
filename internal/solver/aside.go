@@ -1,5 +1,10 @@
 package solver
 
+import (
+	"math"
+	"slices"
+)
+
 // AsideCopy is one copy of a file, as the choice of the copies set aside sees it (specs.md §7).
 type AsideCopy struct {
 	State       CopyState
@@ -44,7 +49,7 @@ func standsFor(c *AsideCopy, fileFirstSeenNS int64) bool {
 // older version of the file, of its size, that a disk added brought (flaw 65 and observation 15 of
 // conformance/models/README.md).
 func SetAside(fileFirstSeenNS int64, copies []AsideCopy) []bool {
-	return setAside(fileFirstSeenNS, copies, standsFor)
+	return setAside(fileFirstSeenNS, copies, false, standsFor)
 }
 
 // SetAsideOfAChange gives the same for the decision of a changed copy alone (specs.md §15.4): there a copy a disk
@@ -55,22 +60,21 @@ func SetAside(fileFirstSeenNS int64, copies []AsideCopy) []bool {
 // content, decided as modified, made that disk's copy stale, to go to the trash and be made again from an older
 // version should the disk come back.
 func SetAsideOfAChange(fileFirstSeenNS int64, copies []AsideCopy) []bool {
-	return setAside(fileFirstSeenNS, copies, holdsFor)
+	return setAside(fileFirstSeenNS, copies, true, holdsFor)
 }
 
-func setAside(fileFirstSeenNS int64, copies []AsideCopy, holds func(*AsideCopy, int64) bool) []bool {
+func setAside(fileFirstSeenNS int64, copies []AsideCopy, whatever bool, holds func(*AsideCopy, int64) bool) []bool {
 	aside := make([]bool, len(copies))
+	held := slices.ContainsFunc(copies, func(c AsideCopy) bool { return holds(&c, fileFirstSeenNS) })
+	first := int64(math.MaxInt64)
 	for i := range copies {
-		if !Adopted(&copies[i], fileFirstSeenNS) {
-			continue
+		if c := &copies[i]; whatever && Adopted(c, fileFirstSeenNS) {
+			first = min(first, c.FirstSeenNS)
 		}
-		// Copy i is adopted, so it never holds its file in another's place itself.
-		for j := range copies {
-			if holds(&copies[j], fileFirstSeenNS) {
-				aside[i] = true
-				break
-			}
-		}
+	}
+	for i := range copies {
+		c := &copies[i]
+		aside[i] = Adopted(c, fileFirstSeenNS) && (held || c.FirstSeenNS > first)
 	}
 	return aside
 }

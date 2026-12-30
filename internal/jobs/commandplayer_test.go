@@ -111,5 +111,12 @@ func (m *throughMergerfs) resolve() {
 	m.say("conflicts resolve %s, keep %s: %+v %v", name, keep, *sum, outcomes)
 	if sum.Resolved {
 		m.want[name] = text
+		return
 	}
+	for id, outcome := range outcomes {
+		if id != m.lost && !slices.Contains([]string{trash.OutcomeKept, trash.OutcomeTrashed, trash.OutcomeGone}, outcome) {
+			return
+		}
+	}
+	m.wrong = append(m.wrong, "a conflict nothing holds stays: "+name)
 }

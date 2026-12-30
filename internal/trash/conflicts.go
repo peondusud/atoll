@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/peondusud/atoll/internal/catalog"
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/fsx"
 	"github.com/peondusud/atoll/internal/ops"
 	"github.com/peondusud/atoll/internal/solver"
@@ -160,7 +161,9 @@ func (s *Session) Resolve(ctx context.Context, path, keep string, each func(*Res
 				summary.ToDo++
 			}
 		default:
-			summary.Stayed++
+			if !s.neverRead(c.Disk) {
+				summary.Stayed++
+			}
 		}
 		if err := report(c, outcome); err != nil {
 			return nil, err
@@ -180,6 +183,10 @@ func (s *Session) Resolve(ctx context.Context, path, keep string, each func(*Res
 	}
 	summary.DiskLost = s.lost
 	return summary, nil
+}
+
+func (s *Session) neverRead(disk string) bool {
+	return !slices.ContainsFunc(s.config.Disks, func(d config.Disk) bool { return d.ID == disk && d.State != config.DiskFailed })
 }
 
 // resolveOther sends a copy other than the one kept to the trash, as its disk holds it now, or removes its row when

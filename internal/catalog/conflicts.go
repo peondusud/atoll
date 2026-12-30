@@ -93,7 +93,7 @@ func DropCopy(ctx context.Context, db *sql.DB, fileID int64, disk string) error 
 func ResolveConflict(ctx context.Context, db *sql.DB, fileID int64, keep string, nowNS int64) error {
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {
 		var others int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM copies WHERE file_id = ? AND disk_id <> ?", fileID, keep).Scan(&others); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM copies WHERE file_id = ? AND disk_id <> ? AND disk_id NOT IN "+neverReadSQL, fileID, keep).Scan(&others); err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}
 		if others > 0 {
@@ -124,6 +124,9 @@ func ResolveConflict(ctx context.Context, db *sql.DB, fileID int64, keep string,
 		if _, err := tx.ExecContext(ctx, `UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END
 			WHERE file_id = ? AND disk_id = ?`, fileID, keep); err != nil {
 			return fmt.Errorf("copies: %w", err)
+		}
+		if err := staleWhereNeverRead(ctx, tx, fileID, ""); err != nil {
+			return err
 		}
 		// What was queued for it was planned from another version.
 		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE file_id = ? AND state = 'queued'", fileID); err != nil {

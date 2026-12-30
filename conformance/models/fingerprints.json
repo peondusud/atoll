@@ -68,12 +68,12 @@
     {
       "section": "14",
       "title": "## 14. Replication",
-      "sha256": "2f4b0c64c19e7226a7a4ffd84c7a0376c0f307786725475ac67e06e192bc1a82"
+      "sha256": "8033ab473908d2979904e88c5cdc690544efbd324bbcc7ccc96d1e7b8ed05072"
     },
     {
       "section": "14.1",
       "title": "### 14.1 Jobs and pending copies",
-      "sha256": "59c0c03cb1f39fceeb07bc5f7dcd05aac6b11626c57f27e5295695f852ad47ba"
+      "sha256": "f6fb82529b892c38ae3b5c900eaf0b676501a44226412df1323f6dbf3c31cfc2"
     },
     {
       "section": "14.2",
@@ -103,7 +103,7 @@
     {
       "section": "15.4",
       "title": "### 15.4 Modifications",
-      "sha256": "7b9ffbbd6fa40d57d1351872bc18d7d3c08d1f167385c422e88765258fe958e3"
+      "sha256": "16bf65029b25f0a4279a143429485520d9e6365160820f0855b7f901ba091229"
     },
     {
       "section": "15.5",
@@ -118,7 +118,7 @@
     {
       "section": "15.7",
       "title": "### 15.7 Conflicts and name collisions",
-      "sha256": "04a297e6e8f74431cca5bcae6bc520d0a1cfce184b1600ba57241392b86ebb7b"
+      "sha256": "5ab331ee375c96ad494251988901d93129041a9a7d58a20be0f5455f4237bbd5"
     },
     {
       "section": "15.8",
@@ -133,7 +133,7 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "f77466ebc13bcad28bec54f4c08eedcc05102f63b44bf6f5faff044df7b1fe95"
+      "sha256": "e4d916ab12d04adfa0add3f4f912cae954f4a5340adca2d12207dabde8cd1afb"
     },
     {
       "section": "15.13",
@@ -183,7 +183,7 @@
     {
       "section": "18",
       "title": "## 18. Disk lifecycle",
-      "sha256": "07cd1ccf5a6a75a354835db4a5aef0e0dcc69e59d637d7c3a6f981dc39275b33"
+      "sha256": "0d78b996616b7a23f351ffda96fd69da543daf0caeef531cf38116126967a8c9"
     },
     {
       "section": "19",
