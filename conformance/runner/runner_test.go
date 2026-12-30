@@ -390,6 +390,38 @@ func TestAlwaysChecked(t *testing.T) {
 	})
 }
 
+func TestTheRealClockIsTheMachines(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "seen")
+	bin := fakeBinary(t, `sed -n 's/.*"now": "\(.*\)",/\1/p' "$ATOLL_CONFORMANCE" >>`+file+`; date -u -r "$ATOLL_CONFORMANCE" +%Y-%m-%dT%H:%M:%S.%NZ >>`+file)
+	err := runFile(bin, scenarioFile(t, `{"format_version": 1, "spec": "x", "description": "x", "clock": "real",
+		"disks": [{"id": "t1", "uuid": "u", "fs": "ext4", "capacity": 1, "tree": []}],
+		"steps": [{"do": "atoll"}, {"do": "advance", "by": "2h"}, {"do": "atoll"}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(string(seen))
+	if len(lines) != 4 {
+		t.Fatalf("%q", seen)
+	}
+	for i, ahead := range []time.Duration{0, 2 * time.Hour} {
+		now, err := time.Parse(time.RFC3339Nano, lines[2*i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		written, err := time.Parse(time.RFC3339Nano, lines[2*i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now.Sub(written) != ahead {
+			t.Errorf("run %d: the clock is %s from the machine's, want %s", i, now.Sub(written), ahead)
+		}
+	}
+}
+
 // A crash point lasts for one run, and what a scenario says of a disk reaches the control file.
 func TestCrashAtAndDiskFields(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")

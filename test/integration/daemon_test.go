@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The daemon that runs for good copies at its start what the catalog holds below its level, then a file its watcher
@@ -66,6 +68,25 @@ func TestTheDaemonStartsAgainOnWhatChangedMeanwhile(t *testing.T) {
 	}
 	d.logIsJSONLines()
 	p.noHiddenFile()
+}
+
+func TestTheClockRunsFromWhenItsFileWasWritten(t *testing.T) {
+	p := newPool(t, map[string]string{"a": "x"})
+	text := strings.Replace(p.text, `settle = "0s"`, `settle = "3h"`, 1)
+	if text == p.text {
+		t.Fatal("no settle to change")
+	}
+	must(t, os.WriteFile(p.config, []byte(text), 0o644))
+	p.run(0, "daemon", "--until-idle")
+	if p.holds("t2", "a", "x") {
+		t.Fatal("copied an hour after it was written, before its settle")
+	}
+	written := time.Now().Add(-4 * time.Hour)
+	must(t, os.Chtimes(p.control, written, written))
+	p.run(0, "daemon", "--until-idle")
+	if !p.holds("t2", "a", "x") {
+		t.Error("the clock starts again when the binary does")
+	}
 }
 
 // The local API answers over its socket, mode 0660, what each command's --json gives, byte for byte, while the daemon

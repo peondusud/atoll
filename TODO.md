@@ -27,7 +27,6 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 
 ## Tests
 
-- **The running clock of a conformance build** starts at the control file's `now` when the binary starts (specs.md §29.4), so that it is behind the machine's by the time the binary took to start: 100 ms or so on a machine loaded past its processors. What `atoll mount` journals then reads as earlier than the change times of the files, and scenario `view-name-left-by-a-direct-move-then-saved` ended about once in 200 runs with one conflict more (2026-12-30). No delivered binary has that clock. To start it at the time the file was written, in the runner's contract and in the build.
 - **To watch**: `TestAPassEndsTheSameWhereverItFails` failed twice, its output lost both times: on 2026-12-05 in `an_attribute_set_through_the_view`, under `-race`, and on 2026-12-16 in a mutation run on a loaded machine, after 6,840 s (1,071 s the run before). Run alone since, beside the race run, it passes, and the machine's memory, full then, is the likely cause of the second. If it fails again, keep the whole output of the run.
 - **A folder renamed onto the old name another disk's folder leaves** (flaw 52) is told by a unit test and the TLA+ models alone: it takes a user who acts in the middle of a pass, which no step of a scenario does.
 
