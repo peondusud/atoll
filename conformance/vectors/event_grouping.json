@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "spec": "specs.md §15.1",
-  "description": "The watcher's events grouped per disk and logical path. A group gathers what its events said and who made them, each set in byte order, and the times of its first and last event. It is ripe once now - last >= debounce, last being the time of the last event at its path on any disk, but at the root, which is each disk's own; and ripe groups come out by disk identifier, then by path, in byte order. A group still waiting counts in waiting, and next_due_ns is the earliest time one of them will be ripe; it is left out when none waits.",
+  "description": "The watcher's events grouped per disk and logical path. A group gathers what its events said and who made them, each set in byte order, and the times of its first and last event. It is ripe once now - last >= debounce, last being the time of the last event at its path on any disk, but at the root, which is each disk's own; and ripe groups come out by disk identifier, then by path, in byte order. A group still waiting counts in waiting, and next_due_ns is the earliest time one of them will be ripe; it is left out when none waits. asked_again are the names a pass left to look at again, on any disk, and look_now those of them a pass that began once the events came, before any group is ripe, looks at: the others wait for their path to be quiet.",
   "cases": [
     {"debounce_ns": 30000000000, "events": [{"disk": "t1", "path": "Films/a.mkv", "kind": "created", "origin": "user", "at_ns": 1000}], "now_ns": 30000001000, "ripe": [{"disk": "t1", "path": "Films/a.mkv", "kinds": ["created"], "origins": ["user"], "first_ns": 1000, "last_ns": 1000}], "waiting": 0, "note": "ripe exactly at last + debounce"},
     {"debounce_ns": 30000000000, "events": [{"disk": "t1", "path": "Films/a.mkv", "kind": "created", "origin": "user", "at_ns": 1000}], "now_ns": 30000000999, "ripe": [], "waiting": 1, "next_due_ns": 30000001000, "note": "1 ns early: it waits"},
@@ -26,6 +26,8 @@
     {"debounce_ns": 30000000000, "events": [{"disk": "t1", "path": "a", "kind": "renamed", "origin": "user", "at_ns": 0}], "error": true, "note": "a kind outside the list: a rename is moved-from and moved-to"},
     {"debounce_ns": 30000000000, "events": [{"disk": "t1", "path": "a", "kind": "created", "origin": "mergerfs", "at_ns": 0}], "error": true, "note": "an origin outside the list"},
     {"debounce_ns": 30000000000, "events": [{"disk": "t1", "path": "a", "kind": "overflow", "origin": "unknown", "at_ns": 0}], "error": true, "note": "an overflow is at the root"},
-    {"debounce_ns": -1, "events": [], "error": true, "note": "a negative debounce"}
+    {"debounce_ns": -1, "events": [], "error": true, "note": "a negative debounce"},
+    {"debounce_ns": 30, "events": [{"disk": "t2", "path": "a", "kind": "attrib", "origin": "user", "at_ns": 100}, {"disk": "t2", "path": "b", "kind": "written", "origin": "atoll", "at_ns": 100}, {"disk": "t2", "path": "c", "kind": "written", "origin": "atoll", "at_ns": 100}, {"disk": "t1", "path": "c", "kind": "attrib", "origin": "unknown", "at_ns": 101}], "asked_again": ["a", "b", "c", "d"], "look_now": ["b", "d"], "now_ns": 120, "ripe": [], "waiting": 4, "next_due_ns": 130, "note": "a name a pass left to look at again waits while its path moves on any disk, but for what Atoll alone does there"},
+    {"debounce_ns": 30, "events": [{"disk": "t2", "path": "a/b", "kind": "written", "origin": "user", "at_ns": 100}], "asked_again": ["a", "a/b", "a/b/c"], "look_now": ["a", "a/b/c"], "now_ns": 120, "ripe": [], "waiting": 1, "next_due_ns": 130, "note": "a path above or below the one that moves waits for nothing"}
   ]
 }

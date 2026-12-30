@@ -43,6 +43,8 @@ func TestEventGroupingVectors(t *testing.T) {
 	type vector struct {
 		DebounceNS int64         `json:"debounce_ns"`
 		Events     []vectorEvent `json:"events"`
+		AskedAgain []string      `json:"asked_again"`
+		LookNow    []string      `json:"look_now"`
 		NowNS      int64         `json:"now_ns"`
 		Ripe       []vectorGroup `json:"ripe"`
 		Waiting    int           `json:"waiting"`
@@ -80,6 +82,9 @@ func TestEventGroupingVectors(t *testing.T) {
 			}
 			want = append(want, Group{Disk: r.Disk, Path: path, Folder: flag(t, i, r.Folder), Kinds: r.Kinds, Origins: r.Origins, FirstNS: r.FirstNS, LastNS: r.LastNS})
 		}
+		if quiet, moving := g.Quiet(namedAt(v.AskedAgain)); !slices.Equal(quiet, namedAt(v.LookNow)) || len(quiet)+len(moving) != len(v.AskedAgain) {
+			t.Errorf("case %d (%s): looks at %+v now, leaves %+v", i, v.Note, quiet, moving)
+		}
 		ripe, waiting, next, ok := g.Ripe(v.NowNS)
 		if !slices.EqualFunc(ripe, want, sameGroup) {
 			t.Errorf("case %d (%s): ripe %s, want %s", i, v.Note, groupsText(ripe), groupsText(want))
@@ -88,6 +93,14 @@ func TestEventGroupingVectors(t *testing.T) {
 			t.Errorf("case %d (%s): %d waiting (%d left), next %d (%v)", i, v.Note, waiting, g.Len(), next, ok)
 		}
 	}
+}
+
+func namedAt(paths []string) []Named {
+	var out []Named
+	for _, path := range paths {
+		out = append(out, Named{Path: path})
+	}
+	return out
 }
 
 func sameGroup(a, b Group) bool {

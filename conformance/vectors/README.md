@@ -801,6 +801,8 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 |---|---|---|
 | `debounce_ns` | integer | `deletes.debounce`, in nanoseconds |
 | `events` | array of objects | the events, in the order they came: `disk`, `path` or `path_b64` (logical, `""` for the root), `kind` (`created`, `written`, `attrib`, `deleted`, `moved-from`, `moved-to` or `overflow`), `folder` (`true` or left out), `origin` (`view`, `atoll`, `user` or `unknown`) and `at_ns` |
+| `asked_again` | array of strings | the logical paths a pass left to look at again (§15.13), left out when the case says nothing of them |
+| `look_now` | array of strings | those of them a pass that begins once the events came, before any group is ripe, looks at, in the order of `asked_again` |
 | `now_ns` | integer | the time the ripe groups are asked for |
 | `ripe` | array of objects | the groups ripe at `now_ns`, a path's on every disk at once but at the root, in their order: `disk`, `path` or `path_b64`, `folder` (`true` when one of its events names a folder, or left out), `kinds` and `origins` (each a set in byte order), `first_ns` and `last_ns` |
 | `waiting` | integer | how many groups are not ripe yet |

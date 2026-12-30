@@ -11,7 +11,9 @@
 # Then MERGERFS seeds, 1,000 by default, of the random test of what is done through mergerfs (throughmergerfs_test.go),
 # from the same first one, in as many parts; then as many of its twin, whose passes are killed, given errors or lose a
 # disk (TestThePassesFollowMergerfsThroughFaults), and as many again of that twin with the daemon's own passes, which
-# look at what the events name alone (TestThePassesFollowMergerfsAsTheDaemonRunsThem).
+# look at what the events name alone (TestThePassesFollowMergerfsAsTheDaemonRunsThem), of that one with other settings
+# (TestThePassesFollowMergerfsWhateverTheSettings) and of that one beside an SSD cache
+# (TestThePassesFollowDirectActsBesideACache).
 #
 # It also plays, in one part more, the seeds that once failed (test/ci/passes-seeds.txt), so that none comes back
 # unseen. A failure prints its seed and its trace; one seed alone plays again with
@@ -104,6 +106,10 @@ finish
 play faults TestThePassesFollowMergerfsThroughFaults ATOLL_MERGERFS "$mergerfs"
 finish
 play daemon TestThePassesFollowMergerfsAsTheDaemonRunsThem ATOLL_MERGERFS "$mergerfs"
+finish
+play settings TestThePassesFollowMergerfsWhateverTheSettings ATOLL_MERGERFS "$mergerfs"
+finish
+play cache TestThePassesFollowDirectActsBesideACache ATOLL_MERGERFS "$mergerfs"
 finish
 
 failed=$(grep -h -- '^    --- FAIL' "${logs[@]}" | sed -E 's#^ *--- FAIL: ([^ ]*).*#\1#' | LC_ALL=C sort | tr '\n' ' ')

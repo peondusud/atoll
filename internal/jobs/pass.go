@@ -189,6 +189,31 @@ func (s Scope) AddLeft(id string, names []watch.Named) {
 	s[id] = Looking{Names: s[id].Names, Left: true}
 }
 
+func (s Scope) AddAgain(again map[string][]watch.Named, g *watch.Grouping) {
+	for id, names := range again {
+		quiet, moving := g.Quiet(names)
+		switch {
+		case len(moving) == 0:
+			s.AddLeft(id, names)
+		case len(quiet) > 0:
+			s.Add(id, quiet)
+		}
+	}
+}
+
+func StillWaiting(found, again map[string][]watch.Named, g *watch.Grouping) map[string][]watch.Named {
+	out := maps.Clone(found)
+	for id, names := range again {
+		if _, moving := g.Quiet(names); len(moving) > 0 {
+			if out == nil {
+				out = map[string][]watch.Named{}
+			}
+			out[id] = append(slices.Clip(out[id]), moving...)
+		}
+	}
+	return out
+}
+
 // OnBattery says whether the UPS runs on battery now (specs.md §20). A pass asks it before each copy and each transfer
 // it would start, and balancing before each file it would move: on battery, none starts, and what runs finishes. Nil
 // reads no UPS.

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peondusud/atoll/internal/config"
 	"github.com/peondusud/atoll/internal/watch"
 )
 
@@ -32,17 +33,32 @@ func TestThePassesFollowMergerfsAsTheDaemonRunsThem(t *testing.T) {
 	playSeedsThroughMergerfs(t, true, true)
 }
 
+func TestThePassesFollowDirectActsBesideACache(t *testing.T) {
+	playSeeds(t, playersKind{faults: true, daemon: true, cache: true})
+}
+
+func TestThePassesFollowMergerfsWhateverTheSettings(t *testing.T) {
+	playSeeds(t, playersKind{faults: true, daemon: true, settings: true})
+}
+
+type playersKind struct{ faults, daemon, cache, settings bool }
+
 func playSeedsThroughMergerfs(t *testing.T, faults, daemon bool) {
+	t.Helper()
+	playSeeds(t, playersKind{faults: faults, daemon: daemon})
+}
+
+func playSeeds(t *testing.T, kind playersKind) {
 	t.Helper()
 	from, n := settleEnv("ATOLL_MERGERFS_SEED", 1), settleEnv("ATOLL_MERGERFS_SEEDS", 24)
 	for seed := from; seed < from+n; seed++ {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
-			m := playedThroughMergerfs(t, seed, false, faults, daemon)
+			m := playedThroughMergerfs(t, seed, false, kind)
 			if len(m.wrong) == 0 {
 				return
 			}
 			again := "passes, so its bench's clock alone may be at fault"
-			if slow := playedThroughMergerfs(t, seed, true, faults, daemon); len(slow.wrong) > 0 {
+			if slow := playedThroughMergerfs(t, seed, true, kind); len(slow.wrong) > 0 {
 				again = "fails too: " + strings.Join(slow.wrong, "; ")
 			}
 			t.Errorf("seed %d: %s\nplayed on the kernel's clock, it %s\n%s", seed, strings.Join(m.wrong, "; "), again, m.log.String())
@@ -50,10 +66,10 @@ func playSeedsThroughMergerfs(t *testing.T, faults, daemon bool) {
 	}
 }
 
-func playedThroughMergerfs(t *testing.T, seed int, kernel, faults, daemon bool) *throughMergerfs {
+func playedThroughMergerfs(t *testing.T, seed int, kernel bool, kind playersKind) *throughMergerfs {
 	t.Helper()
-	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: faults, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
-	if daemon {
+	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, left: map[string]string{}, changed: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
+	if kind.daemon {
 		m.loop = &daemonLoop{first: true, heard: map[string]watch.Heard{}, unheard: map[string]bool{}}
 	}
 	m.play(seed)
@@ -70,10 +86,15 @@ type throughMergerfs struct {
 	away     string
 	lost     string
 	replicas int
+	rules    string
 	kernel   bool
 	n        int
 	inPass   bool
 	faults   bool
+	cached   bool
+	varied   bool
+	inB      int
+	grace    int64
 	left     map[string]string
 	changed  map[string]bool
 	twin     map[string]bool
@@ -83,6 +104,10 @@ type throughMergerfs struct {
 }
 
 var mergerNames = []string{"A/g.mkv", "A/h.mkv", "B/g.mkv", "B/h.mkv", "F/k.mkv"}
+
+func (m *throughMergerfs) unreadBeside(name string) bool {
+	return m.b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE f.lpath = CAST(? AS BLOB) AND c.disk_id <> ? AND c.verified_ns IS NULL", name, cacheDisk) > 0
+}
 
 func (m *throughMergerfs) say(format string, args ...any) { fmt.Fprintf(&m.log, format+"\n", args...) }
 
@@ -94,6 +119,12 @@ func (m *throughMergerfs) reach() []string {
 		}
 	}
 	return out
+}
+
+const cacheDisk = "t3"
+
+func (m *throughMergerfs) data() []string {
+	return slices.DeleteFunc(m.reach(), func(id string) bool { return m.cached && id == cacheDisk })
 }
 
 func (m *throughMergerfs) path(id, name string) string {
@@ -279,6 +310,9 @@ func (m *throughMergerfs) act() bool {
 		delete(m.want, name)
 	case k < 8:
 		name, on := pickOne(m.r, mergerNames), pickOne(m.r, reach)
+		if m.cached && m.r.IntN(2) == 0 && slices.Contains(reach, cacheDisk) {
+			on = cacheDisk
+		}
 		if _, known := m.want[name]; !known && m.shown(name) {
 			return false
 		}
@@ -544,9 +578,7 @@ func (l *daemonLoop) scope() Scope {
 			scope.Add(id, h.Names)
 		}
 	}
-	for id, names := range l.again {
-		scope.AddLeft(id, names)
-	}
+	scope.AddAgain(l.again, l.grouping)
 	for _, id := range l.whole {
 		scope[id] = Whole
 	}
@@ -566,7 +598,7 @@ func (l *daemonLoop) pass() *Outcome {
 		l.due = sql.NullInt64{Int64: l.b.now + time.Minute.Nanoseconds(), Valid: true}
 		return &Outcome{}
 	}
-	l.first, l.again, l.whole, l.due = false, out.Again, slices.Concat(out.WaitDisks, out.Whole), out.NextDue
+	l.first, l.again, l.whole, l.due = false, StillWaiting(out.Again, l.again, l.grouping), slices.Concat(out.WaitDisks, out.Whole), out.NextDue
 	for i := range out.Disks {
 		switch line := &out.Disks[i]; {
 		case line.Spared, line.Partial:
@@ -642,6 +674,9 @@ func (m *throughMergerfs) pass() *Outcome {
 
 func (m *throughMergerfs) play(seed int) {
 	m.replicas = m.r.IntN(3)
+	if m.cached {
+		m.replicas = min(m.replicas, 1)
+	}
 	settle := "0s"
 	if m.loop != nil && m.r.IntN(2) == 0 {
 		if settle = "10m"; m.kernel {
@@ -652,7 +687,19 @@ func (m *throughMergerfs) play(seed int) {
 	if m.kernel {
 		rules += "[deletes]\ndebounce = \"1s\"\n"
 	}
+	m.grace = 24 * time.Hour.Nanoseconds()
+	if m.cached {
+		rules += fmt.Sprintf("[cache]\nenabled = true\nmin_age = %q\n[[rule]]\nlabel = \"rest\"\npath = \"Rest/**\"\ncache_min_age = \"100000h\"\n", pickOne(m.r, []string{"0s", "3s", "1h"}))
+	}
+	m.inB = m.replicas
+	if m.varied {
+		rules += m.vary()
+	}
 	m.b = newBenchWith(m.t, rules, settleDisks...)
+	if m.cached {
+		m.b.withACache(rules, cacheDisk)
+	}
+	m.rules = rules
 	m.b.kernelClock = m.kernel
 	if m.loop != nil {
 		m.loop.b = m.b
@@ -660,7 +707,10 @@ func (m *throughMergerfs) play(seed int) {
 		m.mustDo(err)
 		m.loop.grouping = grouping
 	}
-	m.say("seed %d, replicas %d, settle %s", seed, m.replicas, settle)
+	m.say("seed %d, replicas %d, %d in B, settle %s", seed, m.replicas, m.inB, settle)
+	if m.varied {
+		m.say("%s", strings.ReplaceAll(rules, "\n", " "))
+	}
 	for _, id := range settleDisks {
 		for i := range 8 {
 			m.b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
@@ -707,6 +757,9 @@ func (m *throughMergerfs) play(seed int) {
 			if m.loop != nil {
 				m.loop.unheard[m.away] = true
 			}
+		case m.away != "" && m.varied && m.r.IntN(2) == 0:
+			m.graceEnds()
+			m.rested()
 		case m.away != "":
 			m.back()
 			if m.loop != nil {
@@ -721,6 +774,28 @@ func (m *throughMergerfs) play(seed int) {
 	}
 	m.back()
 	m.judge()
+}
+
+func (m *throughMergerfs) vary() string {
+	m.inB = m.r.IntN(3)
+	grace := "1h"
+	if m.grace = time.Hour.Nanoseconds(); m.kernel {
+		m.grace, grace = 2*time.Second.Nanoseconds(), "2s"
+	}
+	return fmt.Sprintf("[trash]\nlink_guard = %v\n[health]\nmissing_grace = %q\n[[rule]]\nlabel = \"b\"\npath = \"B/**\"\nreplicas = %d\n", m.r.IntN(2) == 0, grace, m.inB)
+}
+
+func (m *throughMergerfs) replicasOf(name string) int {
+	if strings.HasPrefix(name, "B/") {
+		return m.inB
+	}
+	return m.replicas
+}
+
+func (m *throughMergerfs) graceEnds() {
+	m.say("the time a missing disk is given ends")
+	m.until(m.b.now + m.grace + time.Second.Nanoseconds()/5)
+	m.pass()
 }
 
 func (m *throughMergerfs) duringAPass() {
@@ -791,6 +866,7 @@ func (m *throughMergerfs) lose() {
 			m.unsure[name] = true
 		}
 	}
+	m.b.base += m.rules
 	m.b.neverReadAgain(how, lost)
 	if m.loop != nil {
 		m.loop.first = true
@@ -834,7 +910,7 @@ func (m *throughMergerfs) judge() {
 			blame("the rescan finds what the daemon missed: %+v %+v", whole.Decisions, whole.Operations)
 		}
 	}
-	reach := m.reach()
+	reach, data := m.reach(), m.data()
 	m.say("  states %s", m.b.text("SELECT COALESCE(group_concat(CAST(f.lpath AS TEXT) || ':' || f.state || ':' || COALESCE((SELECT group_concat(c.disk_id || '/' || c.state) FROM copies c WHERE c.file_id = f.id), 'none'), ' '), '') FROM files f WHERE CAST(f.lpath AS TEXT) NOT LIKE 'Rest/%'"))
 	for _, id := range reach {
 		m.say("  %s: %q", id, m.files(id))
@@ -851,15 +927,19 @@ func (m *throughMergerfs) judge() {
 		n := 0
 		for _, id := range reach {
 			if got, ok := m.holds(id, name); ok && got == m.want[name] {
-				n++
+				if slices.Contains(data, id) {
+					n++
+				} else if m.replicasOf(name) < len(data) && !m.unreadBeside(name) {
+					blame("%s is still on the cache", name)
+				}
 			} else if ok {
 				blame("%s holds %q at %s, not %q", id, got, name, m.want[name])
 			}
 		}
-		if should := min(m.replicas+1, len(reach)); n < should {
+		if should := min(m.replicasOf(name)+1, len(data)); n < should {
 			blame("%d copies of %s, want %d", n, name, should)
 		}
-		if state := m.b.text("SELECT COALESCE((SELECT state FROM files WHERE CAST(lpath AS TEXT) = '" + name + "'), 'none')"); state != "ok" && (m.replicas > 0 || state != "unprotected") && (m.replicas < len(reach) && !m.waitsForARead(name) || state != "degraded") {
+		if state := m.b.text("SELECT COALESCE((SELECT state FROM files WHERE CAST(lpath AS TEXT) = '" + name + "'), 'none')"); state != "ok" && (m.replicasOf(name) > 0 || state != "unprotected") && (m.replicasOf(name) < len(data) && !m.waitsForARead(name) || state != "degraded") {
 			blame("%s is %s", name, state)
 		}
 	}
@@ -871,8 +951,19 @@ func (m *throughMergerfs) judge() {
 		}
 	}
 	if len(m.unsure) == 0 && m.lost == "" {
-		if n := m.b.count("SELECT count(*) FROM files f WHERE f.state <> 'ok' AND (? > 0 OR f.state <> 'unprotected') AND (? OR f.state <> 'degraded') AND NOT (f.state = 'degraded' AND "+unread+")", m.replicas, m.replicas < len(reach)); n != 0 {
+		if n := m.b.count("SELECT count(*) FROM files f WHERE f.state <> 'ok' AND (f.replicas_target > 0 OR f.state <> 'unprotected') AND (f.replicas_target < ? OR f.state <> 'degraded') AND NOT (f.state = 'degraded' AND "+unread+")", len(data)); n != 0 {
 			blame("%d files are not right", n)
 		}
 	}
+}
+
+func (b *bench) withACache(rules, id string) {
+	b.t.Helper()
+	disk := fmt.Sprintf("mount = %q\nfs = \"ext4\"\n", b.dirs[id])
+	text := strings.Replace(strings.Replace(b.base, "[view]\n", "[view]\nengine = \"atoll\"\n", 1), disk, disk+"role = \"cache\"\n", 1)
+	c, err := config.Parse([]byte(text + rules))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.base, b.config = text, c
 }

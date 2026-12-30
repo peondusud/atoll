@@ -148,6 +148,17 @@ func (g *Grouping) Ripe(nowNS int64) (ripe []Group, waiting int, nextNS int64, o
 	return ripe, waiting, nextNS, ok
 }
 
+func (g *Grouping) Quiet(names []Named) (quiet, moving []Named) {
+	for _, n := range names {
+		if slices.ContainsFunc(g.paths[n.Path], func(grp *Group) bool { return !slices.Equal(grp.Origins, []string{OriginAtoll}) }) {
+			moving = append(moving, n)
+		} else {
+			quiet = append(quiet, n)
+		}
+	}
+	return quiet, moving
+}
+
 // Len counts the groups not ripe yet.
 func (g *Grouping) Len() int {
 	return g.n

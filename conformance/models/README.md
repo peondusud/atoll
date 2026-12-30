@@ -1755,6 +1755,26 @@ Specs.md §7 has a copy first seen after its file and never read set aside while
 
 A trial of a rule holds (`TestAVersionNothingReadIsKeptWhenAnotherOfItsSizeIsChanged`, not in the tree yet): for the decision of a change alone, where no copy holds the file, the one first seen first does, and those seen after it are set aside. The same rule for the choice of the original, the sources and the level holds too, but it would leave a new version with no replica while the disk of the older one is away. Two versions of one film of the very same size are rare. Open, the maintainer's to choose.
 
+### Flaw 280, 2026-12-30: a film copied over another while a disk wakes ends in conflict when the pass before asked to see it again, fixed
+
+Found by the random test through mergerfs with the daemon's own passes (seed 25504), and what the remedy of flaw 274 left: in every release until now, with a `settle` shorter than a disk takes to wake. A film was just renamed over another, and the pass that followed asked to look at its name again on t1. Its user then copies a film over it, as `cp -p` does: the write and the times reach t1 at once, the times t3 ten seconds later. The events at that name wait for both disks, but a pass that came for another file looked at the name t1 had left, found the copy changed, and called t3's behind, which had changed since its row by then. The next pass found an older version changed by hand: a `conflict`, both versions kept.
+
+A gap in the remedy of flaw 274, corrected without asking (`CONFIRM.md`): a name a pass left to see again waits while a group someone other than Atoll made still waits at its path, on any disk (`Grouping.Quiet`, `internal/watch/group.go`; `Scope.AddAgain`, `internal/jobs/pass.go`). What Atoll alone did there holds nothing, as its events bring no pass. On a disk where a copy that moved waits, the pass walks the whole disk while a name is held, as before flaw 278's rule: that copy is never taken for one that went. Two cases of `event_grouping.json` say which names wait, and `TestANameThePassLeftWaitsWhileItsPathMovesOnAnyDisk` the rest.
+
+`Attribution.tla`, the one model whose events ripen, looks at whole disks alone: no name is left to see again there, and it is confirmed unchanged, as are the others that cite §15.13.
+
+### Observation 61, 2026-12-30: with the SSD cache on, a better release of a film asks for a confirmation while the cache holds few files
+
+Found by a random player of direct acts beside a cache disk, and played through Atoll's own view, in every release since the cache. The mass-modification guard counts, on each disk, the files modified from a copy on that disk against the copies that disk holds (specs.md §15.6): with the default 5 %, a disk of fewer than 20 copies asks at the first one. A cache disk holds few by design, as its files leave it each night. So each film a program replaces through the view, whose new version lands on the cache, waits for `atoll guard confirm --kind modifications`, its replicas those of the version before, until the cache holds 20 files. Nothing is lost, and the view presents the new version. Through mergerfs the cache is not used.
+
+A trial of a rule holds: on a cache disk, the guard counts against the copies of every disk of the pool, as what the cache holds is on its way to them. One film, or two, replaced beside 60 others ask nothing, and 12 ask. Open, the maintainer's to choose.
+
+### Observation 62, 2026-12-30: a film renamed directly on a data disk stays on the SSD cache until a scrub reads it there
+
+Found by the random player of direct acts beside a cache disk (seeds 1412, 1856 and 4237), in every release since the cache. A film is resident on the cache, with a copy on a data disk, which its user renames there too. Atoll follows the name, and that copy, whose change time moved, is no longer verified. Once its residency is over, the film leaves the cache only when its copies on the data disks are verified; the pass reads the copy on the cache first (flaw 172), not the one on the data disk, and nothing else reads that one before the scrub of its disk. The film stays on the cache until then, taking its room. Nothing is lost, and the view presents it.
+
+A trial of a rule holds: the pass that reads the copy on the cache reads those on the data disks too, once, when they alone hold the film back. The three sequences then empty the cache. It costs a read of the film on a hard disk, inside the window. `TestOnlyACacheCopyIsReadBeforeItGoes` pins the contrary, so it is a choice, not a gap. Open, the maintainer's to choose.
+
 ### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
 
 Found by the random test of the passes, on the next pull request alone. A film is renamed through the view over another, then saved there on t2, and the save replicated; t2 is taken out for good. The replicas went to the trash. The test's clock runs ahead of the kernel's, which dates the copies: a replica made after the save read as changed before it, so as what the save had sent to the trash. On the kernel's clock, the same acts end right, in every variant played.
