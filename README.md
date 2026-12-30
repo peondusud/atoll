@@ -113,7 +113,7 @@ make release-snapshot   # a release as a tag makes one, into dist/, with only Do
 GitHub Actions runs:
 
 - **on each push to `main`, and on each pull request once it is ready for review**, never a draft: the checks of `test/ci/run.sh`, the unit tests on arm64 too (`.github/workflows/ci.yml`);
-- **each night**, on `beta`: the fuzz targets, the solver's properties and the random test of the passes, with new seeds (`fuzz.yml`), and the mutation tests of the pure core (`mutation.yml`);
+- **each night**, on `beta`: the fuzz targets, the solver's properties and the random test of the passes, with new seeds, and the memory a pass holds on 200,000 files a disk (`fuzz.yml`), and the mutation tests of the pure core (`mutation.yml`);
 - **each week**, on `beta`: the mutation tests of the packages that act on the disks, each against its gate (`mutation-weekly.yml`); the TLA+ instances the CI leaves out (`models-weekly.yml`); the media servers (`mediaservers.yml`); and the OpenTelemetry collectors (`collectors.yml`).
 
 ## Releasing

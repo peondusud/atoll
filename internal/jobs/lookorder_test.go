@@ -153,3 +153,73 @@ func TestAFilmSavedWhereAWaitingRenameLeftIsAFilmOfItsOwn(t *testing.T) {
 	b.inNoConflict()
 	b.wantOnEach(b.ids(), map[string]string{from: saved, to: "film " + from})
 }
+
+func TestAFilmSavedThenRenamedWhereAWaitingRenameLeftIsAFilmOfItsOwn(t *testing.T) {
+	const from, to, last = "h.mkv", "g.mkv", "x.mkv"
+	for _, tc := range []struct {
+		name, saved, then, there string
+		waits                    bool
+	}{
+		{"to a free name", "another film, saved since", last, "another film, saved since", false},
+		{"to a free name, of the same size", "other film", last, "other film", false},
+		{"to a name another film has", "another film, saved since", "k.mkv", "film k.mkv", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := benchOnTheKernelsClock(t, "propagate", 1, map[string][]string{from: {"t1", "t2"}, to: {"t1", "t2"}, "k.mkv": {"t1", "t2"}})
+			b.gone[b.dirs["t2"]] = true
+			pastTick()
+			b.rename("t1", from, to)
+			b.passesLater(3)
+			b.write("t3", from, tc.saved)
+			b.passesLater(2)
+			pastTick()
+			b.rename("t3", from, tc.then)
+			out := b.passesLater(2)
+			if at := b.count("SELECT count(*) FROM files WHERE lpath = CAST(? AS BLOB)", last); (at == 1) != !tc.waits {
+				t.Errorf("%d files at %s while the disk is away, after %+v", at, last, out.Decisions)
+			}
+			delete(b.gone, b.dirs["t2"])
+			b.passesLater(5)
+			if got := b.readMedia("t1", to); got != "film "+from {
+				t.Errorf("t1 holds %q at %s", got, to)
+			}
+			if got := b.readMedia("t3", tc.then); got != tc.saved {
+				t.Errorf("t3 holds %q at %s", got, tc.then)
+			}
+			if got := b.readMedia("t1", tc.then); got != tc.there {
+				t.Errorf("t1 holds %q at %s", got, tc.then)
+			}
+			if !tc.waits {
+				b.inNoConflict()
+			}
+		})
+	}
+}
+
+func TestAConflictWithANewFilmEndsOnceTheFilmLeavesWhateverAnOldVersionOfItHolds(t *testing.T) {
+	const from, to, changed, saved = "g.mkv", "h.mkv", "the film changed", "another film, saved since"
+	b := benchOnTheKernelsClock(t, "propagate", 1, map[string][]string{from: {"t1", "t2"}, "k.mkv": {"t1", "t2"}})
+	b.gone[b.dirs["t2"]], b.gone[b.dirs["t3"]] = true, true
+	pastTick()
+	b.write("t1", from, changed)
+	b.passesLater(2)
+	delete(b.gone, b.dirs["t3"])
+	b.rename("t1", from, to)
+	b.write("t3", from, saved)
+	b.passScoped(Scope{"t1": lookingAt(from, to), "t3": Whole}, false)
+	if state := b.text("SELECT state FROM files WHERE lpath = CAST('" + from + "' AS BLOB)"); state != "conflict" {
+		t.Fatalf("%s is %s, want a conflict to end", from, state)
+	}
+	b.passesLater(2)
+	b.inNoConflict()
+	delete(b.gone, b.dirs["t2"])
+	b.passesLater(4)
+	b.inNoConflict()
+	for name, text := range map[string]string{from: saved, to: changed} {
+		for id, want := range map[string]string{"t1": text, "t2": "absent", "t3": text} {
+			if got := b.readMedia(id, name); got != want {
+				t.Errorf("%s holds %q at %s, not %q", id, got, name, want)
+			}
+		}
+	}
+}

@@ -66,7 +66,7 @@ type Report struct {
 	// a row of its own by a look once that is (specs.md §15.12, The next pass, at once).
 	NoRow  []string
 	NewAt  []string
-	Beside []CopySeen
+	Beside []int64
 	// Seen holds the verdict about each copy that is not as its row says, by file id, and FolderMoves
 	// the folders renamed: what a pass decides on (specs.md §15.12).
 	Seen        []CopySeen
@@ -512,9 +512,7 @@ func LookAtDisk(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machi
 		for _, a := range written.Again {
 			r.Seen = append(r.Seen, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
 		}
-		for _, a := range written.Beside {
-			r.Beside = append(r.Beside, CopySeen{FileID: a.FileID, Verdict: solver.VerdictReplaced, CtimeNS: a.CtimeNS, Nlink: a.Nlink, Regular: true})
-		}
+		r.Beside = written.Beside
 	}
 	r.Walked = true
 	return r, nil

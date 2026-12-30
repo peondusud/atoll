@@ -16,6 +16,13 @@ func TestASettleRemembersLittleOfEachFile(t *testing.T) {
 	}
 }
 
+func TestAWalkRemembersAWordOfACopyBesideItsFile(t *testing.T) {
+	var r Report
+	if size := unsafe.Sizeof(r.Beside[0]); size > 8 {
+		t.Errorf("%d bytes for each copy found at the path of a file, every one of a disk on a first pass, for 8 at most", size)
+	}
+}
+
 // A plan remembers a file's update only when its row changed, and allocates nothing for one that did not: every file
 // of every pass goes through it, and an update of 112 bytes for each was 22 MB at 200,000 files, of a pass with
 // nothing to do (specs.md §26).

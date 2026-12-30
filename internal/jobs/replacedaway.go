@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -10,32 +11,65 @@ import (
 	"github.com/peondusud/atoll/internal/watch"
 )
 
+type besideFiles struct {
+	disk  string
+	files []int64
+}
+
 type besideCopy struct {
 	disk string
 	seen watch.CopySeen
 }
 
-func (p *pass) replacedWhileAway(ctx context.Context) error {
-	for _, b := range p.beside {
-		f, err := catalog.FileByID(ctx, p.db, b.seen.FileID)
-		if err != nil {
-			return fmt.Errorf("catalog: %w", err)
-		}
-		if f == nil {
-			continue
-		}
-		if err := p.goneSinceWalked(ctx, f, &b); err != nil {
-			return err
-		}
-		if !p.leftToDisksAway(f, &b) {
-			continue
-		}
-		if err := catalog.TakeAsReplacement(ctx, p.db, p.now, f.ID, b.disk); err != nil {
-			return fmt.Errorf("catalog: %w", err)
-		}
-		p.seen[b.disk] = append(p.seen[b.disk], b.seen)
-		watch.SortSeen(p.seen[b.disk])
+func (p *pass) replacedWhileAway(ctx context.Context) (err error) {
+	if len(p.beside) == 0 {
+		return nil
 	}
+	finder, err := catalog.NewFileFinder(ctx, p.db)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	defer func() {
+		if closeErr := finder.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("catalog: %w", closeErr))
+		}
+	}()
+	for _, of := range p.beside {
+		for _, id := range of.files {
+			if err := p.landedBeside(ctx, finder, of.disk, id); err != nil {
+				return err
+			}
+		}
+	}
+	p.beside = nil
+	return nil
+}
+
+func (p *pass) landedBeside(ctx context.Context, finder *catalog.FileFinder, disk string, id int64) error {
+	f, err := finder.ByID(ctx, id)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if f == nil {
+		return nil
+	}
+	at := slices.IndexFunc(f.Copies, func(c catalog.CopyRow) bool { return c.Disk == disk })
+	if at < 0 {
+		return nil
+	}
+	c := &f.Copies[at]
+	b := besideCopy{disk: disk, seen: watch.CopySeen{FileID: id, Verdict: solver.VerdictReplaced, CtimeNS: c.CtimeNS.Int64, Nlink: c.Nlink.Int64, Regular: true}}
+	if err := p.goneSinceWalked(ctx, f, &b); err != nil {
+		return err
+	}
+	if !p.leftToDisksAway(f, &b) {
+		return nil
+	}
+	if err := catalog.TakeAsReplacement(ctx, p.db, p.now, id, disk); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	p.seen[disk] = append(p.seen[disk], b.seen)
+	watch.SortSeen(p.seen[disk])
 	return nil
 }
 

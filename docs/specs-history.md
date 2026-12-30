@@ -193,6 +193,8 @@
 113. 2026-12-30, flaw 272 of `conformance/models/README.md`: before, only a copy with `verified_ns` kept them, which a rename takes from it, so that a film renamed once, then replaced by one of the same size while its user's copy was away, waited in one copy for that disk.
 114. 2026-12-30, flaw 273 of `conformance/models/README.md`: before, that copy kept the time Atoll made it, later than its user's own, so that a film renamed while its user's disk was away, then deleted while the other disk was, came back with that one.
 115. 2026-12-30, flaw 276 of `conformance/models/README.md`: before, the file left at the later look that found it moved, so that a new film saved at its old name just after the rename, found first, on another disk, followed the old one to its new name, in `conflict` with it. Telling the two acts apart by the change time a rename gives a file was tried and let go: that clock is not the pass's, and a film deleted came back.
+116. 2026-12-30, flaw 281 of `conformance/models/README.md`: before, the new film, renamed in turn, gave the first one a name to go to, or followed it to its own, in `conflict` with it, and nothing was left where its user put it.
+117. 2026-12-30, flaw 282 of `conformance/models/README.md`: before, the size of a version the catalog knew as an older one, on a disk away, kept a file in `conflict` for good once the new film saved at its old name had left it, and that version at its name on that disk.
 
 ## §21.2 Phase 2a: Atoll's own view on Linux (FUSE)
 

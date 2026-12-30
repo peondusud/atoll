@@ -862,7 +862,7 @@ func (m *throughMergerfs) lose() {
 	m.back()
 	m.lost = lost
 	for name, text := range m.want {
-		if !m.alive(text, m.reach()) {
+		if !m.alive(text, m.reach()) || m.replicasOf(name) == 0 && !m.heldAt(name) {
 			m.unsure[name] = true
 		}
 	}
@@ -871,6 +871,13 @@ func (m *throughMergerfs) lose() {
 	if m.loop != nil {
 		m.loop.first = true
 	}
+}
+
+func (m *throughMergerfs) heldAt(name string) bool {
+	return slices.ContainsFunc(m.reach(), func(id string) bool {
+		got, ok := m.holds(id, name)
+		return ok && got == m.want[name]
+	})
 }
 
 const unread = "EXISTS(SELECT 1 FROM copies c WHERE c.file_id = f.id AND c.created_by = 'user' AND c.verified_ns IS NULL AND c.first_seen_ns > f.first_seen_ns)"
