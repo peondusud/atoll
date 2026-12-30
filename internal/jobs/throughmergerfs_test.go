@@ -517,6 +517,11 @@ func (m *throughMergerfs) moveFolder(from, to string) bool {
 	for name, now := range moved {
 		m.doubt(name, now)
 	}
+	for _, name := range slices.Collect(maps.Keys(m.unsure)) {
+		if rest, below := strings.CutPrefix(name, from+"/"); below {
+			m.unsure[to+"/"+rest] = true
+		}
+	}
 	for _, id := range on {
 		m.mustDo(os.Rename(m.path(id, from), m.path(id, to)))
 		m.hearFolder(id, watch.KindMovedFrom, from)
