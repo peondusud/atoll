@@ -1787,6 +1787,25 @@ Gaps in the rules of §15.12 and §17.2, corrected without asking (`CONFIRM.md`)
 
 The models that cite §15.12, §17 and §17.2 are confirmed unchanged: in each, two files of a disk have two inodes, a link of the guard is no copy, and `ViewMove.tla` leaves hard links out by name.
 
+### Flaw 284, 2026-12-30: an edit that a renamed folder and a deletion leave in one copy, fixed
+
+Found by the random test of the passes (seed 1775607), through Atoll's own view alone, on `main` too; the edit was never lost. A film is on t2 and t3. Its copy on t2 is edited directly, its folder is renamed through the view, then the film is removed through the view, which takes t3's copy, the one presented. A pass decides the deletion, and takes t2's copy to the name its folder went to before the trash job runs (`placeLeaving`, `internal/jobs/pass.go`). It then forgot what its walk had seen of that copy, an edit, whose row held no change time any more. The job finds the copy changed and leaves it, which is right, but where t3 is `failed` or taken out before the next pass, which would have read the two again, nothing was left to decide on the disks a pass looks at: the edit stayed in one copy until the next whole pass, every six hours, instead of the next one, at once.
+
+A gap in flaw 120's remedy, "next pass at once", corrected without asking (`CONFIRM.md`): such a copy is noted as one whose change its row does not hold (`ownUnread`), as those of flaw 207 are. `TestAnEditIsTakenInOnceItsCopyFollowsAFolderOfTheView` plays it. No scenario can: the disk has to be lost between two passes, and `daemon --until-idle` makes the second itself, which takes the edit in, with or without the remedy.
+
+The models that cite §15.12 are confirmed unchanged: `ViewNames.tla`, the one with a folder's rename of the view, has each pass walk every disk, and asks no pass for the next.
+
+### Flaw 285, 2026-12-30: a film saved, renamed over another, then renamed again while a pass runs, fixed
+
+Found by the random test of the passes (seed 1784302), through Atoll's own view alone, on `main` too; no version was lost. `B/h` is saved through the view on t2, then renamed over `F/g`, whose copies are on t1 and t3, so that t2 holds one for the first time. While the pass that takes this in runs, the view renames it again, to `F/h`. Two ends were wrong, by the moment of that rename.
+
+- **Before the pass wrote what it read on t2.** The walk had read the save at `F/g`, but the journal then said that the view had renamed it away: the copy was taken for a second version of `F/g`, in `conflict`, and the film ended so at `F/h`, with the version it replaced beside it on t3. The rule of flaw 178, for a file its user writes at a name the view has left, asked nothing of the inode. Now a copy whose inode is the one the view's replacement put there is that save, whatever took it away since (`writeCopies`, `internal/catalog/scan.go`).
+- **After it.** The save had its row, as the file made again, with no inode: a rename of the view is its file's by the inode its row holds (flaw 159), so that the pass took the last rename for another file's, and undid it: the film was back at `F/g`. Now the inode the view moved names the copy made again that a pass first saw between two of its operations, at the name the first left it at (`madeAgainAs`, `internal/jobs/viewops.go`; `CopyMadeAgainAt`, `internal/catalog/viewops.go`).
+
+Gaps in the rules of §15.10 and §21.2, corrected without asking (`CONFIRM.md`). `TestASaveBroughtToAFilmsNameThenRenamedDuringAPassKeepsItsLastName` plays that rename at every third call the pass makes on t2, and fails with either half of the remedy taken out. No scenario can: none acts while a pass runs.
+
+The models that cite §15.10 and §21.2 are confirmed unchanged: in each, a pass's walk of a disk and what it records of it are one step, in which no act of the view falls, and a copy made again there keeps its inode.
+
 ### Observation 61, 2026-12-30: with the SSD cache on, a better release of a film asks for a confirmation while the cache holds few files
 
 Found by a random player of direct acts beside a cache disk, and played through Atoll's own view, in every release since the cache. The mass-modification guard counts, on each disk, the files modified from a copy on that disk against the copies that disk holds (specs.md §15.6): with the default 5 %, a disk of fewer than 20 copies asks at the first one. A cache disk holds few by design, as its files leave it each night. So each film a program replaces through the view, whose new version lands on the cache, waits for `atoll guard confirm --kind modifications`, its replicas those of the version before, until the cache holds 20 files. Nothing is lost, and the view presents the new version. Through mergerfs the cache is not used.

@@ -1766,6 +1766,9 @@ func (p *pass) placeLeaving(ctx context.Context) error {
 			}
 		}
 		p.placed[broughtKey{f.ID, q.Disk}] = row
+		if !row.FollowCtime.Valid {
+			p.ownUnread[q.Disk] = append(p.ownUnread[q.Disk], watch.Named{Path: s.Target})
+		}
 		p.seen[q.Disk] = slices.DeleteFunc(p.seen[q.Disk], func(o watch.CopySeen) bool { return o.FileID == q.FileID })
 	}
 	return nil

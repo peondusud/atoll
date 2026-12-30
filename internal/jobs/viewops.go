@@ -1843,8 +1843,38 @@ func keyFilesOf(ctx context.Context, db *sql.DB, open []catalog.ViewOp, madeSinc
 				files[k] = 0
 			}
 		}
+		if _, ok := files[k]; ok {
+			continue
+		}
+		id, err := madeAgainAs(ctx, db, open, v)
+		if err != nil {
+			return nil, err
+		}
+		if id != 0 {
+			files[k] = id
+		}
 	}
 	return files, nil
+}
+
+func madeAgainAs(ctx context.Context, db *sql.DB, open []catalog.ViewOp, first *catalog.ViewOp) (int64, error) {
+	var trail []*catalog.ViewOp
+	for i := range open {
+		if v := &open[i]; !v.Folder && v.State == catalog.OpDone && v.Disk == first.Disk && v.FileKey == first.FileKey &&
+			(v.Kind == catalog.ViewRename || v.Kind == catalog.ViewReplace) {
+			trail = append(trail, v)
+		}
+	}
+	for i := 0; i+1 < len(trail); i++ {
+		id, err := catalog.CopyMadeAgainAt(ctx, db, first.Disk, trail[i].Path2, trail[len(trail)-1].Path2, trail[i].AtNS, trail[i+1].AtNS)
+		if err != nil {
+			return 0, fmt.Errorf("catalog: %w", err)
+		}
+		if id != 0 {
+			return id, nil
+		}
+	}
+	return 0, nil
 }
 
 func (p *pass) movedThere(v *catalog.ViewOp, f *catalog.FileRow, c *catalog.CopyRow) bool {

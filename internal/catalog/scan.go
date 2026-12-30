@@ -350,8 +350,8 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 	find, err := tx.PrepareContext(ctx, `SELECT f.id, f.size, f.state NOT IN ('conflict', 'corrupt'), f.state NOT IN ('conflict', 'corrupt') AND (EXISTS(SELECT 1 FROM jobs j
 		WHERE j.file_id = f.id AND j.kind = 'trash' AND j.reason = 'deleted' AND j.state IN ('queued', 'running'))
 		OR EXISTS(SELECT 1 FROM view_ops c WHERE c.lpath2 = f.lpath AND c.kind = 'replace' AND c.disk_id = ?1 AND c.state = 'done' AND c.taken_ns IS NULL
-			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)) AND NOT EXISTS (SELECT 1 FROM view_ops m WHERE m.id > c.id
-				AND m.disk_id = c.disk_id AND m.file_key = c.file_key AND m.lpath = c.lpath2 AND m.kind IN ('rename', 'replace') AND m.state = 'done' AND NOT m.folder))
+			AND (c.presented_id IS NULL OR c.presented_id IN (0, f.id)) AND (c.file_key = ?3 OR NOT EXISTS (SELECT 1 FROM view_ops m WHERE m.id > c.id
+				AND m.disk_id = c.disk_id AND m.file_key = c.file_key AND m.lpath = c.lpath2 AND m.kind IN ('rename', 'replace') AND m.state = 'done' AND NOT m.folder)))
 		OR EXISTS(SELECT 1 FROM view_ops u JOIN view_ops c ON c.id > u.id
 			AND (c.kind IN ('create', 'move') AND c.lpath = u.lpath OR c.kind IN ('rename', 'replace', 'link') AND c.lpath2 = u.lpath)
 		WHERE u.lpath = f.lpath AND u.kind = 'unlink' AND u.state = 'done' AND u.taken_ns IS NULL
@@ -432,7 +432,7 @@ func writeCopies(ctx context.Context, tx *sql.Tx, disk string, nowNS int64, look
 		c := &copies[i]
 		var id, size int64
 		var settled, leaving, made bool
-		err := find.QueryRowContext(ctx, disk, []byte(c.Path)).Scan(&id, &size, &settled, &leaving)
+		err := find.QueryRowContext(ctx, disk, []byte(c.Path), c.FileKey).Scan(&id, &size, &settled, &leaving)
 		switch {
 		case err == nil:
 			var running bool
