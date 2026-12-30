@@ -30,8 +30,9 @@ A mention elsewhere of `DONE.md` with a title or a date names an entry of that t
 | `v0.1.1` | 2026-12-13, on `f0a8740` | flaws 18 to 78 fixed, the holes of a copy kept, the catalog's age and the clock watched |
 | `v0.1.2` | 2026-12-29, on `a3b34cba` | flaws 79 to 230 and 233 fixed, most of them in orders of acts through Atoll's own view |
 | `v0.1.3` | 2026-12-29, on `b863b98a` | flaws 231, 232 and 234 to 253 fixed; through mergerfs, a film copied over another with its dates is a modification |
+| `v0.1.4` | 2026-12-30, on `40138907` | flaws 254 to 293 fixed; through mergerfs, films deleted, renamed or replaced while a disk is away or wakes; an older version never counts for a good copy once its disk is back in the pool |
 
-`conformance/frozen/` pins what each shipped of the contracts. Pull requests #1 to #52 are merged, #52 on 2026-12-29.
+`conformance/frozen/` pins what each shipped of the contracts. Pull requests #1 to #60 are merged, #60 on 2026-12-30.
 
 ## What is built
 
@@ -75,7 +76,7 @@ Each on 200,000 files a disk, in qemu without KVM, held to the 200 MB (190.7 MiB
 
 ## Flaws
 
-A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 230 are fixed on `main`, and flaw 233 on `beta`.
+A flaw is a case where the program, or the rule it follows, does what it must not. Each is recorded, put to the maintainer, then fixed with the remedy they chose, a failing test first; `conformance/models/README.md` holds its account. Flaws 1 to 294 are fixed on `main`, and flaw 295 on `beta`.
 
 | Flaws | When, 2026 | Found by, and about |
 |---|---|---|
@@ -96,6 +97,9 @@ A flaw is a case where the program, or the rule it follows, does what it must no
 | 233 | 28 December | a save copied to a disk lost within the 30 seconds after, which went to the trash of the other disks as deleted |
 | 234 | 28 December | a save renamed onto another film in a folder just renamed, its disk unplugged before a pass, which stayed in one copy, or hid both films |
 | 235 | 29 December | a film deleted through the view, its disk unplugged before a pass, which came back with that disk, or ended in conflict with a file saved at its name |
+| 236 to 270 | 29 and 30 December | sequences played one by one through the view, a disk lost right after; and, through mergerfs, films renamed, replaced or deleted while a disk is away |
+| 271 to 294 | 30 December | the random tests through mergerfs, with faults, the daemon's own passes, other settings, an SSD cache, copies that rot and commands: disks slow to wake, writes that keep the dates, disks back in the pool |
+| 295 | 30 December | the same, with a disk that leaves: a film just renamed that took the content of another saved at its old name |
 
 ## Decisions in force
 

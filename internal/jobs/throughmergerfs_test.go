@@ -41,7 +41,7 @@ func TestThePassesFollowMergerfsWhateverTheSettings(t *testing.T) {
 	playSeeds(t, playersKind{faults: true, daemon: true, settings: true})
 }
 
-type playersKind struct{ faults, daemon, cache, settings, rots, commands bool }
+type playersKind struct{ faults, daemon, cache, settings, rots, commands, drains bool }
 
 func playSeedsThroughMergerfs(t *testing.T, faults, daemon bool) {
 	t.Helper()
@@ -68,7 +68,10 @@ func playSeeds(t *testing.T, kind playersKind) {
 
 func playedThroughMergerfs(t *testing.T, seed int, kernel bool, kind playersKind) *throughMergerfs {
 	t.Helper()
-	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, rots: kind.rots, commands: kind.commands, left: map[string]string{}, changed: map[string]bool{}, touched: map[string]bool{}, twin: map[string]bool{}} //nolint:gosec // scenarios, not secrets
+	m := &throughMergerfs{t: t, r: rand.New(rand.NewPCG(uint64(seed), 7)), want: map[string]string{}, unsure: map[string]bool{}, kernel: kernel, faults: kind.faults, cached: kind.cache, varied: kind.settings, rots: kind.rots, commands: kind.commands, left: map[string]string{}, changed: map[string]bool{}, touched: map[string]bool{}, twin: map[string]bool{}, drains: kind.drains, disks: settleDisks} //nolint:gosec // scenarios, not secrets
+	if kind.drains {
+		m.disks = append(slices.Clone(settleDisks), "t4")
+	}
 	if kind.daemon {
 		m.loop = &daemonLoop{first: true, heard: map[string]watch.Heard{}, unheard: map[string]bool{}}
 	}
@@ -96,6 +99,10 @@ type throughMergerfs struct {
 	varied   bool
 	rots     bool
 	commands bool
+	drains   bool
+	disks    []string
+	draining string
+	spare    config.Disk
 	asked    []GuardLine
 	inB      int
 	grace    int64
@@ -118,7 +125,7 @@ func (m *throughMergerfs) say(format string, args ...any) { fmt.Fprintf(&m.log, 
 
 func (m *throughMergerfs) reach() []string {
 	var out []string
-	for _, id := range settleDisks {
+	for _, id := range m.disks {
 		if id != m.away && id != m.lost {
 			out = append(out, id)
 		}
@@ -129,7 +136,7 @@ func (m *throughMergerfs) reach() []string {
 const cacheDisk = "t3"
 
 func (m *throughMergerfs) data() []string {
-	return slices.DeleteFunc(m.reach(), func(id string) bool { return m.cached && id == cacheDisk })
+	return slices.DeleteFunc(m.reach(), func(id string) bool { return m.cached && id == cacheDisk || id == m.draining })
 }
 
 func (m *throughMergerfs) path(id, name string) string {
@@ -280,7 +287,7 @@ func pickOne[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
 func (m *throughMergerfs) act() bool {
 	m.asleep = ""
 	if m.loop != nil && m.r.IntN(4) == 0 {
-		m.asleep = pickOne(m.r, settleDisks)
+		m.asleep = pickOne(m.r, m.disks)
 		m.say("%s takes ten seconds to wake", m.asleep)
 	}
 	reach := m.reach()
@@ -318,7 +325,11 @@ func (m *throughMergerfs) act() bool {
 		}
 		delete(m.want, name)
 	case k < 8:
-		name, on := pickOne(m.r, mergerNames), pickOne(m.r, reach)
+		open := slices.DeleteFunc(m.reach(), func(id string) bool { return id == m.draining })
+		if len(open) == 0 {
+			return false
+		}
+		name, on := pickOne(m.r, mergerNames), pickOne(m.r, open)
 		if m.cached && m.r.IntN(2) == 0 && slices.Contains(reach, cacheDisk) {
 			on = cacheDisk
 		}
@@ -728,7 +739,8 @@ func (m *throughMergerfs) play(seed int) {
 	if m.rots {
 		rules += m.rotRules()
 	}
-	m.b = newBenchWith(m.t, rules, settleDisks...)
+	m.b = newBenchWith(m.t, rules, m.fitted()...)
+	m.asItStands()
 	if m.cached {
 		m.b.withACache(rules, cacheDisk)
 	}
@@ -744,7 +756,7 @@ func (m *throughMergerfs) play(seed int) {
 	if m.varied {
 		m.say("%s", strings.ReplaceAll(rules, "\n", " "))
 	}
-	for _, id := range settleDisks {
+	for _, id := range m.disks {
 		for i := range 8 {
 			m.b.write(id, fmt.Sprintf("Rest/%d.mkv", i), fmt.Sprintf("rest %d", i))
 		}
@@ -754,7 +766,7 @@ func (m *throughMergerfs) play(seed int) {
 			continue
 		}
 		m.want[name] = "film " + name
-		on := pickOne(m.r, settleDisks)
+		on := pickOne(m.r, m.disks)
 		m.say("%s on %s", name, on)
 		m.b.write(on, name, m.want[name])
 	}
@@ -791,6 +803,11 @@ func (m *throughMergerfs) play(seed int) {
 				pastTick()
 			}
 		}
+		if m.drains && m.r.IntN(2) == 0 {
+			m.leave()
+			m.rested()
+			pastTick()
+		}
 		if m.faults && m.r.IntN(4) == 0 {
 			m.faultyPass()
 			m.rested()
@@ -810,7 +827,7 @@ func (m *throughMergerfs) play(seed int) {
 			m.duringAPass()
 			m.rested()
 		case k < 19 && m.away == "" && m.lost == "":
-			m.away = pickOne(m.r, settleDisks)
+			m.away = pickOne(m.r, m.disks)
 			m.say("%s away", m.away)
 			m.b.gone = map[string]bool{m.b.dirs[m.away]: true}
 			if m.loop != nil {
@@ -898,7 +915,7 @@ func (m *throughMergerfs) rested() {
 			m.act()
 		}
 		m.untilIdle(time.Hour)
-		if m.commands && len(m.asked) > 0 {
+		if (m.commands || m.drains) && len(m.asked) > 0 {
 			m.answerGuards()
 			m.untilIdle(time.Hour)
 		}
@@ -924,9 +941,12 @@ func (m *throughMergerfs) back() {
 }
 
 func (m *throughMergerfs) lose() {
+	if m.lost != "" {
+		return
+	}
 	lost := m.away
 	if lost == "" {
-		lost = pickOne(m.r, settleDisks)
+		lost = pickOne(m.r, m.disks)
 	}
 	how := pickOne(m.r, []string{"failed", "retired"})
 	m.say("%s %s for good", lost, how)
@@ -937,18 +957,19 @@ func (m *throughMergerfs) lose() {
 			m.unsure[name] = true
 		}
 	}
-	m.b.base += m.rules
-	m.whole = m.b.config
-	m.b.neverReadAgain(how, lost)
+	m.takenOut(how, lost)
 	if m.loop != nil {
 		m.loop.first = true
 	}
 }
 
 func (m *throughMergerfs) listAgain() {
+	if m.lost == "" {
+		return
+	}
 	m.say("%s listed again", m.lost)
 	for name := range m.files(m.lost) {
-		if m.b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = ? AND CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT) = ?", m.lost, name) == 0 {
+		if m.b.count("SELECT count(*) FROM copies c JOIN files f ON f.id = c.file_id WHERE c.disk_id = ? AND CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT) = ? AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = f.id AND o.disk_id <> c.disk_id)", m.lost, name) == 0 {
 			for _, folder := range []string{"A", "B", "C", "D", "F"} {
 				m.unsure[folder+"/"+path.Base(name)] = true
 			}
@@ -956,6 +977,7 @@ func (m *throughMergerfs) listAgain() {
 	}
 	m.b.listedAgain(m.whole)
 	m.lost = ""
+	m.asItStands()
 	if m.loop != nil {
 		m.loop.first = true
 	}
@@ -1027,7 +1049,7 @@ func (m *throughMergerfs) judge() {
 			if got, ok := m.holds(id, name); ok && got == m.want[name] {
 				if slices.Contains(data, id) {
 					n++
-				} else if m.replicasOf(name) < len(data) && !m.unreadBeside(name) {
+				} else if id != m.draining && m.replicasOf(name) < len(data) && !m.unreadBeside(name) {
 					blame("%s is still on the cache", name)
 				}
 			} else if ok {
@@ -1054,6 +1076,7 @@ func (m *throughMergerfs) judge() {
 		}
 	}
 	m.lostCopies(blame)
+	m.leavesAtLast(blame)
 }
 
 func (m *throughMergerfs) lostCopies(blame func(format string, args ...any)) {

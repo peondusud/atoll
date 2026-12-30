@@ -14,8 +14,9 @@
 # look at what the events name alone (TestThePassesFollowMergerfsAsTheDaemonRunsThem), of that one with other settings
 # (TestThePassesFollowMergerfsWhateverTheSettings), of that one beside an SSD cache
 # (TestThePassesFollowDirectActsBesideACache), of that one with copies that rot, scrubs and repairs
-# (TestThePassesAndTheScrubsKeepEveryFilmWhateverRots) and of that one with commands run between two acts
-# (TestThePassesAndTheCommandsKeepEveryFilm).
+# (TestThePassesAndTheScrubsKeepEveryFilmWhateverRots), of that one with commands run between two acts
+# (TestThePassesAndTheCommandsKeepEveryFilm) and of that one with a disk drained, then taken out
+# (TestThePassesAndADiskThatLeavesKeepEveryFilm).
 #
 # It also plays, in one part more, the seeds that once failed (test/ci/passes-seeds.txt), so that none comes back
 # unseen. A failure prints its seed and its trace; one seed alone plays again with
@@ -117,13 +118,15 @@ play rot TestThePassesAndTheScrubsKeepEveryFilmWhateverRots ATOLL_MERGERFS "$mer
 finish
 play commands TestThePassesAndTheCommandsKeepEveryFilm ATOLL_MERGERFS "$mergerfs"
 finish
+play leaves TestThePassesAndADiskThatLeavesKeepEveryFilm ATOLL_MERGERFS "$mergerfs"
+finish
 
 failed=$(grep -h -- '^    --- FAIL' "${logs[@]}" | sed -E 's#^ *--- FAIL: ([^ ]*).*#\1#' | LC_ALL=C sort | tr '\n' ' ')
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 	{
 		echo "### The random tests of the passes"
 		echo
-		echo "Seeds $first to $((first + seeds - 1)), in $parts parts, and the seeds that once failed (test/ci/passes-seeds.txt); through mergerfs, with each of its seven players, seeds $first to $((first + mergerfs - 1))."
+		echo "Seeds $first to $((first + seeds - 1)), in $parts parts, and the seeds that once failed (test/ci/passes-seeds.txt); through mergerfs, with each of its eight players, seeds $first to $((first + mergerfs - 1))."
 		if [ -n "$failed" ]; then
 			echo
 			echo "Failing seeds: $failed"

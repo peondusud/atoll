@@ -72,7 +72,7 @@ func (m *throughMergerfs) rot() {
 }
 
 func (m *throughMergerfs) rotten(name string) bool {
-	return m.knownCorrupt(name) || m.rots && slices.ContainsFunc(settleDisks, func(id string) bool {
+	return m.knownCorrupt(name) || m.rots && slices.ContainsFunc(m.disks, func(id string) bool {
 		got, ok := m.holds(id, name)
 		return id != m.lost && ok && strings.HasPrefix(got, rotMark)
 	})

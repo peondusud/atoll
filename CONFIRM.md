@@ -57,10 +57,10 @@ Every choice marked "to confirm" in an entry of `DONE.md` below the entry "The m
 
 ## Part 1: questions and limits that are his
 
-Nothing waits here.
+- **Observation 69**: on a data disk that holds fewer than 20 copies, as one just added, each film replaced there asks for `atoll guard confirm`, its replicas those of the version before until then (`conformance/models/README.md`). To choose: count against the copies of the whole pool for such a disk, as for the SSD cache since observation 61 (recommended), or leave it as it is, written.
 
 ## Part 2: choices made alone, to confirm
 
 The lines go on from 491: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`; and 236, 238 and 239, confirmed that day too, which `git show 84406b9c:CONFIRM.md` gives; 262 to 265 and 267 to 323, which `git show dc89c2cc:CONFIRM.md` gives; 324 to 344, which `git show aec023d3:CONFIRM.md` gives; 345 to 348, which `git show 19c74318:CONFIRM.md` gives; and 349 to 351, which `git show c888463f:CONFIRM.md` gives.
 
-Nothing waits here.
+- **491.** **[data]** Flaw 295, in `v0.1.4` alone, through mergerfs. You rename a film, then save another at its old name within the ten minutes of `settle`; if a pass came in between for a third film, Atoll could take the new film for a new version of the renamed one: its copies went to the trash, for 30 days, the new film's content in their place. A look at a few names alone now concludes nothing of a copy that moved from what stands at its old name: the next pass walks that disk whole, and finds it. The cost is that walk, in this case alone.
