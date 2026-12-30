@@ -764,6 +764,7 @@ func (m *throughMergerfs) play(seed int) {
 			m.back()
 			if m.loop != nil {
 				m.pass()
+				m.untilIdle(0)
 			}
 			m.rested()
 		}
