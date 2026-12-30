@@ -43,8 +43,8 @@ func (n *namedLook) isDeleted(path string) bool {
 
 // lookNamed looks at the names a pass was given on one disk, and those of the inodes found there that the catalog
 // holds elsewhere on it, and compares them with the rows at or below those names alone (specs.md §15.13). A file found
-// at a name with no row, whose inode a row elsewhere holds, may have come from there: that name is looked at too, so
-// that a rename whose old name no event gave is read as one, and not as a new file.
+// at a name with no row, or whose row holds another, whose inode a row elsewhere holds, may have come from there: that
+// name is looked at too, so that a rename whose old name no event gave is read as one, and not as a new file.
 func lookNamed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machine, d *config.Disk, r *Report, look *Look, now int64, reads *xattrReader) (*catalog.Walk, error) {
 	root, err := m.OpenRoot(d.Mount, d.Root)
 	if err != nil {
@@ -113,30 +113,30 @@ func lookNamed(ctx context.Context, db *sql.DB, c *config.Config, m disks.Machin
 	return found, nil
 }
 
-// pullNames gives the names the catalog holds elsewhere on the disk for what a look found at names with no row: the
-// inode of a file, or of a folder, found where no row of it is. Each is looked at as the events' names are.
+// pullNames gives the names the catalog holds elsewhere on the disk for what a look found at names with no row, or
+// whose row holds another: the inode of a file, or of a folder, found where no row of it is. Each is looked at as the events' names are.
 func pullNames(ctx context.Context, db *sql.DB, disk string, w *Walked, given []Named) ([]Named, error) {
 	paths := make([]string, 0, len(given))
 	for i := range given {
 		paths = append(paths, given[i].Path)
 	}
-	rowAt := map[string]bool{}
-	err := catalog.EachKnownCopyAt(ctx, db, disk, paths, func(k *catalog.KnownCopy) { rowAt[k.Path] = true })
+	rowAt := map[string]string{}
+	err := catalog.EachKnownCopyAt(ctx, db, disk, paths, func(k *catalog.KnownCopy) { rowAt[k.Path] = k.FileKey.String })
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	folderAt := map[string]bool{}
-	if err := catalog.EachFolderRowAt(ctx, db, disk, paths, func(e *catalog.EntryIdentity) { folderAt[e.Path] = true }); err != nil {
+	folderAt := map[string]string{}
+	if err := catalog.EachFolderRowAt(ctx, db, disk, paths, func(e *catalog.EntryIdentity) { folderAt[e.Path] = e.FileKey.String }); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	var fileKeys, folderKeys []string
 	for i := range w.Files {
-		if !rowAt[w.Files[i].Path] {
+		if rowAt[w.Files[i].Path] != w.Files[i].FileKey {
 			fileKeys = append(fileKeys, w.Files[i].FileKey)
 		}
 	}
 	for i := range w.Entries {
-		if e := &w.Entries[i]; e.Kind == solver.EntryDir && e.FileKey != nil && !folderAt[e.Path] && atOrBelow(pathSet(paths), e.Path) {
+		if e := &w.Entries[i]; e.Kind == solver.EntryDir && e.FileKey != nil && folderAt[e.Path] != *e.FileKey && atOrBelow(pathSet(paths), e.Path) {
 			folderKeys = append(folderKeys, *e.FileKey)
 		}
 	}

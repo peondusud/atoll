@@ -79,7 +79,6 @@ type throughMergerfs struct {
 	twin     map[string]bool
 	loop     *daemonLoop
 	asleep   string
-	justBack bool
 	wrong    []string
 }
 
@@ -524,7 +523,7 @@ type daemonLoop struct {
 func (l *daemonLoop) next() (at int64, ok bool) {
 	ripe, _, at, ok := l.grouping.Ripe(l.b.now)
 	watch.AddHeard(l.heard, watch.HeardNames(ripe, watch.MaxNames), watch.MaxNames)
-	if len(l.heard) > 0 {
+	if l.first || len(l.heard) > 0 {
 		return l.b.now, true
 	}
 	if l.due.Valid && (!ok || l.due.Int64 < at) {
@@ -546,7 +545,7 @@ func (l *daemonLoop) scope() Scope {
 		}
 	}
 	for id, names := range l.again {
-		scope.Add(id, names)
+		scope.AddLeft(id, names)
 	}
 	for _, id := range l.whole {
 		scope[id] = Whole
@@ -603,7 +602,7 @@ func (m *throughMergerfs) untilIdle(within time.Duration) {
 	end := m.b.now + within.Nanoseconds()
 	for range 40 {
 		at, ok := m.loop.next()
-		if !m.loop.first && (!ok || at > end) {
+		if !ok || at > end {
 			return
 		}
 		m.until(at)
@@ -710,6 +709,9 @@ func (m *throughMergerfs) play(seed int) {
 			}
 		case m.away != "":
 			m.back()
+			if m.loop != nil {
+				m.pass()
+			}
 			m.rested()
 		}
 		pastTick()
@@ -748,12 +750,11 @@ func (m *throughMergerfs) duringAPass() {
 func (m *throughMergerfs) rested() {
 	defer func() { m.left, m.changed = map[string]string{}, map[string]bool{} }()
 	if m.loop != nil {
-		if at, ok := m.loop.next(); ok && !m.justBack && m.r.IntN(3) == 0 {
+		if at, ok := m.loop.next(); ok && m.r.IntN(3) == 0 {
 			m.until(min(at, m.b.now+m.seconds(1+m.r.Int64N(25))))
 			pastTick()
 			m.act()
 		}
-		m.justBack = false
 		m.untilIdle(time.Hour)
 		if m.r.IntN(3) == 0 {
 			m.night()
@@ -769,7 +770,9 @@ func (m *throughMergerfs) rested() {
 func (m *throughMergerfs) back() {
 	if m.away != "" {
 		m.say("%s back", m.away)
-		m.justBack = true
+		if m.loop != nil {
+			m.loop.first = true
+		}
 	}
 	m.away, m.b.gone = "", map[string]bool{}
 }

@@ -1699,6 +1699,34 @@ A gap in §15.1, whose events are grouped "per logical path" for longer than a d
 
 `Attribution.tla`, the one model whose events ripen, lets each disk's ripen in any order: one right after the other is both at once, so it holds more than the daemon does now, and its comment alone changes. The others that cite §15.1 cite the identity of a file.
 
+### Flaw 275, 2026-12-30: a folder removed, then another renamed to its name, leaves a film in conflict when the daemon hears of a film first, fixed
+
+Found by the random test through mergerfs with the daemon's own passes (specs.md §27), seed 4308, and in every release until now. The folder A is removed and B renamed to A, each holding a film of the same name. The daemon hears of `A/g.mkv`, deleted, before it hears of the folders, and its pass looks at that name alone: it finds there the film that was `B/g.mkv`. A look limited to names goes to the old name of what it finds where no row is (§15.13), but here a row was, the removed film's: that film read as changed on every disk, and ended in `conflict`, every version kept, though the old film was only removed.
+
+A gap in that rule, corrected without asking (`CONFIRM.md`): the old name is looked at too where the row holds another file, or another folder (`pullNames`, `internal/watch/named.go`). `TestARenameOverAFilmIsOneThoughOnlyTheNewNameIsLookedAt` plays it.
+
+### Flaw 276, 2026-12-30: a new film saved at the name another just left follows it to its new name, fixed
+
+Found by the same test, seed 4592, and in every release until now. A film `g` is renamed `h`, and a new film saved as `g` right after, on a disk that held no copy of the first. §15.12 makes the new one a file of its own, as "a new release imported at the old name of a file moved to a recycling bin must not follow the old one there": it is one when a look first saw it after the file left. But the file left, for the catalog, when a look found it moved. Where the new film was found first, it was taken for a copy that was there before the rename, and followed it: Atoll renamed it `h`, in `conflict` with the film already there, and nothing was at `g` any more. So it went when the daemon heard of the new film's disk first, as when it lands in a folder just made there; and, with any pass, when both acts came while it walked the disks, the first disk read before the rename and the second after the save. Nothing was lost by Atoll, but one who then replaced `h` replaced both.
+
+A gap in that rule, corrected without asking (`CONFIRM.md`): where a look finds a copy with no row at the path of a file, the pass looks at once at the names of the file's other copies, as flaw 271 had it do with a disk away. One no longer there went before the new one was found: its clock starts then, so that the new one, first seen no earlier, is a file of its own once the rename is decided, whichever disk tells first. One still there says that the new copy came before any rename, and it follows, as before. `TestAFilmSavedWhereARenameLeftIsAFilmOfItsOwnWhicheverIsFoundFirst` and `TestACopyPutThereBeforeARenameFollowsItThoughFoundSinceTheLastWalk` play both.
+
+A first form had the change time that a rename gives a file say when it left. It passed those tests, and others turned it down, seeds 8693 and 11282 of the random test among them: a film renamed while a disk was unplugged, found at its old name once that disk was back, counted as saved since, and came back under that name. A change time is on the kernel's clock, a look on the pass's, which a test, or a machine whose clock was set, tells apart.
+
+### Flaw 277, 2026-12-30: a film replaced while a disk is unplugged stays in conflict when the daemon hears of the new one first, fixed
+
+Found by the same test, seed 4350: flaw 271 again, in every release until now. A film is on t1 and t2, and t2 is unplugged. An application saves it anew through mergerfs, on t3, and mergerfs removes the copy of t1. When the pass that finds the new film looks at t3 alone, the events of t1 not ripe yet, it could not say that the copy of t1 was gone, and called the film a `conflict`, which nothing took back once t1 had told.
+
+A gap in the remedy of observation 58, as flaw 271 was, corrected without asking (`CONFIRM.md`): the second look goes to the disks the pass spared too, or looked at other names of (`goneSinceWalked`, `internal/jobs/replacedaway.go`; specs.md §15.10). It may wake such a disk, for a film found anew at the path of another alone. `TestAFilmReplacedWithADiskAwayIsAModificationThoughOnlyTheNewCopyIsLookedAt` plays it, and the conflict that stays where the copy of t1 is still there.
+
+### Flaw 278, 2026-12-30: a film saved at the old name of one whose rename waits for an unplugged disk replaces it, fixed
+
+Found by the same test, seed 9474, and in every release until now. Films `g` and `h` are on three disks, and t1 is unplugged. Through mergerfs, `h` is renamed over `g`: the old `g` still sits on t1, so that the rename waits for that disk. A new film is then saved as `h`, on t3. The row of t3 says that its copy of `h` moved, not where to, which only a look at the whole disk finds again; but a pass given names for a disk took them for those its last look had left, and looked at `h` alone, where it found the new film. Atoll read it as the renamed film changed there. Once t1 was back, it replaced the film at `g` by the new one on t1 and t2, the film renamed kept in their trash and at `g` on t3, in `conflict`, and nothing was left at `h`.
+
+A gap in that rule (§15.13), corrected without asking (`CONFIRM.md`): the names the last look left to see again are told apart from those the watcher heard since (`Looking.Left`, `internal/jobs/pass.go`), and without the first, a disk that holds a copy that moved is walked whole, as it already was when nothing was heard there. `TestAFilmSavedWhereAWaitingRenameLeftIsAFilmOfItsOwn` plays it.
+
+The models are confirmed unchanged for the four. `Attribution.tla`, the one that spares disks, has one file at one path, on two disks, neither renamed nor away with a third to tell. `Replication.tla` takes the second look of flaw 271 at every disk online, and spares none. `Rename.tla`, `Folders.tla`, `Nested.tla`, `TrashRenamed.tla` and `ViewNames.tla`, which have a user's rename, walk each disk whole and hold no time a copy was first seen: the code's tests alone say these four.
+
 ### Observation 59, 2026-12-30: a film given a second name by a hard link while a disk is away, or changed since, may be in conflict or keep a name it lost
 
 Found by the random test through mergerfs with faults (specs.md §27), about one sequence in 500, each a hard link among other acts. mergerfs makes the link on each disk that holds the film, so that the new name has a copy on each that no read of Atoll verified: its rows have no hash until a scrub or `atoll scan --full` reads them (§15.10), though the same bytes, under the first name, were read. Nothing is lost, and every version is kept:
@@ -1718,6 +1746,14 @@ A rule was tried: a new name whose inode is, on its disk, that of a copy a read 
 Found by the random test through mergerfs with faults, seed 2213, and in every release. The folder B is renamed D; before a pass has followed that, an application makes B again on a disk that held nothing of it, and saves a film there. Specs.md §15.12 has every disk with something below the old name follow a folder's rename, as nothing says in what order two disks acted: the new B is renamed D, and the film ends at a name nobody gave it. Nothing is lost. On a disk that held the folder, and so renamed it, the film stays where it was put, as one saved through Atoll's own view does on any (flaw 121).
 
 The folders say it, most of the time: one born after the last change of the folder renamed was made since. A trial of that rule, with the test's sequences and three orders on each disk, ends right in all. Open, the maintainer's to choose.
+
+### Flaw 279, 2026-12-30: a version nothing has read goes to the trash when another of its very size, saved while its disk was away, is changed
+
+Found by the random test through mergerfs with the daemon's passes, seed 20029, and in every release. With no replica asked for, or before `settle` ends, a film is saved anew on t1, another disk than the one that held it, whose copy goes. t1 is unplugged. An application, which no longer sees the film, saves another version at its name on t2, of the very size of the one on t1, then changes it. Atoll reads the change as one of the file's only version, and the version on t1, which nothing read, goes to the trash of t1 once that disk is back, as one overwritten, with no conflict: it stays there for `trash.retention`, 30 days by default.
+
+Specs.md §7 has a copy first seen after its file and never read set aside while a copy that is not one holds the file, and a change of one set aside decides no modification. Here the disk that held the film first has lost it, so that every copy left is one first seen after the file: none holds it, none is set aside, as `conformance/vectors/aside.json` says. With the same film first seen on t1, the same acts end in `conflict`, both versions kept.
+
+A trial of a rule holds (`TestAVersionNothingReadIsKeptWhenAnotherOfItsSizeIsChanged`, not in the tree yet): for the decision of a change alone, where no copy holds the file, the one first seen first does, and those seen after it are set aside. The same rule for the choice of the original, the sources and the level holds too, but it would leave a new version with no replica while the disk of the older one is away. Two versions of one film of the very same size are rare. Open, the maintainer's to choose.
 
 ### Seed 1620774, 2026-12-29: a copy taken for what the view sent to the trash, by the test's own clock, corrected
 

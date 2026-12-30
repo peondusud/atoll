@@ -165,9 +165,10 @@ type Outcome struct {
 type Scope map[string]Looking
 
 // Looking is how a pass looks at a disk: with Names, at those names alone and what they hold, as the watcher gave them;
-// with none, it walks the whole disk.
+// with none, it walks the whole disk. Left says that those the last look left to see again are among them.
 type Looking struct {
 	Names []watch.Named
+	Left  bool
 }
 
 // Whole walks a whole disk.
@@ -180,7 +181,12 @@ func (s Scope) Add(id string, names []watch.Named) {
 	}
 	// Never nil: no name is a look at nothing, not a walk of the whole disk.
 	merged := make([]watch.Named, 0, len(s[id].Names)+len(names))
-	s[id] = Looking{Names: append(append(merged, s[id].Names...), names...)}
+	s[id] = Looking{Names: append(append(merged, s[id].Names...), names...), Left: s[id].Left}
+}
+
+func (s Scope) AddLeft(id string, names []watch.Named) {
+	s.Add(id, names)
+	s[id] = Looking{Names: s[id].Names, Left: true}
 }
 
 // OnBattery says whether the UPS runs on battery now (specs.md §20). A pass asks it before each copy and each transfer
@@ -795,7 +801,7 @@ func (p *pass) toWalk(ctx context.Context, planned []catalog.Op) (Scope, error) 
 			names = append(names, watch.Named{Path: clocked[i].Path})
 			whole = whole || (clocked[i].Kind != string(solver.VerdictGone) && clocked[i].Kind != string(solver.VerdictOwn))
 		}
-		if given, ok := p.scope[id]; whole && (!ok || given.Names == nil) {
+		if whole && !p.scope[id].Left {
 			walk[id] = Whole
 			continue
 		}

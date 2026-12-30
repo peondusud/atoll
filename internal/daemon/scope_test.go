@@ -31,6 +31,9 @@ func TestTheScopeOfAPassForEvents(t *testing.T) {
 	if got := scope["t3"].Names; !slices.Equal(got, []watch.Named{{Path: "c"}}) {
 		t.Errorf("t3 %+v", got)
 	}
+	if !scope["t1"].Left || !scope["t3"].Left || scope["t2"].Left {
+		t.Errorf("the names the last pass left, on t1 and t3: %+v", scope)
+	}
 	if _, ok := scope["t4"]; ok {
 		t.Errorf("t4, heard of nothing, is in the scope: %+v", scope["t4"])
 	}

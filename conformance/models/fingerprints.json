@@ -128,17 +128,17 @@
     {
       "section": "15.10",
       "title": "### 15.10 `atoll scan`",
-      "sha256": "dacdc3b7a22e5ad04bde5b9438ebf9253f7f559a09789fe6af15d4e40506f0e5"
+      "sha256": "8487f6af13013dd3a10e9f94fd662cc38f517fdbd049a3b6d694c24f4c468832"
     },
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "f9fed04b73b9b5f28241c8d30214ecbcc574369603dc2dfacd5f28dc4add38fa"
+      "sha256": "291a3a859a7f4e2b6fc8fdc78c7af3ab4cb1cd39b3ad96e171c717e588a817d1"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "4e395c116636fe06b5bd880cddae4a091dbaa5ea6e9833d6b7a1a3f4e2bc9f88"
+      "sha256": "806638f516dc9c3f70def360cb224d796822a086013eb760af92c13b7e292d54"
     },
     {
       "section": "16",

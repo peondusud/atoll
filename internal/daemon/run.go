@@ -930,7 +930,7 @@ func (l *loop) scope(because []string) jobs.Scope {
 		}
 	}
 	for id, names := range l.again {
-		scope.Add(id, names)
+		scope.AddLeft(id, names)
 	}
 	for _, id := range l.waitDisks {
 		scope[id] = jobs.Whole
