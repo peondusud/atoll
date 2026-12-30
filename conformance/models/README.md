@@ -1700,7 +1700,9 @@ Found by the random test through mergerfs with faults (specs.md §27), about one
 - A film renamed onto another's name while a disk that holds it is unplugged, so that its rename waits for that disk, then linked: the link hides from the walk that its inode moved, and the film comes back at its old name once the disk returns, beside the new one.
 - A link made at the old name of a film whose rename waits for a disk: that new film's second copy, found a pass after the first, is set aside until a read verifies it (§15.10), so that it shows `degraded` with its two copies there.
 
-Links made with every disk there, and left alone since, always end right. Open: a written limit, or a new name of an inode the catalog knows on that disk that takes the hash of the first, the maintainer's to choose.
+Links made with every disk there, and left alone since, always end right.
+
+A rule was tried: a new name whose inode is, on its disk, that of a copy a read verified, with the change time of that read, takes that film's hash, with no read of its own. Of 1,800 sequences whose linked names were judged as any other (seeds 40000 to 41799), 20 ended wrong without it and 5 with it: one is flaw 273, which has no link, and the four others are a film changed and linked between two passes, in `conflict`, every version kept. Open: that rule, or a written limit, the maintainer's to choose.
 
 ### Observation 60, 2026-12-30: a new film saved in a folder made again where another was just renamed goes with that one
 
