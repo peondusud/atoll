@@ -300,10 +300,13 @@ func TestASaveIsForTheFilmItsFirstNameLedTo(t *testing.T) {
 	b.write("t2", "x.mkv", "film x")
 	b.scan(true)
 	b.exec("UPDATE copies SET old_lpath = CAST('late.mkv' AS BLOB) WHERE disk_id = 't1'")
+	b.exec(`INSERT INTO view_ops(id, kind, disk_id, lpath, folder, state, at_ns, taken_ns) VALUES
+		(1, 'create', 't1', CAST('y.save' AS BLOB), 0, 'done', 1, 2), (2, 'create', 't1', CAST('undone.save' AS BLOB), 0, 'undone', 1, 2),
+		(3, 'create', 't2', CAST('other.save' AS BLOB), 0, 'done', 1, 2), (9, 'create', 't1', CAST('later.save' AS BLOB), 0, 'done', 1, 2)`)
 	op := func(from string) catalog.ViewOp {
 		return catalog.ViewOp{ID: 5, Kind: catalog.ViewReplace, Path: from, Path2: "y.mkv", State: catalog.OpDone, Disk: "t1", FileKey: "999999", Presented: sql.NullInt64{Int64: 7, Valid: true}}
 	}
-	for from, want := range map[string]int64{"y.save": 7, "x.mkv": 0, "late.mkv": 0} {
+	for from, want := range map[string]int64{"y.save": 7, "x.mkv": 0, "late.mkv": 0, "deleted.mkv": noFile, "undone.save": noFile, "other.save": noFile, "later.save": noFile} {
 		saved, err := savedKeysOf(t.Context(), b.db, []catalog.ViewOp{op(from)}, nil, func(string) bool { return false })
 		if err != nil {
 			t.Fatal(err)

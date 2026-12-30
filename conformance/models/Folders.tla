@@ -387,15 +387,19 @@ RenameRows(d, op) ==
 
 (* FinishFolderRename's rows (catalog.folderRows): each copy of that disk behind below the old name with no clock
    running, and in a reprise also one whose clock says moved, and one at its own file's path below it with another copy
-   at its own path elsewhere, which a rename back left so (§17.2), takes the new name below the new folder. *)
+   at its own path elsewhere, which a rename back left so (§17.2), takes the new name below the new folder; and so does
+   one at its own file's path with no clock running while another copy of its file is found moved from there, which
+   the file is to follow: where Atoll put this one is no name of its user's (flaw 269, 2026-12-30). *)
 FolderRows(d, F, G, reprise) ==
     [f \in FileIds |-> [e \in Disks |->
         LET r == cc[f][e]
             behind == r.old # None /\ r.old[1] = F /\ (r.gk = "none" \/ (reprise /\ r.gk = "moved"))
             own == reprise /\ r.old = None /\ cf[f].path[1] = F /\ r.gk \in {"none", "moved"}
                    /\ \E x \in Disks \ {e} : Ok2(f, x) /\ cc[f][x].old = None
+            left == r.old = None /\ cf[f].path[1] = F /\ r.gk = "none"
+                    /\ \E x \in Disks \ {e} : Ok2(f, x) /\ cc[f][x].old = None /\ cc[f][x].gk = "moved"
             next == <<G, Place(f, e)[2]>>
-        IN IF e = d /\ Ok2(f, e) /\ cf[f].on /\ (behind \/ own)
+        IN IF e = d /\ Ok2(f, e) /\ cf[f].on /\ (behind \/ own \/ left)
            THEN [r EXCEPT !.old = IF next = cf[f].path THEN None ELSE next, !.gk = "none"]
            ELSE r]]
 
@@ -569,12 +573,16 @@ WalkEnd ==
     /\ LET d == pc.d IN
        IF Up(d) /\ mgen[d] = pc.mg /\ InSess(d)
        THEN /\ WalkCommit(d, pc.fs, pc.ds)
+            \* a job whose old name holds another folder than its entry recorded is not that one's to carry: it goes,
+            \* its copies following one by one (catalog.dropJobsOfOthers; flaw 270, 2026-12-30)
+            /\ fj' = [fj EXCEPT ![d] = {j \in @ : ~(ce[d][j[1]].obj # 0 /\ ce'[d][j[1]].obj # 0
+                                                     /\ ce'[d][j[1]].obj # ce[d][j[1]].obj)}]
             /\ ghost' = Flag(ghost, "inv4", ~pc.real)
             /\ UNCHANGED <<sess, cdisk>>
        ELSE /\ Lose(d)
-            /\ UNCHANGED <<cf, cc, ce, moves, ghost>>
+            /\ UNCHANGED <<cf, cc, ce, fj, moves, ghost>>
     /\ pc' = [ph |-> "walk", d |-> NextIn(pc.d, Session)]
-    /\ UNCHANGED <<disk, fj, ops, nextOp, cnt, nver>>
+    /\ UNCHANGED <<disk, ops, nextOp, cnt, nver>>
 
 WalkDone ==
     /\ pc.ph = "walk" /\ pc.d > NDisks
@@ -687,11 +695,13 @@ DecideFiles ==
                     stay |-> {<<f, d>> \in FileIds \X Disks : Ok2(f, d) /\ cc[f][d].v = "moved" /\ f \notin R},
                     moved |-> S0]
           \* a file takes only a path a user moved one of its copies to, or the latest name a user gave its folder; a
-          \* copy that caught up with its file's own path is no rename
+          \* copy that caught up with its file's own path is no rename; nor does a folder's name give a file its own while
+          \* a user moved a copy of it elsewhere, which that file is to follow (flaw 269, 2026-12-30)
           /\ ghost' = Flag([ghost EXCEPT !.bin = @ \cup {objs[o].ver : o \in bin}], "rename-reverted",
                            \E f \in R : /\ Tgt(f) # cf[f].path /\ Movers(f) # {}
                                         /\ <<cc[f][Min(Movers(f))].obj, Tgt(f)>> \notin ghost.umoved
-                                        /\ Tgt(f) # <<ghost.fmap[cf[f].path[1]], cf[f].path[2]>>)
+                                        /\ \/ Tgt(f) # <<ghost.fmap[cf[f].path[1]], cf[f].path[2]>>
+                                           \/ \E e \in Movers(f) : cc[f][e].to # Tgt(f) /\ <<cc[f][e].obj, cc[f][e].to>> \in ghost.umoved)
     /\ UNCHANGED <<root, droot, dstat, mgen, ce, moves, cdisk, ops, nextOp, sess, cnt, nver>>
 
 (* The folders found renamed, each in its own step, in the order of their jobs (jobs.movesInOrder): one that lands in

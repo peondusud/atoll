@@ -1,0 +1,218 @@
+{
+  "format_version": 1,
+  "spec": "specs.md §9, §15.12",
+  "description": "Two folders exchange their names on an unplugged disk, while one of them is renamed on the other disk. The rename of that folder waits for the disk; once it is back, the folder at that name is another, which the daemon must not carry: each film ends at the last name its user gave it, on both disks, where one ended at a name nobody gave it.",
+  "clock": "2030-01-01T00:00:00Z",
+  "disks": [
+    {
+      "id": "t1",
+      "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/A/h.mkv",
+          "text": "the film of A"
+        },
+        {
+          "path": "media/B/h.mkv",
+          "text": "the longer film of B"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fs": "ext4",
+      "capacity": 1000000,
+      "tree": [
+        {
+          "path": "media/Z/k.mkv",
+          "text": "k"
+        }
+      ]
+    }
+  ],
+  "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nreplicas = 1\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n[deletes.mass_guard]\npercent = \"100%\"\n[modifies.day_guard]\npercent = \"100%\"\n[modifies.mass_guard]\npercent = \"100%\"\n",
+  "steps": [
+    {
+      "do": "atoll",
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "scan",
+        "--full"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "unmount",
+      "disk": "t1"
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "rename",
+      "disk": "t2",
+      "path": "media/A",
+      "to": "media/C"
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ],
+      "exit": 4
+    },
+    {
+      "do": "mount",
+      "disk": "t1"
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/A",
+      "to": "media/X"
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/B",
+      "to": "media/A"
+    },
+    {
+      "do": "rename",
+      "disk": "t1",
+      "path": "media/X",
+      "to": "media/B"
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "advance",
+      "by": "15m"
+    },
+    {
+      "do": "atoll",
+      "args": [
+        "daemon",
+        "--until-idle"
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT CAST(f.lpath AS TEXT), c.disk_id, c.size, c.state, CAST(c.old_lpath AS TEXT) FROM files f JOIN copies c ON c.file_id = f.id WHERE CAST(f.lpath AS TEXT) LIKE '%/h.mkv' ORDER BY 1, 2",
+      "rows": [
+        [
+          "A/h.mkv",
+          "t1",
+          20,
+          "ok",
+          null
+        ],
+        [
+          "A/h.mkv",
+          "t2",
+          20,
+          "ok",
+          null
+        ],
+        [
+          "B/h.mkv",
+          "t1",
+          13,
+          "ok",
+          null
+        ],
+        [
+          "B/h.mkv",
+          "t2",
+          13,
+          "ok",
+          null
+        ]
+      ]
+    },
+    {
+      "do": "expect_catalog",
+      "query": "SELECT count(*) FROM files WHERE state = 'conflict'",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

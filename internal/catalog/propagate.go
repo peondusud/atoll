@@ -749,6 +749,41 @@ func scanFolderJob(rows *sql.Rows) (FolderJob, error) {
 	return j, err
 }
 
+const otherFolderSQL = `SELECT 1 FROM entries WHERE disk_id = ? AND lpath = ? AND kind = 'dir'
+	AND (file_key <> ? OR btime_ns <> ?)`
+
+func dropJobsOfOthers(ctx context.Context, tx *sql.Tx, disk string, entries []EntryRow) error {
+	jobs, err := queryAll(ctx, tx, scanFolderJob, folderJobsOfSQL, disk)
+	if err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	seen := make(map[string]*EntryRow, len(entries))
+	for i := range entries {
+		seen[entries[i].Path] = &entries[i]
+	}
+	for _, j := range jobs {
+		e := seen[j.From]
+		if e == nil {
+			continue
+		}
+		var other int
+		err := tx.QueryRowContext(ctx, otherFolderSQL, disk, []byte(j.From), e.FileKey, e.BtimeNS).Scan(&other)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("entry %q: %w", j.From, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", j.ID); err != nil {
+			return fmt.Errorf("job: %w", err)
+		}
+	}
+	return nil
+}
+
 // FilesBelow gives the files at or below a folder, with their copies, a page at a time.
 func FilesBelow(ctx context.Context, r *FileReader, folder string) ([]FileRow, error) {
 	if len(r.after) == 0 {
@@ -880,7 +915,11 @@ const (
 		UNION
 		SELECT c.file_id, f.lpath, f.lpath FROM jobs j JOIN files f ON f.id = j.file_id JOIN copies c ON c.file_id = j.file_id AND c.disk_id = j.dst_disk
 		WHERE j.kind = 'trash' AND j.dst_disk = ?1 AND j.reason = 'deleted' AND (c.gone_ns IS NULL OR (?4 AND c.gone_kind = 'moved'))
-			AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3`
+			AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3
+		UNION
+		SELECT c.file_id, f.lpath, f.lpath FROM files f CROSS JOIN copies c ON c.file_id = f.id
+		WHERE c.disk_id = ?1 AND c.gone_ns IS NULL AND c.old_lpath IS NULL AND f.lpath >= ?2 AND f.lpath < ?3
+			AND EXISTS(SELECT 1 FROM copies o WHERE o.file_id = c.file_id AND o.disk_id <> c.disk_id AND o.old_lpath IS NULL AND o.gone_kind = 'moved')`
 )
 
 // rewriteEntries gives the entries of a disk at or below a folder the new folder's path, as what a
@@ -1627,7 +1666,8 @@ func dropJobOfFolder(ctx context.Context, tx *sql.Tx, disk, from string) error {
 // folderRows moves the copies of a disk that are behind, below a folder, to below its target. A row whose
 // clock runs was not where it says at the last look, and stays as it says, as does a row at its own file's
 // path, which nothing told to follow, unless it waits to go to the trash with its deleted file, which looks for it
-// where the folder now is: the next look says what became of each (specs.md §15.12). In a reprise
+// where the folder now is, or another copy of its file moved from its path, which that file is to follow: the next look
+// says what became of each (specs.md §15.12). In a reprise
 // a row can also be at its file's path as a rename back cleared it, with another copy there to say so: that
 // copy moved, and must not read as a user's rename. Nor must a row whose clock says moved, as a scan between
 // the crash and the reprise reads this very move.

@@ -832,6 +832,9 @@ func writeEntries(ctx context.Context, tx *sql.Tx, disk string, entries []EntryR
 	for p := range kept {
 		seen[p] = true
 	}
+	if err := dropJobsOfOthers(ctx, tx, disk, entries); err != nil {
+		return err
+	}
 	for i := range entries {
 		e := &entries[i]
 		seen[e.Path] = true

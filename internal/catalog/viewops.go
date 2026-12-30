@@ -1115,6 +1115,16 @@ func SavedFor(ctx context.Context, db *sql.DB, v *ViewOp) (int64, error) {
 	return saved, nil
 }
 
+func CreatedThroughView(ctx context.Context, db *sql.DB, v *ViewOp) (bool, error) {
+	var made bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM view_ops WHERE id < ? AND disk_id = ? AND lpath = ? AND folder = 0
+		AND kind = 'create' AND state <> 'undone')`, v.ID, v.Disk, []byte(v.Path)).Scan(&made)
+	if err != nil {
+		return false, fmt.Errorf("view journal: %w", err)
+	}
+	return made, nil
+}
+
 func ViewTookAway(ctx context.Context, db *sql.DB, before int64, name string, fileID int64) (bool, error) {
 	var from []byte
 	err := db.QueryRowContext(ctx, viewTookAwaySQL, before, []byte(name), fileID).Scan(&from)

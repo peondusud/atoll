@@ -189,11 +189,14 @@ func retakenSince(ctx context.Context, db *sql.DB, open []catalog.ViewOp, v *cat
 	for i := range open {
 		w := &open[i]
 		if w.ID <= v.ID || w.Folder || w.State != catalog.OpDone ||
-			(w.Kind != catalog.ViewRename || w.Path2 != v.Path) && (w.Kind != catalog.ViewCreate || w.Path != v.Path) {
+			(w.Kind != catalog.ViewRename && w.Kind != catalog.ViewReplace || w.Path2 != v.Path) && (w.Kind != catalog.ViewCreate || w.Path != v.Path) {
 			continue
 		}
 		if !takenOut(w.Disk) {
 			return true, nil
+		}
+		if w.Kind == catalog.ViewReplace {
+			continue
 		}
 		file, err := movedBy(ctx, db, open, w)
 		if err != nil {

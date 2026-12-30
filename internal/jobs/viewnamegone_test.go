@@ -17,6 +17,21 @@ func TestASaveKeepsItsLastNameOnceTheDiskOfTheFilmReplacedIsBack(t *testing.T) {
 	b.settledView()
 }
 
+func TestANewFileKeepsItsNameOnceTheFilmReplacedThereIsBack(t *testing.T) {
+	b := benchOnTheKernelsClock(t, "propagate", 1, map[string][]string{"A/g.mkv": {"t2"}, "A/h.mkv": {"t1", "t3"}, "A/k.mkv": {"t1", "t2", "t3"}})
+	renamedThroughView(t, b, "A", "B", "")
+	renamedThroughView(t, b, "B/h.mkv", "B/g.mkv", "")
+	renamedThroughView(t, b, "B/g.mkv", "B/h.mkv", "")
+	unlinkedInView(t, b, "B/h.mkv")
+	saveThroughView(t, b, "t3", "B/g.mkv", "saved through the view")
+	b.gone[b.dirs["t2"]] = true
+	b.passesLater(2)
+	delete(b.gone, b.dirs["t2"])
+	b.passesLater(6)
+	b.wantOnEach([]string{"t1", "t3"}, map[string]string{"A/g.mkv": "absent", "A/h.mkv": "absent", "B/g.mkv": "saved through the view", "B/h.mkv": "absent"})
+	b.settledView()
+}
+
 func TestAFilmGetsTheNameItWasRenamedOverOnceItsDiskIsLost(t *testing.T) {
 	for _, state := range []string{"failed", "retired"} {
 		t.Run(state, func(t *testing.T) {

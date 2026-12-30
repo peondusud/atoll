@@ -1796,7 +1796,10 @@ PassWalk ==
                          \* (a modelling mistake, README.md, flaw 50, 2026-12-06: before, a job an earlier walk of the
                          \* pass gave d outlived a loss of d before its turn to follow, and took a folder a user
                          \* renamed back there later)
-                         kept(e) == {x \in fj[e] : e # d \/ <<x[1], x[2]>> \notin FMoves(d)}
+                         \* and one of d whose old name holds another folder than its entry recorded, which is not that
+                         \* one's to carry: its copies follow one by one (catalog.dropJobsOfOthers; flaw 270, 2026-12-30)
+                         other(x) == ce[d][x[1]] # 0 /\ ce'[d][x[1]] # 0 /\ ce'[d][x[1]] # ce[d][x[1]]
+                         kept(e) == {x \in fj[e] : e # d \/ (<<x[1], x[2]>> \notin FMoves(d) /\ ~other(x))}
                      IN fj' = [e \in Disks |-> {j \in {moved(e, x) : x \in kept(e)} \cup new(e) : j[1] # j[2]}]
              \* a disk never read again: its copies as the journal says (CarriedSeen), their clocks started, and nothing of
              \* its folders, as the code's pass reads it (jobs.startTakenOut, verdictOf)
@@ -1935,6 +1938,11 @@ RowBelow(f, d, F, G) ==
         next == <<G, Place(f, d)[2]>>
     IN IF \/ r.st = "ok" /\ r.old # None /\ r.old[1] = F
           \/ r.st = "del" /\ Place(f, d)[1] = F /\ ~ClockRuns(f, d)
+          \* one at its file's path while another copy of its file is found moved from there, which the file is to
+          \* follow: where Atoll put this one is no name of its user's (flaw 269, 2026-12-30)
+          \/ r.st = "ok" /\ r.old = None /\ cf[f].path[1] = F /\ ~ClockRuns(f, d)
+             /\ \E e \in Disks \ {d} : /\ cc[f][e].st # "none" /\ cc[f][e].old = None
+                                       /\ \E k \in vseen[e] : k[1] = f /\ k[2] = "moved"
        THEN [r EXCEPT !.old = IF cf[f].path = next THEN None ELSE next]
        ELSE r
 
