@@ -51,7 +51,7 @@ func RefreshCopy(ctx context.Context, db *sql.DB, fileID int64, disk string, see
 		if err != nil && !isNoRows(err) {
 			return fmt.Errorf("copy: %w", err)
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE copies AS c SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL, verify_began_ns = NULL,
+		res, err := tx.ExecContext(ctx, `UPDATE copies AS c SET size = ?, mtime_ns = ?, ctime_ns = ?, btime_ns = ?, file_key = ?, nlink = ?, verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL,
 			gone_ns = NULL, gone_kind = NULL WHERE c.file_id = ? AND c.disk_id = ? AND EXISTS(SELECT 1 FROM files WHERE id = ? AND state = 'conflict')
 			AND `+notRunningPending,
 			seen.Size, seen.MtimeNS, seen.CtimeNS, seen.BtimeNS, seen.FileKey, seen.Nlink, fileID, disk, fileID)
@@ -121,7 +121,7 @@ func ResolveConflict(ctx context.Context, db *sql.DB, fileID int64, keep string,
 		if _, err := tx.ExecContext(ctx, "DELETE FROM file_chunks WHERE file_id = ?", fileID); err != nil {
 			return fmt.Errorf("chunks: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE copies SET verified_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END
+		if _, err := tx.ExecContext(ctx, `UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END
 			WHERE file_id = ? AND disk_id = ?`, fileID, keep); err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}

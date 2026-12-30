@@ -52,7 +52,7 @@ func (p *pass) leftToDisksAway(f *catalog.FileRow, landed *besideCopy) bool {
 		case p.spared[c.Disk]:
 			return false
 		default:
-			if c.OldPath != nil || c.GoneNS.Valid {
+			if c.GoneNS.Valid {
 				return false
 			}
 			away = true

@@ -111,18 +111,19 @@ func VerdictOf(in *VerdictInput) (CopyVerdict, string) {
 
 // PropCopy is one copy of a file, as a decision sees it.
 type PropCopy struct {
-	Disk        string
-	Position    int
-	Verdict     CopyVerdict
-	Target      string // of a copy that moved
-	Due         bool   // its debounce is over
-	GoneNS      int64  // of a copy that moved
-	CreatedBy   string
-	FirstSeenNS int64
-	Verified    bool
-	OldPath     *string // where it sits, when that is not its file's path
-	GuardHeld   bool    // the guard of its disk holds what is gone there
-	Size        int64
+	Disk               string
+	Position           int
+	Verdict            CopyVerdict
+	Target             string // of a copy that moved
+	Due                bool   // its debounce is over
+	GoneNS             int64  // of a copy that moved
+	CreatedBy          string
+	FirstSeenNS        int64
+	Verified           bool
+	MovedSinceVerified bool
+	OldPath            *string // where it sits, when that is not its file's path
+	GuardHeld          bool    // the guard of its disk holds what is gone there
+	Size               int64
 	// ThroughView says that the copy went through Atoll's own view, to the trash: the user deleted the file, which
 	// propagates whatever deletes.direct says (specs.md §21.2). ViewGoneNS is when the view journaled that deletion, and
 	// ViewGoneOp its place in the view's journal, the id of the first operation that sent it there, 0 when none is known.
@@ -483,7 +484,8 @@ func isRenameCandidate(f *PropFile) bool {
 	}
 	// A file that only follows waits for what the guard holds: with a new path that row would leave the guard's
 	// count, and the hold would end with nobody answering (specs.md §15.12).
-	return moved || (f.Follow != "" && !slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
+	return moved || (f.Follow != "" && slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return !goneLike(c.Verdict) }) &&
+		!slices.ContainsFunc(f.Copies, func(c PropCopy) bool { return isHeldGone(&c) }))
 }
 
 // wanted gives the targets of a file: where a copy a user moved past the view went, by its position; else where the
@@ -1589,7 +1591,7 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		}
 		earliest = min(earliest, c.FirstSeenNS)
 	}
-	allVerified := !slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Verified })
+	allVerified := !slices.ContainsFunc(gone, func(c *PropCopy) bool { return !c.Verified && !c.MovedSinceVerified })
 	// What went held the current version when a copy gone was not stale: a stale copy left, there as its row says, or
 	// on a disk away, whose job moves only what its row records, goes with the file, as it would have gone to the trash
 	// to be made again from what went (specs.md §15.4; flaw 61 of conformance/models/README.md, stale-goes).
@@ -1606,7 +1608,7 @@ func isDeletion(f *PropFile, gone, left []*PropCopy) bool {
 		if c.Verdict != VerdictThere && c.Verdict != VerdictUnknown {
 			return false
 		}
-		peer := c.CreatedBy == CreatedByAtoll || (c.Verified && allVerified && c.FirstSeenNS <= earliest) || c.Stale
+		peer := c.CreatedBy == CreatedByAtoll || ((c.Verified || c.MovedSinceVerified) && allVerified && c.FirstSeenNS <= earliest) || c.Stale
 		if !peer && (c.Aside || c.FirstSeenNS > deleted) {
 			return false
 		}

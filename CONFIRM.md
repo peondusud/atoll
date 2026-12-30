@@ -58,4 +58,28 @@ Nothing waits here.
 
 The lines go on from 442: entries of `DONE.md` name the lines that were here before by their numbers, 1 to 105, which `git show 0c0d6e7:CONFIRM.md` still gives, and 106 to 118, which `git show 450a818:CONFIRM.md` gives; 119 to 143, which `git show e724f4a:CONFIRM.md` gives; 145 to 157, which `git show 661733e:CONFIRM.md` gives; 158 to 168, which `git show 147ca7d:CONFIRM.md` gives; 228, which the maintainer's migration of 2026-12-17 replaced, which `git show b3f9ce98:CONFIRM.md` gives; and 169 to 232 but 187, 190 to 194 and 218, which `git show 6d287dd0:CONFIRM.md` gives; 233 to 235 and 237, confirmed on 2026-12-18 and told in `DONE.md`; and 236, 238 and 239, confirmed that day too, which `git show 84406b9c:CONFIRM.md` gives; 262 to 265 and 267 to 323, which `git show dc89c2cc:CONFIRM.md` gives; 324 to 344, which `git show aec023d3:CONFIRM.md` gives; 345 to 348, which `git show 19c74318:CONFIRM.md` gives; and 349 to 351, which `git show c888463f:CONFIRM.md` gives.
 
-Nothing waits here.
+- **442.** Flaws 255 to 257, three regressions of `v0.1.3` in Atoll's own view, corrected without asking, gaps in flaw 236's rules: a save keeps the last name the view gave it once a disk is back, a film renamed over a save takes that name once their disk is lost, and a film replaced stays deleted. No alternative was found.
+
+- **443.** Flaw 258, through mergerfs: an older version on a disk just back that took only the times or the mode of a write is no version of its user, and goes to the trash as planned, where the film was a `conflict`; a gap in flaw 253's rule. The alternative was to keep the conflict, for the case where that older version was also written into, at its very size, and given the same time: it is then in the trash for `retention`.
+
+- **444.** Observation 58's first shape: a film replaced while a disk is away is a replacement also when the copy away waits for a rename that disk missed; a gap in the maintainer's remedy, which left that case a `conflict`. No alternative was found.
+
+- **445.** **[data]** Flaw 259, in Atoll's own view: a film saved, renamed over another, its old name given to a third, then the disk of the save lost for good. The film saved goes on to the name the save had, with its version before, and the film it replaced goes to the trash of the other disks, for `retention`, as the view had shown; two rules confirmed already, lines 418 and 421, met there. Before, the replaced film kept its name, and the first and the third ended in `conflict`. The alternative was to keep that conflict.
+
+- **446.** **[data]** Flaw 260, in Atoll's own view: a film saved on two disks in turn, then renamed, the disk of the last save lost for good. The film takes its new name with the save before the last, as one saved once and renamed does already. Before, it ended under both names, each copied up to its level. The alternative was to keep the old name, and lose the rename.
+
+- **447.** **[data]** Flaw 261, in Atoll's own view: a film deleted, its name given to another just saved, one pass, then the disk of that save lost for good. The film deleted stays deleted, its copies in the trash for `retention`, and the other takes the name with its version before. Before, the film deleted came back.
+
+- **448.** **[data]** Flaw 262, in Atoll's own view: a film saved, renamed, a new file saved at its old name on the same disk, then on another, the first disk lost for good. The film keeps its new name with its version before, and the new file its own name. Before, the new file took the film's new name, and the film was in the trash alone, for `retention`.
+
+- **449.** **[data]** Flaw 263, in Atoll's own view: a film saved, given another's name, its old name saved on another disk, the disk of the first save lost for good. The film takes the other's name with its version before, the film replaced goes to the trash for `retention`, and the new file keeps its own. Before, the new file and the film were in conflict.
+
+- **450.** **[data]** Flaw 264, in Atoll's own view: a film renamed twice on a disk away, the second time over another, that name saved since on another disk, the first disk lost for good. The version before of the film goes to the trash, as the save replaced it. Before, it came back at its old name.
+
+- **451.** **[data]** Flaw 265: as 449, in a folder renamed before, passes having run with the disk away.
+
+- **452.** Flaw 266: a file with no copy left leaves the catalog though its folder was renamed, as specs.md §15.12 says; a conformance vector that said the contrary is corrected.
+
+- **453.** **[data]** Observation 58's second shape, a detail of the maintainer's remedy, "the deletion stands": a copy that Atoll was renaming itself when it was stopped, by a power cut say, is left where it is by the next deletion, and its file kept, as before, for that copy may hold an edit no pass saw. The alternative was to send it to the trash for `retention`, as one its user renamed. A copy renamed before migration `0040` counts so once it is read again.
+
+- **454.** A limit, through mergerfs: a film renamed or saved in the seconds between a disk's return and the pass that follows may end in `conflict`, every version kept, for `atoll conflicts resolve` to end. 2 of 3,200 or so sequences drawn to be hard. The random test played each night leaves it out. The alternative is a rule that asks when a disk came back, in the solver, for a window of seconds.

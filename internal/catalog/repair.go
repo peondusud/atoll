@@ -306,7 +306,7 @@ const holdConflictSQL = `UPDATE files SET
 // holds the conflict instead. A copy no longer corrupt is left as it is.
 func ConflictBeside(ctx context.Context, db *sql.DB, fileID int64, disk string, changed []string, nowNS int64) error {
 	err := inTransaction(ctx, db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok', verified_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ? AND state = 'corrupt'", fileID, disk)
+		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok', verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ? AND state = 'corrupt'", fileID, disk)
 		if err != nil {
 			return fmt.Errorf("copy: %w", err)
 		}
@@ -314,7 +314,7 @@ func ConflictBeside(ctx context.Context, db *sql.DB, fileID int64, disk string, 
 			return err //nolint:wrapcheck // the driver's own, of a count
 		}
 		for _, id := range changed {
-			if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, id); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL WHERE file_id = ? AND disk_id = ?", fileID, id); err != nil {
 				return fmt.Errorf("copy on %q: %w", id, err)
 			}
 		}

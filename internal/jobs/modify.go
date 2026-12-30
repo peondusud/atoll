@@ -288,6 +288,7 @@ func (p *pass) modifyFile(ctx context.Context, finder *catalog.FileFinder, id in
 		}
 		looks[mc.Disk] = look
 	}
+	p.markOnlyTouched(f, in, looks)
 	beside, since, err := p.savedBeside(ctx, f, in, looks)
 	if err != nil || since {
 		p.unsettle(in)
@@ -957,7 +958,7 @@ func (p *pass) loseRead(ctx context.Context, disk string, why error) error {
 func (p *pass) applyModification(ctx context.Context, f *catalog.FileRow, in *solver.ModInput, d *solver.ModDecision, looks map[string]*watch.FoundFile, chunks map[string][]byte, answered bool) error {
 	stale, src := d.Stale, d.Changed[0]
 	if d.Kind == solver.ModMetadata {
-		plan, err := p.metadataPlan(f, in, looks)
+		plan, err := p.metadataPlan(f, in, d.Touched, looks)
 		if err != nil {
 			return err
 		}
@@ -1028,6 +1029,31 @@ func replacedIn(in *solver.ModInput, changed []string) bool {
 }
 
 // changedCopy is what a look before its read found of a changed copy, as a modification records it.
+func (p *pass) markOnlyTouched(f *catalog.FileRow, in *solver.ModInput, looks map[string]*watch.FoundFile) {
+	for i := range in.Copies {
+		mc := &in.Copies[i]
+		row, look := copyOn(f, mc.Disk), looks[mc.Disk]
+		if look == nil || mc.State != solver.CopyStale || mc.Verdict != solver.VerdictEdited || !row.Size.Valid || look.Size != row.Size.Int64 {
+			continue
+		}
+		mc.OnlyTouched = slices.ContainsFunc(in.Copies, func(o solver.ModCopy) bool {
+			with := looks[o.Disk]
+			if with == nil || o.State == solver.CopyStale {
+				return false
+			}
+			if mc.MtimeMoved {
+				return solver.SameTime(look.MtimeNS, with.MtimeNS, solver.Coarser(p.session.TimePrecision(mc.Disk), p.session.TimePrecision(o.Disk)))
+			}
+			return givenModeOrOwner(row, look) && look.Mode == with.Mode && look.UID == with.UID && look.GID == with.GID
+		})
+	}
+}
+
+func givenModeOrOwner(row *catalog.CopyRow, look *watch.FoundFile) bool {
+	return row.Mode.Valid && row.Mode.Int64 != look.Mode ||
+		row.UID.Valid && row.GID.Valid && (row.UID.Int64 != int64(look.UID) || row.GID.Int64 != int64(look.GID))
+}
+
 func changedCopy(disk string, look *watch.FoundFile, replaced bool) catalog.ChangedCopy {
 	changed := catalog.ChangedCopy{
 		Disk: disk, FileKey: look.FileKey, Nlink: look.Nlink, Size: look.Size, MtimeNS: look.MtimeNS, CtimeNS: look.CtimeNS,

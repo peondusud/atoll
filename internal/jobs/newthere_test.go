@@ -214,6 +214,7 @@ func TestAFileWithACopyGoneAndANewFileAtItsNameIsDecidedOnce(t *testing.T) {
 	b.t2Away()
 	b.rename("t1", filmG, filmH)
 	b.passesLater(3)
+	b.neverVerified()
 	b.remove("t3", filmH)
 	b.write("t2", filmH, "new")
 	b.t2Back()

@@ -176,7 +176,7 @@ const jobThere = "EXISTS(SELECT 1 FROM jobs j WHERE j.kind = 'replicate' AND j.f
 // (specs.md §15.4).
 func markStale(ctx context.Context, tx *sql.Tx, m *Modification) error {
 	for _, disk := range m.Stale {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ? AND disk_id = ?", m.FileID, disk); err != nil {
 			return fmt.Errorf("stale copy: %w", err)
 		}
 		_, err := tx.ExecContext(ctx, `
@@ -296,7 +296,7 @@ func FilesWithStale(ctx context.Context, db *sql.DB) ([]int64, error) {
 // back", "the old one stays").
 func TakeBack(ctx context.Context, db *sql.DB, nowNS, fileID int64, disk string) error {
 	return inTransaction(ctx, db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL WHERE file_id = ? AND state IN ('ok', 'surplus', 'corrupt')", fileID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'stale', verified_ns = NULL, moved_ctime_ns = NULL WHERE file_id = ? AND state IN ('ok', 'surplus', 'corrupt')", fileID); err != nil {
 			return fmt.Errorf("copies: %w", err)
 		}
 		res, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale' AND size IS NOT NULL AND mtime_ns IS NOT NULL", fileID, disk)
@@ -345,6 +345,11 @@ func applyMetadata(ctx context.Context, tx *sql.Tx, nowNS int64, m *Modification
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE copies SET state = 'ok' WHERE file_id = ? AND disk_id = ? AND state = 'stale'", m.FileID, m.Changed[i].Disk); err != nil {
 			return fmt.Errorf("copy on %q: %w", m.Changed[i].Disk, err)
+		}
+	}
+	for i := range m.Touched {
+		if err := takeLookUnread(ctx, tx, nowNS, m.FileID, &m.Touched[i]); err != nil {
+			return err
 		}
 	}
 	// A copy replaced, even by the same content, is a change, never a deletion: a deletion decided before its read no
@@ -431,7 +436,7 @@ func takeVersion(ctx context.Context, tx *sql.Tx, nowNS, fileID int64, c *Change
 	if err := takeLookUnread(ctx, tx, nowNS, fileID, c); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, verify_began_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END WHERE file_id = ? AND disk_id = ?",
+	_, err := tx.ExecContext(ctx, "UPDATE copies SET verified_ns = NULL, moved_ctime_ns = NULL, verify_began_ns = NULL, state = CASE state WHEN 'stale' THEN 'ok' ELSE state END WHERE file_id = ? AND disk_id = ?",
 		fileID, c.Disk)
 	if err != nil {
 		return fmt.Errorf("copy on %q: %w", c.Disk, err)
@@ -546,7 +551,7 @@ func refreshStale(ctx context.Context, tx *sql.Tx, op *Op, fileID int64) (bool, 
 	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE copies SET state = 'pending', created_by = 'atoll', file_key = NULL, nlink = NULL, size = NULL, mtime_ns = NULL,
-			ctime_ns = NULL, btime_ns = NULL, first_seen_ns = ?3, verified_ns = NULL, gone_ns = NULL, gone_kind = NULL,
+			ctime_ns = NULL, btime_ns = NULL, first_seen_ns = ?3, verified_ns = NULL, moved_ctime_ns = NULL, gone_ns = NULL, gone_kind = NULL,
 			old_lpath = NULL, old_lpath_key = NULL, mode = NULL, uid = NULL, gid = NULL
 		WHERE file_id = ?1 AND disk_id = ?2`, fileID, op.Disk, deletedNS)
 	if err != nil {

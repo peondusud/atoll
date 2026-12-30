@@ -1293,7 +1293,7 @@ func (p *pass) propFile(f *catalog.FileRow, follow string, positions map[string]
 		}
 		file.Copies = append(file.Copies, solver.PropCopy{
 			Disk: c.Disk, Position: positions[c.Disk], Verdict: verdict, Target: s.Target, Due: due, GoneNS: gone,
-			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, OldPath: oldPath,
+			CreatedBy: c.CreatedBy, FirstSeenNS: c.FirstSeenNS, Verified: c.VerifiedNS.Valid, MovedSinceVerified: c.MovedSinceVerified(), OldPath: oldPath,
 			GuardHeld: p.heldBy(c.Disk, gone), Size: c.Size.Int64, ThroughView: throughView, ViewGoneNS: viewGone,
 			ViewGoneOp:  viewGoneOp,
 			Overwritten: verdict == solver.VerdictGone && s.Overwritten,
@@ -1919,7 +1919,7 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 			}
 			// A holder with no copy on a disk where a copy moved to its name, or one behind there, may give way to it, and
 			// comes along, once in a pass (solver.Decide's rivals; flaw 99).
-			gives := !p.pulled[holder.ID] && !p.done[holder.ID] && givesWayTo(holder, p, queue[i], t)
+			gives := !p.pulled[holder.ID] && !p.done[holder.ID] && (givesWayTo(holder, p, queue[i], t) || p.movedOnALostDisk(queue[i], t))
 			if !p.pulled[holder.ID] && !p.done[holder.ID] {
 				if err := p.markOnward(ctx, holder); err != nil {
 					return err
@@ -1988,6 +1988,9 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 	rows := make(map[string]*catalog.FileRow, len(queue))
 	for _, f := range queue {
 		file := p.propFile(f, p.onward[f.ID], positions)
+		if err := p.putBeforeItLeft(ctx, f, &file); err != nil {
+			return err
+		}
 		// A file with a job running waits for its decisions: what that job makes may be at its target, and only the
 		// reprise of its operation can say (specs.md §14.1, §15.12). So does one below a folder's rename left planned,
 		// and one at a name of an operation of the view journaled since the pass began, which the next pass reads.
@@ -2022,6 +2025,40 @@ func (p *pass) decidePage(ctx context.Context, page []catalog.FileRow, positions
 		return fmt.Errorf("%w", err)
 	}
 	return p.applyDecisions(ctx, decisions, rows)
+}
+
+func (p *pass) putBeforeItLeft(ctx context.Context, f *catalog.FileRow, file *solver.PropFile) error {
+	left := int64(0)
+	for i := range file.Copies {
+		if c := &file.Copies[i]; c.DiskLost && c.ViewMoved && c.OldPath == nil && c.GoneNS != 0 && (left == 0 || c.GoneNS < left) {
+			left = c.GoneNS
+		}
+	}
+	for i := range file.Copies {
+		c := &file.Copies[i]
+		if left == 0 || c.Verdict != solver.VerdictThere || c.OldPath != nil || c.FirstSeenNS < left {
+			continue
+		}
+		row := &f.Copies[slices.IndexFunc(f.Copies, func(r catalog.CopyRow) bool { return r.Disk == c.Disk })]
+		if !row.FileKey.Valid {
+			continue
+		}
+		put, err := catalog.ViewPutBefore(ctx, p.db, c.Disk, f.Path, row.FileKey.String, left)
+		if err != nil {
+			return fmt.Errorf("catalog: %w", err)
+		}
+		if put.Valid {
+			c.FirstSeenNS = put.Int64
+		}
+	}
+	return nil
+}
+
+func (p *pass) movedOnALostDisk(f *catalog.FileRow, name string) bool {
+	return p.isLost(f) && slices.ContainsFunc(f.Copies, func(c catalog.CopyRow) bool {
+		s := p.verdictOf(f, &c)
+		return s.Verdict == solver.VerdictMoved && s.Target == name
+	})
 }
 
 // givesWayTo says that a file holding a name has, on a disk where a copy of another file moved to that name, no copy, a
@@ -2067,6 +2104,13 @@ func (p *pass) movedOntoBehindAlone(ctx context.Context) error {
 				return fmt.Errorf("catalog: %w", err)
 			}
 			if f == nil || f.ID == s.FileID || slices.Contains(p.newAt[f.Path], id) || !p.replacementLostAt(f.Path) || !p.behindAlone(f, id) {
+				continue
+			}
+			mover, err := catalog.FileByID(ctx, p.db, s.FileID)
+			if err != nil {
+				return fmt.Errorf("catalog: %w", err)
+			}
+			if mover == nil || p.viewPathOf(mover) != s.Target {
 				continue
 			}
 			if p.newAt == nil {

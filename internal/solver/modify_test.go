@@ -32,6 +32,7 @@ type modVector struct {
 		Moved    bool         `json:"mtime_moved"`
 		Unread   bool         `json:"unreadable"`
 		ViewRepl bool         `json:"view_replaced"`
+		Touched  bool         `json:"only_touched"`
 		Hash     *string      `json:"hash"`
 	} `json:"copies"`
 	Decision *struct {
@@ -67,7 +68,7 @@ func modInputOf(t *testing.T, i int, v *modVector) *ModInput {
 		in.Copies = append(in.Copies, ModCopy{
 			Disk: *c.Disk, Position: *c.Position, Verdict: *c.Verdict, Other: c.Other, State: *c.State, Size: *c.Size,
 			Due: c.Due, CtimeNotLater: c.NotLater, Readable: c.Readable, Aside: c.Aside, Chosen: c.Chosen, Restored: c.Restored, MtimeMoved: c.Moved, Unreadable: c.Unread,
-			ViewReplaced: c.ViewRepl, Hash: hashOf(c.Hash),
+			ViewReplaced: c.ViewRepl, OnlyTouched: c.Touched, Hash: hashOf(c.Hash),
 		})
 	}
 	return in
@@ -123,14 +124,28 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 				Aside: next(3) == 0, Chosen: next(3) == 0, Restored: next(3) == 0, MtimeMoved: next(3) == 0,
 			}
 			c.ViewReplaced = (v == VerdictEdited || v == VerdictReplaced) && !c.Other && next(3) == 0
+			c.OnlyTouched = v == VerdictEdited && c.State == CopyStale && !c.ViewReplaced && next(2) == 0
 			in.Copies = append(in.Copies, c)
 		}
 		d, err := Modify(in)
 		if err != nil {
 			t.Fatal(err)
 		}
+		behind := 0
+		for i := range in.Copies {
+			c := &in.Copies[i]
+			decided := d.Kind == ModModified || d.Kind == ModMetadata
+			switch {
+			case !c.OnlyTouched:
+			case decided && (slices.Contains(d.Changed, c.Disk) || !slices.Contains(d.Touched, c.Disk)),
+				d.Kind == ModConflict && !slices.Contains(d.Changed, c.Disk), slices.Contains(d.Read, c.Disk):
+				t.Fatalf("an older version that was only touched is no version, and is never read: %+v: %+v", in, d)
+			case decided:
+				behind++
+			}
+		}
 		if d.Kind != ModModified {
-			if len(d.Stale) > 0 || len(d.Touched) > 0 {
+			if len(d.Stale) > 0 || len(d.Touched) != behind {
 				t.Fatalf("%+v: %+v", in, d)
 			}
 			continue
@@ -184,7 +199,7 @@ func TestModifyNeverOverwritesTheSame(t *testing.T) {
 			if listed != (moved && changed[c.Disk] == nil) || listed && !slices.Contains(d.Stale, c.Disk) {
 				t.Fatalf("each changed copy that is no version is a stale one, touched: %+v: %+v", in, d)
 			}
-			if listed && (c.Verdict != VerdictEdited || c.State == CopyStale || c.Size != in.Size || in.Hash == nil || string(c.Hash) != string(in.Hash)) {
+			if listed && !c.OnlyTouched && (c.Verdict != VerdictEdited || c.State == CopyStale || c.Size != in.Size || in.Hash == nil || string(c.Hash) != string(in.Hash)) {
 				t.Fatalf("a changed copy goes stale and nothing says that it holds the version before: %+v: %+v", in, d)
 			}
 		}

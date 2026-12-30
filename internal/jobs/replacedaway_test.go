@@ -106,3 +106,32 @@ func TestAnOlderVersionADiskBringsIsNoReplacement(t *testing.T) {
 	}
 	b.mediaIs(map[string]string{"t2": "the old film", "t3": "an older cut of the film"})
 }
+
+func TestAFilmReplacedAfterARenameThatTheDiskAwayMissedIsAModification(t *testing.T) {
+	for _, c := range []struct{ name, text string }{{"another size", "a newer film, longer"}, {"the same size", "the new film"}} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBenchWith(t, oneReplica, "t1", "t2", "t3")
+			b.write("t1", "w.mkv", "the old film")
+			b.scan(true)
+			b.passesLater(2)
+			b.gone[b.dirs["t2"]] = true
+			b.rename("t1", "w.mkv", "x.mkv")
+			b.passesLater(3)
+			b.savedElsewhere("t1", "t3", c.text)
+			b.passesLater(3)
+			b.mediaIs(map[string]string{"t1": c.text, "t3": c.text})
+			delete(b.gone, b.dirs["t2"])
+			b.passesLater(4)
+			if got := b.text("SELECT group_concat(CAST(lpath AS TEXT) || ' ' || state) FROM files"); got != "x.mkv ok" {
+				t.Errorf("the catalog holds %s", got)
+			}
+			b.mediaIs(map[string]string{"t3": c.text})
+			if got := b.readMedia("t2", "w.mkv"); got != "absent" {
+				t.Errorf("t2 still holds %q at the old name", got)
+			}
+			if n := b.count("SELECT count(*) FROM trash WHERE disk_id = 't2' AND reason = 'overwritten'"); n != 1 {
+				t.Errorf("%d versions in t2's trash, want the old film", n)
+			}
+		})
+	}
+}

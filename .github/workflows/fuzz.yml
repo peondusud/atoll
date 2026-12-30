@@ -119,8 +119,9 @@ jobs:
         env:
           CHECKS: ${{ inputs.checks || '100000' }}
 
-  # The random test of the passes (internal/jobs/settles_test.go), which go test ./... plays on 24 fixed seeds, on
-  # others, in parts at once (test/ci/passes.sh); what each part printed goes to the artifact when one fails.
+  # The random tests of the passes (internal/jobs/settles_test.go, throughmergerfs_test.go), which go test ./... plays
+  # on 24 fixed seeds, on others, in parts at once (test/ci/passes.sh); what each part printed goes to the artifact when
+  # one fails.
   passes:
     runs-on: ubuntu-latest
     container: golangci/golangci-lint@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # v2.16.0

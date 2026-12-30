@@ -47,11 +47,11 @@ func (p *pass) listMetaOps() {
 
 // metadataPlan says what the time, the mode and the owner of a metadata change go to (specs.md §15.4). A copy is reached when
 // this pass can write to its disk and its look found it there.
-func (p *pass) metadataPlan(f *catalog.FileRow, in *solver.ModInput, looks map[string]*watch.FoundFile) (solver.MetaPlan, error) {
+func (p *pass) metadataPlan(f *catalog.FileRow, in *solver.ModInput, touched []string, looks map[string]*watch.FoundFile) (solver.MetaPlan, error) {
 	copies := make([]solver.MetaCopy, 0, len(in.Copies))
 	for i := range in.Copies {
 		mc := &in.Copies[i]
-		if mc.Other {
+		if mc.Other || slices.Contains(touched, mc.Disk) {
 			continue
 		}
 		row := copyOn(f, mc.Disk)

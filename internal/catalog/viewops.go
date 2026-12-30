@@ -1002,6 +1002,16 @@ func ViewPutAt(ctx context.Context, db *sql.DB, disk, path, fileKey string) (boo
 	return put, nil
 }
 
+func ViewPutBefore(ctx context.Context, db *sql.DB, disk, path, fileKey string, beforeNS int64) (sql.NullInt64, error) {
+	var at sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT max(at_ns) FROM view_ops WHERE disk_id = ? AND file_key = ? AND lpath2 = ? AND at_ns < ?
+		AND state = 'done' AND folder = 0 AND kind IN ('rename', 'replace')`, disk, fileKey, []byte(path), beforeNS).Scan(&at)
+	if err != nil {
+		return at, fmt.Errorf("view journal: %w", err)
+	}
+	return at, nil
+}
+
 // ViewOpsOnSince gives every operation of the view on a disk journaled at or after a time in Unix nanoseconds UTC, in
 // the order of their ids, taken in or not, undone or not (jobs.viewTouchedOnly).
 func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) ([]ViewOp, error) {
@@ -1011,7 +1021,9 @@ func ViewOpsOnSince(ctx context.Context, db *sql.DB, disk string, since int64) (
 const viewTookAwaySQL = `
 	SELECT v.lpath FROM view_ops v
 	WHERE v.id < ?1 AND v.state = 'done' AND v.folder = 0 AND v.kind IN ('rename', 'replace') AND (v.lpath = ?2 OR v.lpath2 = ?2)
-		AND EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
+		AND (EXISTS (SELECT 1 FROM copies c WHERE c.file_id = ?3 AND c.disk_id = v.disk_id AND c.file_key = v.file_key)
+			OR EXISTS (SELECT 1 FROM view_ops r WHERE r.disk_id = v.disk_id AND r.file_key = v.file_key AND r.id < v.id AND r.presented_id = ?3
+				AND r.kind = 'replace' AND r.state = 'done' AND r.folder = 0))
 	ORDER BY v.id DESC LIMIT 1`
 
 func MadeThroughView(ctx context.Context, db *sql.DB, open []ViewOp) (map[string]int64, error) {
