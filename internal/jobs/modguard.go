@@ -152,9 +152,13 @@ func (p *pass) guardModification(ctx context.Context, d *solver.ModDecision, cti
 }
 
 func (p *pass) rowsGuarded(ctx context.Context, id string) (int64, error) {
+	own, err := p.rowsOf(ctx, id)
+	if err != nil {
+		return 0, err
+	}
 	cached := slices.ContainsFunc(p.config.Disks, func(d config.Disk) bool { return d.ID == id && d.Role == solver.RoleCache })
-	if !cached {
-		return p.rowsOf(ctx, id)
+	if !cached && !solver.GuardTrips(&solver.GuardInput{CountPercent: 1, Rows: own, Files: p.modFiles, Percent: p.modPercent}) {
+		return own, nil
 	}
 	var all int64
 	for i := range p.config.Disks {

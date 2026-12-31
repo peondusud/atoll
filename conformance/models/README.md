@@ -1938,6 +1938,8 @@ In every release; found by the same player (seeds 27026 and 29205). Nothing is l
 
 A disk is added that holds a film the pool has, the same bytes. Before the first pass has walked it, the user renames the film through mergerfs, on every disk. That pass finds, on the new disk, a file no row holds, at the new name: a new file, which nothing has read. The film's other copies move to that name in turn, and as the hash of what holds it is not known, the name becomes a `conflict`, as the rule of several files at one name has it (specs.md §15.12). The copies are then read, and hold the same content, but a conflict stays until `atoll conflicts resolve`.
 
+The maintainer's choice (2026-12-31): a limit, written in specs.md §15.12. No model has a disk added while its films are renamed: those that cite §15.12 are confirmed unchanged.
+
 ### Observation 65, 2026-12-30: a copy that rotted is taken for a new version once every copy is touched, fixed
 
 In every release; found by the player of rot (seeds 17773 and 18842), once its user touched what had rotted.
@@ -1964,9 +1966,11 @@ Found by a random player of direct acts beside a cache disk, and played through 
 
 A trial of a rule holds: on a cache disk, the guard counts against the copies of every disk of the pool, as what the cache holds is on its way to them. One film, or two, replaced beside 60 others ask nothing, and 12 ask. The maintainer chose that rule the same day (`rowsGuarded`, `internal/jobs/modguard.go`): `TestAReleaseReplacedOnAnAlmostEmptyCacheAsksNothing`, `cache-guard-few-films.json`. `Guards.tla` has no cache disk: confirmed unchanged.
 
-### Observation 69, 2026-12-30: a better release of a film asks for a confirmation while a disk just added holds few files
+### Observation 69, 2026-12-30: a better release of a film asks for a confirmation while a disk just added holds few files, fixed
 
-Found by the player of a disk that leaves (seeds 15465 and 17859), where a new, empty disk joins the pool. It is observation 61 on a data disk: the mass-modification guard counts the files modified from a copy on a disk against the copies that disk holds (specs.md §15.6), so that below 20 copies, at the default 5 %, it asks at the first one. mergerfs sends new films to the disk with the most room, the new one: until it holds 20 films, each one replaced there waits for `atoll guard confirm --kind modifications`, its other copies those of the version before, and an alert says so. Nothing is lost. In every release; the maintainer's to choose (`CONFIRM.md`, part 1). The player answers the guard, as that of commands does.
+Found by the player of a disk that leaves (seeds 15465 and 17859), where a new, empty disk joins the pool. It is observation 61 on a data disk: the mass-modification guard counts the files modified from a copy on a disk against the copies that disk holds (specs.md §15.6), so that below 20 copies, at the default 5 %, it asks at the first one. mergerfs sends new films to the disk with the most room, the new one: until it holds 20 films, each one replaced there waits for `atoll guard confirm --kind modifications`, its other copies those of the version before, and an alert says so. Nothing is lost. In every release. The player answers the guard, as that of commands does.
+
+The maintainer's choice (2026-12-31): on a disk where one file alone would trip the percentage, the guard counts against the copies of every disk, as on a cache disk (`rowsGuarded`, `internal/jobs/modguard.go`). Of twelve films there, one or two replaced ask for nothing, and the twelve do. `TestAReleaseReplacedOnADiskJustAddedAsksNothing`, `guard-few-films-on-a-new-disk.json`. `Guards.tla` leaves out the percentage of each guard: confirmed unchanged, as are the others that cite §15.6.
 
 ### Observation 62, 2026-12-30: a film renamed directly on a data disk stays on the SSD cache until a scrub reads it there, fixed
 
