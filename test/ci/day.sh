@@ -137,18 +137,20 @@ now=$(date +%s)
 out=bin/day/$(date -u +%Y-%m-%d-%H%M%S)
 mkdir -p "$out/src/bin/tla" || exit 2
 git archive --format=tar HEAD | tar -x -C "$out/src" || exit 2
-if [ -f bin/tla/tla2tools.jar ]; then
-	cp bin/tla/tla2tools.jar "$out/src/bin/tla/"
-fi
+cp bin/tla/tla2tools-*.jar "$out/src/bin/tla/" 2>/dev/null
 host=$(cd "$out" && { pwd -W 2>/dev/null || pwd; })
 export MSYS_NO_PATHCONV=1
 id=atoll-day-$now
 
 models() {
-	local part status=0
+	local part status=0 waited=0
 	for part in 1 2; do
 		(cd "$out/src" && TLA_PART=$part/2 bash test/tla/run.sh >"../tla-$part.txt" 2>&1 &&
 			TLA_PART=$part/2 bash test/tla/run.sh --by-hand >"../tla-by-hand-$part.txt" 2>&1) &
+		until ls "$out"/src/bin/tla/tla2tools-*.jar >/dev/null 2>&1 || [ "$waited" -ge 180 ]; do
+			sleep 1
+			waited=$((waited + 1))
+		done
 	done
 	for part in $(jobs -p); do
 		wait "$part" || status=1
