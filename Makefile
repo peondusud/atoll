@@ -138,6 +138,9 @@ mutation:
 fuzz:
 	bash test/ci/fuzz.sh $(if $(TARGET),$(PKG) $(TARGET))
 
+day:
+	bash test/ci/day.sh
+
 # The random tests of the passes on seeds go test does not play (test/ci/passes.sh): SEEDS of them, from FIRST, then
 # MERGERFS of what is done through mergerfs, without faults, with them, and with them and the daemon's own passes.
 .PHONY: passes
