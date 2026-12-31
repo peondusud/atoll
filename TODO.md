@@ -2,14 +2,14 @@
 
 Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](ROADMAP.md); finished work, the decisions in force and the accepted limits are in [DONE.md](DONE.md), in short, lessons in [LESSONS.md](LESSONS.md). Items marked **decision** change a contract (specs.md §29.3) or an invariant: ask the maintainer first (CLAUDE.md). A finished task leaves this file for DONE.md.
 
-## Where things stand (2026-12-31, about 05:20 UTC)
+## Where things stand (2026-12-31, about 07:00 UTC)
 
 - **`v0.1.4`** is the last one out, published on 2026-12-30 at 22:46 UTC on `40138907`, after a soak of two hours on that code; `conformance/frozen/v0.1.4.json` pins what it shipped.
-- **`main`** is `6c01f04e`: pull request #60, merged on 2026-12-30 at 20:57 UTC, all its CI green, the 55 instances the CI leaves out too. It holds observations 59 to 62, 66 and 68, flaw 294 and what was left of flaw 293, none in `v0.1.4`.
-- **`beta`** is ahead of it: flaw 295, in `v0.1.4` alone, where a film just renamed could take the content of another saved at its old name, corrected; and flaw 296, in every release, where a disk could leave the pool while the only other copy of a film was one nothing had read, corrected. `v0.1.5` brings them, with observation 69.
+- **`main`** is `11237bac`: pull request #61, merged on 2026-12-31 at 06:57 UTC, all its CI green. It holds what `v0.1.5` brings: flaws 295 and 296, observation 69, the random test of a disk that leaves, and `test/ci/day.sh`.
+- **`beta`** is ahead of it by `test/ci/day.sh`'s second model run, which did not start, and by what the script found, below.
 - **Checked**: the full local check passed whole on `8a0b8724` (lint, conformance, race, integration), and `view` is back above its mutation floor (run 52857774765). The weekly mutation run is read: see "Mutation".
 - **Next, in this order**:
-  1. `v0.1.5`, the maintainer's go of 2026-12-31: merge #61 once all its CI is green, then `main`'s CI green, a soak of two hours on `main`, nothing heavy beside it, and the tag if it passes; they publish the draft.
+  1. `v0.1.5`, the maintainer's go of 2026-12-31: once `main`'s CI is green, a soak of two hours on `11237bac`, nothing heavy beside it, and the tag if it passes; they publish the draft. Whether flaw 297, below, comes before it was asked at 06:56 UTC, with "after" as the choice advised.
   2. A day of random tests and models, which the maintainer runs when they choose, never beside a soak: `test/ci/day.ps1`. Read `bin/day/*/summary.txt`: a failure is written under "Flaws to fix", with its seed.
   3. The tests `jobs` lacks, under "Mutation".
   4. The tries on the maintainer's hardware, below.
