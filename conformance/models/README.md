@@ -1842,7 +1842,7 @@ Nothing is recorded of such a file now, and the next pass, at once, decides what
 
 ### Observation 64, 2026-12-30: a film deleted while a disk is away comes back in conflict when its name was used again first
 
-The player of commands, seed 3788, with none of its commands: 1 of the first 6,800 sequences, through mergerfs; measured on `v0.1.2`, `v0.1.3` and today's code. While t1 is unplugged, a film F is renamed over a film H that t1 holds too: the rename waits for t1, where H is to go first. A new film is then saved at F's old name, and F is deleted at its new one. Atoll, whose row of F still has the old name, takes the new film for a copy of F: once t1 is back, F's copy there is in `conflict` with it, though its user deleted F. Nothing is lost, and `atoll conflicts resolve` ends it.
+The player of commands, seed 3788, with none of its commands: 1 of the first 6,800 sequences, through mergerfs; measured on `v0.1.2`, `v0.1.3` and today's code. While t1 is unplugged, a film F is renamed over a film H that t1 holds too: the rename waits for t1, where H is to go first. A new film is then saved at F's old name, and F is deleted at its new one. Atoll, whose row of F still has the old name, takes the new film for a copy of F: once t1 is back, F's copy there is in `conflict` with it, though its user deleted F. Nothing is lost, and `atoll conflicts resolve` ends it. The new film deleted in turn, or moved away, before t1 is back, F comes back alone, as a film nobody deleted (seed 716 of the player of a disk that leaves).
 
 Through Atoll's own view, what is made at a name the view renamed a file away from is another file (specs.md §15.10); nothing says so of a direct rename that waits. A limit, the maintainer's choice of the same day (specs.md §15.12).
 
@@ -1912,6 +1912,34 @@ In every release, through mergerfs; found by the player of rot, seed 23676, wher
 
 A changed `stale` copy that is the last of its file is no conflict now, as there is nothing to choose from: it is the film's new version (`OnlyCopy`, `internal/solver/modify.go`). Five vectors of `modification.json`, `TestAFilmSavedOverItsOlderVersionAloneIsAModification`, `daemon-saved-over-older-version.json`. `Replication.tla`, `Adoption.tla`, `Mergerfs.tla`, `Balance.tla` and `Attribution.tla` decide a changed `stale` copy so too; their 97 instances pass.
 
+### Flaw 295, 2026-12-30: a film just renamed takes the content of another saved at its old name, fixed
+
+In `v0.1.4` alone, through mergerfs, with the daemon's own passes; found by the player of a disk that leaves (seed 11879), where no disk had to leave.
+
+A film is renamed, and its rename waits for `settle`. The pass before had left other names of t3 to see again, one whose path still moved on another disk, which waits then (flaw 280); a walk of the whole of t3 came in between, which found the film at its new name. The next pass takes the name that waited for all that is left to see on t3, and looks at names alone. Its look finds, at the film's old name, a film saved there since, or another film's second name, and not the film itself, as nothing asked it to read the new name: it concluded that the copy was replaced. Once `settle` had passed, the file was renamed with that disk's copy left behind, at the name the other film holds, and the pass after took that other film for the renamed one's new version: every healthy copy of it went to the trash, for `trash.retention`, the other film's content in their place.
+
+A look limited to names that finds a copy nowhere concludes nothing of it, as it may be anywhere the look did not go. A copy whose row says it moved is one: what stands at its old name is another file, and has not replaced it, nor does the deletion of that one take it. The next pass walks the disk whole, and finds the copy where it went (`NamedVerdict`, `internal/solver/named.go`). A gap in the rule of specs.md §15.13, with no choice left. Five cases of `named_verdict.json`, `TestAFilmSeenMovedIsNotReplacedByWhatTookItsName`. Before `v0.1.4`, a pass left with no name to see again walked such a disk whole.
+
+`Attribution.tla`, the one model with looks limited to names, has no copy that moves: confirmed unchanged, as are the others that cite §15.13.
+
+### Flaw 296, 2026-12-31: a disk leaves while the only other copy of a film is one nothing has read, fixed
+
+In every release; found by the player of a disk that leaves (seed 26239), once the new disk brought films of its own.
+
+A disk is added with another version of a film the pool has, of its size. The walk records that copy `ok`, never verified, and it is set aside (specs.md §7): out of the original, the sources and the level, until a read verifies it. `atoll disk remove` counted it all the same among the copies the other disks hold. With the film's other copy on a disk away, or with a film kept in one copy, the disk that held the film's version left the pool, the added disk's version alone in its place: the film the user knew was on no disk of the pool any more, though still on the disk taken out.
+
+The count now leaves a copy set aside out, elsewhere than on the disk that leaves, as the level does (`dependsWhere`, `internal/catalog/dependents.go`): a gap in the rule of §7, with no choice left. The cost: a disk whose films have their only other copy on a disk just added stays until a scrub, or `atoll scan --full`, has read those copies. `TestAVersionNothingReadKeepsNoFileFromDependingOnADisk`, `disk-remove-version-never-read.json`.
+
+`Disks.tla`, the model of `disk remove`, has no disk added that brings a copy, and `Adoption.tla`, which has one, takes no disk out: both confirmed unchanged. What follows from both together is the player's to find.
+
+### Observation 70, 2026-12-31: a film renamed before the pass that finds it on a disk just added
+
+In every release; found by the same player (seeds 27026 and 29205). Nothing is lost.
+
+A disk is added that holds a film the pool has, the same bytes. Before the first pass has walked it, the user renames the film through mergerfs, on every disk. That pass finds, on the new disk, a file no row holds, at the new name: a new file, which nothing has read. The film's other copies move to that name in turn, and as the hash of what holds it is not known, the name becomes a `conflict`, as the rule of several files at one name has it (specs.md §15.12). The copies are then read, and hold the same content, but a conflict stays until `atoll conflicts resolve`.
+
+The maintainer's choice (2026-12-31): a limit, written in specs.md §15.12. No model has a disk added while its films are renamed: those that cite §15.12 are confirmed unchanged.
+
 ### Observation 65, 2026-12-30: a copy that rotted is taken for a new version once every copy is touched, fixed
 
 In every release; found by the player of rot (seeds 17773 and 18842), once its user touched what had rotted.
@@ -1937,6 +1965,12 @@ A limit stays: a new version of a corrupt file waits, in the copy its user wrote
 Found by a random player of direct acts beside a cache disk, and played through Atoll's own view, in every release since the cache. The mass-modification guard counts, on each disk, the files modified from a copy on that disk against the copies that disk holds (specs.md §15.6): with the default 5 %, a disk of fewer than 20 copies asks at the first one. A cache disk holds few by design, as its files leave it each night. So each film a program replaces through the view, whose new version lands on the cache, waits for `atoll guard confirm --kind modifications`, its replicas those of the version before, until the cache holds 20 files. Nothing is lost, and the view presents the new version. Through mergerfs the cache is not used.
 
 A trial of a rule holds: on a cache disk, the guard counts against the copies of every disk of the pool, as what the cache holds is on its way to them. One film, or two, replaced beside 60 others ask nothing, and 12 ask. The maintainer chose that rule the same day (`rowsGuarded`, `internal/jobs/modguard.go`): `TestAReleaseReplacedOnAnAlmostEmptyCacheAsksNothing`, `cache-guard-few-films.json`. `Guards.tla` has no cache disk: confirmed unchanged.
+
+### Observation 69, 2026-12-30: a better release of a film asks for a confirmation while a disk just added holds few files, fixed
+
+Found by the player of a disk that leaves (seeds 15465 and 17859), where a new, empty disk joins the pool. It is observation 61 on a data disk: the mass-modification guard counts the files modified from a copy on a disk against the copies that disk holds (specs.md §15.6), so that below 20 copies, at the default 5 %, it asks at the first one. mergerfs sends new films to the disk with the most room, the new one: until it holds 20 films, each one replaced there waits for `atoll guard confirm --kind modifications`, its other copies those of the version before, and an alert says so. Nothing is lost. In every release. The player answers the guard, as that of commands does.
+
+The maintainer's choice (2026-12-31): on a disk where one file alone would trip the percentage, the guard counts against the copies of every disk, as on a cache disk (`rowsGuarded`, `internal/jobs/modguard.go`). Of twelve films there, one or two replaced ask for nothing, and the twelve do. `TestAReleaseReplacedOnADiskJustAddedAsksNothing`, `guard-few-films-on-a-new-disk.json`. `Guards.tla` leaves out the percentage of each guard: confirmed unchanged, as are the others that cite §15.6.
 
 ### Observation 62, 2026-12-30: a film renamed directly on a data disk stays on the SSD cache until a scrub reads it there, fixed
 

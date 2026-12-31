@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"testing"
+	"time"
 
 	"github.com/peondusud/atoll/internal/watch"
 )
@@ -221,5 +222,45 @@ func TestAConflictWithANewFilmEndsOnceTheFilmLeavesWhateverAnOldVersionOfItHolds
 				t.Errorf("%s holds %q at %s, not %q", id, got, name, want)
 			}
 		}
+	}
+}
+
+func TestAFilmSeenMovedIsNotReplacedByWhatTookItsName(t *testing.T) {
+	const film, other, over = "B/g.mkv", "A/g.mkv", "F/k.mkv"
+	for _, tc := range []struct {
+		name    string
+		took    func(b *bench, id string)
+		deleted bool
+		want    string
+	}{
+		{"a second name of another film", func(b *bench, id string) { b.linkedTo(id, other, film) }, false, "film " + other},
+		{"another film saved there", func(b *bench, id string) { b.write(id, film, "a new film, saved since") }, false, "a new film, saved since"},
+		{"another film saved there, then deleted", func(b *bench, id string) {
+			b.write(id, film, "a new film, saved since")
+			b.remove(id, film)
+		}, true, "absent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := benchOnTheKernelsClock(t, "propagate", 1, map[string][]string{film: {"t1", "t2", "t3"}, other: {"t1", "t2", "t3"}, over: {"t1", "t2"}})
+			pastTick()
+			for _, id := range b.ids() {
+				b.rename(id, film, over)
+			}
+			b.looksAt(Scope{"t1": lookingAt(over), "t2": lookingAt(over), "t3": lookingAt(over)})
+			for _, id := range b.ids() {
+				tc.took(b, id)
+			}
+			left := Looking{Names: []watch.Named{{Path: film, Deleted: tc.deleted}}, Left: true}
+			for range 5 {
+				b.now += int64(time.Hour)
+				b.passScoped(Scope{"t1": Whole, "t2": Whole, "t3": left}, false)
+			}
+			b.passesLater(4)
+			b.inNoConflict()
+			b.wantOnEach(b.ids(), map[string]string{film: tc.want, other: "film " + other, over: "film " + film})
+			if n := b.count("SELECT count(*) FROM trash WHERE reason = 'overwritten'"); n != 0 {
+				t.Errorf("%d copies overwritten", n)
+			}
+		})
 	}
 }

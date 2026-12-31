@@ -113,7 +113,7 @@
     {
       "section": "15.6",
       "title": "### 15.6 Safety guards",
-      "sha256": "f7818bd0090dc1caa3c1cad930349a50483ce20163b40fc854405b00e0e9b962"
+      "sha256": "59d2688756f3209c8687ca4a3e1cc272e7e10699bb6c52ec510f07df46959405"
     },
     {
       "section": "15.7",
@@ -133,12 +133,12 @@
     {
       "section": "15.12",
       "title": "### 15.12 The propagation pass",
-      "sha256": "fd085e5caa6f97fe0cb467321800ad730b100573124c7fb9dea3feaf8f4f9fa4"
+      "sha256": "571f7d8b158af1654ffd5c099868b82b969892f2433df049374060ee4ee85f2b"
     },
     {
       "section": "15.13",
       "title": "### 15.13 The daemon that runs for good",
-      "sha256": "3a0489711d3f63ca5d17a21553716271425b996257685960fb83dfec32e54998"
+      "sha256": "f086046d5d035264a99e223c1c44807528042541fbaa1bb930d442e062e0e54e"
     },
     {
       "section": "16",

@@ -780,7 +780,7 @@ The text of `/proc/<pid>/task/<pid>/status`, one `Name:\tvalue` line each. `Uid`
 | `deleted` | boolean | `true` when an event said the copy's name, or a folder above it, was deleted; left out otherwise |
 | `row_kind` | string | the `gone_kind` of the copy's row, `""` when its clock does not run |
 | `next` | string | what the look says of the copy |
-| `whole` | boolean | `true` when the look concluded nothing of a copy it no longer found, so that the next pass walks the disk whole; left out otherwise |
+| `whole` | boolean | `true` when the look concluded nothing of a copy it no longer found, or of one its row says moved, so that the next pass walks the disk whole; left out otherwise |
 
 ### `ups_power.json` — what a reading of the UPS says (§20)
 

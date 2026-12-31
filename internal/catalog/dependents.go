@@ -15,7 +15,7 @@ type DiskHolds struct {
 	// file with a copy there, ok, surplus or unavailable, that has fewer copies ok or surplus on the disks that hold
 	// one than its level, or that is in conflict, or corrupt and holding one, as the disk may hold one of its versions.
 	// A surplus copy counts as an ok one, there and elsewhere, as the plan that marked it may have counted a disk gone
-	// since (specs.md §25; conformance/models/README.md, flaw 29).
+	// since (specs.md §25; conformance/models/README.md, flaw 29); one set aside counts for nothing elsewhere (§7).
 	Depending int64
 	First     []string
 	// OnlyThere counts the files with a copy there and none ok or surplus anywhere else.
@@ -32,6 +32,7 @@ const dependsWhere = `
 	AND (f.state = 'conflict' OR f.conflict_held OR (
 		SELECT count(*) FROM copies o
 		WHERE o.file_id = f.id AND o.disk_id <> ?1 AND o.state IN ('ok', 'surplus') AND o.disk_id IN (SELECT value FROM json_each(?2))
+			AND ` + notAsideSQL + `
 	) < f.replicas_target + 1)`
 
 // heldSQL gives the disks that hold a copy as the catalog last recorded them: online, in standby or readonly, which a
@@ -91,7 +92,7 @@ func ReadDiskHoldsAmong(ctx context.Context, db *sql.DB, disk string, n int, hel
 	if err := db.QueryRowContext(ctx, `
 		SELECT count(*) FROM files f
 		WHERE EXISTS (SELECT 1 FROM copies c WHERE c.file_id = f.id AND c.disk_id = ?1)
-			AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.file_id = f.id AND o.disk_id <> ?1 AND o.state IN ('ok', 'surplus'))`,
+			AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.file_id = f.id AND o.disk_id <> ?1 AND o.state IN ('ok', 'surplus') AND `+notAsideSQL+`)`,
 		disk).Scan(&h.OnlyThere); err != nil {
 		return nil, fmt.Errorf("files on %q: %w", disk, err)
 	}
