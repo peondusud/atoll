@@ -161,7 +161,8 @@ summary() {
 	cat "$out/passes.txt" 2>/dev/null || echo "The random tests are being built."
 	if [ "${TLA:-1}" != 0 ]; then
 		echo
-		echo "TLA+ instances: $(cat "$out"/tla-*.txt 2>/dev/null | grep -c ' pass ') as expected"
+		echo "TLA+ instances: $(cat "$out"/tla-*.txt 2>/dev/null | grep ' states ' | grep -vc ' FAILED: ') as expected"
+		cat "$out"/tla-*.txt 2>/dev/null | grep ' FAILED: '
 		if [ -f "$out/tla.status" ]; then
 			if [ "$(cat "$out/tla.status")" = 0 ]; then
 				echo "Every one was checked."

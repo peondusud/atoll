@@ -8,11 +8,12 @@ Open tasks, in a suggested order. What lies ahead as a whole is in [ROADMAP.md](
 - **`main`** is `6c01f04e`: pull request #60, merged on 2026-12-30 at 20:57 UTC, all its CI green, the 55 instances the CI leaves out too. It holds observations 59 to 62, 66 and 68, flaw 294 and what was left of flaw 293, none in `v0.1.4`.
 - **`beta`** is ahead of it: flaw 295, in `v0.1.4` alone, where a film just renamed could take the content of another saved at its old name, corrected; and flaw 296, in every release, where a disk could leave the pool while the only other copy of a film was one nothing had read, corrected. `v0.1.5` brings them, with observation 69.
 - **Next, in this order** (written on 2026-12-31 at 00:57 UTC, the session's limit near):
-  1. Read the checks of this code: `test/ci/run.sh --jobs "lint conformance race integration"` on the commit of flaw 296 (only its tests of the passes, its scenarios, the linter and the documents' tests were run), and the race part of the one on `37cb13f4`, flaw 295's.
+  1. Read the full check of the last code of `beta` (`test/ci/run.sh --jobs "lint conformance race integration"`): the one on `37cb13f4`, flaw 295's, passed whole; since then, flaw 296, observation 69 and `test/ci/day.sh`.
   2. Read the two mutation runs on GitHub: 52857774765 (`view`, to reach 99 %) and 52839199186 (weekly, `jobs` in it), and add the tests they ask for.
   3. Mark pull request #61 ready once both are read.
   4. `v0.1.5`, the maintainer's go of 2026-12-31: merge #61 once all its CI is green, then `main`'s CI green, a soak of two hours on `main`, nothing heavy beside it, and the tag if it passes; they publish the draft.
-  5. The tries on the maintainer's hardware, below.
+  5. A day of random tests and models, which the maintainer runs when they choose, never beside a soak: `test/ci/day.ps1`. Read `bin/day/*/summary.txt`: a failure is written under "Flaws to fix", with its seed.
+  6. The tries on the maintainer's hardware, below.
 - **From flaw 297 on, nothing is corrected** without the maintainer's word (2026-12-31): what is found is written here, under "Flaws to fix".
 
 ## Flaws to fix
