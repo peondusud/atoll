@@ -1922,6 +1922,22 @@ A look limited to names that finds a copy nowhere concludes nothing of it, as it
 
 `Attribution.tla`, the one model with looks limited to names, has no copy that moves: confirmed unchanged, as are the others that cite §15.13.
 
+### Flaw 296, 2026-12-31: a disk leaves while the only other copy of a film is one nothing has read, fixed
+
+In every release; found by the player of a disk that leaves (seed 26239), once the new disk brought films of its own.
+
+A disk is added with another version of a film the pool has, of its size. The walk records that copy `ok`, never verified, and it is set aside (specs.md §7): out of the original, the sources and the level, until a read verifies it. `atoll disk remove` counted it all the same among the copies the other disks hold. With the film's other copy on a disk away, or with a film kept in one copy, the disk that held the film's version left the pool, the added disk's version alone in its place: the film the user knew was on no disk of the pool any more, though still on the disk taken out.
+
+The count now leaves a copy set aside out, elsewhere than on the disk that leaves, as the level does (`dependsWhere`, `internal/catalog/dependents.go`): a gap in the rule of §7, with no choice left. The cost: a disk whose films have their only other copy on a disk just added stays until a scrub, or `atoll scan --full`, has read those copies. `TestAVersionNothingReadKeepsNoFileFromDependingOnADisk`, `disk-remove-version-never-read.json`.
+
+`Disks.tla`, the model of `disk remove`, has no disk added that brings a copy, and `Adoption.tla`, which has one, takes no disk out: both confirmed unchanged. What follows from both together is the player's to find.
+
+### Observation 70, 2026-12-31: a film renamed before the pass that finds it on a disk just added
+
+In every release; found by the same player (seeds 27026 and 29205). Nothing is lost.
+
+A disk is added that holds a film the pool has, the same bytes. Before the first pass has walked it, the user renames the film through mergerfs, on every disk. That pass finds, on the new disk, a file no row holds, at the new name: a new file, which nothing has read. The film's other copies move to that name in turn, and as the hash of what holds it is not known, the name becomes a `conflict`, as the rule of several files at one name has it (specs.md §15.12). The copies are then read, and hold the same content, but a conflict stays until `atoll conflicts resolve`.
+
 ### Observation 65, 2026-12-30: a copy that rotted is taken for a new version once every copy is touched, fixed
 
 In every release; found by the player of rot (seeds 17773 and 18842), once its user touched what had rotted.

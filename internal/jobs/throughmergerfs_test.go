@@ -306,6 +306,8 @@ func (m *throughMergerfs) act() bool {
 		}
 		m.say("mv %s %s", from, to)
 		m.doubt(from, to)
+		m.neverReadAway(from)
+		m.neverReadAway(to)
 		m.touchedRotten(from, to)
 		m.moveName(from, to)
 		m.want[to] = m.want[from]
@@ -314,6 +316,7 @@ func (m *throughMergerfs) act() bool {
 		name := pickOne(m.r, mine)
 		m.say("rm %s", name)
 		m.doubt(name)
+		m.neverReadAway(name)
 		if m.away != "" && m.rotten(name) {
 			m.unsure[name] = true
 		}
@@ -338,6 +341,7 @@ func (m *throughMergerfs) act() bool {
 		}
 		m.say("save %s on %s: %s", name, on, text)
 		m.doubt(name)
+		m.neverReadAway(name)
 		if m.rotten(name) {
 			m.unsure[name] = true
 		}
@@ -361,6 +365,7 @@ func (m *throughMergerfs) act() bool {
 				}
 				m.say("write %s in place, on %s: %s", name, id, text)
 				m.doubt(name)
+				m.neverReadAway(name)
 				if m.rotten(name) {
 					m.unsure[name] = true
 				}
@@ -450,6 +455,7 @@ func (m *throughMergerfs) linkOrClear(mine []string) bool {
 	m.say("rm -r %s", folder)
 	for _, name := range gone {
 		m.doubt(name)
+		m.neverReadAway(name)
 		if m.away != "" && m.rotten(name) {
 			m.unsure[name] = true
 		}
@@ -850,6 +856,10 @@ func (m *throughMergerfs) play(seed int) {
 	case losesAt >= 0:
 		if early.IntN(2) == 0 {
 			m.back()
+			if m.loop != nil {
+				m.pass()
+				m.untilIdle(0)
+			}
 			m.rested()
 			m.listAgain()
 		}
@@ -983,6 +993,12 @@ func (m *throughMergerfs) listAgain() {
 	}
 }
 
+func (m *throughMergerfs) neverReadAway(name string) {
+	if m.drains && (m.away != "" || m.lost != "") && m.waitsForARead(name) {
+		m.unsure[name] = true
+	}
+}
+
 func (m *throughMergerfs) heldAt(name string) bool {
 	return slices.ContainsFunc(m.reach(), func(id string) bool {
 		got, ok := m.holds(id, name)
@@ -1075,8 +1091,30 @@ func (m *throughMergerfs) judge() {
 			blame("%d files are not right", n)
 		}
 	}
+	m.oneVersionEach(blame)
 	m.lostCopies(blame)
 	m.leavesAtLast(blame)
+}
+
+func (m *throughMergerfs) oneVersionEach(blame func(format string, args ...any)) {
+	rows, err := m.b.db.QueryContext(m.t.Context(), `SELECT CAST(f.lpath AS TEXT), c.disk_id FROM copies c JOIN files f ON f.id = c.file_id
+		WHERE c.state IN ('ok', 'surplus') AND c.verified_ns IS NOT NULL AND c.old_lpath IS NULL AND f.state NOT IN ('conflict', 'corrupt') ORDER BY f.lpath, c.disk_id`)
+	m.mustDo(err)
+	defer func() { _ = rows.Close() }()
+	held, reach := map[string]string{}, m.reach()
+	for rows.Next() {
+		var name, id string
+		m.mustDo(rows.Scan(&name, &id))
+		text, ok := m.holds(id, name)
+		if !ok || !slices.Contains(reach, id) {
+			continue
+		}
+		if first, known := held[name]; known && first != text {
+			blame("%s is in sync for the catalog, and is %q on one disk, %q on %s", name, first, text, id)
+		}
+		held[name] = text
+	}
+	m.mustDo(rows.Err())
 }
 
 func (m *throughMergerfs) lostCopies(blame func(format string, args ...any)) {
@@ -1084,7 +1122,7 @@ func (m *throughMergerfs) lostCopies(blame func(format string, args ...any)) {
 		return
 	}
 	rows, err := m.b.db.QueryContext(m.t.Context(), `SELECT CAST(f.lpath AS TEXT), CAST(COALESCE(c.old_lpath, f.lpath) AS TEXT) FROM copies c JOIN files f ON f.id = c.file_id
-		WHERE c.disk_id = ? AND c.state IN ('ok', 'surplus', 'unavailable') AND CAST(f.lpath AS TEXT) NOT LIKE 'Rest/%' ORDER BY f.lpath`, m.lost)
+		WHERE c.disk_id = ? AND c.state IN ('ok', 'surplus', 'unavailable') AND c.verified_ns IS NOT NULL AND CAST(f.lpath AS TEXT) NOT LIKE 'Rest/%' ORDER BY f.lpath`, m.lost)
 	m.mustDo(err)
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {

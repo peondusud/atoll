@@ -61,3 +61,32 @@ func TestReadDiskHolds(t *testing.T) {
 		t.Errorf("a disk with nothing: %+v", h)
 	}
 }
+
+func TestAVersionNothingReadKeepsNoFileFromDependingOnADisk(t *testing.T) {
+	db, _ := newPool(t)
+	ctx := t.Context()
+	if err := SyncDisks(ctx, db, []Disk{oneDisk("x", "u1", 0), oneDisk("on", "u2", 1), oneDisk("added", "u3", 2)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, verified string
+		depending      int64
+		onlyThere      int64
+	}{
+		{"brought by a disk added, never read", "NULL", 1, 1},
+		{"read since, the same", "5", 0, 0},
+	} {
+		exec(t, db, "DELETE FROM copies")
+		exec(t, db, "DELETE FROM files")
+		exec(t, db, `INSERT INTO files(id, lpath, size, mtime_ns, replicas_target, mode, state, first_seen_ns, updated_ns) VALUES (1, x'61', 0, 0, 0, 'deferred', 'ok', 1, 1)`)
+		exec(t, db, "INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, state, verified_ns, verify_began_ns) VALUES (1, 'x', 'user', 1, 'ok', 1, 1)")
+		exec(t, db, "INSERT INTO copies(file_id, disk_id, created_by, first_seen_ns, state, verified_ns, verify_began_ns) VALUES (1, 'added', 'user', 2, 'ok', "+tc.verified+", "+tc.verified+")")
+		h, err := ReadDiskHolds(ctx, db, "x", 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Depending != tc.depending || h.OnlyThere != tc.onlyThere {
+			t.Errorf("%s: depending %d, only there %d; want %d and %d", tc.name, h.Depending, h.OnlyThere, tc.depending, tc.onlyThere)
+		}
+	}
+}

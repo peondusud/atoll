@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -25,6 +26,14 @@ func (m *throughMergerfs) leave() {
 			m.say("%s joins, in the place of %s", spareDisk, m.draining)
 			m.disks = append(m.disks, spareDisk)
 			m.b.config.Disks = append(m.b.config.Disks, m.spare)
+			if m.r.IntN(2) == 0 {
+				m.bringsFilms()
+				m.asItStands()
+				m.later()
+				m.loop.first = true
+				m.pass()
+				m.untilIdle(0)
+			}
 		}
 		m.say("%s drains", m.draining)
 		m.asItStands()
@@ -44,6 +53,38 @@ func (m *throughMergerfs) leave() {
 		m.remove()
 	}
 	m.loop.first = true
+}
+
+func (m *throughMergerfs) readsWhole() {
+	m.later()
+	m.b.scan(true)
+	m.loop.first = true
+	m.untilIdle(24 * time.Hour)
+	m.b.realClock()
+}
+
+func (m *throughMergerfs) bringsFilms() {
+	for i, name := range mergerNames {
+		text, ok := m.want[name]
+		switch k := m.r.IntN(5); {
+		case k == 0 && ok:
+			m.say("%s brings %s as the pool has it", spareDisk, name)
+		case k == 1 && ok:
+			text = strings.Repeat("o", len(text))
+			if m.r.IntN(2) == 0 {
+				text += ", another size"
+			}
+			m.say("%s brings %s in another version: %s", spareDisk, name, text)
+			m.unsure[name] = true
+		case k == 2 && !ok && !m.unsure[name] && !slices.ContainsFunc(m.disks, func(id string) bool { _, held := m.holds(id, name); return held }):
+			text = fmt.Sprintf("film %d it had", i)
+			m.say("%s brings %s: %s", spareDisk, name, text)
+			m.want[name] = text
+		default:
+			continue
+		}
+		m.b.write(spareDisk, name, text)
+	}
 }
 
 func (m *throughMergerfs) inState(id, state string) {
@@ -135,8 +176,11 @@ func (m *throughMergerfs) leavesAtLast(blame func(format string, args ...any)) {
 	id := m.draining
 	m.b.realClock()
 	if !m.remove() {
-		blame("%s never leaves", id)
-		return
+		m.readsWhole()
+		if !m.remove() {
+			blame("%s never leaves", id)
+			return
+		}
 	}
 	m.loop.first = true
 	m.untilIdle(24 * time.Hour)

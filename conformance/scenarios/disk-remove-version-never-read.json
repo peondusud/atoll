@@ -1,0 +1,150 @@
+{
+ "format_version": 1,
+ "spec": "specs.md §7, §18, §25",
+ "description": "Flaw 296: a.mkv is on t1 and t2, and t3 is added with another version of it, of the same size, which nothing has read: a copy set aside, which counts toward no level. t1's mount gone, disk remove t2 counts the copies of the other disks: t3's version may be another film's, so that the file depends on t2, which stays, exit 1. Before, t2 left, and the pool held that version alone while t1 was away. With t1 back, t2 goes.",
+ "disks": [
+  {
+   "id": "t1",
+   "uuid": "3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "version 2"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "uuid": "7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "version 2"
+    }
+   ]
+  },
+  {
+   "id": "t3",
+   "uuid": "9c4d6e8f-0a1b-4c2d-8e3f-5a6b7c8d9e0f",
+   "fs": "ext4",
+   "capacity": 1000000,
+   "tree": [
+    {
+     "path": "media/a.mkv",
+     "text": "version 1"
+    }
+   ]
+  }
+ ],
+ "config": "pool_id = \"p\"\ncatalog = \"${SANDBOX}/catalog.db\"\n[view]\nmount = \"${SANDBOX}/pool\"\n[defaults]\nsettle = \"0s\"\nreplicas = 0\n[[disk]]\nid = \"t1\"\nuuid = \"3f1c9a2e-5b7d-4c1e-9a0b-2d4f6e8a1c3b\"\nmount = \"${SANDBOX}/disks/t1\"\nfs = \"ext4\"\n[[disk]]\nid = \"t2\"\nuuid = \"7a2b4c6d-8e0f-4a1b-9c2d-3e4f5a6b7c8d\"\nmount = \"${SANDBOX}/disks/t2\"\nfs = \"ext4\"\n",
+ "steps": [
+  {
+   "do": "atoll",
+   "args": [
+    "init"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan",
+    "--full"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "daemon",
+    "--until-idle"
+   ]
+  },
+  {
+   "do": "advance",
+   "by": "1m"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "add",
+    "${SANDBOX}/disks/t3"
+   ]
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "scan"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT disk_id, state, verified_ns IS NOT NULL FROM copies ORDER BY disk_id",
+   "rows": [
+    [
+     "t1",
+     "ok",
+     1
+    ],
+    [
+     "t2",
+     "surplus",
+     1
+    ],
+    [
+     "t3",
+     "ok",
+     0
+    ]
+   ]
+  },
+  {
+   "do": "unmount",
+   "disk": "t1"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "remove",
+    "t2",
+    "--yes"
+   ],
+   "exit": 1
+  },
+  {
+   "do": "mount",
+   "disk": "t1"
+  },
+  {
+   "do": "atoll",
+   "args": [
+    "disk",
+    "remove",
+    "t2",
+    "--yes"
+   ]
+  },
+  {
+   "do": "expect_catalog",
+   "query": "SELECT id, state FROM disks ORDER BY id",
+   "rows": [
+    [
+     "t1",
+     "online"
+    ],
+    [
+     "t2",
+     "retired"
+    ],
+    [
+     "t3",
+     "online"
+    ]
+   ]
+  }
+ ]
+}
